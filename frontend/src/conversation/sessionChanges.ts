@@ -1,11 +1,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorMessage, getSessionChanges } from '../api/http'
 import { useConversationStore } from '../stores/conversation'
+import { useSessionsStore } from '../stores/sessions'
 import type { ChangesGroup } from '../types/api'
 
-/** Files changed by a session, reloaded at the end of each of its turns. */
+/** Files changed in a session, including completed patches during a Codex turn. */
 export function useSessionChanges(sessionId: () => string) {
   const conversations = useConversationStore()
+  const sessions = useSessionsStore()
   const groups = ref<ChangesGroup[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -24,8 +26,15 @@ export function useSessionChanges(sessionId: () => string) {
   // Only the newest answer is applied; older requests are aborted.
   let generation = 0
   let controller: AbortController | null = null
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+  function cancelRefresh() {
+    clearTimeout(refreshTimer)
+    refreshTimer = undefined
+  }
 
   async function reload(): Promise<void> {
+    cancelRefresh()
     const mine = ++generation
     controller?.abort()
     const ctrl = (controller = new AbortController())
@@ -49,7 +58,20 @@ export function useSessionChanges(sessionId: () => string) {
   watch(() => conversations.get(sessionId())?.lastResult, (result, before) => {
     if (result && result !== before) void reload()
   })
+  const codexEdits = computed(() => {
+    if (sessions.find(sessionId())?.provider !== 'codex') return 0
+    return conversations.get(sessionId())?.items.filter((item) =>
+      item.type === 'tool' && item.name === 'Codex: alterações em arquivos'
+      && !item.streaming && item.result?.is_error === false,
+    ).length ?? 0
+  })
+  watch(codexEdits, (count, before) => {
+    if (count <= before || refreshTimer !== undefined) return
+    // Group bursts from a replay without waiting for the current turn to finish.
+    refreshTimer = setTimeout(() => { void reload() }, 150)
+  })
   onBeforeUnmount(() => {
+    cancelRefresh()
     generation++
     controller?.abort()
   })

@@ -56,6 +56,11 @@ def serve(home: Path) -> None:
                 event_params = {"threadId": thread["id"], "turnId": turn["id"]}
                 reply(method="turn/started", params={**event_params, "turn": turn})
                 prompt = params["input"][0]["text"]
+                edit = {
+                    "id": str(uuid4()), "type": "fileChange", "status": "completed",
+                    "changes": [{"path": "reserva.py", "kind": {"type": "add"}, "diff": "valor = 1\n"}],
+                }
+                reply(method="item/completed", params={**event_params, "item": edit})
                 item = {"id": str(uuid4()), "type": "agentMessage", "text": f"Resposta do Codex de teste: {prompt}"}
                 reply(method="item/agentMessage/delta", params={**event_params, "itemId": item["id"],
                                                                "delta": item["text"]})
@@ -67,7 +72,7 @@ def serve(home: Path) -> None:
                 }})
                 turn = {**turn, "status": "completed", "items": [
                     {"id": str(uuid4()), "type": "userMessage", "content": params["input"],
-                     "clientId": params.get("clientUserMessageId")}, item,
+                     "clientId": params.get("clientUserMessageId")}, edit, item,
                 ]}
                 turns.append(turn)
                 thread_file(thread["id"]).write_text(json.dumps({"thread": thread, "turns": turns}))

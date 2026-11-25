@@ -778,6 +778,28 @@ describe('painel Detalhes', () => {
       expect(wrapper.find('#changes-title').text()).toContain('+8')
     })
 
+    it('atualiza a lista depois de uma edição do Codex sem esperar o fim do turno', async () => {
+      useSessionsStore(pinia).setForProject(1, [makeSession({ provider: 'codex' })])
+      let calls = 0
+      const wrapper = await mountPanel({
+        'GET /api/sessions/s1/changes': () => {
+          calls++
+          return jsonResponse({ repos: calls === 1 ? [] : [repo([{ rel: 'novo.py', added: 2, removed: 0 }])] })
+        },
+      })
+      const store = useConversationStore(pinia)
+      const item = {
+        id: 'codex-edit:0', type: 'tool', name: 'Codex: alterações em arquivos',
+        tool_use_id: 'codex-edit', input: { changes: [{ path: 'novo.py' }] }, result: null,
+      }
+      store.receive(makeEvent('item.upsert', item, 1))
+      await flushPromises()
+      expect(calls).toBe(1)
+      store.receive(makeEvent('item.upsert', { ...item, result: { is_error: false } }, 2))
+      await vi.waitFor(() => expect(wrapper.find('[data-test="changed-file"]').text()).toContain('novo.py'))
+      expect(calls).toBe(2)
+    })
+
     it('ignora a resposta mais antiga que chega depois da mais nova', async () => {
       const resolvers: Array<(r: Response) => void> = []
       let calls = 0

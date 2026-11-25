@@ -135,6 +135,8 @@ test('uma conversa Codex recebe a resposta e mantém histórico e contexto ao re
     const toggle = page.getByTestId('toggle-details')
     if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
     await expect(page.getByTestId('prop-provider')).toHaveText('Codex')
+    await expect(page.getByTestId('details-changes').getByTestId('changed-file')).toContainText('reserva.py')
+    await expect(page.getByTestId('details-changes').getByRole('heading')).toContainText('+1')
     await expect(page.getByTestId('prop-context').getByTestId('codex-context-note')).toBeVisible()
     await expect(page.getByTestId('codex-resume-command')).toContainText(/codex resume [\da-f-]{36}/)
   } finally {

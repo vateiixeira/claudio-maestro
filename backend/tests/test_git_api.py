@@ -13,6 +13,7 @@ from claudio_maestro import gitinfo
 from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.app import create_app
 from claudio_maestro.config import Settings
+from claudio_maestro.conversation import ToolItem
 
 
 class SpawnSpy:
@@ -206,6 +207,53 @@ def test_session_changes(api, home, factory, monkeypatch):
 
 def test_session_changes_unknown(api):
     assert api.get("/api/sessions/nao-existe/changes").status_code == 404
+
+
+def test_session_changes_lists_completed_codex_patches(api, home, monkeypatch):
+    root = make_repo(home / "proj")
+    project = add_project(api, root)
+    sid = api.post(f"/api/projects/{project['id']}/sessions").json()["session_id"]
+    (root / "atalho.py").symlink_to(home / "fora.py")
+    patches = [
+        {"path": "README.md", "kind": {"type": "update"},
+         "diff": "@@ -1,2 +1,3 @@\n same\n-old\n+new\n+extra\n"},
+        {"path": str(root / "novo.py"), "kind": {"type": "add"}, "diff": "a\nb\n"},
+        {"path": "removido.py", "kind": {"type": "delete"}, "diff": "a\n"},
+        {"path": str(home / "fora.py"), "kind": {"type": "add"}, "diff": "x\n"},
+        {"path": "atalho.py", "kind": {"type": "add"}, "diff": "x\n"},
+        {"path": "parcial.py", "kind": {"type": "add"}, "diff": "x…[cortado 1 caracteres]"},
+    ]
+
+    def item(tool_id, changes, result):
+        return {
+            "type": "tool", "name": "Codex: alterações em arquivos",
+            "tool_use_id": tool_id, "input": {"changes": changes}, "result": result,
+        }
+
+    async def fake_open(session_id):
+        old_patch = {"antigo.py": {"type": "add", "content": "a\n"}}
+        api.app.state.sessions.get(session_id).builder.items = [
+            ToolItem(
+                id="old:0", tool_use_id="old", name="Codex: alterações em arquivos",
+                input={"changes": old_patch}, result={"is_error": False}, streaming=False,
+            ),
+        ]
+        return {"items": [
+            item("ok", patches, {"is_error": False, "content": patches}),
+            item("another", [{"path": "parcial.py", "kind": "add", "diff": "x"}], {"is_error": False}),
+            item("pending", [{"path": "pendente.py"}], None),
+            item("failed", [{"path": "falhou.py"}], {"is_error": True}),
+        ]}
+
+    monkeypatch.setattr(api.app.state.sessions, "open", fake_open)
+    response = api.get(f"/api/sessions/{sid}/changes")
+    assert response.status_code == 200
+    (group,) = response.json()["repos"]
+    assert group["rel_path"] == "."
+    assert [(f["rel_path"], f["added"], f["removed"]) for f in group["files"]] == [
+        ("README.md", 2, 1), ("antigo.py", 1, 0), ("novo.py", 2, 0),
+        ("parcial.py", None, None), ("removido.py", 0, 1),
+    ]
 
 
 # Open in editor ------------------------------------------------------------

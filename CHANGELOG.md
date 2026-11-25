@@ -11,6 +11,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Alterado
 
+- O painel Alterações das conversas do Codex mostra os arquivos de cada edição concluída durante o turno, com as contagens de linhas que o Codex informou.
 - O menu Plano também encontra planos em `docs/plans/`, em pastas de agentes como `.codex/plans/` e em arquivos do projeto como `ROADMAP.md`, com progresso a partir das caixas de tarefa do Markdown.
 - Nas conversas do Codex, o chat acompanha os blocos de execução conforme aparecem para quem já está no fim da conversa.
 - Nas conversas do Codex, o contexto explica que a medição vem da última chamada do modelo e inclui tokens em cache. As ações mostram os arquivos envolvidos nas edições e distinguem chamadas de colaboração dos cartões de subagentes.

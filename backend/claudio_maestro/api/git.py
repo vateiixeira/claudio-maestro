@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sqlite3
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -10,11 +11,13 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from claudio_maestro import gitinfo, gitmonitor, projects, sessions
 from claudio_maestro.api.deps import DbDep
+from claudio_maestro.conversation import ToolItem
 from claudio_maestro.security import PathNotAllowedError, resolve_within
 
 router = APIRouter(prefix="/api")
 
 EDIT_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
+CODEX_EDIT = "Codex: alterações em arquivos"
 
 
 def _any_project(conn: sqlite3.Connection, project_id: int) -> projects.Project:
@@ -158,6 +161,72 @@ def _edited_files(items: list[dict[str, Any]], cwd: Path) -> dict[Path, list[int
     return files
 
 
+def _codex_patch_entries(changes: Any) -> Iterable[tuple[Any, dict[str, Any]]]:
+    if isinstance(changes, list):
+        for change in changes:
+            if isinstance(change, dict):
+                yield change.get("path"), change
+    elif isinstance(changes, dict):
+        for path, change in changes.items():
+            if isinstance(change, dict):
+                yield path, change
+
+
+def _codex_counts(kind: Any, diff: Any) -> tuple[int, int] | None:
+    if not isinstance(diff, str) or "…[cortado " in diff:
+        return None
+    lines = diff.splitlines()
+    if kind == "add":
+        return len(lines), 0
+    if kind == "delete":
+        return 0, len(lines)
+    if kind == "update":
+        start = next((i for i, line in enumerate(lines) if line.startswith("@@ ")), None)
+        if start is not None:
+            return (
+                sum(line.startswith("+") for line in lines[start:]),
+                sum(line.startswith("-") for line in lines[start:]),
+            )
+    return None
+
+
+def _codex_edited_files(
+    items: Iterable[dict[str, Any]], cwd: Path,
+) -> dict[Path, list[int] | None]:
+    files: dict[Path, list[int] | None] = {}
+    for item in items:
+        if item.get("type") != "tool" or item.get("name") != CODEX_EDIT:
+            continue
+        result = item.get("result")
+        if item.get("streaming") or not isinstance(result, dict) or result.get("is_error") is not False:
+            continue
+        # Completion may have the same patch as the input, a fuller patch, or
+        # just text. Prefer its data by path and count each file once per call.
+        patches: dict[Path, tuple[int, int] | None] = {}
+        for changes in ((item.get("input") or {}).get("changes"), result.get("content")):
+            for raw, change in _codex_patch_entries(changes):
+                kind = change.get("kind")
+                move = kind.get("move_path") if isinstance(kind, dict) else change.get("move_path")
+                raw = move or raw
+                if not isinstance(raw, str) or not raw or "\x00" in raw:
+                    continue
+                path = Path(os.path.realpath(cwd / raw))
+                action = kind.get("type") if isinstance(kind, dict) else kind or change.get("type")
+                diff = change.get("diff", change.get("unified_diff", change.get("content")))
+                counts = _codex_counts(action, diff)
+                if counts is not None or path not in patches:
+                    patches[path] = counts
+        for path, counts in patches.items():
+            if path not in files:
+                files[path] = list(counts) if counts is not None else None
+            elif counts is None:
+                files[path] = None
+            elif (current := files[path]) is not None:
+                current[0] += counts[0]
+                current[1] += counts[1]
+    return files
+
+
 def _owner(path: Path, repos: list[gitinfo.RepoStatus]) -> gitinfo.RepoStatus | None:
     best = None
     path = Path(os.path.normpath(path))
@@ -223,6 +292,14 @@ async def session_changes(session_id: str, conn: DbDep, request: Request) -> dic
     items = list(snapshot.get("items", []))
     # Edits older than the loaded history come from the whole transcript.
     seen = {item.get("tool_use_id") for item in items if item.get("type") == "tool"}
+    # The Codex replays its own history into the builder. Include older patches
+    # even when the conversation response was capped for the chat.
+    for item in session.builder.items:
+        if isinstance(item, ToolItem) and item.name == CODEX_EDIT and item.tool_use_id not in seen:
+            items.append({
+                "type": "tool", "name": item.name, "input": item.input,
+                "result": item.result, "streaming": item.streaming,
+            })
     for edit in await manager.transcript_edits(session_id):
         if edit["tool_use_id"] in seen:
             continue
@@ -232,13 +309,21 @@ async def session_changes(session_id: str, conn: DbDep, request: Request) -> dic
             "input": {"file_path": edit["file_path"]},
             "counts": (added, removed) if added is not None and removed is not None else None,
         })
-    files = _edited_files(items, Path(session.record.work_dir()))
+    cwd = Path(session.record.work_dir())
+    files = _edited_files(items, cwd)
+    codex_files = _codex_edited_files(items, cwd)
 
     has_git = project.available and project.kind != projects.SCRATCH_KIND
     repos = await gitinfo.project_repos(root) if has_git else []
     worktree_names: dict[str, str] = {}
     if has_git:
-        repos = await _with_worktrees(repos, files, root, worktree_names)
+        repos = await _with_worktrees(repos, {**files, **codex_files}, root, worktree_names)
+    worktree_roots = [Path(path) for path in worktree_names]
+    for path, counts in codex_files.items():
+        if path != root and (path.is_relative_to(root) or any(
+            path != worktree and path.is_relative_to(worktree) for worktree in worktree_roots
+        )):
+            files[path] = counts
     groups: dict[str | None, list[tuple[Path, list[int] | None]]] = {}
     owners: dict[str | None, gitinfo.RepoStatus | None] = {}
     for path, counts in files.items():
