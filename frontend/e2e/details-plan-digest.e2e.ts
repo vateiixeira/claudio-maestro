@@ -4,6 +4,7 @@ import { expect, openSeededSession, test } from './fixtures'
 // The seeded conversations have no plan and no summary, so the snapshot of one of them is completed
 // with a plan, and the answers of /plan, /plans and /digest are staged by the spec.
 const PLAN_PATH = '/tmp/loja-demo/docs/superpowers/plans/2026-11-17-carrinho.md'
+const CODEX_PLAN_PATH = '/tmp/loja-demo/.codex/plans/reservas.md'
 const PLAN = { path: PLAN_PATH, title: 'Carrinho de compras', total: 6, done: 2, current: { number: 3, title: 'Calcular o frete' } }
 const TASKS = [
   { number: 1, title: 'Criar o carrinho', done: true },
@@ -67,7 +68,10 @@ async function stagePlan(page: Page) {
     await route.fulfill({ json: state })
   })
   await page.route(/\/api\/projects\/\d+\/plans$/, (route) => route.fulfill({
-    json: [{ path: PLAN_PATH, title: 'Carrinho de compras', total: 6, done: 2 }, { path: '/tmp/loja-demo/docs/superpowers/plans/outro.md', title: 'Outro plano', total: 3, done: 0 }],
+    json: [
+      { path: PLAN_PATH, title: 'Carrinho de compras', total: 6, done: 2 },
+      { path: CODEX_PLAN_PATH, title: 'Plano de reservas', total: 3, done: 1 },
+    ],
   }))
   await page.route(/\/api\/sessions\/[0-9a-f-]+\/digest$/, (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
@@ -83,6 +87,17 @@ async function openDetails(page: Page) {
   if (!(await page.getByTestId('details-panel').isVisible())) await page.getByTestId('toggle-details').first().click()
   await expect(page.getByTestId('details-plan')).toBeVisible()
 }
+
+test('o seletor Plano permite escolher um plano em .codex/plans', async ({ page }) => {
+  const calls = await stagePlan(page)
+  await openDetails(page)
+  await page.getByTestId('details-plan').getByTestId('plan-more').click()
+  await page.getByRole('menuitem', { name: 'Trocar plano…' }).click()
+  const option = page.getByRole('menuitem', { name: /Plano de reservas/ })
+  await expect(option).toContainText('1/3')
+  await option.click()
+  await expect.poll(() => calls).toEqual([`PUT ${JSON.stringify({ path: CODEX_PLAN_PATH })}`])
+})
 
 /** Opens the Resumo section, which starts folded. */
 async function openDigest(page: Page) {

@@ -160,8 +160,8 @@ const hasLink = computed(() => state.value != null && (plan.value != null || !!s
 const isOff = computed(() => state.value?.link === 'off')
 
 function shortPath(path: string): string {
-  const i = path.indexOf('/docs/')
-  return i >= 0 ? path.slice(i + 1) : path
+  const location = path.match(/\/(?:docs|\.codex|\.agents?)\/(?:superpowers\/)?(?:plans\/|PLANS\.md$)/)
+  return location?.index != null ? path.slice(location.index + 1) : path
 }
 
 // Pieces of the short path, each (but the last) ending with the "/" it is followed by.
@@ -169,7 +169,7 @@ function pathParts(path: string): string[] {
   return shortPath(path).split(/(?<=\/)/)
 }
 const moreItems = computed<MoreMenuItem[]>(() => {
-  const list: MoreMenuItem[] = [{ id: 'switch', label: hasLink.value ? 'Trocar plano…' : 'Escolher plano…', title: 'Escolher outro plano da pasta docs/superpowers/plans/', disabled: busy.value }]
+  const list: MoreMenuItem[] = [{ id: 'switch', label: hasLink.value ? 'Trocar plano…' : 'Escolher plano…', title: 'Escolher um plano do projeto', disabled: busy.value }]
   if (hasLink.value) list.push({ id: 'unlink', label: 'Desligar', title: 'Parar de acompanhar um plano nesta conversa', disabled: busy.value })
   if (isOff.value) list.push({ id: 'auto', label: 'Ligar automaticamente', title: 'Voltar a acompanhar o plano que a conversa estiver seguindo', disabled: busy.value })
   return list
@@ -230,7 +230,7 @@ const unavailableParts = computed(() => (state.value?.path ? pathParts(state.val
       >Ligar automaticamente</button>
     </div>
 
-    <p v-if="menuOpen && plans.length === 0" role="status" class="m-0 w-full rounded-lg border border-line-strong bg-elevated px-2.5 py-1.5 text-xs text-fg-muted">Nenhum plano em docs/superpowers/plans/</p>
+    <p v-if="menuOpen && plans.length === 0" role="status" class="m-0 w-full rounded-lg border border-line-strong bg-elevated px-2.5 py-1.5 text-xs text-fg-muted">Nenhum plano com tarefas encontrado no projeto.</p>
     <div
       v-else-if="menuOpen"
       ref="menu"

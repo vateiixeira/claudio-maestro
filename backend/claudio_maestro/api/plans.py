@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from claudio_maestro import gitinfo, projects, sessions
 from claudio_maestro.api.deps import DbDep
 from claudio_maestro.api.sessions import PlanOut, get_session_manager
-from claudio_maestro.plans import PLAN_DIR, PlanCache, is_plan_path
+from claudio_maestro.plans import NAMED_PLAN_FILES, PLAN_DIRS, PlanCache, is_plan_path
 from claudio_maestro.security import PathNotAllowedError, resolve_within
 
 router = APIRouter(prefix="/api")
@@ -65,10 +65,13 @@ def list_project_plans(root: Path, cache: PlanCache) -> list[dict[str, Any]]:
     folders.extend(repo for repo in gitinfo.discover_scan(root)[0] if repo != root)
     found: dict[Path, tuple[float, dict[str, Any]]] = {}
     for folder in folders:
-        try:
-            files = sorted((folder.joinpath(*PLAN_DIR)).glob("*.md"))
-        except OSError:
-            continue
+        files = [folder.joinpath(*parts) for parts in NAMED_PLAN_FILES]
+        for parts in PLAN_DIRS:
+            try:
+                directory = resolve_within(folder.joinpath(*parts), [root])
+                files.extend(sorted(directory.glob("*.md")))
+            except (OSError, PathNotAllowedError):
+                continue
         for file in files:
             # Symlinks and folders that lead out of the project are dropped here.
             resolved = is_plan_path(file, [root])

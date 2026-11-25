@@ -102,6 +102,60 @@ def test_project_plans_none(api, home):
     assert api.get(f"/api/projects/{project['id']}/plans").json() == []
 
 
+@pytest.mark.parametrize("relative", [
+    ".codex/plans/reserva.md", ".agent/plans/reserva.md", ".agents/plans/reserva.md",
+    "docs/plans/reserva.md", "ROADMAP.md", "PLAN.md", "PLANS.md", ".agent/PLANS.md",
+])
+def test_project_plan_checklist_can_be_listed_and_linked(api, home, relative):
+    project, session = new_session(api, home)
+    path = Path(project["path"]) / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "# Reservas\n\n## Progresso\n- [x] Modelar horários\n- [ ] Validar reservas\n"
+        "  - [ ] Subpasso\n\n```md\n- [ ] Exemplo\n```\n",
+        encoding="utf-8",
+    )
+    plans = api.get(f"/api/projects/{project['id']}/plans").json()
+    assert plans == [{"path": str(path), "title": "Reservas", "total": 2, "done": 1}]
+
+    response = api.put(plan_url(session), json={"path": str(path)})
+    assert response.status_code == 200
+    assert response.json()["tasks"] == [
+        {"number": 1, "title": "Modelar horários", "done": True},
+        {"number": 2, "title": "Validar reservas", "done": False},
+    ]
+
+
+def test_project_plans_does_not_discover_arbitrary_markdown_or_codex_symlinks(api, home, tmp_path):
+    project, session = new_session(api, home)
+    root = Path(project["path"])
+    (root / "README.md").write_text(PLAN_TEXT)
+    outside = tmp_path / "outside" / ".codex" / "plans"
+    outside.mkdir(parents=True)
+    private = outside / "private.md"
+    private.write_text(PLAN_TEXT)
+    (root / ".codex").symlink_to(outside.parent, target_is_directory=True)
+
+    assert api.get(f"/api/projects/{project['id']}/plans").json() == []
+    assert api.put(plan_url(session), json={"path": str(root / ".codex/plans/private.md")}).status_code == 403
+
+
+def test_linked_plan_becomes_unavailable_when_replaced_with_external_symlink(api, home, tmp_path):
+    project, session = new_session(api, home)
+    plan = Path(project["path"]) / "ROADMAP.md"
+    plan.write_text("# Roadmap\n- [ ] Tarefa\n")
+    assert api.put(plan_url(session), json={"path": str(plan)}).status_code == 200
+
+    outside = tmp_path / "outside.md"
+    outside.write_text("# Outro arquivo\n- [ ] Outra tarefa\n")
+    plan.unlink()
+    plan.symlink_to(outside)
+
+    assert api.get(plan_url(session)).json() == {
+        "link": "manual", "path": str(plan), "plan": None, "tasks": [],
+    }
+
+
 def test_project_plans_ignores_a_symlink_leaving_the_project(api, home, tmp_path):
     project = make_project(api, home)
     outside = write_plan(tmp_path / "fora", "x.md")

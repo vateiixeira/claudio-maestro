@@ -1,9 +1,10 @@
-"""Progress of implementation plans (`docs/superpowers/plans/*.md`).
+"""Progress of implementation plans and project roadmaps.
 
 A task starts at a `### Tarefa N: title` (or `### Task N: title`) heading, with any
 separator (`:`, `.`, `-`, `–`, `—`) or none, and an empty title meaning "Tarefa N". It
 runs until the next heading of level 1 to 3. It is done when it has at least
-one checkbox and all are checked. Fenced code blocks are ignored.
+one checkbox and all are checked. In other plan locations, a plain Markdown
+checklist is also supported. Fenced code blocks are ignored.
 """
 
 import json
@@ -18,6 +19,13 @@ from typing import Any
 
 MAX_PLAN_BYTES = 2 * 1024 * 1024
 PLAN_DIR = ("docs", "superpowers", "plans")
+PLAN_DIRS = (
+    PLAN_DIR, ("docs", "plans"), (".codex", "plans"), (".agent", "plans"), (".agents", "plans"),
+)
+NAMED_PLAN_FILES = (
+    ("PLAN.md",), ("PLANS.md",), ("ROADMAP.md",),
+    (".agent", "PLANS.md"), (".agents", "PLANS.md"), (".codex", "PLANS.md"),
+)
 # Tools whose `file_path` input links a conversation to the plan it touches.
 PLAN_TOOLS = frozenset({"Read", "Edit", "MultiEdit", "Write"})
 
@@ -27,6 +35,7 @@ _TASK = re.compile(
 _HEADING = re.compile(r"^(#{1,3})\s+\S")
 _TITLE = re.compile(r"^#\s+(.+?)\s*$")
 _BOX = re.compile(r"^\s*[-*]\s+\[([ xX])\]")
+_CHECKLIST_TASK = re.compile(r"^[-*+]\s+\[([ xX])\]\s+(\S.*?)\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 
 
@@ -62,9 +71,12 @@ class PlanProgress:
         }
 
 
-def parse_plan(text: str, fallback_title: str) -> PlanProgress | None:
+def parse_plan(
+    text: str, fallback_title: str, *, allow_checklist: bool = False
+) -> PlanProgress | None:
     title: str | None = None
     tasks: list[PlanTask] = []
+    checklist: list[PlanTask] = []
     number: int | None = None
     task_title = ""
     boxes = checked = 0
@@ -93,29 +105,36 @@ def parse_plan(text: str, fallback_title: str) -> PlanProgress | None:
             close()
             number = None
             continue
+        if allow_checklist and number is None and (match := _CHECKLIST_TASK.match(line)):
+            checklist.append(PlanTask(len(checklist) + 1, match[2], match[1] in "xX"))
         if number is not None and (match := _BOX.match(line)):
             boxes += 1
             checked += match.group(1) in "xX"
     close()
+    if not tasks:
+        tasks = checklist
     if not tasks:
         return None
     return PlanProgress(title or fallback_title, tuple(tasks))
 
 
 def looks_like_plan_path(path: str) -> bool:
-    """Cheap textual check (no disk, no database) that `path` may be a plan: a `.md`
-    with `docs/superpowers/plans/` in it. Only `is_plan_path` decides."""
-    return path.lower().endswith(".md") and "/".join(PLAN_DIR) + "/" in path
+    """Cheap textual check for tools working in dedicated plan directories."""
+    candidate = Path(path)
+    return candidate.suffix.lower() == ".md" and any(
+        candidate.parent.parts[-len(folder):] == folder for folder in PLAN_DIRS
+    )
 
 
 def is_plan_path(path: str | Path, project_roots: Iterable[Path]) -> Path | None:
-    """The resolved plan path when it is a `.md` directly inside a
-    `docs/superpowers/plans/` folder of a registered project; None otherwise."""
+    """A resolved plan file within a registered project; None otherwise."""
     try:
         resolved = Path(path).expanduser().resolve()
     except (OSError, RuntimeError, ValueError):
         return None
-    if resolved.suffix.lower() != ".md" or tuple(resolved.parent.parts[-3:]) != PLAN_DIR:
+    if not looks_like_plan_path(str(resolved)) and not any(
+        resolved.parts[-len(parts):] == parts for parts in NAMED_PLAN_FILES
+    ):
         return None
     for root in project_roots:
         try:
@@ -205,7 +224,7 @@ def _read_limited(path: Path) -> str | None:
     (FIFO, device, too big, unreadable, not UTF-8). The open never blocks on a FIFO
     and at most `MAX_PLAN_BYTES + 1` bytes are read, whatever the file grew to."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
     except OSError:
         return None
     try:
@@ -237,10 +256,14 @@ class PlanCache:
 
     def read(self, path: Path) -> PlanProgress | None:
         try:
+            # Links store the resolved path. If it now points elsewhere (including
+            # through a replaced parent directory), the saved plan is unavailable.
+            if path.resolve() != path:
+                self.forget(path)
+                return None
             stat = path.stat()
-        except OSError:
-            with self._lock:
-                self._entries.pop(path, None)
+        except (OSError, RuntimeError, ValueError):
+            self.forget(path)
             return None
         key = (stat.st_mtime_ns, stat.st_size)
         with self._lock:
@@ -251,7 +274,9 @@ class PlanCache:
         if stat_module.S_ISREG(stat.st_mode) and stat.st_size <= MAX_PLAN_BYTES:
             text = _read_limited(path)
             if text is not None:
-                progress = parse_plan(text, path.stem)
+                progress = parse_plan(
+                    text, path.stem, allow_checklist=path.parent.parts[-len(PLAN_DIR):] != PLAN_DIR
+                )
         with self._lock:
             self._entries[path] = (key, progress)
         return progress

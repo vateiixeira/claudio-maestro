@@ -341,7 +341,7 @@ describe('propriedade Plano', () => {
     await buttonByText(wrapper, 'Escolher plano…')!.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Nenhum plano em docs/superpowers/plans/')
+    expect(wrapper.text()).toContain('Nenhum plano com tarefas encontrado no projeto.')
     expect(wrapper.findAll('[role="menuitem"]')).toHaveLength(0)
   })
 
@@ -466,7 +466,7 @@ describe('propriedade Plano', () => {
     await trigger.trigger('click')
     await flushPromises()
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
-    expect(wrapper.find('[role="status"]').text()).toContain('Nenhum plano em docs/superpowers/plans/')
+    expect(wrapper.find('[role="status"]').text()).toContain('Nenhum plano com tarefas encontrado no projeto.')
     expect(trigger.attributes('aria-expanded')).toBe('true')
 
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
