@@ -181,7 +181,7 @@ INTERRUPTED_REASONS = {"aborted_streaming", "aborted_tools"}
 
 ECHO_PREFIXES = ("Set model to ",)
 
-SUBAGENT_TOOLS = {"Agent", "Task"}
+SUBAGENT_TOOLS = {"Agent", "Task", "Codex: subagente"}
 BACKGROUND_TOOLS = {"Bash", "Monitor"}
 # A subagent or background command with no sign of life (Task* message or message of its
 # own) for longer than this is assumed lost: it stops counting as running and

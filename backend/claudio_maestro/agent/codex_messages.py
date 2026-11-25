@@ -14,6 +14,9 @@ from claude_agent_sdk import (
     ResultMessage,
     StreamEvent,
     SystemMessage,
+    TaskNotificationMessage,
+    TaskProgressMessage,
+    TaskStartedMessage,
     TextBlock,
     ThinkingBlock,
     ToolResultBlock,
@@ -35,8 +38,10 @@ TOOL_NAMES = {
     "webSearch": "WebSearch",
     "imageView": "Visualização de imagem",
     "imageGeneration": "Geração de imagem",
-    "collabAgentToolCall": "Codex: subagente",
-    "collabToolCall": "Codex: subagente",
+    "collabAgentToolCall": "Codex: colaboração",
+    "collabToolCall": "Codex: colaboração",
+    "CollabAgentToolCall": "Codex: colaboração",
+    "CollabToolCall": "Codex: colaboração",
 }
 
 
@@ -182,6 +187,7 @@ class CodexMessages:
         self._summary_index = 0
         self._shown_tools: set[str] = set()
         self._completed: set[str] = set()
+        self._subagents: dict[str, dict[str, str]] = {}
 
     def begin_turn(self) -> None:
         self.end_turn()
@@ -264,11 +270,88 @@ class CodexMessages:
                 self.emit(UserMessage(
                     "<local-command-stdout>Conversa compactada</local-command-stdout>"
                 ))
+        elif (
+            kind in {"collabAgentToolCall", "collabToolCall", "CollabAgentToolCall", "CollabToolCall"}
+            and item.get("tool") == "wait"
+            and item.get("status") == "completed"
+            and not item.get("agents_states")
+            and not item.get("receiver_thread_ids")
+        ):
+            # Waiting is orchestration bookkeeping. The SubAgentActivity lifecycle is
+            # the user-facing signal for agents; keep failed or informative waits visible.
+            pass
+        elif kind == "SubAgentActivity":
+            self._subagent_activity(item_id, item)
         else:
             self._tool(item_id, kind, item, completed=completed)
 
         if completed:
             self._completed.add(item_id)
+
+    def _subagent_activity(self, item_id: str, item: dict[str, Any]) -> None:
+        thread_id = string_of(item.get("agent_thread_id"))
+        kind = string_of(item.get("kind"))
+        if not thread_id or kind not in {"started", "interacted", "completed"}:
+            return
+        tool_use_id = f"codex-subagent-{thread_id}"
+        activity = self._subagents.get(thread_id)
+        if activity is None:
+            path = string_of(item.get("agent_path"))
+            agent_type = Path(path).stem if path else "Codex"
+            activity = {"type": agent_type, "description": f"Subagente {agent_type}"}
+            self._subagents[thread_id] = activity
+            self._assistant(tool_use_id, [ToolUseBlock(
+                id=tool_use_id,
+                name="Codex: subagente",
+                input={
+                    "subagent_type": agent_type,
+                    "description": activity["description"],
+                    **({"model": string_of(item.get("model"))} if item.get("model") else {}),
+                    **({"reasoning_effort": string_of(item.get("reasoning_effort"))}
+                       if item.get("reasoning_effort") else {}),
+                },
+            )])
+            self.emit(TaskStartedMessage(
+                subtype="task_started",
+                data={"type": "system", "subtype": "task_started", "task_id": thread_id,
+                      "tool_use_id": tool_use_id, "description": activity["description"],
+                      "task_type": "local_agent", "subagent_type": agent_type},
+                task_id=thread_id,
+                description=activity["description"],
+                uuid=f"{item_id}-started",
+                session_id=self.session_id,
+                tool_use_id=tool_use_id,
+                task_type="local_agent",
+            ))
+        if kind == "interacted":
+            self.emit(TaskProgressMessage(
+                subtype="task_progress",
+                data={"type": "system", "subtype": "task_progress", "task_id": thread_id,
+                      "tool_use_id": tool_use_id, "description": "Interagiu com a sessão principal"},
+                task_id=thread_id,
+                description="Interagiu com a sessão principal",
+                usage={},
+                uuid=f"{item_id}-progress",
+                session_id=self.session_id,
+                tool_use_id=tool_use_id,
+            ))
+        elif kind == "completed":
+            summary = "Subagente concluído."
+            self.emit(TaskNotificationMessage(
+                subtype="task_notification",
+                data={"type": "system", "subtype": "task_notification", "task_id": thread_id,
+                      "tool_use_id": tool_use_id, "status": "completed", "summary": summary},
+                task_id=thread_id,
+                status="completed",
+                output_file="",
+                summary=summary,
+                uuid=f"{item_id}-completed",
+                session_id=self.session_id,
+                tool_use_id=tool_use_id,
+            ))
+            self.emit(UserMessage([
+                ToolResultBlock(tool_use_id=tool_use_id, content=summary, is_error=False),
+            ], uuid=f"{tool_use_id}-result"))
 
     def _complete_text(self, item_id: str, kind: str, item: dict[str, Any]) -> None:
         if kind == "reasoning":

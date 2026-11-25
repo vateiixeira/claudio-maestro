@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { agentStatus, buildItemTree, deriveSubagents, subagentClock, stripSubagents, summarizeSubagents, waitingText } from '../subagents'
+import { AGENT_TOOLS } from '../turns'
 import type { ConversationItem, Subagent, ToolItem } from '../../types/conversation'
 
 const sub = (status: Subagent['status'], extra: Partial<Subagent> = {}): Subagent => ({
@@ -28,6 +29,14 @@ describe('agentStatus', () => {
 })
 
 describe('deriveSubagents', () => {
+  it('reconhece a atividade nativa de subagente do Codex como agente', () => {
+    const codexAgent = { ...agent('codex-1', 'running'), name: 'Codex: subagente' }
+    expect(AGENT_TOOLS.has(codexAgent.name)).toBe(true)
+    expect(deriveSubagents([user('u'), codexAgent], true)[0]).toMatchObject({
+      id: 'codex-1', kind: 'reviewer', status: 'running',
+    })
+  })
+
   it('lista tipo, descrição e estado', () => {
     const [entry] = deriveSubagents([user('u'), agent('a', 'running')], true)
     expect(entry).toMatchObject({ id: 'a', kind: 'reviewer', description: 'desc a', status: 'running' })

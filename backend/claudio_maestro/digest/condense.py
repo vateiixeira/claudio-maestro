@@ -15,7 +15,7 @@ CLAUDE_LIMIT = 1500
 BASH_LIMIT = 200
 DEFAULT_BUDGET = 60_000
 FILE_TOOLS = frozenset({"Read", "Edit", "Write", "MultiEdit", "NotebookEdit"})
-SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
+SUBAGENT_TOOLS = frozenset({"Task", "Agent", "Codex: subagente"})
 
 
 @dataclass

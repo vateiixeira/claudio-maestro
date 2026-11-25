@@ -3,7 +3,7 @@ import { TASK_TOOLS } from './tasks'
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit'])
 export const SEARCH_TOOLS = new Set(['Grep', 'Glob', 'WebSearch', 'WebFetch'])
-export const AGENT_TOOLS = new Set(['Agent', 'Task'])
+export const AGENT_TOOLS = new Set(['Agent', 'Task', 'Codex: subagente'])
 
 /** An edit that went through: it has a result and the result is not an error. The one rule behind every "files changed" count. */
 export const editSucceeded = (item: ToolItem): boolean => !item.streaming && item.result != null && !item.result.is_error
