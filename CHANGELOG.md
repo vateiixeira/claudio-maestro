@@ -11,6 +11,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Alterado
 
+- Nas conversas do Codex, o chat acompanha os blocos de execução conforme aparecem para quem já está no fim da conversa.
 - Nas conversas do Codex, o contexto explica que a medição vem da última chamada do modelo e inclui tokens em cache. As ações mostram os arquivos envolvidos nas edições e distinguem chamadas de colaboração dos cartões de subagentes.
 - Nas conversas do Codex, os eventos reais de subagentes agora aparecem como cartões com estado, modelo e atividade, e as chamadas repetidas de espera deixam de parecer execuções de agentes.
 - Uma sessão descartada agora é encerrada de fato uma hora depois do descarte: o turno em andamento, os subagentes, o que roda em segundo plano e o terminal dela. Antes o processo podia ficar aberto indefinidamente. Nessa hora dá para voltar atrás tirando a marca ou mandando mensagem. Numa sessão de agente, descartar cancela na hora a execução aberta, como o botão Cancelar: o turno é interrompido e o agente fica livre. Só o processo espera a hora.

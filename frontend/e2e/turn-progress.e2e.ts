@@ -82,6 +82,33 @@ async function stageRunningTurn(page: Page, options: { startedAt?: number | null
 }
 
 const progress = (page: Page) => page.getByTestId('turn-progress')
+
+test('ações do Codex acompanham o fim do chat antes da próxima resposta', async ({ page }) => {
+  const staged = await stageRunningTurn(page)
+  const scroller = page.getByTestId('conversation-scroller')
+  await expect(progress(page)).toBeVisible()
+  const distance = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+
+  // Grow the running turn, then let a failed command expand the block without an assistant reply.
+  for (let i = 0; i < 12; i++) {
+    await staged.upsert({ type: 'text', id: `history-${i}`, text: `Mensagem ${i}`, streaming: false })
+  }
+  await expect.poll(distance).toBeLessThan(2)
+  const failed = tool('codex-command:0', 'Bash', { command: 'pytest -q' }, {
+    tool_use_id: 'codex-command',
+    result: { ...ok, content: 'A execução falhou', is_error: true },
+  })
+  await staged.upsert(failed)
+  await expect(page.getByTestId('work-block-toggle').last()).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(distance).toBeLessThan(2)
+
+  await scroller.evaluate((el) => { el.scrollTop = 0 })
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0)
+  await staged.upsert(running('codex-next:0', 'Bash', { command: 'pwd' }))
+  await expect(page.getByTestId('jump-to-end')).toContainText('Novidades abaixo')
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(0)
+})
+
 const marks = (page: Page) => page.getByTestId('turn-task').evaluateAll((els) => els.map((el) => el.getAttribute('data-status')))
 
 test('a lista de tarefas do turno em andamento se atualiza no lugar e não vira entrada do trilho', async ({ page }) => {

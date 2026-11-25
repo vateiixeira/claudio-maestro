@@ -559,7 +559,17 @@ watch(
     const arrived = itemsBefore !== undefined && promptsBefore !== undefined
       && ((items ?? 0) > itemsBefore || (prompts ?? 0) > promptsBefore)
     // A search result may have taken the thread elsewhere while this waited for the DOM.
-    if (el && atBottom.value) scrollToEnd(el, arrived)
+    if (!el || !atBottom.value) return
+    const last = conv.value?.items.at(-1)
+    const promptArrived = (prompts ?? 0) > (promptsBefore ?? 0)
+    if (last?.type === 'tool' && last.tool_use_id.startsWith('codex-') && !promptArrived) {
+      // A burst of tool updates can keep restarting the same smooth scroll.
+      // Follow the rendered work block immediately, including when a result expands it.
+      smoothUntil = 0
+      scrollToEnd(el, false)
+    } else {
+      scrollToEnd(el, arrived)
+    }
   },
 )
 

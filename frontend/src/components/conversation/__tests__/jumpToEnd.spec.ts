@@ -3,8 +3,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../../router'
-import { jsonResponse, makeEvent, makeProject, makeSnapshot, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeEvent, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
 import { useProjectsStore } from '../../../stores/projects'
+import { useSessionsStore } from '../../../stores/sessions'
 import TextBlock from '../TextBlock.vue'
 
 const fake = vi.hoisted(() => ({ session: new Map<string, (e: unknown) => void>() }))
@@ -214,6 +215,32 @@ describe('acompanhar o fim com suavidade', () => {
     emit('item.upsert', { ...text('a'), text: 'texto a, mais um pouco' }, 2)
     await flushPromises()
     expect(spy).toHaveBeenCalledWith({ top: 2000, behavior: 'auto' })
+  })
+
+  it('acompanha ações seguidas do Codex sem esperar uma resposta', async () => {
+    useSessionsStore(pinia).setForProject(1, [makeSession({ provider: 'codex' })])
+    const { w, scroller } = await mountScrolled()
+    const spy = spyScroll(scroller)
+    await scrollTo(scroller, nearEnd(0))
+    emit('item.upsert', text('b'), 2)
+    await flushPromises()
+    expect(spy).toHaveBeenLastCalledWith({ top: 2000, behavior: 'smooth' })
+
+    const action = {
+      type: 'tool', id: 'codex-command:0', tool_use_id: 'codex-command', name: 'Bash',
+      input: { command: 'pwd' }, result: null, streaming: true, parent_tool_use_id: null,
+    }
+    emit('item.upsert', action, 3)
+    await flushPromises()
+    expect(w.find('[data-test="work-block"]').exists()).toBe(true)
+    expect(spy).toHaveBeenLastCalledWith({ top: 2000, behavior: 'auto' })
+
+    await scrollTo(scroller, nearEnd(300))
+    spy.mockClear()
+    emit('item.upsert', { ...action, id: 'codex-next:0', tool_use_id: 'codex-next' }, 4)
+    await flushPromises()
+    expect(spy).not.toHaveBeenCalled()
+    expect(jump(w).text()).toContain('Novidades abaixo')
   })
 
   it('enquanto a rolagem suave corre, o avanço para baixo não conta como sair do fim', async () => {
