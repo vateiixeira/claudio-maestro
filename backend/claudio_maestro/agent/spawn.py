@@ -31,6 +31,7 @@ class SpawnSpec:
     cmd: list[str]
     cwd: str | None
     env: dict[str, str]
+    wire: str = "claude"
 
 
 async def _no_prompt() -> AsyncIterator[dict[str, Any]]:

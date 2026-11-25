@@ -113,7 +113,7 @@ Abra **http://localhost:6660**.
 
 Na primeira execução, e sempre que o frontend mudar (depois de um `git pull`, por exemplo), o comando compila o frontend antes de subir. Para usar outra porta: `uv run claudio-maestro --port 7000`.
 
-As sessões continuam rodando quando o backend reinicia: um processo auxiliar (agentd) guarda os processos do agente. Para desligar isso, use `MAESTRO_AGENTD=0`.
+As sessões do Claude e do Codex iniciadas pelo agentd continuam rodando quando o backend reinicia. Para desligar isso, use `MAESTRO_AGENTD=0`. Ao atualizar uma instalação que já tinha o agentd rodando, reinicie o daemon uma vez para que ele aceite novas conexões do Codex (veja [Atualizar](#atualizar)). O turno de um Codex que já estava rodando diretamente no backend precisa terminar antes dessa primeira atualização.
 
 Se você roda o backend sob um gerenciador de serviços que encerra o grupo de processos inteiro (o padrão do systemd, `KillMode=control-group`), o agentd cai junto com o backend e as sessões não sobrevivem. O jeito mais simples é o serviço oficial, que já vem configurado para isso (veja [Rodar como serviço](#rodar-como-serviço)). Num serviço feito à mão, use `KillMode=process` na unit, ou rode o backend de modo que o agentd continue vivo depois dele.
 

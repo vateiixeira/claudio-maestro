@@ -17,20 +17,25 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
+from test_sessions import Recorder, make_project
 
-from claudio_maestro.agent.base import AgentError, AgentOptions
+from claudio_maestro import db, providers
+from claudio_maestro.agent.agentd_client import AgentdClient
+from claudio_maestro.agent.base import AgentError, AgentOptions, AttachInfo
 from claudio_maestro.agent.codex_client import CodexAgentClient
 from claudio_maestro.agent.codex_transport import (
     CodexTransport,
     codex_binary,
     list_codex_models,
 )
+from claudio_maestro.sessions import SessionManager
 
 THREAD = "11111111-1111-4111-8111-111111111111"
 FAKE_SERVER = r"""
 import json
 import os
 import sys
+import time
 
 thread = "11111111-1111-4111-8111-111111111111"
 turn = "turn-1"
@@ -66,12 +71,18 @@ for line in sys.stdin:
         ready = True
         continue
     assert ready
-    if req_id in ("tool-approval", "network-approval"):
+    if req_id in ("tool-approval", "network-approval", "file-approval"):
         assert msg["result"] == {"decision": "decline"}
         if req_id == "tool-approval":
             event("item/completed", item={"id": "cmd", "type": "commandExecution",
                                         "command": "pwd", "status": "declined",
                                         "aggregatedOutput": "Bloqueado"})
+            if os.environ.get("FAKE_CODEX_STREAM_REATTACH"):
+                event("item/agentMessage/delta", itemId="stream", delta="reconectada")
+                event("item/completed", item={"id": "stream", "type": "agentMessage",
+                                             "text": "Resposta reconectada"})
+        if req_id == "file-approval":
+            event("item/completed", item={"id": "patch", "type": "fileChange", "status": "declined"})
         finish()
         continue
     if method == "config/read":
@@ -120,6 +131,8 @@ for line in sys.stdin:
                 {"type": "image", "url": "https://example.com/private-session-image"},
                 {"type": "localImage", "path": "/private/secret-image.png"},
             ]}]
+        if os.environ.get("FAKE_CODEX_SLOW_REPLAY"):
+            time.sleep(0.15)
         output(id=req_id, result={"data": page, "nextCursor": None if params.get("cursor") else "next"})
     elif method == "turn/start":
         assert not running
@@ -155,11 +168,19 @@ for line in sys.stdin:
                            "cwd": os.getcwd()})
             continue
         if prompt == "Ferramenta":
+            if os.environ.get("FAKE_CODEX_STREAM_REATTACH"):
+                event("item/agentMessage/delta", itemId="stream", delta="Resposta ")
             event("item/started", item={"id": "cmd", "type": "commandExecution",
                                        "command": "pwd", "status": "inProgress"})
             output(id="tool-approval", method="item/commandExecution/requestApproval",
                    params={"threadId": thread, "turnId": turn, "itemId": "cmd",
                            "command": "pwd", "cwd": os.getcwd()})
+            continue
+        if prompt == "Arquivo":
+            event("item/started", item={"id": "patch", "type": "fileChange", "status": "inProgress",
+                  "changes": [{"path": "app.py", "kind": {"type": "add"}, "diff": "x = 1"}]})
+            output(id="file-approval", method="item/fileChange/requestApproval",
+                   params={"threadId": thread, "turnId": turn, "itemId": "patch"})
             continue
         event("item/reasoning/summaryTextDelta", itemId="reason", summaryIndex=0, delta="Pens")
         event("item/reasoning/summaryTextDelta", itemId="reason", summaryIndex=0, delta="ando")
@@ -221,6 +242,130 @@ async def completed_turn(messages):
             if isinstance(message, ResultMessage):
                 return received
     pytest.fail("Resposta sem evento de fim do turno")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("finished_offline", [False, True])
+async def test_agentd_reattaches_to_codex_and_restores_turn(tmp_path, command, finished_offline):
+    first_daemon = AgentdClient(tmp_path / "maestro")
+    second_daemon = AgentdClient(tmp_path / "maestro", spawn_allowed=False)
+    requested = asyncio.Event()
+
+    async def wait_for_user(*args):
+        requested.set()
+        await asyncio.Future()
+
+    old = create_client(
+        tmp_path, command, agentd=first_daemon, can_use_tool=wait_for_user,
+        env={"FAKE_CODEX_STREAM_REATTACH": "1"},
+    )
+    attached = None
+    approvals = []
+
+    async def reject(name, *_args):
+        approvals.append(name)
+        return PermissionResultDeny(message="Bloqueado")
+
+    try:
+        await old.connect()
+        await old.send("Ferramenta")
+        await asyncio.wait_for(requested.wait(), 4)
+        (before,) = await first_daemon.list()
+        assert await old.detach()
+        await first_daemon.aclose()
+
+        await second_daemon.ensure_running(start=False)
+        (child,) = await second_daemon.list()
+        if finished_offline:
+            await second_daemon.write(
+                child.id, json.dumps({"id": "tool-approval", "result": {"decision": "decline"}}) + "\n",
+            )
+            async with asyncio.timeout(4):
+                while child.turn_status != "completed":
+                    await asyncio.sleep(0.01)
+                    (child,) = await second_daemon.list()
+        assert child.pid == before.pid
+        assert child.turn_pos is not None
+        attached = create_client(
+            tmp_path, command, resume=True, can_use_tool=reject, agentd=second_daemon,
+            attach=AttachInfo(
+                child.id, child.turn_pos, None, turn_open=True,
+                turn_id=child.turn_id, turn_status=child.turn_status,
+            ),
+        )
+        await attached.connect()
+        messages = await completed_turn(attached.messages())
+        assert not messages[-1].is_error
+        resumed_replies = [
+            block.text for message in messages if isinstance(message, AssistantMessage)
+            for block in message.content if isinstance(block, TextBlock)
+            and block.text.startswith("Resposta reconectada")
+        ]
+        assert resumed_replies == ["Resposta reconectada"]
+        assert approvals == ([] if finished_offline else ["Bash"])
+        assert (await second_daemon.list())[0].pid == before.pid
+        await attached.send("Continua")
+        assert not (await completed_turn(attached.messages()))[-1].is_error
+    finally:
+        await old.close()
+        if attached is not None:
+            await attached.close()
+        if second_daemon.connected:
+            await second_daemon.shutdown_server()
+        elif first_daemon.connected:
+            await first_daemon.shutdown_server()
+        await second_daemon.aclose()
+        await first_daemon.aclose()
+
+
+@pytest.mark.anyio
+async def test_manager_restarts_during_codex_file_approval_and_slow_history(tmp_path, command, monkeypatch):
+    data = tmp_path / "data"
+    db_path = data / "maestro.db"
+    db.init_db(db_path)
+    project = make_project(db_path, tmp_path / "project")
+    monkeypatch.setattr(providers, "codex_enabled", lambda _prefs: True)
+    monkeypatch.setattr(providers, "codex_available", lambda: True)
+    monkeypatch.setenv("FAKE_CODEX_SLOW_REPLAY", "1")
+    monkeypatch.setattr("claudio_maestro.sessions.REATTACH_TOTAL_TIMEOUT", 0.05)
+    daemons = [AgentdClient(data), AgentdClient(data, spawn_allowed=False)]
+    managers = [
+        SessionManager(
+            db_path, Recorder(), agentd=daemon,
+            agent_factory=lambda opts: CodexAgentClient(opts, command=command),
+        )
+        for daemon in daemons
+    ]
+
+    async def wait_for(predicate):
+        async with asyncio.timeout(4):
+            while not predicate():
+                await asyncio.sleep(0.01)
+
+    first, second = managers
+    sid = first.create_session(project, provider="codex").session_id
+    try:
+        await first.send(sid, "Arquivo")
+        await wait_for(lambda: first.get(sid).state == "awaiting_decision")
+        (child,) = await daemons[0].list()
+        await first.shutdown()
+        await daemons[0].aclose()
+
+        assert await second.reattach_all() == {sid}
+        resumed = second.get(sid)
+        await wait_for(lambda: resumed.state == "awaiting_decision")
+        pending = next(iter(resumed.prompts.values()))
+        assert pending.input["file_path"] == "app.py"
+        assert (await daemons[1].list())[0].pid == child.pid
+        resumed.resolve_prompt(next(iter(resumed.prompts)), "deny")
+        await wait_for(lambda: resumed.state == "idle")
+        assert resumed.record.turn_open is False
+    finally:
+        await asyncio.gather(*(manager.shutdown() for manager in managers))
+        for daemon in daemons:
+            if daemon.connected:
+                await daemon.shutdown_server()
+            await daemon.aclose()
 
 
 @pytest.mark.anyio

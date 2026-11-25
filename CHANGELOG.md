@@ -11,6 +11,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Alterado
 
+- O agentd mantém o turno do Codex rodando quando o backend do Maestro reinicia e restaura as aprovações pendentes. A mudança exige atualizar o daemon uma vez.
 - O painel Alterações das conversas do Codex mostra os arquivos de cada edição concluída durante o turno, com as contagens de linhas que o Codex informou.
 - O menu Plano também encontra planos em `docs/plans/`, em pastas de agentes como `.codex/plans/` e em arquivos do projeto como `ROADMAP.md`, com progresso a partir das caixas de tarefa do Markdown.
 - Nas conversas do Codex, o chat acompanha os blocos de execução conforme aparecem para quem já está no fim da conversa.

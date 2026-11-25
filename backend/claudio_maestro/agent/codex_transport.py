@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import secrets
 import shutil
 import signal
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -11,7 +12,9 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Self
 
-from claudio_maestro.agent.base import AgentError
+from claudio_maestro.agent.agentd_client import AgentdClient, AgentdUnavailable
+from claudio_maestro.agent.base import AgentError, AttachInfo
+from claudio_maestro.agent.spawn import SpawnSpec
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,9 @@ class CodexTransport:
         on_notification: Notification | None = None,
         on_request: ServerRequest | None = None,
         on_exit: Callable[[AgentError], None] | None = None,
+        agentd: AgentdClient | None = None,
+        session_id: str = "",
+        attach: AttachInfo | None = None,
     ) -> None:
         self.cwd = cwd
         self.command = command
@@ -83,11 +89,17 @@ class CodexTransport:
         self.on_request = on_request
         self.on_exit = on_exit
         self.initialization: dict[str, Any] = {}
+        self._agentd, self._session_id, self._attach = agentd, session_id, attach
+        self._child_id: str | None = None
+        self._child_instance: str | None = None
+        self._relay: asyncio.Queue[dict[str, Any]] | None = None
         self._proc: asyncio.subprocess.Process | None = None
         self._reader: asyncio.Task[None] | None = None
-        self._next_id = 0
+        # Replies to the old backend's outstanding RPCs may still be in flight.
+        self._next_id = secrets.randbelow(1 << 48) if attach else 0
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._server_tasks: dict[RequestId, asyncio.Task[None]] = {}
+        self._held_requests: dict[RequestId, dict[str, Any]] | None = {} if attach else None
         self._closing = False
 
     async def __aenter__(self) -> Self:
@@ -98,12 +110,68 @@ class CodexTransport:
         await self.close()
 
     async def connect(self) -> None:
+        if self._attach is not None and self._agentd is None:
+            raise AgentError("O daemon da sessão do Codex não está disponível.")
+        if self._agentd is not None:
+            try:
+                await self._connect_agentd()
+                if self._attach is None:
+                    await self._initialize()
+            except AgentdUnavailable as error:
+                await self.close()
+                raise AgentError(
+                    "Não foi possível conectar o Codex ao daemon do Maestro. "
+                    "Confira se ele está rodando e atualizado."
+                ) from error
+            except asyncio.CancelledError:
+                if self._attach is None:
+                    await self.close()
+                else:
+                    await self._stop_io()
+                raise
+            except Exception:
+                await self.close()
+                raise
+            return
+        await self._connect_stdio()
+        try:
+            await self._initialize()
+        except (Exception, asyncio.CancelledError):
+            await self.close()
+            raise
+
+    def _command(self) -> list[str]:
         command = self.command
         if command is None:
             binary = codex_binary()
             if binary is None:
                 raise AgentError(CLI_NOT_FOUND_MESSAGE)
             command = [binary, "app-server"]
+        return command
+
+    async def _connect_agentd(self) -> None:
+        assert self._agentd is not None
+        if self._attach:
+            await self._agentd.ensure_running(start=False)
+            self._child_id = self._attach.agentd_id
+            start = self._attach.from_pos
+        else:
+            spec = SpawnSpec(self._command(), str(self.cwd), os.environ | self.env, wire="codex")
+            spawn = asyncio.create_task(self._agentd.spawn(self._session_id, spec))
+            try:
+                self._child_id = await asyncio.shield(spawn)
+            except asyncio.CancelledError:
+                self._child_id = await spawn
+                self._child_instance = self._agentd.child_instance(self._child_id)
+                raise
+            start = 0
+        self._child_instance = self._agentd.child_instance(self._child_id)
+        self._relay = await self._agentd.subscribe(self._child_id, start)
+        self._child_instance = self._agentd.child_instance(self._child_id)
+        self._reader = asyncio.create_task(self._read())
+
+    async def _connect_stdio(self) -> None:
+        command = self._command()
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 *command,
@@ -123,22 +191,20 @@ class CodexTransport:
             logger.warning("Falha ao iniciar o Codex: %s", error)
             raise AgentError("Não foi possível iniciar o Codex.") from error
         self._reader = asyncio.create_task(self._read())
-        try:
-            self.initialization = await self.call(
-                "initialize",
-                {
-                    "clientInfo": {
-                        "name": "claudio-maestro",
-                        "title": "Cláudio Maestro",
-                        "version": "1",
-                    },
-                    "capabilities": {"experimentalApi": True},
+
+    async def _initialize(self) -> None:
+        self.initialization = await self.call(
+            "initialize",
+            {
+                "clientInfo": {
+                    "name": "claudio-maestro",
+                    "title": "Cláudio Maestro",
+                    "version": "1",
                 },
-            )
-            await self._write({"method": "initialized"})
-        except (Exception, asyncio.CancelledError):
-            await self.close()
-            raise
+                "capabilities": {"experimentalApi": True},
+            },
+        )
+        await self._write({"method": "initialized"})
 
     async def call(
         self, method: str, params: dict[str, Any] | None = None
@@ -162,21 +228,45 @@ class CodexTransport:
                 future.exception()  # _write may have failed after the reader set an error.
 
     async def _write(self, message: dict[str, Any]) -> None:
+        if self._closing:
+            raise AgentError(PROCESS_DIED_MESSAGE)
+        line = json.dumps(message, separators=(",", ":")) + "\n"
+        if self._agentd is not None and self._child_id is not None:
+            try:
+                await self._agentd.write(self._child_id, line)
+            except AgentdUnavailable as error:
+                raise AgentError("A conexão do Codex com o daemon caiu.") from error
+            return
         proc = self._proc
-        if self._closing or proc is None or proc.stdin is None or proc.returncode is not None:
+        if proc is None or proc.stdin is None or proc.returncode is not None:
             raise AgentError(PROCESS_DIED_MESSAGE)
         try:
-            proc.stdin.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
+            proc.stdin.write(line.encode())
             await proc.stdin.drain()
         except (ConnectionError, OSError) as error:
             raise AgentError(PROCESS_DIED_MESSAGE) from error
 
-    async def _read(self) -> None:
+    async def _read_lines(self) -> AsyncIterator[str | bytes]:
+        if self._relay is not None:
+            while True:
+                event = await self._relay.get()
+                kind = event.get("ev")
+                if kind == "line":
+                    yield event["line"]
+                elif kind in {"exit", "lost"}:
+                    return
+                elif kind == "gap":
+                    logger.warning("Parte do registro do Codex não está mais no daemon.")
+            return
         assert self._proc is not None and self._proc.stdout is not None
         stdout = self._proc.stdout
+        while line := await stdout.readline():
+            yield line
+
+    async def _read(self) -> None:
         failure = AgentError(PROCESS_DIED_MESSAGE)
         try:
-            while line := await stdout.readline():
+            async for line in self._read_lines():
                 try:
                     message = json.loads(line)
                 except (ValueError, UnicodeError):
@@ -212,6 +302,9 @@ class CodexTransport:
         params = message.get("params")
         params = params if isinstance(params, dict) else {}
         if isinstance(request_id, (int, str)):
+            if self._held_requests is not None:
+                self._held_requests[request_id] = message
+                return
             if request_id not in self._server_tasks:
                 self._server_tasks[request_id] = asyncio.create_task(
                     self._handle_request(request_id, method, params)
@@ -220,11 +313,19 @@ class CodexTransport:
         if method == "serverRequest/resolved":
             resolved_id = params.get("requestId")
             if isinstance(resolved_id, (int, str)):
+                if self._held_requests is not None:
+                    self._held_requests.pop(resolved_id, None)
                 task = self._server_tasks.get(resolved_id)
                 if task is not None:
                     task.cancel()
         if self.on_notification is not None:
             self.on_notification(method, params)
+
+    def release_requests(self, *, active: bool) -> None:
+        held, self._held_requests = self._held_requests, None
+        if active:
+            for message in (held or {}).values():
+                self._dispatch(message)
 
     async def _handle_request(
         self, request_id: RequestId, method: str, params: dict[str, Any]
@@ -250,7 +351,7 @@ class CodexTransport:
             if not future.done():
                 future.set_exception(failure)
 
-    async def close(self) -> None:
+    async def _stop_io(self) -> None:
         self._closing = True
         self._fail_pending(AgentError(PROCESS_DIED_MESSAGE))
         reader, self._reader = self._reader, None
@@ -261,6 +362,29 @@ class CodexTransport:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._server_tasks.clear()
+        if self._relay is not None and self._agentd is not None and self._child_id is not None:
+            self._relay = None
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._agentd.unsubscribe(self._child_id), 2)
+
+    async def detach(self) -> bool:
+        if self._child_id is None or not self._child_instance:
+            return False
+        await self._stop_io()
+        self._child_id = None
+        return True
+
+    async def close(self) -> None:
+        await self._stop_io()
+        if self._agentd is not None and self._child_id is not None:
+            if not self._child_instance:
+                raise AgentdUnavailable("Sem confirmação da instância do daemon do Codex.")
+            await self._agentd.kill(self._child_id, expected_instance_id=self._child_instance)
+            if not await self._agentd.wait_gone(
+                self._child_id, require_confirmation=True, expected_instance_id=self._child_instance,
+            ):
+                raise AgentdUnavailable("Não foi possível comprovar que o Codex encerrou.")
+            self._child_id = None
         proc, self._proc = self._proc, None
         if proc is None:
             return

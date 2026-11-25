@@ -41,6 +41,10 @@ class AgentdChild:
     exit_code: int | None
     init: dict[str, Any] | None
     stderr: list[str] = field(default_factory=list)
+    wire: str = "claude"
+    turn_id: str | None = None
+    turn_status: str | None = None
+    turn_pos: int | None = None
 
     @classmethod
     def from_reply(cls, data: dict[str, Any]) -> "AgentdChild":
@@ -70,6 +74,7 @@ class AgentdClient:
         self._procs: list[subprocess.Popen[bytes]] = []
         self.server_pid: int | None = None
         self.instance_id: str | None = None
+        self.codex_stdio = False
         self._child_instances: dict[str, str | None] = {}
 
     @property
@@ -129,6 +134,7 @@ class AgentdClient:
             return False
         self.server_pid = reply.get("pid")
         self.instance_id = reply.get("instance_id") if isinstance(reply.get("instance_id"), str) else None
+        self.codex_stdio = reply.get("codex_stdio") is True
         return True
 
     async def _read_loop(self, reader: asyncio.StreamReader,
@@ -212,8 +218,10 @@ class AgentdClient:
 
     async def spawn(self, session_id: str, spec: SpawnSpec) -> str:
         await self.ensure_running()
+        if spec.wire == "codex" and not self.codex_stdio:
+            raise AgentdUnavailable("Atualize o daemon do Maestro para executar sessões do Codex.")
         reply = await self._call("spawn", session_id=session_id, cmd=spec.cmd, cwd=spec.cwd,
-                                 env=spec.env)
+                                 env=spec.env, wire=spec.wire)
         child_id = str(reply["id"])
         self._bind_child_instance(child_id, reply)
         return child_id

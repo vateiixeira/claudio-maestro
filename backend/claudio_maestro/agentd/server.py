@@ -1,8 +1,7 @@
-"""The agentd server: owns `claude` processes and their stdout log.
+"""The agentd server: owns agent processes and their stdout log.
 
-It reads only `type`, `request_id` and `request.subtype` of the lines it passes
-on, to keep unanswered control requests and the initialize response. Everything
-else about the protocol stays in the backend.
+It tracks unanswered control requests, Claude's initialize response, and the
+position and status of the Codex turn. The backend interprets the conversation.
 """
 
 import asyncio
@@ -44,6 +43,10 @@ class Child:
     id: str
     session_id: str
     proc: asyncio.subprocess.Process
+    wire: str = "claude"
+    turn_id: str | None = None
+    turn_status: str | None = None
+    turn_pos: int | None = None
     lines: deque[tuple[int, str, int]] = field(default_factory=deque)  # (pos, text, bytes)
     pumps: list[asyncio.Task[None]] = field(default_factory=list)
     next_pos: int = 0
@@ -62,7 +65,8 @@ class Child:
     def info(self) -> dict[str, Any]:
         return {"id": self.id, "session_id": self.session_id, "pid": self.proc.pid,
                 "next_pos": self.next_pos, "ack": self.ack, "exit_code": self.exit_code,
-                "init": self.init, "stderr": list(self.stderr)}
+                "init": self.init, "stderr": list(self.stderr), "wire": self.wire,
+                "turn_id": self.turn_id, "turn_status": self.turn_status, "turn_pos": self.turn_pos}
 
 
 class Client:
@@ -94,11 +98,23 @@ def _peek(line: str) -> dict[str, Any] | None:
     """Parse only lines that may matter to the agentd's own bookkeeping."""
     if '"control_' not in line:
         return None
+    return _json_object(line)
+
+
+def _json_object(line: str) -> dict[str, Any] | None:
     try:
         message = json.loads(line)
     except ValueError:
         return None
     return message if isinstance(message, dict) else None
+
+
+def _codex_request_key(request_id: Any) -> str | None:
+    if type(request_id) is int:
+        return f"int:{request_id}"
+    if isinstance(request_id, str):
+        return f"str:{request_id}"
+    return None
 
 
 class Agentd:
@@ -239,10 +255,14 @@ class Agentd:
         if op == "hello":
             if request.get("protocol") != PROTOCOL:
                 return {"ok": False, "error": "protocol"}
-            return {"ok": True, "protocol": PROTOCOL, "pid": os.getpid(), "instance_id": self.instance_id}
+            return {"ok": True, "protocol": PROTOCOL, "pid": os.getpid(),
+                    "instance_id": self.instance_id, "codex_stdio": True}
         if op == "spawn":
+            wire = request.get("wire", "claude")
+            if wire not in ("claude", "codex"):
+                return {"ok": False, "error": "unknown wire format"}
             child = await self._spawn(request["session_id"], request["cmd"],
-                                      request.get("cwd"), request.get("env") or {})
+                                      request.get("cwd"), request.get("env") or {}, wire=wire)
             return {"ok": True, "id": child.id, "instance_id": self.instance_id}
         if op == "list":
             return {"ok": True, "children": [c.info() for c in self.children.values()], "instance_id": self.instance_id}
@@ -277,7 +297,7 @@ class Agentd:
     # Children --------------------------------------------------------------
 
     async def _spawn(self, session_id: str, cmd: list[str], cwd: str | None,
-                     env: dict[str, str]) -> Child:
+                     env: dict[str, str], *, wire: str = "claude") -> Child:
         if self.session_nice > 0:
             # `nice` execs the `claude` (same pid, cwd and env), so the priority holds for all of
             # its threads from the start.
@@ -292,9 +312,9 @@ class Agentd:
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=cwd, env=env, stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            limit=STREAM_LIMIT,
+            limit=STREAM_LIMIT, start_new_session=wire == "codex",
         )
-        child = Child(id=uuid.uuid4().hex, session_id=session_id, proc=proc)
+        child = Child(id=uuid.uuid4().hex, session_id=session_id, proc=proc, wire=wire)
         self.children[child.id] = child
         logger.info("Sessão %s: processo %s iniciado (%s)", session_id, proc.pid, child.id)
         child.pumps = [self._background(self._pump_stdout(child)),
@@ -311,6 +331,11 @@ class Agentd:
         await stdin.drain()
         # Bookkeeping only after the process took the line: a refused response
         # must leave its request pending.
+        if child.wire == "codex":
+            message = _json_object(data) if '"id"' in data else None
+            if message and "method" not in message and ("result" in message or "error" in message):
+                child.pending.pop(_codex_request_key(message.get("id")), None)
+            return
         message = _peek(data)
         if message is None:
             return
@@ -328,6 +353,9 @@ class Agentd:
         child.truncated_from = max(child.truncated_from, child.ack)
 
     def _replay(self, client: Client, child: Child, start: int) -> None:
+        if child.wire == "codex":
+            for text in child.pending.values():
+                client.send({"ev": "line", "id": child.id, "line": text})
         first = child.lines[0][0] if child.lines else child.next_pos
         if start < first and start < child.next_pos:
             client.send({"ev": "gap", "id": child.id, "from": first})
@@ -345,6 +373,11 @@ class Agentd:
         """A logged control request the CLI no longer waits on (answered or cancelled).
         Replaying it would ask the user again about something already decided; the
         requests still waiting are in `child.pending` and are replayed."""
+        if child.wire == "codex":
+            # Pending requests were sent above; completed requests are never replayed.
+            rpc = _json_object(text) if '"id"' in text and '"method"' in text else None
+            return bool(rpc and isinstance(rpc.get("method"), str)
+                        and _codex_request_key(rpc.get("id")) is not None)
         message = _peek(text)
         return (message is not None and message.get("type") == "control_request"
                 and str(message.get("request_id")) not in child.pending)
@@ -401,6 +434,34 @@ class Agentd:
             self.children.pop(child.id, None)
 
     def _note_output(self, child: Child, text: str) -> None:
+        if child.wire == "codex":
+            message = _json_object(text) if '"method"' in text else None
+            if not message:
+                return
+            method = message.get("method")
+            key = _codex_request_key(message.get("id"))
+            if isinstance(method, str) and key is not None:
+                child.pending[key] = text
+            elif method == "serverRequest/resolved" and isinstance(params := message.get("params"), dict):
+                child.pending.pop(_codex_request_key(params.get("requestId")), None)
+            elif method in ("turn/started", "turn/completed"):
+                params = message.get("params")
+                turn = params.get("turn") if isinstance(params, dict) else None
+                if isinstance(turn, dict) and isinstance(turn.get("id"), str):
+                    if method == "turn/started" or child.turn_id != turn["id"]:
+                        child.turn_pos = child.next_pos
+                    child.turn_id = turn["id"]
+                    child.turn_status = (
+                        "inProgress" if method == "turn/started" else turn.get("status")
+                    )
+                    if method == "turn/started":
+                        return
+                    # The CLI has resolved outstanding requests for an ended turn.
+                    for pending_key, line in list(child.pending.items()):
+                        pending = (_json_object(line) or {}).get("params")
+                        if isinstance(pending, dict) and pending.get("turnId") == turn["id"]:
+                            child.pending.pop(pending_key, None)
+            return
         message = _peek(text)
         if message is None:
             return
@@ -451,10 +512,10 @@ class Agentd:
                     stdin.close()
             if not await self._wait_exit(child, KILL_GRACE):
                 with contextlib.suppress(ProcessLookupError):
-                    child.proc.send_signal(signal.SIGTERM)
+                    self._signal_child(child, signal.SIGTERM)
                 if not await self._wait_exit(child, KILL_GRACE):
                     with contextlib.suppress(ProcessLookupError):
-                        child.proc.kill()
+                        self._signal_child(child, signal.SIGKILL)
                     if not await self._wait_exit(child, KILL_FORCE_WAIT):
                         logger.warning("Sessão %s: processo %s não saiu nem com SIGKILL",
                                        child.session_id, child.proc.pid)
@@ -464,3 +525,10 @@ class Agentd:
             self.children.pop(child.id, None)
         # A timeout (even after SIGKILL) is not exit proof. Keep the child
         # visible to list/strict wait; _watch_exit removes it when exit arrives.
+
+    @staticmethod
+    def _signal_child(child: Child, sig: signal.Signals) -> None:
+        if child.wire == "codex":
+            os.killpg(child.proc.pid, sig)
+        else:
+            child.proc.send_signal(sig)

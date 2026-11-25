@@ -1,4 +1,4 @@
-"""agentd: keeps the `claude` processes alive across backend restarts. Stdlib only."""
+"""agentd: keeps agent processes alive across backend restarts. Stdlib only."""
 
 PROTOCOL = 1
 SOCKET_NAME = f"agentd-v{PROTOCOL}.sock"

@@ -42,11 +42,14 @@ class AgentError(Exception):
 
 @dataclass(frozen=True)
 class AttachInfo:
-    """A `claude` process the agentd kept running, to attach to instead of starting one."""
+    """A process the agentd kept running, to attach to instead of starting one."""
 
     agentd_id: str
     from_pos: int
     init_response: dict[str, Any] | None
+    turn_open: bool = False
+    turn_id: str | None = None
+    turn_status: str | None = None
 
 
 @dataclass

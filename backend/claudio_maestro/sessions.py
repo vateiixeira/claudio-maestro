@@ -3390,6 +3390,9 @@ class ActiveSession:
         async with self._lock:
             if self.client is not None:
                 return False  # already attached: never replace a client that is in use
+            codex = self.record.provider == providers_module.CODEX
+            if codex != (getattr(child, "wire", "claude") == "codex"):
+                return False
             started = await asyncio.to_thread(process_started_at, child.pid)
             await self.ensure_history(live=True, process_started_at=started)
             was_open = self.record.turn_open
@@ -3397,16 +3400,32 @@ class ActiveSession:
             generation = self._generation
             # Before connect: a pending permission delivered during connect refreshes
             # the state, and turn_open must not flip to 0 meanwhile.
-            self._autonomous_turn = bool(was_open)
+            self._autonomous_turn = bool(was_open) or (codex and child.turn_status == "inProgress")
             try:
+                if codex:
+                    await self._validate_codex_cwd()
+                start = child.next_pos if codex else child.ack
+                if codex and child.turn_pos is not None and (
+                    was_open or child.turn_status == "inProgress"
+                ):
+                    start = child.turn_pos
                 # Inside the try: the setup of an agent session can fail here too.
                 client = self._new_client(
                     resume=True,
-                    attach=AttachInfo(agentd_id=child.id, from_pos=child.ack,
-                                      init_response=child.init),
+                    attach=AttachInfo(
+                        agentd_id=child.id, from_pos=start,
+                        init_response=child.init, turn_open=bool(was_open),
+                        turn_id=child.turn_id if codex else None,
+                        turn_status=child.turn_status if codex else None,
+                    ),
                 )
                 await client.connect()
             except asyncio.CancelledError:
+                if codex:
+                    if client is not None:
+                        with suppress(Exception):
+                            await client.detach()
+                    raise
                 self._autonomous_turn = False
                 if client is not None:
                     with suppress(asyncio.CancelledError):
@@ -3770,6 +3789,7 @@ class SessionManager:
         # Sessions whose process the agentd may still hold (from the last `reattach_all`),
         # shared with the sessions: their automatic Remote Control reconnect waits.
         self._agentd_held: set[str] = set()
+        self._codex_reattaches: set[asyncio.Task[None]] = set()
         # Temporary-process context measurements of closed conversations, by session id,
         # and the slot that lets only one of them run in the whole app.
         self._probes: dict[str, _Probe] = {}
@@ -5489,6 +5509,11 @@ class SessionManager:
                 logger.exception("Falha ao acordar sessões em espera")
 
     async def shutdown(self) -> None:
+        attaching = list(self._codex_reattaches)
+        for task in attaching:
+            task.cancel()
+        if attaching:
+            await asyncio.gather(*attaching, return_exceptions=True)
         # Temporary measurement processes go away with the app (the task closes its client).
         probes = [probe.task for probe in self._probes.values() if probe.task is not None]
         for task in probes:
@@ -5600,7 +5625,10 @@ class SessionManager:
                 await kill(child)
                 return
             try:
-                attached = await asyncio.wait_for(session.reattach(child), REATTACH_TIMEOUT)
+                if getattr(child, "wire", "claude") == "codex":
+                    attached = await session.reattach(child)
+                else:
+                    attached = await asyncio.wait_for(session.reattach(child), REATTACH_TIMEOUT)
             except Exception as error:  # includes TimeoutError
                 logger.warning("Falha ao religar a sessão %s: %r", child.session_id, error)
                 attached = False
@@ -5609,6 +5637,14 @@ class SessionManager:
 
         tasks = {asyncio.create_task(one(child)): child for child in children}
         _done, pending = await asyncio.wait(tasks, timeout=REATTACH_TOTAL_TIMEOUT)
+        # A long Codex history can take longer than startup. Keep reading it
+        # under the session lock while the app starts, without killing the turn.
+        delayed = {task for task in pending if getattr(tasks[task], "wire", "claude") == "codex"}
+        for task in delayed:
+            held.add(tasks[task].session_id)
+            self._codex_reattaches.add(task)
+            task.add_done_callback(self._codex_reattaches.discard)
+        pending -= delayed
         for task in pending:
             task.cancel()  # the session disposes its half-made client
         if pending:
@@ -5617,7 +5653,7 @@ class SessionManager:
             for task in pending:
                 await kill(tasks[task])
         for task, child in tasks.items():
-            if task not in pending and not task.cancelled() and task.exception() is not None:
+            if task not in pending and task not in delayed and not task.cancelled() and task.exception() is not None:
                 logger.warning("Falha ao religar a sessão %s: %r", child.session_id,
                                task.exception())
                 if child.exit_code is None:

@@ -64,6 +64,7 @@ class CodexAgentClient:
             options.cwd, command=command, env=options.env,
             on_notification=self._on_notification, on_request=self._on_request,
             on_exit=self._on_exit,
+            agentd=options.agentd, session_id=options.session_id, attach=options.attach,
         )
         self._model = options.model if options.model != "default" else None
         self._effort = options.effort if options.effort != "default" else None
@@ -79,12 +80,18 @@ class CodexAgentClient:
         self._failure: AgentError | None = None
         self._closed = False
         self._patches: dict[str, list[dict[str, Any]]] = {}
+        self._restoring: list[tuple[str, dict[str, Any]]] | None = [] if options.attach else None
 
     async def connect(self) -> None:
         self._validate_mode(self._mode)
         await self._transport.connect()
         try:
-            response = await self._open_thread()
+            if self.options.attach is not None:
+                thread = await self._read_existing_thread()
+                response = {"thread": thread, "model": thread.get("model"),
+                            "reasoningEffort": thread.get("reasoningEffort")}
+            else:
+                response = await self._open_thread()
             thread = object_of(response.get("thread"))
             thread_id = string_of(thread.get("id"))
             if not _THREAD_ID.fullmatch(thread_id):
@@ -99,10 +106,17 @@ class CodexAgentClient:
                 self._inherited_effort_known = True
             self._messages.model = self._model
             self._messages.init(self._mode)
-            if self.options.replay_history and self.options.resume:
+            if self.options.attach is not None:
+                latest = await self._replay(thread)
+                self._restore_turn(latest)
+            elif self.options.replay_history and self.options.resume:
                 await self._replay(thread)
             self._worker = asyncio.create_task(self._run_prompts())
-        except (Exception, asyncio.CancelledError):
+        except asyncio.CancelledError:
+            if self.options.attach is None or not await self.detach():
+                await self.close()
+            raise
+        except Exception:
             await self.close()
             raise
 
@@ -124,7 +138,18 @@ class CodexAgentClient:
         thread_id = self.options.provider_session_id
         if not (self.options.resume and thread_id):
             return await self._transport.call("thread/start", params)
-        if not _THREAD_ID.fullmatch(thread_id):
+        await self._read_existing_thread()
+        # Context updates can be sent ahead of the resume response.
+        if not self.options.fork_session:
+            self.provider_session_id = thread_id
+        return await self._transport.call(
+            "thread/fork" if self.options.fork_session else "thread/resume",
+            {**params, "threadId": thread_id, "excludeTurns": True},
+        )
+
+    async def _read_existing_thread(self) -> dict[str, Any]:
+        thread_id = self.options.provider_session_id
+        if not thread_id or not _THREAD_ID.fullmatch(thread_id):
             raise AgentError("O identificador da conversa do Codex é inválido.")
         existing = await self._transport.call("thread/read", {"threadId": thread_id})
         thread = object_of(existing.get("thread"))
@@ -146,18 +171,13 @@ class CodexAgentClient:
             self._messages.usage = await asyncio.to_thread(
                 read_rollout_usage, path, codex_home, thread_id
             )
-        # Context updates can be sent ahead of the resume response.
-        if not self.options.fork_session:
-            self.provider_session_id = thread_id
-        return await self._transport.call(
-            "thread/fork" if self.options.fork_session else "thread/resume",
-            {**params, "threadId": thread_id, "excludeTurns": True},
-        )
+        return thread
 
-    async def _replay(self, thread: dict[str, Any]) -> None:
+    async def _replay(self, thread: dict[str, Any]) -> dict[str, Any]:
         if self.provider_session_id is None:
-            return
+            return {}
         has_page = False
+        latest: dict[str, Any] = {}
         try:
             async for page in codex_pages(self._transport, "thread/turns/list", {
                 "threadId": self.provider_session_id,
@@ -166,7 +186,7 @@ class CodexAgentClient:
                 "limit": 20,
             }):
                 has_page = True
-                self._replay_turns(page.get("data"))
+                latest = self._replay_turns(page.get("data")) or latest
         except CodexRPCError as error:
             if has_page or error.code != -32601:
                 raise
@@ -174,14 +194,43 @@ class CodexAgentClient:
             old = await self._transport.call("thread/read", {
                 "threadId": self.provider_session_id, "includeTurns": True,
             })
-            self._replay_turns(
+            latest = self._replay_turns(
                 object_of(old.get("thread")).get("turns") or thread.get("turns")
             )
+        return latest
 
-    def _replay_turns(self, raw: Any) -> None:
-        for turn in objects_of(raw):
+    def _replay_turns(self, raw: Any) -> dict[str, Any]:
+        turns = objects_of(raw)
+        for turn in turns:
+            active = self.options.attach is not None and turn.get("status") == "inProgress"
             for item in objects_of(turn.get("items")):
-                self._messages.item(item, completed=True, replay=True)
+                pending = active and item.get("status") == "inProgress"
+                if pending and item.get("type") == "fileChange":
+                    self._patches[string_of(item.get("id"))] = objects_of(item.get("changes"))
+                self._messages.item(item, completed=not pending, replay=True)
+        return turns[-1] if turns else {}
+
+    def _restore_turn(self, latest: dict[str, Any]) -> None:
+        attach = self.options.attach
+        assert attach is not None
+        status = attach.turn_status or latest.get("status")
+        if attach.turn_open or status == "inProgress":
+            self._turn_id = attach.turn_id or string_of(latest.get("id")) or None
+            self._turn_done = asyncio.get_running_loop().create_future()
+            if self._turn_id is not None:
+                self._turn_started.set()
+        held, self._restoring = self._restoring, None
+        for method, params in held or []:
+            self._on_notification(method, params, replay=True)
+        if self._turn_done is not None and not self._turn_done.done():
+            terminal = ("completed", "interrupted", "failed")
+            if latest.get("id") == self._turn_id and latest.get("status") in terminal:
+                self._complete_turn(latest)
+            elif status in terminal:
+                self._complete_turn({"status": status})
+            elif not self._turn_id:
+                self._complete_turn({"status": "interrupted"})
+        self._transport.release_requests(active=self._turn_done is not None and not self._turn_done.done())
 
     async def send(
         self, content: str | list[dict[str, Any]], *, message_id: str | None = None
@@ -201,6 +250,10 @@ class CodexAgentClient:
             raise AgentError(PROCESS_DIED_MESSAGE)
 
     async def _run_prompts(self) -> None:
+        if self._turn_done is not None:  # a turn adopted after a backend restart
+            await self._turn_done
+            self._turn_id = None
+            self._turn_done = None
         while self._failure is None:
             prompt, message_id = await self._prompts.get()
             self._turn_done = asyncio.get_running_loop().create_future()
@@ -289,7 +342,11 @@ class CodexAgentClient:
             }
         return params
 
-    def _on_notification(self, method: str, params: dict[str, Any]) -> None:
+    def _on_notification(self, method: str, params: dict[str, Any], *, replay: bool = False) -> None:
+        if self._restoring is not None:
+            if params.get("threadId") == self.options.provider_session_id:
+                self._restoring.append((method, params))
+            return
         if not self.provider_session_id or params.get("threadId") != self.provider_session_id:
             return
         if method == "thread/tokenUsage/updated":
@@ -316,7 +373,7 @@ class CodexAgentClient:
                     self._patches[item_id] = objects_of(item.get("changes"))
                 else:
                     self._patches.pop(item_id, None)
-            self._messages.item(item, completed=method == "item/completed")
+            self._messages.item(item, completed=method == "item/completed", replay=replay)
         elif method == "model/rerouted":
             model = string_of(params.get("toModel"))
             if model:
@@ -336,7 +393,10 @@ class CodexAgentClient:
     async def _on_request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         if not self.provider_session_id or params.get("threadId") != self.provider_session_id:
             raise NotImplementedError
-        if not self._turn_id or params.get("turnId") != self._turn_id:
+        if (
+            not self._turn_id or params.get("turnId") != self._turn_id
+            or self._turn_done is None or self._turn_done.done()
+        ):
             raise NotImplementedError
         if method == "item/tool/requestUserInput":
             return await self._ask_questions(params)
@@ -527,14 +587,20 @@ class CodexAgentClient:
         return context_from_usage(self._messages.usage, self._messages.model, full=detail == "full")
 
     async def detach(self) -> bool:
-        return False
+        if not await self._transport.detach():
+            return False
+        await self._stop_worker()
+        return True
 
-    async def close(self) -> None:
+    async def _stop_worker(self) -> None:
         self._closed = True
         worker, self._worker = self._worker, None
         if worker is not None:
             worker.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
-        await self._transport.close()
         self._queue.put_nowait(None)
+
+    async def close(self) -> None:
+        await self._stop_worker()
+        await self._transport.close()
