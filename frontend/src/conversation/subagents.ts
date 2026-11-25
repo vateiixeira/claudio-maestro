@@ -2,7 +2,7 @@ import type { InjectionKey, Ref } from 'vue'
 import type { ConversationItem, SubagentStatus, ToolItem } from '../types/conversation'
 import { formatElapsedShort } from '../format'
 import { backgroundState } from './background'
-import { AGENT_TOOLS, EDIT_TOOLS, tidyThinking } from './turns'
+import { EDIT_TOOLS, isAgentTool, tidyThinking } from './turns'
 import { askedModel, str, toolLabel } from './tool'
 
 /** Where the user asked to go from the subagent strip: the card and the cards to open on the way. */
@@ -148,7 +148,7 @@ export function deriveSubagents(items: ConversationItem[], sessionActive: boolea
   const entries: SubagentEntry[] = []
   items.forEach((item, index) => {
     if (item.type !== 'tool') return
-    if (AGENT_TOOLS.has(item.name)) {
+    if (isAgentTool(item)) {
       const status = agentStatus(item, sessionActive)
       if (index < turnStart && status !== 'running') return
       const action = latest(item.tool_use_id)

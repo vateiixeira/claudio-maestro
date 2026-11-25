@@ -37,6 +37,11 @@ describe('deriveSubagents', () => {
     })
   })
 
+  it('não conta esperas antigas do Codex na faixa de subagentes', () => {
+    const wait = tool('wait', 'Codex: subagente', { tool: 'wait' }, null)
+    expect(deriveSubagents([user('u'), wait], true)).toEqual([])
+  })
+
   it('lista tipo, descrição e estado', () => {
     const [entry] = deriveSubagents([user('u'), agent('a', 'running')], true)
     expect(entry).toMatchObject({ id: 'a', kind: 'reviewer', description: 'desc a', status: 'running' })

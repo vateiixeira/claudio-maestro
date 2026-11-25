@@ -395,7 +395,7 @@ function resetWidth() {
               <!-- The breakdown needs the whole width: label and content each take a full row of the grid. -->
               <dt class="col-span-2 text-fg-muted">Contexto</dt>
               <dd data-test="prop-context" class="col-span-2 -mt-1 min-w-0">
-                <ContextBreakdown v-if="context" :session-id="sessionId" :context="context" variant="panel" />
+                <ContextBreakdown v-if="context" :session-id="sessionId" :context="context" :codex="session?.provider === 'codex'" variant="panel" />
                 <span v-else class="text-fg-muted">Desconhecido</span>
               </dd>
               <GroupProperty v-if="projectId != null" :session-id="sessionId" :project-id="projectId" />

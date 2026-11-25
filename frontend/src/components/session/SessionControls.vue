@@ -211,7 +211,7 @@ function confirmBypass() {
       :disabled="saving || isAgentSession"
       @select="selectMode"
     />
-    <ContextIndicator v-if="context" :session-id="sessionId" :context="context" class="ml-auto" />
+    <ContextIndicator v-if="context" :session-id="sessionId" :context="context" :codex="provider === 'codex'" class="ml-auto" />
     <span v-if="options.effort_pending" data-test="effort-pending" class="text-xs text-fg-subtle">vale a partir do próximo turno</span>
     <p v-if="error" role="alert" class="m-0 w-full text-sm text-diff-del-fg">{{ error }}</p>
 

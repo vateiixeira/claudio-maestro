@@ -4,7 +4,7 @@ import { diffCounts, toolDiff } from './diff'
 import { agentStatus } from './subagents'
 import { toolImagesOf } from './toolImages'
 import { askedModel, commandFolder, countLines, mainInput, resultText, str, toolLabel } from './tool'
-import { AGENT_TOOLS, EDIT_TOOLS, SEARCH_TOOLS, toolRunning, type NodeKind } from './turns'
+import { EDIT_TOOLS, isAgentTool, SEARCH_TOOLS, toolRunning, type NodeKind } from './turns'
 
 // What a work block (the actions between two statements) says about each of its actions.
 
@@ -16,7 +16,7 @@ export const WORK_LABEL: Record<WorkKind, string> = {
 }
 
 export function workKind(item: ToolItem): WorkKind {
-  if (AGENT_TOOLS.has(item.name)) return 'agent'
+  if (isAgentTool(item)) return 'agent'
   if (item.name === 'Read') return 'read'
   if (SEARCH_TOOLS.has(item.name)) return 'search'
   if (item.name === 'Bash') return 'bash'
@@ -30,7 +30,7 @@ export function workKind(item: ToolItem): WorkKind {
  */
 export function workStatus(item: ToolItem, sessionActive: boolean, waiting?: ReadonlySet<string>): WorkStatus {
   if (waiting?.has(item.tool_use_id)) return 'waiting'
-  if (AGENT_TOOLS.has(item.name)) {
+  if (isAgentTool(item)) {
     const status = agentStatus(item, sessionActive)
     return status === 'completed' ? 'ok' : status === 'failed' ? 'error' : status
   }
@@ -67,6 +67,16 @@ export interface WorkRow {
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function codexChangedFiles(changes: unknown): string[] {
+  if (Array.isArray(changes)) {
+    const paths = changes.map((change: unknown) => {
+      return change && typeof change === 'object' && 'path' in change ? str(change.path) : ''
+    })
+    return [...new Set(paths.filter(Boolean))]
+  }
+  return changes && typeof changes === 'object' ? Object.keys(changes) : []
+}
 
 // The lines an edit changed, by item: working them out is the costly part of a row, and the block
 // asks for every row at each token. An item whose input or result was replaced is another entry.
@@ -119,6 +129,14 @@ export function workRow(item: ToolItem, sessionActive: boolean, waiting?: Readon
     row.tag = item.subagent?.subagent_type || str(input.subagent_type) || undefined
     row.model = item.subagent?.model || askedModel(input)
     row.desc = item.subagent?.description || str(input.description)
+    row.mono = false
+  } else if (item.name === 'Codex: alterações em arquivos') {
+    const [first, ...others] = codexChangedFiles(input.changes)
+    const file = first?.split(/[/\\]/).at(-1)
+    row.desc = file ? `${file}${others.length ? ` +${plural(others.length, 'arquivo', 'arquivos')}` : ''}` : 'Alterações em arquivos'
+  } else if (item.name === 'Codex: colaboração' || item.name === 'Codex: subagente') {
+    const action = str(input.tool)
+    row.desc = action === 'wait' ? 'Aguardar subagentes' : action || 'Colaboração do Codex'
     row.mono = false
   } else {
     row.desc = mainInput(input).split('\n', 1)[0]!.trim() || toolLabel(item.name)
@@ -194,6 +212,11 @@ function triesAgain(item: ToolItem, next: ToolItem): boolean {
   // Actions of the same response ran together: the later one did not learn from the failure.
   const batch = batchOf(item)
   if (batch !== null && batch === batchOf(next)) return false
+  if (item.tool_use_id.startsWith('codex-') || item.name.startsWith('Codex: ')) {
+    // The Codex wraps different shell commands in the same Bash invocation.
+    return item.name === 'Bash' && Boolean(item.input.command)
+      && item.input.command === next.input.command && item.input.cwd === next.input.cwd
+  }
   if (FILE_TOOLS.has(item.name)) return filePath(item) !== '' && filePath(item) === filePath(next)
   if (item.name === 'Bash') return commandKey(str(item.input?.command)) === commandKey(str(next.input?.command))
   return true
@@ -210,7 +233,7 @@ export function workRetries(items: ToolItem[], sessionActive: boolean, waiting?:
   for (let i = 0; i < items.length - 1; i++) {
     const item = items[i]!
     const next = items[i + 1]!
-    if (AGENT_TOOLS.has(item.name) || AGENT_TOOLS.has(next.name)) continue
+    if (isAgentTool(item) || isAgentTool(next)) continue
     if (workStatus(item, sessionActive, waiting) !== 'error') continue
     if (!triesAgain(item, next)) continue
     if (workStatus(next, sessionActive, waiting) === 'error') continue

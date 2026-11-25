@@ -4,7 +4,7 @@ import { formatTokens } from '../../format'
 import type { ContextUsage } from '../../types/api'
 import ContextBreakdown from '../context/ContextBreakdown.vue'
 
-const props = defineProps<{ sessionId: string; context: ContextUsage }>()
+const props = defineProps<{ sessionId: string; context: ContextUsage; codex?: boolean }>()
 
 const percent = computed(() => Math.round(props.context.percent))
 const title = computed(
@@ -133,7 +133,7 @@ function toggle() {
         style="position: fixed; visibility: hidden"
         class="z-[60] w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-lg border border-line-strong bg-card p-3 shadow-lg focus:outline-none"
       >
-        <ContextBreakdown :session-id="sessionId" :context="context" variant="popover" />
+        <ContextBreakdown :session-id="sessionId" :context="context" :codex="codex" variant="popover" />
       </div>
     </Teleport>
   </div>

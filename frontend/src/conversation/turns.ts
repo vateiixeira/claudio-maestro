@@ -5,6 +5,12 @@ export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit'])
 export const SEARCH_TOOLS = new Set(['Grep', 'Glob', 'WebSearch', 'WebFetch'])
 export const AGENT_TOOLS = new Set(['Agent', 'Task', 'Codex: subagente'])
 
+export function isAgentTool(item: ToolItem): boolean {
+  // Older Codex histories gave collaboration calls the same name as an agent.
+  return AGENT_TOOLS.has(item.name)
+    && !(item.name === 'Codex: subagente' && typeof item.input.tool === 'string')
+}
+
 /** An edit that went through: it has a result and the result is not an error. The one rule behind every "files changed" count. */
 export const editSucceeded = (item: ToolItem): boolean => !item.streaming && item.result != null && !item.result.is_error
 
@@ -165,7 +171,7 @@ export function nodeKind(item: ConversationItem, sessionActive: boolean, waiting
   if (waiting?.has(item.tool_use_id)) return 'waiting'
   if (item.result?.is_error || item.subagent?.status === 'failed' || item.background?.status === 'failed') return 'error'
   if (toolRunning(item, sessionActive)) return 'running'
-  if (AGENT_TOOLS.has(item.name)) return 'agent'
+  if (isAgentTool(item)) return 'agent'
   if (item.name === 'Read') return 'read'
   if (SEARCH_TOOLS.has(item.name)) return 'search'
   if (item.name === 'Bash') return 'bash'

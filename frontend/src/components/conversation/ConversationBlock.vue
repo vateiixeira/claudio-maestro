@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { TaskEntry } from '../../conversation/tasks'
 import { TASK_TOOLS } from '../../conversation/tasks'
-import { AGENT_TOOLS, EDIT_TOOLS, SEARCH_TOOLS } from '../../conversation/turns'
+import { EDIT_TOOLS, isAgentTool, SEARCH_TOOLS } from '../../conversation/turns'
 import type { ConversationItem } from '../../types/conversation'
 import AgentTool from './AgentTool.vue'
 import BashTool from './BashTool.vue'
@@ -47,7 +47,7 @@ const children = computed(() => (props.item.type === 'tool' ? props.childrenOf(p
   <ThinkingBlock v-else-if="item.type === 'thinking'" :item="item" />
   <NoticeBlock v-else-if="item.type === 'notice'" :item="item" />
   <template v-else-if="item.type === 'tool'">
-  <AgentTool v-if="AGENT_TOOLS.has(item.name)" :item="item" :child-count="children.length" :session-active="sessionActive" :headless="headless">
+  <AgentTool v-if="isAgentTool(item)" :item="item" :child-count="children.length" :session-active="sessionActive" :headless="headless">
     <ConversationBlock
       v-for="child in children"
       :key="child.id"

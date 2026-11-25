@@ -79,6 +79,17 @@ describe('workRow', () => {
     expect(workRow(tool('m', 'mcp__s__t'), false)).toMatchObject({ kind: 'tool', desc: 's · t' })
   })
 
+  it('identifica a colaboração antiga do Codex sem contá-la como subagente', () => {
+    expect(workRow(tool('c', 'Codex: subagente', { tool: 'wait', prompt: null }), false))
+      .toMatchObject({ kind: 'tool', desc: 'Aguardar subagentes', mono: false })
+  })
+
+  it('mostra o arquivo e a quantidade de outros arquivos numa edição do Codex', () => {
+    expect(workRow(tool('c', 'Codex: alterações em arquivos', {
+      changes: [{ path: '/projeto/src/app.py' }, { path: 'src/config.py' }, { path: 'src/config.py' }],
+    }), false)).toMatchObject({ kind: 'tool', desc: 'app.py +1 arquivo' })
+  })
+
   it('comando com cd: a pasta sai do comando', () => {
     expect(workRow(tool('b', 'Bash', { command: 'cd /home/ana/dev/a && ls', description: 'Listar' }), false))
       .toMatchObject({ desc: 'Listar', command: 'ls', folder: '/home/ana/dev/a', mono: false })
@@ -247,6 +258,22 @@ describe('novas tentativas', () => {
       tool('a', 'mcp__banco__query', {}, { result: failed }), tool('b', 'mcp__banco__query'),
     ], false)).toEqual(new Map([['a', 'b']]))
     expect(workRetries([tool('a', 'Read', {}, { result: failed }), tool('b', 'Read', {}, { result: failed })], false).size).toBe(0)
+  })
+
+  it('não trata ações diferentes do Codex como recuperação de uma falha', () => {
+    const edit = 'Codex: alterações em arquivos'
+    expect(workRetries([
+      tool('a', edit, { changes: [{ path: 'a.py' }] }, { result: failed }),
+      tool('b', edit, { changes: [{ path: 'b.py' }] }),
+    ], false).size).toBe(0)
+    expect(workRetries([
+      { ...erro('a', 'docker compose up'), tool_use_id: 'codex-call-a' },
+      { ...bashItem('b', 'docker compose logs'), tool_use_id: 'codex-call-b' },
+    ], false).size).toBe(0)
+    expect(workRetries([
+      { ...erro('a', '/bin/bash -lc "ls a"'), tool_use_id: 'codex-call-a' },
+      { ...bashItem('b', '/bin/bash -lc "ls b"'), tool_use_id: 'codex-call-b' },
+    ], false).size).toBe(0)
   })
 
   it('só a ação seguinte conta, e subagente nunca', () => {
