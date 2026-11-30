@@ -23,6 +23,7 @@ from claudio_maestro.agent.codex_messages import (
     read_rollout_usage,
     string_of,
 )
+from claudio_maestro.agent.codex_title import generate_codex_title
 from claudio_maestro.agent.codex_transport import (
     PROCESS_DIED_MESSAGE,
     RPC_TIMEOUT,
@@ -67,6 +68,7 @@ class CodexAgentClient:
             agentd=options.agentd, session_id=options.session_id, attach=options.attach,
         )
         self._model = options.model if options.model != "default" else None
+        self._model_provider: str | None = None
         self._effort = options.effort if options.effort != "default" else None
         self._mode = options.permission_mode or "default"
         self._inherited_effort: str | None = None
@@ -101,6 +103,7 @@ class CodexAgentClient:
                     raise AgentError("O Codex abriu uma conversa diferente da solicitada.")
             self.provider_session_id = thread_id
             self._model = string_of(response.get("model")) or self._model
+            self._model_provider = string_of(response.get("modelProvider")) or None
             if self._effort is None:
                 self._inherited_effort = string_of(response.get("reasoningEffort")) or None
                 self._inherited_effort_known = True
@@ -119,6 +122,12 @@ class CodexAgentClient:
         except Exception:
             await self.close()
             raise
+
+    async def generate_title(self, text: str) -> str | None:
+        return await generate_codex_title(
+            text, model=self._model, model_provider=self._model_provider,
+            command=self._transport.command, env=self._transport.env,
+        )
 
     async def _open_thread(self) -> dict[str, Any]:
         sandbox, approval, reviewer = _PERMISSION_MODES[self._mode]

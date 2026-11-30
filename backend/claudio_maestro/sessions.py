@@ -82,7 +82,7 @@ from claudio_maestro.plans import (
 from claudio_maestro.procinfo import process_started_at
 from claudio_maestro.projects import SCRATCH_KIND, Project
 from claudio_maestro.projects import project_roots as registered_project_roots
-from claudio_maestro.termformat import terminal_title_text
+from claudio_maestro.termformat import SNIPPET_TITLE, terminal_title_text
 from claudio_maestro.textindex import Match
 from claudio_maestro.worktree import linked_worktree
 
@@ -1254,6 +1254,7 @@ class ActiveSession:
         self._lock = asyncio.Lock()
         self._message_lock = asyncio.Lock()
         self._sent_messages = 0
+        self._title_task: asyncio.Task[None] | None = None
         # How many times `finished` changed in this instance (finish, reopen).
         self._finish_changes = 0
         # True once a client connected: the conversation then exists on disk.
@@ -1862,8 +1863,12 @@ class ActiveSession:
         self.emit_updated()
         first = self._sent_messages == 0
         self._sent_messages += 1
-        if first and self.record.title == DEFAULT_TITLE:
-            self._set_title(terminal_title_text(text))
+        title_source = ""
+        if not self.record.title_custom:
+            if self.record.provider == providers_module.CODEX:
+                title_source = self._seed_codex_title(text)
+            elif first and self.record.title == DEFAULT_TITLE:
+                self._set_title(terminal_title_text(text))
 
         async with self._lock:
             # A close still disposing of the old client must finish first, or
@@ -1899,6 +1904,14 @@ class ActiveSession:
                     await client.send(content)
                 else:
                     await client.send(content, message_id=dispatch_id)
+                generate_title = getattr(client, "generate_title", None)
+                if (
+                    title_source and generate_title is not None and self.client is client
+                    and not self._final and not self.record.title_custom
+                ):
+                    self._title_task = asyncio.create_task(
+                        self._generate_title(generate_title, title_source, self.record.title)
+                    )
                 try:
                     commit()
                 except Exception:
@@ -1935,15 +1948,50 @@ class ActiveSession:
             changed = True
         return changed
 
-    def _set_title(self, text: str) -> None:
+    def _seed_codex_title(self, text: str) -> str:
+        if self.record.title not in (DEFAULT_TITLE, SNIPPET_TITLE) or self.record.first_prompt:
+            return ""
+        source = terminal_title_text(text, snippet_fallback="").strip()
+        if source:
+            self._set_title(source, first_prompt=history_module.truncate_text(source))
+        elif text.strip() and self.record.title == DEFAULT_TITLE:
+            self._set_title(SNIPPET_TITLE)
+        return source
+
+    async def _generate_title(
+        self, generate: Callable[[str], Awaitable[str | None]], text: str, provisional: str,
+    ) -> None:
+        try:
+            title = await generate(text)
+            if (
+                title and self.record.title == provisional and title != provisional
+                and not self.record.title_custom and not self._final
+            ):
+                self._set_title(title)
+        except (AgentError, TimeoutError):
+            logger.debug("O Codex não gerou um título para a sessão %s", self.session_id)
+        except Exception:
+            logger.exception("Falha ao gerar título para a sessão %s", self.session_id)
+        finally:
+            self._title_task = None
+
+    async def _cancel_title(self) -> None:
+        task = self._title_task
+        if task is not None:
+            if not task.cancelling():
+                task.cancel()
+            await asyncio.wait([task])
+            if self._title_task is task:
+                self._title_task = None
+
+    def _set_title(self, text: str, *, first_prompt: str | None = None) -> None:
         title = " ".join(text.split())[:TITLE_MAX_LENGTH].rstrip()
         if not title:
             return
-        self.record.title = title
-        with closing(db.connect(self._db_path)) as conn:
-            conn.execute(
-                "UPDATE sessions SET title = ? WHERE session_id = ?", (title, self.session_id)
-            )
+        changes = {"title": title}
+        if first_prompt is not None:
+            changes["first_prompt"] = first_prompt
+        self.save(**changes)
         self._emit("session.title", {"title": title})
 
     async def _connect(self, *, enable_remote: bool = True, quiet: bool = False) -> bool:
@@ -3395,6 +3443,7 @@ class ActiveSession:
         # A connect or reattach still running notices it through `_generation` and
         # discards what it created; waiting for the lock leaves no untracked child.
         self._generation += 1
+        await self._cancel_title()
         effort_task = self._effort_task
         if (
             effort_task is not None and not effort_task.done()
@@ -3603,6 +3652,7 @@ class ActiveSession:
     async def _do_dispose(
         self, client: AgentClient | None, reader: asyncio.Task[None] | None
     ) -> None:
+        await self._cancel_title()
         if client is not None:
             await self._close_quietly(client)
         if reader is not None and not reader.done():
@@ -5080,6 +5130,11 @@ class SessionManager:
             title = title.strip()
             if title and title != session.record.title:
                 changes["title"] = title
+                changes["title_custom"] = True
+            elif (
+                title and session.record.provider == providers_module.CODEX
+                and not session.record.title_custom
+            ):
                 changes["title_custom"] = True
         if group_id is not ... and group_id != session.record.group_id:
             changes["group_id"] = group_id

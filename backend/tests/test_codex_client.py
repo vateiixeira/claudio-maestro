@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import os
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,7 @@ from claude_agent_sdk import (
     ToolUseBlock,
     UserMessage,
 )
-from test_sessions import Recorder, make_project
+from test_sessions import Recorder, make_project, wait_until
 
 from claudio_maestro import db, providers
 from claudio_maestro.agent.agentd_client import AgentdClient
@@ -28,7 +30,8 @@ from claudio_maestro.agent.codex_transport import (
     codex_binary,
     list_codex_models,
 )
-from claudio_maestro.sessions import SessionManager
+from claudio_maestro.sessions import DEFAULT_TITLE, SessionManager
+from claudio_maestro.termformat import ATTACH_HEADER, SNIPPET_TITLE
 
 THREAD = "11111111-1111-4111-8111-111111111111"
 FAKE_SERVER = r"""
@@ -36,6 +39,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 thread = "11111111-1111-4111-8111-111111111111"
 turn = "turn-1"
@@ -87,7 +91,8 @@ for line in sys.stdin:
         continue
     if method == "config/read":
         output(id=req_id, result={"config": {"model": "cli-model",
-                                            "model_reasoning_effort": "medium"}})
+                                            "model_reasoning_effort": "medium",
+                                            "mcp_servers": {"custom": {"enabled": True}}}})
     elif method == "model/list":
         if not params.get("cursor"):
             output(id=req_id, result={"data": [
@@ -108,11 +113,27 @@ for line in sys.stdin:
         output(id=req_id, result={"thread": {"id": thread, "cwd": os.environ.get(
             "FAKE_CODEX_CWD", os.getcwd()), "historyMode": "paginated",
             "path": os.environ.get("FAKE_CODEX_ROLLOUT")}})
+    elif method == "thread/start" and params.get("ephemeral"):
+        thread = "temporary-title"
+        assert params["cwd"] == os.getcwd()
+        assert params["modelProvider"] == "fake-provider"
+        assert params["permissions"] == ":read-only"
+        assert params["approvalPolicy"] == "never"
+        assert params["environments"] == params["runtimeWorkspaceRoots"] == []
+        assert params["config"]["mcp_servers"] == {"custom": {"enabled": False}}
+        assert not params["config"]["features.shell_tool"]
+        assert not params["config"]["features.hooks"]
+        assert params["config"]["web_search"] == "disabled"
+        sandbox = "workspaceWrite" if os.environ.get("FAKE_CODEX_UNSAFE_TITLE") else "readOnly"
+        output(id=req_id, result={"thread": {"id": thread, "ephemeral": True},
+                                 "modelProvider": "fake-provider",
+                                 "sandbox": {"type": sandbox, "networkAccess": False}})
     elif method in ("thread/start", "thread/resume"):
         assert params["cwd"] == os.getcwd()
         if method == "thread/resume":
             assert params["threadId"] == thread and params["excludeTurns"]
         output(id=req_id, result={"thread": {"id": thread, "turns": []},
+                                 "modelProvider": "fake-provider",
                                  "model": params.get("model", "cli-model"),
                                  "reasoningEffort": params.get("config", {}).get("model_reasoning_effort", "medium")})
     elif method == "thread/turns/list":
@@ -141,7 +162,24 @@ for line in sys.stdin:
         running = True
         event("turn/started", turn={"id": turn, "items": [], "status": "inProgress"})
         output(id=req_id, result={"turn": {"id": turn, "items": [], "status": "inProgress"}})
-        prompt = params["input"][0]["text"]
+        prompt = params["input"][0].get("text", "")
+        if thread == "temporary-title":
+            assert params["outputSchema"]["required"] == ["title"]
+            assert "Precisamos consertar o login" in prompt
+            assert params["permissions"] == ":read-only"
+            gate = Path(os.environ["FAKE_CODEX_TITLE_GATE"])
+            marker = gate.with_suffix(".pid")
+            marker.write_text(str(os.getpid()))
+            marker.replace(gate.with_suffix(".started"))
+            while not gate.exists():
+                time.sleep(0.005)
+            if os.environ.get("FAKE_CODEX_FAIL_TITLE"):
+                finish("failed")
+                continue
+            event("item/completed", item={"id": "title", "type": "agentMessage",
+                                          "text": json.dumps({"title": "Corrigir o login"})})
+            finish()
+            continue
         if prompt == "Esperar":
             continue
         if prompt == "Sair":
@@ -186,9 +224,10 @@ for line in sys.stdin:
         event("item/reasoning/summaryTextDelta", itemId="reason", summaryIndex=0, delta="ando")
         event("item/completed", item={"id": "reason", "type": "reasoning",
                                      "summary": ["Pensando"]})
-        event("item/agentMessage/delta", itemId="agent", delta="Res")
-        event("item/agentMessage/delta", itemId="agent", delta="posta")
-        event("item/completed", item={"id": "agent", "type": "agentMessage", "text": "Resposta"})
+        answer_id = f"{turn}-agent"
+        event("item/agentMessage/delta", itemId=answer_id, delta="Res")
+        event("item/agentMessage/delta", itemId=answer_id, delta="posta")
+        event("item/completed", item={"id": answer_id, "type": "agentMessage", "text": "Resposta"})
         finish()
     elif method == "thread/compact/start":
         assert set(params) == {"threadId"} and params["threadId"] == thread
@@ -366,6 +405,103 @@ async def test_manager_restarts_during_codex_file_approval_and_slow_history(tmp_
             if daemon.connected:
                 await daemon.shutdown_server()
             await daemon.aclose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "scenario",
+    ["generated", "after_image", "after_snippet", "renamed", "same_title", "manual",
+     "failed", "unsafe", "closed", "shutdown"],
+)
+async def test_automatic_title_for_new_codex_conversation(tmp_path, command, monkeypatch, scenario):
+    db_path = tmp_path / "data" / "maestro.db"
+    db.init_db(db_path)
+    project = make_project(db_path, tmp_path / "project")
+    monkeypatch.setattr(providers, "codex_enabled", lambda _prefs: True)
+    monkeypatch.setattr(providers, "codex_available", lambda: True)
+    gate = tmp_path / "title-gate"
+    monkeypatch.setenv("FAKE_CODEX_TITLE_GATE", str(gate))
+    if scenario == "failed":
+        monkeypatch.setenv("FAKE_CODEX_FAIL_TITLE", "1")
+    if scenario == "unsafe":
+        monkeypatch.setenv("FAKE_CODEX_UNSAFE_TITLE", "1")
+    events = Recorder()
+    manager = SessionManager(
+        db_path, events, agent_factory=lambda opts: CodexAgentClient(opts, command=command)
+    )
+    sid = manager.create_session(project, provider="codex").session_id
+    prompt = "Precisamos consertar o login"
+    manual_title = prompt if scenario == "same_title" else "Meu título"
+    try:
+        session = manager.get(sid)
+        if scenario == "manual":
+            await manager.update(sid, title=manual_title)
+        if scenario == "after_image":
+            await manager.send(sid, "", [{"media_type": "image/png", "data": "AA=="}])
+            await wait_until(lambda: session.state == "idle")
+            assert session.record.title == DEFAULT_TITLE
+            assert session._title_task is None
+        elif scenario == "after_snippet":
+            await manager.send(sid, f"{ATTACH_HEADER}\n> Saída do terminal")
+            await wait_until(lambda: session.state == "idle")
+            assert session.record.title == SNIPPET_TITLE
+            assert session._title_task is None
+        await manager.send(sid, prompt)
+        await wait_until(lambda: session.state == "idle")
+        assert session.record.title == (manual_title if scenario == "manual" else prompt)
+        if scenario in {"manual", "unsafe"}:
+            await wait_until(lambda: session._title_task is None)
+            assert not gate.with_suffix(".started").exists()
+        else:
+            await wait_until(gate.with_suffix(".started").exists)
+            if scenario in {"renamed", "same_title"}:
+                await manager.update(sid, title=manual_title)
+            if scenario in {"closed", "shutdown"}:
+                task = session._title_task
+                pid = int(gate.with_suffix(".started").read_text())
+                if scenario == "shutdown":
+                    await manager.shutdown()
+                else:
+                    await session.close()
+                assert task is not None and task.cancelled()
+                with pytest.raises(ProcessLookupError):
+                    os.kill(pid, 0)
+            else:
+                gate.touch()
+                await wait_until(lambda: session._title_task is None)
+
+        expected = {
+            "generated": "Corrigir o login",
+            "after_image": "Corrigir o login",
+            "after_snippet": "Corrigir o login",
+            "failed": prompt,
+            "same_title": prompt,
+            "unsafe": prompt,
+            "closed": prompt,
+            "shutdown": prompt,
+        }.get(scenario, manual_title)
+        assert session.record.title == expected
+        with closing(db.connect(db_path)) as conn:
+            title, custom = conn.execute(
+                "SELECT title, title_custom FROM sessions WHERE session_id = ?", (sid,)
+            ).fetchone()
+        assert (title, bool(custom)) == (expected, scenario in {"manual", "renamed", "same_title"})
+        titles = [event["data"]["title"] for event in events.of(sid, "session.title")]
+        expected_events = {
+            "generated": [prompt, expected],
+            "after_image": [prompt, expected],
+            "after_snippet": [SNIPPET_TITLE, prompt, expected],
+            "manual": [],
+        }.get(scenario, [prompt])
+        assert titles == expected_events
+        snapshot = session.snapshot()
+        response_count = 2 if scenario in {"after_image", "after_snippet"} else 1
+        assert [item["text"] for item in snapshot["items"] if item["type"] == "text"] == (
+            ["Resposta"] * response_count
+        )
+    finally:
+        gate.touch()
+        await manager.shutdown()
 
 
 @pytest.mark.anyio

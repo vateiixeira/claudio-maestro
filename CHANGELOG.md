@@ -11,6 +11,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Alterado
 
+- Conversas novas do Codex sem título recebem um nome gerado a partir do primeiro pedido. A primeira mensagem serve de título provisório e os nomes escolhidos manualmente são preservados.
 - O agentd mantém o turno do Codex rodando quando o backend do Maestro reinicia e restaura as aprovações pendentes. A mudança exige atualizar o daemon uma vez.
 - O painel Alterações das conversas do Codex mostra os arquivos de cada edição concluída durante o turno, com as contagens de linhas que o Codex informou.
 - O menu Plano também encontra planos em `docs/plans/`, em pastas de agentes como `.codex/plans/` e em arquivos do projeto como `ROADMAP.md`, com progresso a partir das caixas de tarefa do Markdown.

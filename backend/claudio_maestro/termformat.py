@@ -204,16 +204,16 @@ def split_terminal_snippets(text: str) -> tuple[list[str], str]:
     return snippets, "\n".join(lines[i:])
 
 
-def terminal_title_text(text: str) -> str:
+def terminal_title_text(text: str, *, snippet_fallback: str = SNIPPET_TITLE) -> str:
     """The text a session title is made from when `text` is its first message.
 
     A play-button run gives its command, and snippets of terminal output give the text the
-    user wrote after them, or `SNIPPET_TITLE` when there is none. Any other text is unchanged.
+    user wrote after them, or `snippet_fallback` when there is none. Other text is unchanged.
     """
     run = parse_terminal_message(text)
     if run is not None:
         return run["command"]
     snippets, rest = split_terminal_snippets(text)
     if snippets:
-        return rest if rest.strip() else SNIPPET_TITLE
+        return rest if rest.strip() else snippet_fallback
     return text
