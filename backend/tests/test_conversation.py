@@ -340,6 +340,29 @@ def test_codex_image_only_replay_becomes_a_local_user_item():
     assert not item["remote"]
 
 
+def test_load_messages_stamps_items_with_the_saved_times():
+    builder = ConversationBuilder()
+    marker = {"type": "image", "media_type": "image/png", "size": 10}
+    builder.load_messages([
+        (UserMessage(content="oi", uuid="u1", origin={"kind": "codex_replay", "images": [marker]}), 1000),
+        (AssistantMessage(content=[TextBlock(text="olá")], model="codex", message_id="a1", uuid="a1"), 1005),
+        (AssistantMessage(
+            content=[ToolUseBlock(id="t1", name="Bash", input={"command": "ls"})],
+            model="codex", message_id="t1", uuid="t1",
+        ), None),
+        (UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="ok", is_error=False)]), 1010),
+    ])
+
+    user, text, tool = builder.snapshot()
+    assert (user["id"], user["at"]) == ("user-u1", 1000)
+    assert (text["text"], text["at"], text["streaming"]) == ("olá", 1005, False)
+    assert tool["result"]["content"] == "ok"
+    # What comes after is live again: the clock, not the saved time.
+    builder._wall_clock = lambda: 2000.0
+    builder.add_user_message("depois")
+    assert builder.snapshot()[-1]["at"] == 2000
+
+
 def test_remote_user_message_becomes_user_item():
     builder = ConversationBuilder()
 

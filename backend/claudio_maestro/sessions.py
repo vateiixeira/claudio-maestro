@@ -45,6 +45,7 @@ from claudio_maestro import db, groups, labels
 from claudio_maestro import history as history_module
 from claudio_maestro import providers as providers_module
 from claudio_maestro import scratch as scratch_module
+from claudio_maestro.agent import codex_messages, codex_rollout
 from claudio_maestro.agent.agentd_client import AgentdUnavailable
 from claudio_maestro.agent.base import (
     AgentClient,
@@ -1278,6 +1279,9 @@ class ActiveSession:
         self._rename_session = rename_session
         self._history_limit = history_limit
         self._history_loaded = False
+        # The history of a Codex conversation came from its rollout file: the process
+        # that connects later must not replay it again.
+        self._history_from_disk = False
         self._history_lock = asyncio.Lock()
         self.history_truncated = False
         self._file_mtime = file_mtime
@@ -1561,8 +1565,12 @@ class ActiveSession:
         if self._history_loaded:
             return
         if self.record.provider != providers_module.CLAUDE:
-            # These providers replay their native history when they connect.
-            self._history_loaded = True
+            if self.record.provider == providers_module.CODEX and not live:
+                await self._load_codex_history()
+            else:
+                # The other providers (and a reattached Codex process) replay their
+                # native history when the client connects.
+                self._history_loaded = True
             return
         async with self._history_lock:
             if self._history_loaded:
@@ -1613,6 +1621,62 @@ class ActiveSession:
                 # Other tabs still show the warning: they fetch the snapshot again.
                 self._emit("conversation.reset", {})
 
+    async def _load_codex_history(self) -> None:
+        """Show a closed Codex conversation from its rollout file, as Claude's is shown.
+
+        Without this, the conversation only appears after a Codex process connects and
+        replays it item by item. When there is no usable file (not found, unreadable,
+        a format this version does not know), nothing changes: the connect replays."""
+        async with self._history_lock:
+            if self._history_loaded:
+                return
+            thread_id = self.record.provider_session_id
+            if (
+                self._has_connected or self.builder.items or self.active
+                # An agent's session may run Codex with its own CODEX_HOME.
+                or self.record.agent_id is not None
+                or not thread_id
+            ):
+                self._history_loaded = True
+                return
+            model = self.record.model if self.record.model != DEFAULT_MODEL_VALUE else None
+            try:
+                found = await asyncio.to_thread(self._read_codex_history, thread_id, model)
+            except Exception:
+                logger.exception("Falha ao ler o histórico do Codex da sessão %s", self.session_id)
+                found = None
+            self._history_loaded = True
+            # A connect that started meanwhile replays by itself.
+            if found is None or self._has_connected or self.builder.items or self.active:
+                return
+            history, messages = found
+            self.builder.load_messages(messages)
+            if not self.builder.items:
+                return
+            self._history_from_disk = True
+            self.history_truncated = history.total > len(history.items)
+            if self.record.turn_open:
+                self.builder.add_notice("warning", INTERRUPTED_TEXT)
+                if self._exit_note:
+                    self.builder.add_notice("warning", self._exit_note)
+            if history.skipped:
+                self.builder.add_notice("warning", HISTORY_LINES_SKIPPED)
+            if self.context is None:
+                self.context = context_from_sdk(
+                    codex_messages.context_from_usage(history.usage, model, full=False)
+                )
+
+    def _read_codex_history(
+        self, thread_id: str, model: str | None
+    ) -> tuple[codex_rollout.RolloutHistory, list[tuple[Any, int | None]]] | None:
+        found = codex_rollout.read_codex_history(
+            thread_id, self._history_limit, Path(self.record.work_dir())
+        )
+        if found is None:
+            return None
+        history, _ = found
+        return history, codex_rollout.messages_of(history, self.session_id, model)
+
     def _only_failure_notice(self) -> bool:
         items = self.builder.items
         return all(getattr(item, "text", None) == HISTORY_LOAD_FAILED for item in items)
@@ -1621,6 +1685,7 @@ class ActiveSession:
         """Reconnect in the background when the provider replays history on connect."""
         if (
             self.record.provider == providers_module.CLAUDE
+            or self._history_from_disk
             or self.client is not None
             or self._connecting
             or self._final
@@ -2121,7 +2186,7 @@ class ActiveSession:
                 can_use_tool=self._can_use_tool,
                 provider=self.record.provider,
                 provider_session_id=self.record.provider_session_id,
-                replay_history=not self._has_connected,
+                replay_history=not (self._has_connected or self._history_from_disk),
                 model=None if model == DEFAULT_MODEL_VALUE else model,
                 effort=self.record.effort,
                 # A session of an agent runs in the mode its definition says, whatever the
@@ -3394,6 +3459,12 @@ class ActiveSession:
             if codex != (getattr(child, "wire", "claude") == "codex"):
                 return False
             started = await asyncio.to_thread(process_started_at, child.pid)
+            if codex and self._history_from_disk:
+                # Attaching replays the whole conversation: start from an empty one.
+                self.builder = ConversationBuilder()
+                self.history_truncated = False
+                self._history_from_disk = False
+                self._emit("conversation.reset", {})
             await self.ensure_history(live=True, process_started_at=started)
             was_open = self.record.turn_open
             client: AgentClient | None = None

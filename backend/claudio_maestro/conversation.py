@@ -14,7 +14,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from itertools import chain
@@ -448,6 +448,22 @@ class ConversationBuilder:
                 last_seen = max(sub["started_at"], sub["last_activity_at"] or 0)
                 age = max(0.0, self._wall_clock() - last_seen)
                 self._subagent_started[item.tool_use_id] = time.monotonic() - age
+
+    def load_messages(self, messages: Iterable[tuple[Any, int | None]]) -> None:
+        """Rebuild items from messages a provider kept (Codex's saved history).
+
+        Each message goes through `handle` as if it had just arrived, but the items
+        take `at` (epoch seconds, None when unknown) as their time, and nothing is
+        left streaming or open when it ends."""
+        self._loading = True
+        try:
+            for message, at in messages:
+                self._entry_time = at
+                self.handle(message)
+        finally:
+            self._loading = False
+            self._entry_time = None
+        self.close_open_items()
 
     def _background_calls(
         self, entries: list[Any], results: dict[str, dict[str, Any]],
