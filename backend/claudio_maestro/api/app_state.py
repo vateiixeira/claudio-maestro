@@ -94,9 +94,10 @@ async def put_state(key: str, request: Request, conn: DbDep) -> Any:
             ("kimi_new_session_effort", valid_default_effort, "Raciocínio padrão do Kimi inválido."),
             ("codex_new_session_model", valid_codex_model, "Identificador de modelo padrão do Codex inválido."),
             ("codex_new_session_effort", valid_codex_effort, "Raciocínio padrão do Codex inválido."),
+            ("codex_new_session_mode", valid_default_mode, "Modo padrão do Codex inválido."),
         )
         for name, valid, message in checks:
-            # null means "no default": the CLI decides, as before.
+            # null leaves the provider’s existing fallback in effect.
             if value.get(name) is not None and not valid(value[name]):
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
     conn.execute(

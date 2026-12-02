@@ -93,7 +93,7 @@ describe('preferências de conversas: padrões das conversas novas', () => {
       editor_command: ['code'], finished_after_days: 7,
       new_session_model: 'sonnet', new_session_effort: 'medium', new_session_mode: 'acceptEdits', kimi_enabled: false,
       kimi_new_session_model: null, kimi_new_session_effort: null,
-      codex_enabled: false, codex_new_session_model: null, codex_new_session_effort: null,
+      codex_enabled: false, codex_new_session_model: null, codex_new_session_effort: null, codex_new_session_mode: null,
     }])
   })
 
@@ -242,6 +242,25 @@ describe('preferências de conversas: "Sem perguntas" como modo padrão', () => 
     await w.find(`[data-test="${test}"]`).trigger('click')
     await flushPromises()
     expect(document.activeElement).toBe(trigger(w, 'pref-new-mode').element)
+  })
+
+  it('confirma o modo do Codex separadamente e permite voltar ao padrão', async () => {
+    stub({ codex_enabled: true, codex_new_session_mode: 'plan', new_session_mode: 'acceptEdits' })
+    const w = await mountTab()
+    expect(trigger(w, 'pref-codex-mode').text()).toBe('Planejamento')
+    await choose(w, 'pref-codex-mode', 'Sem perguntas')
+    expect(w.find('[role="alertdialog"]').text()).toContain('O Codex')
+    await w.get('[data-test="bypass-cancel"]').trigger('click')
+    expect(trigger(w, 'pref-codex-mode').text()).toBe('Planejamento')
+    await choose(w, 'pref-codex-mode', 'Sem perguntas')
+    await w.get('[data-test="bypass-confirm"]').trigger('click')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(puts[0]).toMatchObject({ codex_new_session_mode: 'bypassPermissions', new_session_mode: 'acceptEdits' })
+    await choose(w, 'pref-codex-mode', 'Padrão do Maestro')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(puts[1]).toMatchObject({ codex_new_session_mode: null, new_session_mode: 'acceptEdits' })
   })
 
   it('reconhece o valor salvo, sem pedir confirmação', async () => {

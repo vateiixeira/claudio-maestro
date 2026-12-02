@@ -46,6 +46,7 @@ const prefKimiModel = ref<string | null>(null)
 const prefKimiEffort = ref<Effort | null>(null)
 const prefCodexModel = ref<string | null>(null)
 const prefCodexEffort = ref<Effort | null>(null)
+const prefCodexMode = ref<PermissionMode | null>(null)
 getAppState()
   .then((state) => {
     const prefs = (state as { preferences?: Record<string, unknown> } | null)?.preferences
@@ -57,6 +58,7 @@ getAppState()
     prefKimiEffort.value = KIMI_EFFORTS.find((e) => e === prefs.kimi_new_session_effort) ?? null
     prefCodexModel.value = typeof prefs.codex_new_session_model === 'string' && prefs.codex_new_session_model.trim() !== '' ? prefs.codex_new_session_model : null
     prefCodexEffort.value = CODEX_EFFORTS.find((e) => e === prefs.codex_new_session_effort) ?? null
+    prefCodexMode.value = ALL_MODES.find((m) => m === prefs.codex_new_session_mode) ?? null
   })
   .catch(() => {}) // without them the buttons say "Padrão", as before
 
@@ -199,18 +201,19 @@ const effortText = computed(() => {
     : null
   return cliDefault ? `Raciocínio padrão · ${EFFORT_LABELS[cliDefault]}` : 'Raciocínio padrão'
 })
+const effectiveMode = computed(() => draft.value.permissionMode ?? ({ claude: prefMode.value, kimi: null, codex: prefCodexMode.value })[provider.value])
 const modeText = computed(() => {
-  const value = draft.value.permissionMode ?? (provider.value === 'claude' ? prefMode.value : null)
+  const value = effectiveMode.value
   return value ? MODE_LABELS[value] : 'Modo padrão'
 })
 const effortOptions = computed<MenuOption[]>(() => [
   { value: 'default', label: 'Padrão' },
   ...effortLevels.value.map((e) => ({ value: e, label: EFFORT_LABELS[e] })),
 ])
-const modeOptions: MenuOption[] = [
-  { value: 'default-account', label: 'Padrão da conta' },
+const modeOptions = computed<MenuOption[]>(() => [
+  { value: 'default-account', label: provider.value === 'codex' ? 'Padrão das preferências' : 'Padrão da conta' },
   ...ALL_MODES.map((m) => ({ value: m, label: MODE_LABELS[m] })),
-]
+])
 
 function selectModel(value: string) {
   draft.value.model = value === INHERIT ? null : value
@@ -611,7 +614,7 @@ function onKeydown(event: KeyboardEvent) {
                 <template v-else-if="provider === 'codex'" #footer><CodexCliFooter /></template>
               </OptionMenu>
               <OptionMenu name="Raciocínio" :text="effortText" :options="effortOptions" :selected="draft.effort ?? 'default'" @select="(v) => (draft.effort = v === 'default' ? null : (v as Effort))" />
-              <OptionMenu name="Modo" :text="modeText" :options="modeOptions" :selected="draft.permissionMode ?? 'default-account'" :highlight="(draft.permissionMode ?? (provider === 'claude' ? prefMode : null)) === 'bypassPermissions'" @select="selectMode" />
+              <OptionMenu name="Modo" :text="modeText" :options="modeOptions" :selected="draft.permissionMode ?? 'default-account'" :highlight="effectiveMode === 'bypassPermissions'" @select="selectMode" />
             </div>
           </div>
           <div v-if="images.length" class="flex flex-wrap gap-2">
@@ -646,6 +649,6 @@ function onKeydown(event: KeyboardEvent) {
         </footer>
       </template>
     </div>
-    <BypassConfirmDialog v-if="confirmingBypass" @cancel="confirmingBypass = false" @confirm="confirmBypass" />
+    <BypassConfirmDialog v-if="confirmingBypass" :provider-name="provider === 'codex' ? PROVIDER_NAMES.codex : undefined" @cancel="confirmingBypass = false" @confirm="confirmBypass" />
   </div>
 </template>

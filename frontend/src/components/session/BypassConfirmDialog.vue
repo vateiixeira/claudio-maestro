@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 
 // "Sem perguntas" runs every tool without asking, so choosing it always needs an explicit confirmation.
 // Render it with `v-if`: it takes the focus when it appears and gives it back to the previous element when it goes.
+withDefaults(defineProps<{ providerName?: string }>(), { providerName: 'Claude' })
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 
 const confirmButton = ref<HTMLButtonElement | null>(null)
@@ -46,7 +47,7 @@ function onKey(event: KeyboardEvent) {
     >
       <h3 id="bypass-title" class="m-0 text-base font-semibold text-secondary">Ativar "Sem perguntas"?</h3>
       <p id="bypass-text" class="m-0 text-sm text-fg">
-        O Claude vai editar arquivos e rodar comandos nesta máquina sem pedir sua permissão.
+        O {{ providerName }} vai editar arquivos e rodar comandos nesta máquina sem pedir sua permissão.
         Um erro dele pode apagar dados ou alterar coisas fora do projeto. Use só quando confiar na tarefa.
       </p>
       <div class="flex justify-end gap-2">

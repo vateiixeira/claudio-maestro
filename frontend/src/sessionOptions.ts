@@ -31,6 +31,14 @@ export const MODE_LABELS: Record<PermissionMode, string> = {
   auto: 'Automático',
   dontAsk: 'Só o pré-aprovado',
 }
+export const CODEX_MODE_DESCRIPTIONS: Record<PermissionMode, string> = {
+  default: 'Começa em modo de leitura e pede permissão para ações que exigem aprovação.',
+  acceptEdits: 'Permite edições na pasta de trabalho e pede aprovação para sair dela.',
+  plan: 'Usa o modo de planejamento do Codex para explorar e propor um plano.',
+  bypassPermissions: 'Executa com acesso completo. Pede confirmação ao ativar.',
+  auto: 'Permite edições na pasta de trabalho e usa a revisão automática do Codex.',
+  dontAsk: 'Permite ações dentro do isolamento da pasta de trabalho, sem pedir acesso adicional.',
+}
 // A mode the CLI knows but the app does not shows its raw value.
 export const modeLabel = (m: string) => MODE_LABELS[m as PermissionMode] ?? m
 

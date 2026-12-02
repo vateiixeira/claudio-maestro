@@ -118,7 +118,7 @@ def test_cli_missing_and_provider_preferences(client, home, monkeypatch):
     assert client.get("/api/codex-cli").json()["installed"] is False
     assert client.post("/api/codex-cli/update").status_code == 409
     for pref, invalid in (("codex_enabled", 1), ("codex_new_session_model", " "),
-                          ("codex_new_session_effort", "huge")):
+                          ("codex_new_session_effort", "huge"), ("codex_new_session_mode", ["plan"])):
         assert client.put("/api/state/preferences", json={pref: invalid}).status_code == 400
     folder = home / "codex-project"
     folder.mkdir()
@@ -128,7 +128,8 @@ def test_cli_missing_and_provider_preferences(client, home, monkeypatch):
     assert client.post(route, json={"provider": "codex"}).status_code == 409
     monkeypatch.setattr("claudio_maestro.providers.codex_binary", lambda: "/absolute/bin/codex")
     preferences = {"codex_enabled": True, "codex_new_session_model": "model-b",
-                   "codex_new_session_effort": "high", "new_session_model": "opus"}
+                   "codex_new_session_effort": "high", "codex_new_session_mode": "plan",
+                   "new_session_model": "opus", "new_session_mode": "acceptEdits"}
     assert client.put("/api/state/preferences", json=preferences).status_code == 200
     providers = {item["id"]: item for item in client.get("/api/providers").json()}
     assert providers["codex"]["enabled"] is True and providers["codex"]["available"] is True
@@ -137,6 +138,12 @@ def test_cli_missing_and_provider_preferences(client, home, monkeypatch):
     assert response.json()["provider"] == "codex"
     assert response.json()["model"] == "model-b"
     assert response.json()["effort"] == "high"
+    assert response.json()["permission_mode"] == "plan"
+    assert client.post(route, json={"provider": "claude"}).json()["permission_mode"] == "acceptEdits"
+
+    assert client.put("/api/state/preferences", json={**preferences, "codex_new_session_mode": None}).is_success
+    assert client.post(route, json={"provider": "codex"}).json()["permission_mode"] is None
+    assert client.get(f"/api/sessions/{response.json()['session_id']}").json()["permission_mode"] == "plan"
 
     session_route = f"/api/sessions/{response.json()['session_id']}"
     assert client.patch(session_route, json={"effort": "ultra"}).json()["effort"] == "ultra"

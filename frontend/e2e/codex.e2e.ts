@@ -44,7 +44,7 @@ test('Codex oferece padrões próprios, conta e atualização no menu da nova co
     } })
   })
 
-  await page.goto('/preferencias?aba=conversas')
+  await page.goto('/settings?aba=conversas')
   await page.getByTestId('pref-codex').check()
   await expect(page.getByTestId('pref-codex-model').getByRole('button')).toHaveText('Padrão · Codex rápido')
   await page.getByTestId('codex-cli-refresh').click()
@@ -53,6 +53,8 @@ test('Codex oferece padrões próprios, conta e atualização no menu da nova co
   await page.getByRole('button', { name: 'Raciocínio padrão do Codex' }).click()
   await expect(page.getByRole('menuitemradio', { name: 'baixo', exact: true })).toHaveCount(0)
   await page.getByRole('menuitemradio', { name: 'muito alto', exact: true }).click()
+  await page.getByRole('button', { name: 'Modo padrão do Codex' }).click()
+  await page.getByRole('menuitemradio', { name: 'Planejamento' }).click()
   await page.getByTestId('save').click()
   await expect(page.getByTestId('saved')).toBeVisible()
 
@@ -61,6 +63,7 @@ test('Codex oferece padrões próprios, conta e atualização no menu da nova co
   await modal.getByTestId('nc-provider').selectOption('codex')
   await expect(modal.getByRole('button', { name: 'Modelo', exact: true })).toHaveText('Codex completo')
   await expect(modal.getByRole('button', { name: 'Raciocínio', exact: true })).toHaveText('Raciocínio muito alto')
+  await expect(modal.getByRole('button', { name: 'Modo', exact: true })).toHaveText('Planejamento')
   await modal.getByTestId('nc-close').click()
   await page.getByTestId('nav-new').click()
   await expect(modal.getByTestId('nc-provider')).toHaveValue('codex')

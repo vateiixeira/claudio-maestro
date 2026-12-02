@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
-import { codexDefaultModel, codexEffortLevels, EFFORT_LABELS } from '../../sessionOptions'
+import { computed, ref, watch } from 'vue'
+import { ALL_MODES, CODEX_MODE_DESCRIPTIONS, codexDefaultModel, codexEffortLevels, EFFORT_LABELS, MODE_LABELS } from '../../sessionOptions'
 import { useCodexCliStore } from '../../stores/codexCli'
 import { useModelsStore } from '../../stores/models'
-import type { Effort } from '../../types/api'
+import type { Effort, PermissionMode } from '../../types/api'
+import BypassConfirmDialog from '../session/BypassConfirmDialog.vue'
 import CodexCliFooter from '../session/CodexCliFooter.vue'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
 
@@ -11,7 +12,26 @@ defineProps<{ disabled: boolean; installed: boolean | null }>()
 const enabled = defineModel<boolean>('enabled', { required: true })
 const model = defineModel<string | null>('model', { required: true })
 const effort = defineModel<Effort | null>('effort', { required: true })
+const mode = defineModel<PermissionMode | null>('mode', { required: true })
 const INHERIT = 'inherit-default'
+const modeOptions: MenuOption[] = [
+  { value: INHERIT, label: 'Padrão do Maestro', description: CODEX_MODE_DESCRIPTIONS.default },
+  ...ALL_MODES.map((value) => ({ value, label: MODE_LABELS[value], description: CODEX_MODE_DESCRIPTIONS[value] })),
+]
+const confirmingBypass = ref(false)
+
+function selectMode(value: string) {
+  if (value === 'bypassPermissions') {
+    confirmingBypass.value = true
+    return
+  }
+  mode.value = value === INHERIT ? null : value as PermissionMode
+}
+
+function confirmBypass() {
+  confirmingBypass.value = false
+  mode.value = 'bypassPermissions'
+}
 
 const cli = useCodexCliStore()
 const models = useModelsStore()
@@ -75,9 +95,25 @@ function selectModel(value: string) {
           :disabled="disabled"
           @select="(value) => (effort = value === INHERIT ? null : (value as Effort))"
         />
+        <OptionMenu
+          data-test="pref-codex-mode"
+          name="Modo padrão do Codex"
+          :text="mode ? MODE_LABELS[mode] : 'Modo padrão'"
+          :options="modeOptions"
+          :selected="mode ?? INHERIT"
+          :highlight="mode === 'bypassPermissions'"
+          :disabled="disabled"
+          @select="selectMode"
+        />
       </div>
-      <p class="m-0 text-xs text-fg-muted">Padrão segue a configuração do Codex CLI.</p>
+      <p class="m-0 text-xs text-fg-muted">O modelo e o raciocínio padrão seguem a configuração do Codex CLI.</p>
       <CodexCliFooter class="w-full max-w-xs" />
+      <BypassConfirmDialog
+        v-if="confirmingBypass"
+        provider-name="Codex"
+        @cancel="confirmingBypass = false"
+        @confirm="confirmBypass"
+      />
     </template>
   </div>
 </template>

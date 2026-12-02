@@ -33,6 +33,7 @@ const codexEnabled = ref(false)
 const codexInstalled = ref<boolean | null>(null)
 const codexNewModel = ref<string | null>(null)
 const codexNewEffort = ref<Effort | null>(null)
+const codexNewMode = ref<PermissionMode | null>(null)
 watch(kimiEnabled, (enabled) => { if (enabled) void models.ensureKimi() })
 // "Sem perguntas" runs every tool without asking, so choosing it opens a confirmation first.
 const confirmingBypass = ref(false)
@@ -95,6 +96,7 @@ async function load(): Promise<void> {
     codexEnabled.value = prefs.codex_enabled === true
     codexNewModel.value = typeof prefs.codex_new_session_model === 'string' && prefs.codex_new_session_model.trim() !== '' ? prefs.codex_new_session_model : null
     codexNewEffort.value = CODEX_EFFORTS.find((e) => e === prefs.codex_new_session_effort) ?? null
+    codexNewMode.value = ALL_MODES.find((m) => m === prefs.codex_new_session_mode) ?? null
     saved.value = false
     error.value = null
   } catch (e) {
@@ -112,7 +114,10 @@ async function load(): Promise<void> {
 }
 
 // Any edit takes the confirmation away.
-watch([newModel, newEffort, newMode, kimiEnabled, kimiNewModel, kimiNewEffort, codexEnabled, codexNewModel, codexNewEffort], () => { saved.value = false })
+watch(
+  [newModel, newEffort, newMode, kimiEnabled, kimiNewModel, kimiNewEffort, codexEnabled, codexNewModel, codexNewEffort, codexNewMode],
+  () => { saved.value = false },
+)
 
 async function save(): Promise<void> {
   if (!ready.value || saving.value) return
@@ -131,6 +136,7 @@ async function save(): Promise<void> {
     prefs.codex_enabled = codexEnabled.value
     prefs.codex_new_session_model = codexNewModel.value
     prefs.codex_new_session_effort = codexNewEffort.value
+    prefs.codex_new_session_mode = codexNewMode.value
     await putAppState('preferences', prefs)
     layout.codexEnabled = prefs.codex_enabled === true
     await nextTick() // let the edit watcher run before confirming
@@ -249,6 +255,7 @@ onMounted(load)
           v-model:enabled="codexEnabled"
           v-model:model="codexNewModel"
           v-model:effort="codexNewEffort"
+          v-model:mode="codexNewMode"
           :disabled="!ready"
           :installed="codexInstalled"
         />

@@ -108,6 +108,31 @@ def test_the_agent_of_a_bypass_session_starts_in_bypass(monkeypatch, home):
         assert factory.clients[0].options.permission_mode == "bypassPermissions"
 
 
+@pytest.mark.parametrize("override,expected", [(None, "plan"), ("acceptEdits", "acceptEdits")])
+def test_codex_starts_in_the_saved_mode_or_the_conversation_override(monkeypatch, home, override, expected):
+    factory = FakeAgentFactory()
+    monkeypatch.setattr("claudio_maestro.providers.codex_binary", lambda: "/absolute/bin/codex")
+    app = create_app(agent_factory=factory, history_exists=lambda sid, cwd: False)
+    headers = {"origin": APP_ORIGIN, "x-maestro": "1"}
+    with TestClient(app, base_url=BACKEND_URL, headers=headers) as api:
+        pid = project(api, home)
+        assert api.put("/api/state/preferences", json={
+            "codex_enabled": True, "codex_new_session_mode": "plan",
+        }).is_success
+        created = api.post(f"/api/projects/{pid}/sessions", json={"provider": "codex"})
+        assert created.is_success, created.text
+        sid = created.json()["session_id"]
+        if override is not None:
+            assert api.patch(f"/api/sessions/{sid}", json={"permission_mode": override}).is_success
+        assert api.post(f"/api/sessions/{sid}/messages", json={"text": "oi"}).is_success
+        deadline = time.monotonic() + 5
+        while not factory.clients and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert factory.clients
+        assert factory.clients[0].options.provider == "codex"
+        assert factory.clients[0].options.permission_mode == expected
+
+
 def test_without_defaults_sessions_start_as_before(monkeypatch, home):
     with client(monkeypatch, "plan") as api:
         s = create(api, project(api, home))

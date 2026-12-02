@@ -51,7 +51,7 @@ export const routes: RouteRecordRaw[] = [
       return { id: Number(route.params.id), session: typeof session === 'string' && session ? session : undefined }
     },
   },
-  { path: '/preferencias', name: 'preferences', component: PreferencesView },
+  { path: '/preferencias', alias: '/settings', name: 'preferences', component: PreferencesView },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

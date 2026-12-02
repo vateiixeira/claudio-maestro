@@ -930,8 +930,8 @@ def provider_efforts(provider: str) -> tuple[str, ...]:
 
 def provider_new_session_defaults(
     conn: sqlite3.Connection, provider: str
-) -> tuple[str | None, str | None]:
-    """Saved model and effort for an optional provider. None leaves the choice to its CLI."""
+) -> tuple[str | None, str | None, str | None]:
+    """Saved model, effort and mode for an optional provider."""
     preferences = providers_module.preferences_from(conn)
     model = preferences.get(f"{provider}_new_session_model")
     effort = preferences.get(f"{provider}_new_session_effort")
@@ -940,7 +940,10 @@ def provider_new_session_defaults(
         model = None
     if not isinstance(effort, str) or effort not in provider_efforts(provider):
         effort = None
-    return model, effort
+    mode = preferences.get("codex_new_session_mode") if provider == providers_module.CODEX else None
+    if not isinstance(mode, str) or mode not in PERMISSION_MODES:
+        mode = None
+    return model, effort, mode
 
 
 def user_default_permission_mode() -> str | None:
@@ -4182,8 +4185,7 @@ class SessionManager:
                 mode or self._default_permission_mode()
             )
         else:
-            default_model, default_effort = provider_new_session_defaults(conn, provider)
-            default_mode = None
+            default_model, default_effort, default_mode = provider_new_session_defaults(conn, provider)
         record = SessionRecord(
             session_id=str(uuid.uuid4()),
             project_id=project.id,

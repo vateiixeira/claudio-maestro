@@ -7,7 +7,7 @@ import { useModelsStore } from '../../stores/models'
 import { useSessionsStore } from '../../stores/sessions'
 import type { Effort, PermissionMode, RemoteControlState, SessionUpdate } from '../../types/api'
 import { shortModelLabel } from '../../modelLabel'
-import { ALL_EFFORTS, codexDefaultModel, codexEffortLevels, EFFORT_LABELS, MODE_LABELS, modeLabel } from '../../sessionOptions'
+import { CODEX_MODE_DESCRIPTIONS, ALL_EFFORTS, codexDefaultModel, codexEffortLevels, EFFORT_LABELS, MODE_LABELS, modeLabel } from '../../sessionOptions'
 import BypassConfirmDialog from './BypassConfirmDialog.vue'
 import ClaudeCliFooter from './ClaudeCliFooter.vue'
 import CodexCliFooter from './CodexCliFooter.vue'
@@ -91,14 +91,6 @@ const KIMI_MODE_DESCRIPTIONS: Partial<Record<PermissionMode, string>> = {
   auto: 'Aprova operações seguras automaticamente (modo Auto do Kimi).',
   dontAsk: 'Aprova tudo sem perguntar (modo YOLO do Kimi).',
   bypassPermissions: 'Aprova tudo sem perguntar (modo YOLO do Kimi). Pede confirmação ao ativar.',
-}
-const CODEX_MODE_DESCRIPTIONS: Record<PermissionMode, string> = {
-  default: 'Começa em modo de leitura e pede permissão para ações que exigem aprovação.',
-  acceptEdits: 'Permite edições na pasta de trabalho e pede aprovação para sair dela.',
-  plan: 'Usa o modo de planejamento do Codex para explorar e propor um plano.',
-  bypassPermissions: 'Executa com acesso completo. Pede confirmação ao ativar.',
-  auto: 'Permite edições na pasta de trabalho e usa a revisão automática do Codex.',
-  dontAsk: 'Permite ações dentro do isolamento da pasta de trabalho, sem pedir acesso adicional.',
 }
 const modeDescriptions = { claude: MODE_DESCRIPTIONS, kimi: { ...MODE_DESCRIPTIONS, ...KIMI_MODE_DESCRIPTIONS }, codex: CODEX_MODE_DESCRIPTIONS }
 const modeOptions = computed<MenuOption[]>(() => (Object.keys(MODE_LABELS) as PermissionMode[]).map((m) => ({
@@ -215,6 +207,6 @@ function confirmBypass() {
     <span v-if="options.effort_pending" data-test="effort-pending" class="text-xs text-fg-subtle">vale a partir do próximo turno</span>
     <p v-if="error" role="alert" class="m-0 w-full text-sm text-diff-del-fg">{{ error }}</p>
 
-    <BypassConfirmDialog v-if="confirming" @cancel="confirming = false" @confirm="confirmBypass" />
+    <BypassConfirmDialog v-if="confirming" :provider-name="provider === 'codex' ? 'Codex' : undefined" @cancel="confirming = false" @confirm="confirmBypass" />
   </div>
 </template>
