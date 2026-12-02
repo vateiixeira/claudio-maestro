@@ -220,3 +220,112 @@ describe('markdownFileRef', () => {
     expect(markdownFileRef('file:///p/a.md')).toBeNull()
   })
 })
+
+describe('links de artefatos', () => {
+  const sid = '9ae3de62-18c2-4259-959d-8bb801f3f341'
+  const scratch = `/tmp/claude-1000/-home-vi-dev-ecommerce-dash/${sid}/scratchpad/migracao.sql`
+
+  it('abre caminhos absolutos no texto, no código inline e nos links Markdown', () => {
+    const html = renderMarkdown(`Arquivo: ${scratch}.\n\n\`${scratch}\`\n\n[SQL](${scratch})`, { sessionId: sid })
+    const links = Array.from(dom(html).querySelectorAll('a'))
+    expect(links).toHaveLength(3)
+    for (const link of links) {
+      const url = new URL(link.href, 'http://localhost')
+      expect(url.pathname).toBe(`/sessions/${sid}/arquivo`)
+      expect(url.searchParams.get('rascunho')).toBe(scratch)
+      expect(link.target).toBe('_blank')
+    }
+    expect(links[0]!.textContent).toBe(scratch)
+  })
+
+  it('reconhece links do Codex com espaços e referência de linha', () => {
+    const html = renderMarkdown('[arquivo](/projetos/loja/reserva%20nova.py#L12) e `src/main.ts:7:4`', { sessionId: sid })
+    const [link, code] = Array.from(dom(html).querySelectorAll('a'))
+    expect(link?.getAttribute('href')).toBe(`/sessions/${sid}/arquivo?caminho=%2Fprojetos%2Floja%2Freserva%20nova.py&linha=12`)
+    expect(code?.getAttribute('href')).toBe(`/sessions/${sid}/arquivo?caminho=src%2Fmain.ts&linha=7`)
+  })
+
+  it.each(['PNG', 'py', '123', 'extensão-com-hífen', 'extensaocommaisde16caracteres'])(
+    'reconhece caminhos com a extensão %s nas três formas de citação', (extension) => {
+      const path = `/projetos/loja/arquivo.${extension}`
+      const html = renderMarkdown(`${path}.\n\n\`${path}\`\n\n[Arquivo](${path})`, { sessionId: sid })
+      const href = `/sessions/${sid}/arquivo?caminho=${encodeURIComponent(path)}`
+      expect(Array.from(dom(html).querySelectorAll('a'), (link) => link.getAttribute('href'))).toEqual([href, href, href])
+    },
+  )
+
+  it('preserva comandos, URLs e links para cabeçalhos', () => {
+    const source = 'https://example.org/arquivo.py\n\n[externo](//example.org/arquivo.py) [seção](#config.py) [Markdown](#config.md)\n\n`cat /tmp/arquivo.py`\n\n```bash\ncat /tmp/arquivo.py\n```'
+    const el = dom(renderMarkdown(source, { sessionId: sid }))
+    expect(Array.from(el.querySelectorAll('a'), (link) => link.getAttribute('href')))
+      .toEqual(['https://example.org/arquivo.py', '//example.org/arquivo.py', '#config.py', '#config.md'])
+  })
+
+  it('mantém propriedades em código inline como texto', () => {
+    const el = dom(renderMarkdown('`user.name`, `request.json`, `settings.token` e `/usr/bin/python3.13 --version`', { sessionId: sid }))
+    expect(el.querySelector('a')).toBeNull()
+  })
+
+  it('abre arquivos locais de /mnt/data no leitor de artefatos', () => {
+    const el = dom(renderMarkdown('`/mnt/data/relatório.pdf`', { sessionId: sid }))
+    expect(el.querySelector('a')?.getAttribute('href')).toBe('/artefatos?nome=relat%C3%B3rio.pdf')
+  })
+
+  it('transforma o marcador salvo pelo Codex em um link com o título da visualização', () => {
+    const marker = 'visualize{"path":"/mnt/data/propostas/menu lateral.html","title":"Oito propostas <img>"}'
+    const el = dom(renderMarkdown(`Compare as versões.\n${marker}\nEscolha a mais clara.`, { sessionId: sid }))
+    const link = el.querySelector('a')!
+    expect(link.textContent).toBe('Oito propostas <img>')
+    expect(link.getAttribute('href')).toBe('/artefatos?nome=propostas%2Fmenu%20lateral.html')
+    expect(link.target).toBe('_blank')
+    expect(el.querySelector('img')).toBeNull()
+    expect(el.textContent).not.toContain('visualize')
+    expect(el.querySelectorAll('p')).toHaveLength(3)
+  })
+
+  it('preserva marcadores literais em código e recusa referências fora da pasta de artefatos', () => {
+    const valid = 'visualize{"path":"/mnt/data/demo.html"}'
+    const invalid = 'visualize{"path":"/mnt/data/../segredo.html"}'
+    const el = dom(renderMarkdown(`\`\`\`text\n${valid}\n\`\`\`\n\n${invalid}`, { sessionId: sid }))
+    expect(el.querySelector('code')?.textContent).toContain(valid)
+    expect(el.querySelector('a')).toBeNull()
+  })
+
+  it('ignora nomes Unicode inválidos em referências do Codex', () => {
+    const invalid = JSON.stringify({ path: '/mnt/data/\uD800.html' })
+    const valid = JSON.stringify({ path: '/mnt/data/🧭.html' })
+    const el = dom(renderMarkdown(`visualize${invalid}\n\nvisualize${valid}`, { sessionId: sid }))
+    expect(Array.from(el.querySelectorAll('a'), (link) => link.getAttribute('href')))
+      .toEqual(['/artefatos?nome=%F0%9F%A7%AD.html'])
+  })
+
+  it('abre os links sandbox das conversas em uma aba do Maestro', () => {
+    const link = dom(renderMarkdown('[Abrir](sandbox:/mnt/data/Pr%C3%A9via%20A.html)', { sessionId: 's1' }))
+      .querySelector('a')!
+    expect(link.getAttribute('href')).toBe('/artefatos?nome=Pr%C3%A9via%20A.html')
+    expect(link.target).toBe('_blank')
+    expect(link.rel).toBe('noopener noreferrer')
+  })
+
+  it('carrega a imagem embutida só no chat e oferece o link nos demais leitores', () => {
+    const source = '![Comparação](sandbox:/mnt/data/demo.png)'
+    const chat = dom(renderMarkdown(source, { sessionId: 's1', inlineArtifacts: true }))
+    const image = chat.querySelector('img')!
+    expect(image.getAttribute('data-artifact-image')).toBe('demo.png')
+    expect(image.hasAttribute('src')).toBe(false)
+    const reader = dom(renderMarkdown(source, { sessionId: 's1', reader: true }))
+    expect(reader.querySelector('img')).toBeNull()
+    expect(reader.querySelector('a')?.textContent).toBe('Comparação')
+    expect(reader.querySelector('a')?.getAttribute('href')).toBe('/artefatos?nome=demo.png')
+  })
+
+  it('mantém links sandbox inválidos ou fora das conversas sem navegação externa', () => {
+    expect(dom(renderMarkdown('[Abrir](sandbox:/mnt/data/demo.html)')).querySelector('a[href]')).toBeNull()
+    for (const href of [
+      'sandbox:/etc/passwd', 'sandbox:/mnt/data/%2e%2e%2fsegredo.html', 'SANDBOX:/mnt/data/../segredo',
+      'sandbox:/mnt/data/%5csegredo', 'sandbox:/mnt/data/%00.html', 'sandbox:/mnt/data/.oculto',
+    ]) {
+      expect(dom(renderMarkdown(`[Abrir](${href})`, { sessionId: 's1' })).querySelector('a[href]')).toBeNull()
+    }
+  })
+})

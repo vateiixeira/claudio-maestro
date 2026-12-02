@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { expect, test } from './fixtures'
@@ -82,7 +82,7 @@ test('Codex oferece padrões próprios, conta e atualização no menu da nova co
   await expect(footer).toContainText('0.171.0')
 })
 
-test('uma conversa Codex recebe a resposta e mantém histórico e contexto ao reabrir', async ({ page, baseURL }) => {
+test('uma conversa Codex abre o arquivo citado e mantém histórico e contexto ao reabrir', async ({ page, baseURL }) => {
   const headers = { 'X-Maestro': '1', Origin: baseURL! }
   const state = await page.request.get('/api/state', { headers })
   expect(state.ok()).toBeTruthy()
@@ -95,6 +95,7 @@ test('uma conversa Codex recebe a resposta e mantém histórico e contexto ao re
   let projectId: number | undefined
 
   try {
+    await writeFile(join(folder, 'reserva.py'), '# Reserva\nvalor = 1\n')
     const project = await page.request.post('/api/projects', {
       headers, data: { name: 'Projeto Codex E2E', path: folder, color: '#5294a8' },
     })
@@ -118,12 +119,18 @@ test('uma conversa Codex recebe a resposta e mantém histórico e contexto ao re
     await expect(footer.getByTestId('codex-cli-result')).toContainText('atualizado para 0.173.0')
     await page.keyboard.press('Escape')
     const prompt = 'Conte os tokens desta conversa'
-    await modal.getByTestId('nc-prompt').fill(prompt)
+    await modal.getByTestId('nc-prompt').fill(`${prompt}\n\n[Ver arquivo](reserva.py#L2)`)
     await modal.getByTestId('nc-submit').click()
 
     await expect(page).toHaveURL(/\/sessions\/[^/]+$/)
     const reply = page.getByText(`Resposta do Codex de teste: ${prompt}`, { exact: true })
     await expect(reply).toBeVisible()
+    const opened = page.waitForEvent('popup')
+    await page.getByRole('link', { name: 'Ver arquivo', exact: true }).click()
+    const preview = await opened
+    await expect(preview.getByRole('heading', { name: 'reserva.py' })).toBeVisible()
+    await expect(preview.locator('mark')).toHaveText('valor = 1')
+    await preview.close()
     const context = page.getByTestId('context-usage')
     await expect(context).toHaveText('13%')
     await context.click()

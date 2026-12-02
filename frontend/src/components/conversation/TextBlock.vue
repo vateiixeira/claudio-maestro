@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { fetchArtifact } from '../../api/http'
+import { artifactImageType } from '../../conversation/artifacts'
 import { onCodeCopyClick } from '../../conversation/codeCopy'
 import { applyRunStates, onCodeRunClick } from '../../conversation/codeRun'
 import { renderMarkdown } from '../../conversation/markdown'
@@ -25,7 +27,9 @@ const messageFocus = inject(MESSAGE_FOCUS_KEY, ref<string | null>(null))
 const highlighted = computed(() => messageFocus.value === props.item.id)
 // Shell blocks get a play button, but not while the reply is still being written (the last block may be cut).
 const runnable = computed(() => !!sessionId?.value && !props.item.streaming)
-const html = computed(() => renderMarkdown(shown.value, { sessionId: sessionId?.value, runnable: runnable.value }))
+const html = computed(() => renderMarkdown(shown.value, {
+  sessionId: sessionId?.value, runnable: runnable.value, inlineArtifacts: true,
+}))
 // Only a reply in a conversation can run commands; the store is not needed (nor Pinia) without one.
 const terminal = sessionId ? useTerminalStore() : null
 const body = ref<HTMLElement | null>(null)
@@ -36,6 +40,32 @@ function showRunStates() {
 }
 onMounted(showRunStates)
 watch([html, () => terminal?.runs], showRunStates, { flush: 'post' })
+
+// Images in v-html need the authenticated fetch. The link still opens the viewer if loading fails.
+watch([html, body, () => props.item.streaming], ([, container, streaming], _previous, onCleanup) => {
+  if (!container || streaming) return
+  const images = container.querySelectorAll<HTMLImageElement>('img[data-artifact-image]')
+  if (!images.length) return
+  const abort = new AbortController()
+  const urls = new Map<string, Promise<string>>()
+  onCleanup(() => {
+    abort.abort()
+    for (const url of urls.values()) void url.then((value) => URL.revokeObjectURL(value), () => {})
+  })
+  for (const image of images) {
+    const name = image.dataset.artifactImage ?? ''
+    const type = artifactImageType(name)
+    if (!type) continue
+    let url = urls.get(name)
+    if (!url) {
+      url = fetchArtifact(name, abort.signal).then((blob) => URL.createObjectURL(blob.slice(0, blob.size, type)))
+      urls.set(name, url)
+    }
+    void url.then((value) => {
+      if (!abort.signal.aborted) image.src = value
+    }, () => {})
+  }
+}, { flush: 'post' })
 
 function onBodyClick(event: MouseEvent) {
   void onCodeCopyClick(event)

@@ -21,6 +21,12 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Conversas do Codex fechadas abrem com o histórico completo de uma vez, lido do arquivo que o Codex guarda em `~/.codex/sessions`, sem redesenhar mensagem por mensagem nem ligar um processo só para isso. O uso de contexto também aparece na hora. Se o arquivo não for encontrado ou não puder ser lido, o Maestro volta a recuperar a conversa pelo Codex, como antes.
 - Uma sessão descartada agora é encerrada de fato uma hora depois do descarte: o turno em andamento, os subagentes, o que roda em segundo plano e o terminal dela. Antes o processo podia ficar aberto indefinidamente. Nessa hora dá para voltar atrás tirando a marca ou mandando mensagem. Numa sessão de agente, descartar cancela na hora a execução aberta, como o botão Cancelar: o turno é interrompido e o agente fica livre. Só o processo espera a hora.
 
+### Corrigido
+
+- Links de arquivos gerados diretamente em `sandbox:/mnt/data/` abrem no Maestro. Imagens aparecem na conversa, HTML e imagens têm prévia em outra aba e o arquivo original fica disponível para baixar.
+- Referências de visualizações do Codex aparecem com o título e abrem o HTML no leitor, inclusive quando o arquivo está em uma subpasta de artefatos.
+- Caminhos de arquivos nas respostas do Claude e do Codex abrem no Maestro, inclusive arquivos do projeto e do scratchpad da própria conversa do Claude. O leitor mostra imagens, HTML e texto mesmo com extensões incomuns. O arquivo original fica disponível para baixar.
+
 ## [0.13.0] - 2026-11-18
 
 Redesenho de quase todas as telas: Projetos, Conversas, Início, Painel, Inbox, Organização, Git, Preferências e a conversa da sessão ganham um visual mais limpo e leitura mais rápida. Também corrige conversas paradas que voltavam como não lidas e comandos que pareciam rodando depois de terminar.

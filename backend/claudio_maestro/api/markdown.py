@@ -71,12 +71,15 @@ def _read(target: Path) -> dict[str, Any]:
     return {"path": str(target), "content": content, "mtime": info.st_mtime}
 
 
-@router.get("/sessions/{session_id}/markdown", response_model=MarkdownOut)
-async def read_markdown(session_id: str, manager: ManagerDep, path: str = "") -> dict[str, Any]:
+def find_file_session(session_id: str, manager: sessions.SessionManager) -> sessions.SessionRecord:
     try:
-        record = manager.find_record(session_id)
+        return manager.find_record(session_id)
     except sessions.SessionNotFoundError as exc:
         raise _error(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+async def resolve_session_file(session_id: str, manager: sessions.SessionManager, path: str) -> Path:
+    record = find_file_session(session_id, manager)
     if not path.strip() or "\x00" in path or len(path) > MAX_PATH:
         raise _error(status.HTTP_400_BAD_REQUEST, BAD_PATH)
     raw = os.path.expanduser(path)
@@ -102,6 +105,12 @@ async def read_markdown(session_id: str, manager: ManagerDep, path: str = "") ->
             break
     if target is None:
         raise _error(status.HTTP_403_FORBIDDEN, OUTSIDE)
+    return target
+
+
+@router.get("/sessions/{session_id}/markdown", response_model=MarkdownOut)
+async def read_markdown(session_id: str, manager: ManagerDep, path: str = "") -> dict[str, Any]:
+    target = await resolve_session_file(session_id, manager, path)
     if target.suffix.lower() != ".md":
         raise _error(status.HTTP_400_BAD_REQUEST, NOT_MARKDOWN)
     return await asyncio.to_thread(_read, target)

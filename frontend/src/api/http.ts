@@ -159,7 +159,7 @@ async function readDetail(
   }
 }
 
-export async function request<T>(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function checkedFetch(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   // Custom header required by the backend on every /api request (blocks cross-site reads).
   const headers: Record<string, string> = { 'X-Maestro': '1' }
   const init: RequestInit = { method, headers }
@@ -180,6 +180,11 @@ export async function request<T>(method: Method, url: string, body?: unknown, si
     const { text, data, body: errorBody } = await readDetail(response)
     throw new ApiError(response.status, text, `O servidor respondeu com erro ${response.status}.`, data, errorBody)
   }
+  return response
+}
+
+export async function request<T>(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await checkedFetch(method, url, body, signal)
   if (response.status === 204) return undefined as T
   const text = await response.text()
   return (text ? JSON.parse(text) : undefined) as T
@@ -188,17 +193,28 @@ export async function request<T>(method: Method, url: string, body?: unknown, si
 /** Bytes of an image a tool returned (a `Read` of a PNG, a screenshot). `fetch`, not `<img src>`: the route needs `X-Maestro`. */
 export async function fetchToolImage(sessionId: string, toolUseId: string, index: number): Promise<Blob> {
   const url = `/api/sessions/${encodeURIComponent(sessionId)}/tool-results/${encodeURIComponent(toolUseId)}/images/${index}`
-  let response: Response
-  try {
-    response = await fetch(url, { method: 'GET', headers: { 'X-Maestro': '1' } })
-  } catch {
-    throw new ApiError(0, null, 'Não foi possível falar com o servidor.')
-  }
-  if (!response.ok) {
-    const { text, data, body } = await readDetail(response)
-    throw new ApiError(response.status, text, `O servidor respondeu com erro ${response.status}.`, data, body)
-  }
-  return response.blob()
+  return (await checkedFetch('GET', url)).blob()
+}
+
+async function artifactKey(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function fetchArtifact(path: string, signal: AbortSignal): Promise<Blob> {
+  const keys = await Promise.all(path.split('/').map(artifactKey))
+  const key = keys.join('.')
+  return (await checkedFetch('GET', `/api/artifacts/${key}`, undefined, signal)).blob()
+}
+
+export async function fetchSessionFile(
+  sessionId: string, path: string, scratchpad: boolean, signal: AbortSignal,
+): Promise<Blob> {
+  const base = `/api/sessions/${encodeURIComponent(sessionId)}`
+  const url = scratchpad
+    ? `${base}/scratchpad/${await artifactKey(path)}`
+    : `${base}/arquivo?${new URLSearchParams({ path })}`
+  return (await checkedFetch('GET', url, undefined, signal)).blob()
 }
 
 // Health

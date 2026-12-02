@@ -11,6 +11,7 @@ import sql from 'highlight.js/lib/languages/sql'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
+import { artifactHref, artifactImageType, artifactName, localArtifactName, visualizationArtifact } from './artifacts'
 import { commandFromBlock } from './codeRun'
 
 // Only a few common languages, to keep the bundle small.
@@ -55,17 +56,19 @@ export interface RenderOptions {
   reader?: boolean
   /** Shell blocks get a play button that runs them in the session's terminal (only the Claude's replies). */
   runnable?: boolean
+  /** The conversation block loads authenticated image blobs after rendering. */
+  inlineArtifacts?: boolean
 }
 interface Env extends RenderOptions { slugs?: Map<string, number> }
 
 // Only real schemes: `plano.md:12` must not look like the scheme `plano.md:`.
-const SCHEME = /^(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|javascript:|vbscript:|data:|file:)/i
+const SCHEME = /^(?:\/\/|[a-z][a-z0-9+.-]*:\/\/|mailto:|javascript:|vbscript:|data:|file:|sandbox:)/i
 const MD_REF = /^(\S+?\.md)(?:#(\S*))?(?::\d+(?:-\d+)?)?$/i
 
 /** The `.md` file a piece of text points at, with its `#anchor`; `:line` is dropped. */
 export function parseMarkdownRef(text: string): MarkdownRef | null {
   const value = text.trim()
-  if (!value || SCHEME.test(value)) return null
+  if (!value || value.startsWith('#') || SCHEME.test(value)) return null
   const match = MD_REF.exec(value)
   if (!match) return null
   return { path: match[1]!, anchor: match[2] ? match[2] : null }
@@ -134,6 +137,35 @@ function viewHref(raw: string, env: Env, encoded = false): string | null {
   return markdownViewHref(env.sessionId, { path, anchor: found.anchor })
 }
 
+const FILE_LINE = /(?:#L([1-9]\d*)(?:-L?\d+)?|:([1-9]\d*)(?::\d+|-\d+)?)$/i
+const FILE_EXT = /\.[^\s./#]+$/u
+const SCRATCHPAD = /^\/(?:[^/]+\/)*claude-\d+\/[^/]+\/([\da-f-]{36})\/scratchpad\//i
+// In prose require an absolute path and leave the surrounding punctuation out of the link.
+const PATH_IN_TEXT = /(^|[\s([{<"'“‘])((?:~\/|\/(?!\/))[\p{L}\p{M}\p{N}_./%+@~-]+?(?::\d+(?::\d+|-\d+)?|#L\d+(?:-L?\d+)?)?)(?=$|[\s)\]}>,'"”’!?;]|[.:](?=\s|$))/giu
+
+function localFileHref(raw: string, env: Env, encoded = false): string | null {
+  const value = raw.trim()
+  if (!env.sessionId || value.startsWith('#') || SCHEME.test(value)) return null
+  const line = FILE_LINE.exec(value)
+  const rawPath = line ? value.slice(0, line.index) : value
+  const path = encoded ? safeDecode(rawPath) : rawPath
+  if (!FILE_EXT.test(path) || /[\u0000-\u001f\u007f<>"|?:\\]/u.test(path) || SCHEME.test(path)) return null
+  if (!encoded && !/^(?:\/|~\/|\.{1,2}\/)/.test(path) && /\s/.test(path)) return null
+
+  if (path.startsWith('/mnt/data/')) {
+    const name = localArtifactName(path)
+    return name ? artifactHref(name) : null
+  }
+  const scratch = SCRATCHPAD.exec(path)
+  if (scratch && scratch[1] !== env.sessionId) return null
+  // Ordinary Markdown files keep using the document reader and its heading anchors.
+  if (!scratch && /\.md$/i.test(path)) return null
+  const resolved = env.baseDir ? joinPath(env.baseDir, path) : path
+  const query = `${scratch ? 'rascunho' : 'caminho'}=${encodeURIComponent(resolved)}`
+  const fragment = line ? `&linha=${line[1] ?? line[2]}` : ''
+  return `/sessions/${encodeURIComponent(env.sessionId)}/arquivo?${query}${fragment}`
+}
+
 function newTab(token: { attrSet(name: string, value: string): void }) {
   token.attrSet('target', '_blank')
   token.attrSet('rel', 'noopener noreferrer')
@@ -147,6 +179,22 @@ md.renderer.rules.link_open = (...args: Parameters<Rule>) => {
   const [tokens, idx, , env] = args
   const token = tokens[idx]!
   const href = String(token.attrGet('href') ?? '')
+  if (/^sandbox:/i.test(href)) {
+    const artifact = (env as Env).sessionId ? artifactName(href) : null
+    if (artifact) {
+      token.attrSet('href', artifactHref(artifact))
+      newTab(token)
+    } else {
+      token.attrs = token.attrs?.filter(([name]) => name !== 'href') ?? null
+    }
+    return defaultLinkOpen(...args)
+  }
+  const file = localFileHref(href, env as Env, true)
+  if (file) {
+    token.attrSet('href', file)
+    newTab(token)
+    return defaultLinkOpen(...args)
+  }
   const view = viewHref(href, env as Env, true)
   if (view) {
     token.attrSet('href', view)
@@ -166,12 +214,82 @@ function insideLink(tokens: { type: string }[], idx: number): boolean {
   return false
 }
 
-// Inline code naming a `.md` links to the reader.
+const defaultImage = md.renderer.rules.image!
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]!
+  const src = String(token.attrGet('src') ?? '')
+  const e = env as Env
+  if (!/^sandbox:/i.test(src) && !src.startsWith('/mnt/data/')) {
+    const file = localFileHref(src, e, true)
+    if (!file) return defaultImage(tokens, idx, options, env, self)
+    const alt = self.renderInlineAsText(token.children ?? [], options, env)
+    const content = escapeHtml(alt || 'Imagem')
+    return insideLink(tokens, idx) ? content : fileLink(file, content)
+  }
+  const artifact = e.sessionId ? artifactName(src.startsWith('/') ? `sandbox:${src}` : src) : null
+  const alt = self.renderInlineAsText(token.children ?? [], options, env)
+  let content = escapeHtml(alt || artifact || 'Imagem')
+  if (artifact && e.inlineArtifacts && artifactImageType(artifact)) {
+    token.attrs = token.attrs?.filter(([name]) => name !== 'src') ?? null
+    token.attrSet('data-artifact-image', artifact)
+    content = defaultImage(tokens, idx, options, env, self)
+  }
+  if (!artifact || insideLink(tokens, idx)) return content
+  return fileLink(artifactHref(artifact), content)
+}
+
+function fileLink(href: string, escapedLabel: string, inlineCode = false): string {
+  const style = inlineCode ? ' class="md-view-link"' : ''
+  return `<a href="${escapeHtml(href)}"${style} target="_blank" rel="noopener noreferrer">${escapedLabel}</a>`
+}
+
+// A stored Codex visualization is a reference on its own line. Fenced blocks remain literal.
+md.block.ruler.before('paragraph', 'visualization', (state, start, _end, silent) => {
+  if (!(state.env as Env).sessionId) return false
+  const line = state.src.slice(state.bMarks[start]! + state.tShift[start]!, state.eMarks[start]!).trimEnd()
+  const artifact = visualizationArtifact(line)
+  if (!artifact) return false
+  if (!silent) {
+    const token = state.push('visualization', '', 0)
+    token.meta = artifact
+    token.map = [start, start + 1]
+    state.line = start + 1
+  }
+  return true
+}, { alt: ['paragraph'] })
+
+md.renderer.rules.visualization = (tokens, idx) => {
+  const { name, title } = tokens[idx]!.meta as NonNullable<ReturnType<typeof visualizationArtifact>>
+  return `<p>${fileLink(artifactHref(name), escapeHtml(title))}</p>\n`
+}
+
+md.renderer.rules.text = (tokens, idx, _options, env) => {
+  const content = tokens[idx]!.content
+  const e = env as Env
+  if (!e.sessionId || !content.includes('/') || insideLink(tokens, idx)) return escapeHtml(content)
+  let html = ''
+  let cursor = 0
+  for (const match of content.matchAll(PATH_IN_TEXT)) {
+    const path = match[2]!
+    const start = match.index + match[1]!.length
+    const href = localFileHref(path, e) ?? viewHref(path, e)
+    if (!href) continue
+    html += escapeHtml(content.slice(cursor, start)) + fileLink(href, escapeHtml(path))
+    cursor = start + path.length
+  }
+  return html + escapeHtml(content.slice(cursor))
+}
+
+// Inline paths in a reply can be opened without copying them first.
 const defaultCodeInline = md.renderer.rules.code_inline!
 md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
   const code = defaultCodeInline(tokens, idx, options, env, self)
   if (insideLink(tokens, idx)) return code
-  const view = viewHref(tokens[idx]!.content, env as Env)
+  const path = tokens[idx]!.content
+  // Dotted identifiers in inline code also look like filenames, so require a path or line reference.
+  const file = path.includes('/') || FILE_LINE.test(path) ? localFileHref(path, env as Env) : null
+  if (file) return fileLink(file, code, true)
+  const view = viewHref(path, env as Env)
   if (!view) return code
   const target = (env as Env).reader ? '' : ' target="_blank" rel="noopener noreferrer"'
   return `<a href="${escapeHtml(view)}" class="md-view-link" data-md-view${target}>${code}</a>`

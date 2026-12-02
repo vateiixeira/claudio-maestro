@@ -6,6 +6,7 @@ from claudio_maestro.api import (
     activity,
     agentd,
     app_state,
+    artifacts,
     claude_cli,
     claude_profile,
     codex_cli,
@@ -38,6 +39,7 @@ router.include_router(fs.router)
 router.include_router(sessions.router)
 router.include_router(plans.router)
 router.include_router(markdown.router)
+router.include_router(artifacts.router)
 router.include_router(digest.router)
 router.include_router(deliveries.router)
 router.include_router(groups.router)
