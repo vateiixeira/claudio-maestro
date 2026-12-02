@@ -27,7 +27,7 @@ const chip = (page: Page, filter: string) => sidebar(page).locator(`[data-test="
 test('ligar e desligar "aguardando você" muda as conversas do menu', async ({ page }) => {
   await patchSessions(page)
   await page.goto('/inicio')
-  await expect(chip(page, 'waiting')).toHaveText(/2 aguardando você/)
+  await expect(chip(page, 'waiting')).toHaveAccessibleName('2 aguardando você')
   await expect(chip(page, 'waiting')).toHaveAttribute('aria-pressed', 'false')
   await expect(rows(page).filter({ hasText: QUIET })).toBeVisible()
   const all = await rows(page).count()
@@ -49,7 +49,7 @@ test('ligar e desligar "aguardando você" muda as conversas do menu', async ({ p
 test('ligar e desligar "rodando" muda as conversas do menu, e um filtro troca pelo outro', async ({ page }) => {
   await patchSessions(page)
   await page.goto('/inicio')
-  await expect(chip(page, 'running')).toHaveText(/1 rodando/)
+  await expect(chip(page, 'running')).toHaveAccessibleName('1 rodando')
   const all = await rows(page).count()
 
   await chip(page, 'running').click()

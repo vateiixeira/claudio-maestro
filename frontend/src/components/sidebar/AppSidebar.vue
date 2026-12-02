@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import BrandMark from '../BrandMark.vue'
 import ConnectionIndicator from '../ConnectionIndicator.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
-import FilterChip from '../ui/FilterChip.vue'
 import SessionSearch from './SessionSearch.vue'
 import SidebarAgents from './SidebarAgents.vue'
 import SidebarGroups from './SidebarGroups.vue'
@@ -185,10 +184,35 @@ const currentGroupId = computed<number | null | undefined>(() => {
   return session ? (session.group_id ?? null) : undefined
 })
 const itemClass = sidebarItemClass
+
+const tools = ref<HTMLDetailsElement | null>(null)
+const toolsToggle = ref<HTMLElement | null>(null)
+const railItem = (active: boolean) => [
+  'relative grid size-8 shrink-0 place-items-center rounded-md no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary',
+  active ? 'bg-card text-fg' : 'text-fg-muted',
+]
+
+function closeTools() {
+  if (tools.value) tools.value.open = false
+}
+function onToolsEscape(event: KeyboardEvent) {
+  if (!tools.value?.open) return
+  event.stopPropagation()
+  event.preventDefault()
+  closeTools()
+  toolsToggle.value?.focus()
+}
+function closeToolsOutside(event: PointerEvent | FocusEvent) {
+  const next = event instanceof FocusEvent ? event.relatedTarget : event.target
+  if (next instanceof Node && !tools.value?.contains(next)) closeTools()
+}
+watch(() => route.fullPath, closeTools)
+onMounted(() => document.addEventListener('pointerdown', closeToolsOutside))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOutside))
 </script>
 
 <template>
-  <nav aria-label="Navegação" :style="{ width: `${sidebarWidth}px` }" class="relative flex h-full shrink-0 flex-col border-r border-line-strong bg-bg text-[0.84375rem]">
+  <nav aria-label="Navegação" :style="{ width: `${sidebarWidth}px` }" class="relative flex h-full shrink-0 border-r border-line-strong bg-bg text-[0.84375rem]">
     <div
       data-test="sidebar-resize"
       role="separator"
@@ -207,98 +231,189 @@ const itemClass = sidebarItemClass
       @dblclick="resetResize"
       @keydown="onResizeKey"
     />
-    <RouterLink to="/inicio" class="flex min-h-11 items-center gap-2 px-4 pt-3 pb-1.5 text-fg no-underline">
-      <BrandMark />
-      <span class="text-[0.9375rem] font-semibold tracking-tight">Cláudio Maestro</span>
-    </RouterLink>
-
-    <div class="flex flex-col gap-1.5 px-2.5 pb-2.5">
-      <button
-        type="button"
-        data-test="nav-new"
-        class="flex h-9 w-full items-center gap-2 rounded-lg border border-line-strong bg-surface px-2.5 text-left font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-        @click="newConversation.open(currentProjectId, currentGroupId)"
-      >
-        <span class="text-primary"><IconPlus :size="15" /></span>
-        <span class="grow">Nova conversa</span>
-        <kbd class="rounded border border-line-strong px-1.5 font-mono text-[0.6875rem] text-fg-subtle">C</kbd>
-      </button>
-      <SessionSearch />
-    </div>
-
-    <div class="flex flex-col gap-px px-2.5 pb-2">
-      <RouterLink to="/inicio" data-test="nav-start" :class="itemClass(route.name === 'start')" :aria-current="route.name === 'start' ? 'page' : undefined"><IconInbox /><span class="grow">Início</span></RouterLink>
-      <RouterLink to="/tarefas" data-test="nav-tasks" :class="itemClass(route.name === 'tasks' || route.name === 'task')" :aria-current="route.name === 'tasks' || route.name === 'task' ? 'page' : undefined"><IconDeliveries /><span class="grow">Tarefas</span></RouterLink>
-      <RouterLink to="/agentes" data-test="nav-agents" :class="itemClass(route.name === 'agents')" :aria-current="route.name === 'agents' ? 'page' : undefined">
-        <IconAgents /><span class="grow">Agentes</span>
-        <span v-if="org.unreadCount" data-test="agents-count" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
+    <div data-test="navigation-rail" class="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-line bg-panel px-1 pt-1.5 pb-1">
+      <RouterLink to="/inicio" aria-label="Cláudio Maestro" title="Cláudio Maestro" :class="railItem(false)">
+        <BrandMark />
+      </RouterLink>
+      <RouterLink to="/inicio" data-test="nav-start" aria-label="Início" title="Início" :class="railItem(route.name === 'start')" :aria-current="route.name === 'start' ? 'page' : undefined"><IconInbox /></RouterLink>
+      <RouterLink to="/tarefas" data-test="nav-tasks" aria-label="Tarefas" title="Tarefas" :class="railItem(route.name === 'tasks' || route.name === 'task')" :aria-current="route.name === 'tasks' || route.name === 'task' ? 'page' : undefined"><IconDeliveries /></RouterLink>
+      <RouterLink to="/agentes" data-test="nav-agents" title="Agentes" :class="railItem(route.name === 'agents')" :aria-current="route.name === 'agents' ? 'page' : undefined">
+        <IconAgents /><span class="sr-only">Agentes</span>
+        <span v-if="org.unreadCount" data-test="agents-count" class="absolute top-0 -right-0.5 rounded-sm bg-panel px-0.5 font-mono text-[0.625rem] leading-3 font-semibold text-secondary">
           <span aria-hidden="true">{{ org.unreadCount }}</span><span class="sr-only">{{ org.unreadCount }} {{ org.unreadCount === 1 ? 'aviso não lido' : 'avisos não lidos' }}</span>
         </span>
       </RouterLink>
-      <RouterLink to="/projects" data-test="nav-projects" :class="itemClass(route.name === 'projects' || route.name === 'project-new')" :aria-current="route.name === 'projects' ? 'page' : undefined"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg><span class="grow">Projetos</span></RouterLink>
-      <details class="mt-2 text-fg-muted"><summary class="cursor-pointer px-2.5 py-2 text-xs text-fg-subtle">Mais ferramentas</summary>
-      <RouterLink :to="waitingCount ? '/inbox?aba=pede-voce' : '/inbox'" data-test="nav-inbox" :class="itemClass(route.name === 'inbox')" :aria-current="route.name === 'inbox' ? 'page' : undefined">
-        <IconInbox />
-        <span class="grow">Inbox</span>
-        <span v-if="waitingCount" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
-          <DisplayStateIcon display="waiting" :size="11" /><span data-test="inbox-count">{{ waitingCount }}</span><span class="sr-only"> aguardando você</span>
-        </span>
+      <RouterLink to="/projects" data-test="nav-projects" aria-label="Projetos" title="Projetos" :class="railItem(route.name === 'projects' || route.name === 'project' || route.name === 'project-new')" :aria-current="route.name === 'projects' ? 'page' : undefined">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
       </RouterLink>
-      <RouterLink to="/dashboard" data-test="nav-dashboard" :class="itemClass(route.name === 'dashboard')" :aria-current="route.name === 'dashboard' ? 'page' : undefined">
-        <IconDashboard /><span class="grow">Painel</span>
-      </RouterLink>
-      <RouterLink to="/sessions" data-test="nav-conversations" :class="itemClass(route.name === 'sessions')" :aria-current="route.name === 'sessions' ? 'page' : undefined">
-        <IconChat /><span class="grow">Conversas</span>
-      </RouterLink>
-      <RouterLink to="/entregas" data-test="nav-deliveries" :class="itemClass(route.name === 'deliveries')" :aria-current="route.name === 'deliveries' ? 'page' : undefined">
-        <IconDeliveries /><span class="grow">Entregas</span>
-      </RouterLink>
+      <details ref="tools" class="relative" @keydown.esc="onToolsEscape" @focusout="closeToolsOutside">
+        <summary
+          ref="toolsToggle"
+          data-test="nav-tools-toggle"
+          title="Mais ferramentas"
+          :class="[railItem(false), 'cursor-pointer list-none [&::-webkit-details-marker]:hidden']"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+          </svg>
+          <span class="sr-only">Mais ferramentas</span>
+        </summary>
+        <div class="absolute top-0 left-full z-30 ml-1 w-44 rounded-lg border border-line-strong bg-panel p-1 shadow-lg">
+          <RouterLink :to="waitingCount ? '/inbox?aba=pede-voce' : '/inbox'" data-test="nav-inbox" :class="itemClass(route.name === 'inbox')" :aria-current="route.name === 'inbox' ? 'page' : undefined" @click="closeTools()">
+            <IconInbox />
+            <span class="grow">Inbox</span>
+            <span v-if="waitingCount" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
+              <DisplayStateIcon display="waiting" :size="11" /><span data-test="inbox-count">{{ waitingCount }}</span><span class="sr-only"> aguardando você</span>
+            </span>
+          </RouterLink>
+          <RouterLink to="/dashboard" data-test="nav-dashboard" :class="itemClass(route.name === 'dashboard')" :aria-current="route.name === 'dashboard' ? 'page' : undefined" @click="closeTools()">
+            <IconDashboard /><span class="grow">Painel</span>
+          </RouterLink>
+          <RouterLink to="/sessions" data-test="nav-conversations" :class="itemClass(route.name === 'sessions')" :aria-current="route.name === 'sessions' ? 'page' : undefined" @click="closeTools()">
+            <IconChat /><span class="grow">Conversas</span>
+          </RouterLink>
+          <RouterLink to="/entregas" data-test="nav-deliveries" :class="itemClass(route.name === 'deliveries')" :aria-current="route.name === 'deliveries' ? 'page' : undefined" @click="closeTools()">
+            <IconDeliveries /><span class="grow">Entregas</span>
+          </RouterLink>
+        </div>
       </details>
+      <RouterLink to="/preferencias" data-test="preferences" title="Preferências" aria-label="Preferências" :class="[railItem(route.name === 'preferences'), 'mt-auto']" :aria-current="route.name === 'preferences' ? 'page' : undefined">
+        <IconSettings />
+      </RouterLink>
     </div>
 
-    <div data-test="sidebar-sections" class="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2.5 pt-3.5 pb-2">
-      <SidebarAgents />
+    <div class="flex min-w-0 flex-1 flex-col">
+      <div class="relative z-20 flex h-10 shrink-0 items-center gap-1 border-b border-line px-1.5">
+        <span title="Cláudio Maestro" class="min-w-0 flex-1 truncate pl-1 font-semibold tracking-tight text-fg">Cláudio Maestro</span>
+        <SessionSearch />
+        <button
+          type="button"
+          data-test="nav-new"
+          aria-label="Nova conversa"
+          title="Nova conversa (C)"
+          class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-line-strong bg-surface px-1.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+          @click="newConversation.open(currentProjectId, currentGroupId)"
+        >
+          <span class="text-primary"><IconPlus :size="13" /></span>
+          Nova
+        </button>
+      </div>
 
-      <section aria-labelledby="sidebar-active-title" class="flex flex-col gap-px">
-        <div class="flex h-[30px] items-center pr-1 pl-2.5">
-          <h2 id="sidebar-active-title" data-test="section-title" class="grow font-mono text-[0.6875rem] font-normal tracking-[0.08em] text-fg-subtle uppercase">Conversas abertas</h2>
-          <RouterLink to="/projects/new" data-test="new-project" aria-label="Novo projeto" class="flex size-[26px] items-center justify-center rounded-md text-fg-subtle no-underline hover:bg-card hover:text-fg"><IconPlus :size="13" /></RouterLink>
-        </div>
-        <div v-if="shownFilters.length" data-test="sidebar-filters" role="group" aria-label="Filtrar conversas abertas" class="flex flex-wrap gap-1.5 pt-1 pr-1 pb-2.5 pl-1">
-          <FilterChip
-            v-for="f in shownFilters"
-            :key="f"
-            data-test="sidebar-filter"
-            :data-filter="f"
-            :label="sidebarFilterLabel(f, filterCounts[f])"
-            :pressed="sidebarFilter === f"
-            @toggle="toggleFilter(f)"
-          >
-            <template #icon>
-              <span v-if="f === 'unread'" class="size-[7px] shrink-0 rounded-full bg-fg" aria-hidden="true" />
-              <DisplayStateIcon v-else :display="f" :size="12" />
+      <div data-test="sidebar-sections" class="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1.5 pt-1 pb-2">
+        <section aria-labelledby="sidebar-active-title" class="flex flex-col gap-px">
+          <div class="flex min-h-8 items-center gap-0.5 px-0.5">
+            <h2 id="sidebar-active-title" data-test="section-title" title="Conversas abertas" class="min-w-0 grow truncate text-xs font-medium text-fg">Conversas abertas</h2>
+            <div v-if="shownFilters.length" data-test="sidebar-filters" role="group" aria-label="Filtrar conversas abertas" class="flex shrink-0 items-center gap-px">
+              <button
+                v-for="f in shownFilters"
+                :key="f"
+                type="button"
+                data-test="sidebar-filter"
+                :data-filter="f"
+                :aria-label="sidebarFilterLabel(f, filterCounts[f])"
+                :title="sidebarFilterLabel(f, filterCounts[f])"
+                :aria-pressed="sidebarFilter === f"
+                class="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded px-0.5 font-mono text-[0.6875rem] text-fg-subtle tabular-nums hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-card aria-pressed:text-fg"
+                @click="toggleFilter(f)"
+              >
+                <span v-if="f === 'unread'" class="mx-0.5 size-[6px] shrink-0 rounded-full bg-info-soft" aria-hidden="true" />
+                <DisplayStateIcon v-else :display="f" :size="10" />
+                {{ filterCounts[f] }}
+              </button>
+            </div>
+            <RouterLink to="/projects/new" data-test="new-project" aria-label="Novo projeto" title="Novo projeto" class="grid h-6 w-5 shrink-0 place-items-center rounded text-fg-subtle no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"><IconPlus :size="12" /></RouterLink>
+          </div>
+          <p v-if="projects.loadError" class="px-2.5 py-2 text-xs text-diff-del-fg" role="alert">Não foi possível carregar os projetos. {{ projects.loadError }}</p>
+          <p v-else-if="projects.loaded && projects.regular.length === 0" class="px-2.5 py-2 text-xs text-fg-muted">Nenhum projeto ainda.</p>
+          <p v-else-if="projects.projects.length > 0 && split.active.length === 0" data-test="no-open" class="px-2.5 py-1 text-xs text-fg-subtle">Nenhuma conversa aberta</p>
+          <template v-for="(project, index) in listedActive" :key="project.id">
+            <div class="flex items-center" :class="{ 'mt-1.5': index > 0 }">
+              <RouterLink
+                data-test="project"
+                :data-available="String(project.available)"
+                :to="{ name: 'project', params: { id: project.id } }"
+                :class="[itemClass(activeProjectId === project.id), 'min-w-0 grow py-1']"
+                :aria-current="route.name === 'project' && activeProjectId === project.id ? 'page' : undefined"
+              >
+                <span data-test="project-color" class="size-[9px] shrink-0 rounded-[3px]" :class="{ 'opacity-40': !project.available }" :style="{ backgroundColor: project.color }" />
+                <span class="flex min-w-0 grow flex-col">
+                  <span class="flex min-w-0 items-baseline gap-2">
+                    <span data-test="project-name" :title="project.name" class="min-w-0 shrink-[0.2] truncate font-medium" :class="project.available ? 'text-fg' : 'text-fg-subtle'">{{ project.name }}</span>
+                    <span
+                      v-if="showsBranch(project)"
+                      data-test="project-branch"
+                      :title="repoLabel(git.reposFor(project.id)[0]!)"
+                      class="min-w-0 truncate font-mono text-[0.6875rem] text-fg-subtle"
+                    >{{ repoLabel(git.reposFor(project.id)[0]!) }}</span>
+                    <span
+                      v-if="behindRepo(project)"
+                      data-test="project-behind"
+                      :title="behindTitle(behindRepo(project)!, now)"
+                      class="inline-flex shrink-0 items-center self-center text-secondary-soft"
+                    ><IconArrowDown :size="10" :stroke-width="2.6" /><span class="sr-only">{{ behindSrText(behindRepo(project)!) }}</span></span>
+                  </span>
+                  <span v-if="!project.available" class="text-xs text-fg-subtle">pasta indisponível</span>
+                  <span v-if="git.limitReached(project.id)" data-test="repo-limit" class="text-xs text-fg-muted">Só os 50 primeiros repositórios</span>
+                </span>
+                <span v-if="runningIn(project.id)" data-test="project-running" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-soft">
+                  <DisplayStateIcon display="running" :size="11" /><span data-test="project-running-count">{{ runningIn(project.id) }}</span><span class="sr-only"> em execução</span>
+                </span>
+                <span v-if="waitingIn(project.id)" data-test="project-waiting" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
+                  <DisplayStateIcon display="waiting" :size="11" />{{ waitingIn(project.id) }}<span class="sr-only"> aguardando você</span>
+                </span>
+              </RouterLink>
+              <button
+                v-if="hasChildren(project.id)"
+                type="button"
+                data-test="project-toggle"
+                :aria-expanded="projectOpen(project.id)"
+                :disabled="sidebarFilter !== null"
+                :aria-label="`${projectOpen(project.id) ? 'Recolher' : 'Expandir'} ${project.name}`"
+                class="flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-card hover:text-fg disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-subtle"
+                @click="setCollapsed('project', project.id, !isCollapsed('project', project.id))"
+              ><IconChevron :open="projectOpen(project.id)" :size="12" /></button>
+            </div>
+            <template v-if="projectOpen(project.id)">
+              <div v-if="looseByProject.get(project.id)?.length" data-test="project-sessions" class="ml-[14px] flex flex-col gap-px border-l border-line pl-2">
+                <SidebarSessionRow v-for="s in looseByProject.get(project.id)" :key="s.session_id" data-test="project-session" :session="s" hide-project nested />
+              </div>
+              <SidebarGroups v-if="listedGroupsByProject.get(project.id)" :project-id="project.id" />
             </template>
-          </FilterChip>
-        </div>
-        <p v-if="projects.loadError" class="px-2.5 py-2 text-xs text-diff-del-fg" role="alert">Não foi possível carregar os projetos. {{ projects.loadError }}</p>
-        <p v-else-if="projects.loaded && projects.regular.length === 0" class="px-2.5 py-2 text-xs text-fg-muted">Nenhum projeto ainda.</p>
-        <p v-else-if="projects.projects.length > 0 && split.active.length === 0" data-test="no-open" class="px-2.5 py-1 text-xs text-fg-subtle">Nenhuma conversa aberta</p>
-        <template v-for="(project, index) in listedActive" :key="project.id">
-          <div class="flex items-center" :class="{ 'mt-1.5': index > 0 }">
+          </template>
+        </section>
+
+        <SidebarAgents />
+
+        <section v-if="split.others.length" aria-labelledby="sidebar-others-title" class="flex flex-col gap-px">
+          <div class="flex h-[30px] items-center pl-2.5">
+            <h2 id="sidebar-others-title" data-test="section-title" class="font-mono text-[0.6875rem] font-normal tracking-[0.08em] text-fg-subtle uppercase">Outros projetos</h2>
+          </div>
+          <button
+            type="button"
+            data-test="others-toggle"
+            :aria-expanded="othersOpen"
+            class="flex min-h-7 w-full items-center gap-1.5 rounded-md border-none bg-transparent px-2.5 text-left text-xs text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+            @click="toggleOthers"
+          >
+            <IconChevron :open="othersOpen" :size="12" />
+            <span>{{ split.others.length }} sem conversa aberta</span>
+          </button>
+          <template v-if="othersOpen">
             <RouterLink
-              data-test="project"
+              v-for="project in split.others"
+              :key="project.id"
+              data-test="other-project"
               :data-available="String(project.available)"
               :to="{ name: 'project', params: { id: project.id } }"
-              :class="[itemClass(activeProjectId === project.id), 'min-w-0 grow py-1']"
+              :class="[itemClass(activeProjectId === project.id), 'min-h-8 py-1']"
               :aria-current="route.name === 'project' && activeProjectId === project.id ? 'page' : undefined"
             >
               <span data-test="project-color" class="size-[9px] shrink-0 rounded-[3px]" :class="{ 'opacity-40': !project.available }" :style="{ backgroundColor: project.color }" />
               <span class="flex min-w-0 grow flex-col">
-                <span class="flex min-w-0 items-baseline gap-2">
-                  <span data-test="project-name" :title="project.name" class="min-w-0 shrink-[0.2] truncate font-medium" :class="project.available ? 'text-fg' : 'text-fg-subtle'">{{ project.name }}</span>
+                <span data-test="other-project-name" :title="project.name" class="min-w-0 truncate" :class="project.available ? 'text-fg-muted' : 'text-fg-subtle'">{{ project.name }}</span>
+                <span v-if="showsBranch(project)" class="flex min-w-0 items-baseline gap-2">
                   <span
-                    v-if="showsBranch(project)"
-                    data-test="project-branch"
+                    data-test="other-project-branch"
                     :title="repoLabel(git.reposFor(project.id)[0]!)"
                     class="min-w-0 truncate font-mono text-[0.6875rem] text-fg-subtle"
                   >{{ repoLabel(git.reposFor(project.id)[0]!) }}</span>
@@ -310,118 +425,57 @@ const itemClass = sidebarItemClass
                   ><IconArrowDown :size="10" :stroke-width="2.6" /><span class="sr-only">{{ behindSrText(behindRepo(project)!) }}</span></span>
                 </span>
                 <span v-if="!project.available" class="text-xs text-fg-subtle">pasta indisponível</span>
-                <span v-if="git.limitReached(project.id)" data-test="repo-limit" class="text-xs text-fg-muted">Só os 50 primeiros repositórios</span>
-              </span>
-              <span v-if="runningIn(project.id)" data-test="project-running" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-soft">
-                <DisplayStateIcon display="running" :size="11" /><span data-test="project-running-count">{{ runningIn(project.id) }}</span><span class="sr-only"> em execução</span>
-              </span>
-              <span v-if="waitingIn(project.id)" data-test="project-waiting" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
-                <DisplayStateIcon display="waiting" :size="11" />{{ waitingIn(project.id) }}<span class="sr-only"> aguardando você</span>
               </span>
             </RouterLink>
-            <button
-              v-if="hasChildren(project.id)"
-              type="button"
-              data-test="project-toggle"
-              :aria-expanded="projectOpen(project.id)"
-              :disabled="sidebarFilter !== null"
-              :aria-label="`${projectOpen(project.id) ? 'Recolher' : 'Expandir'} ${project.name}`"
-              class="flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-card hover:text-fg disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-subtle"
-              @click="setCollapsed('project', project.id, !isCollapsed('project', project.id))"
-            ><IconChevron :open="projectOpen(project.id)" :size="12" /></button>
-          </div>
-          <template v-if="projectOpen(project.id)">
-            <div v-if="looseByProject.get(project.id)?.length" data-test="project-sessions" class="ml-[14px] flex flex-col gap-px border-l border-line pl-2">
-              <SidebarSessionRow v-for="s in looseByProject.get(project.id)" :key="s.session_id" data-test="project-session" :session="s" hide-project nested />
-            </div>
-            <SidebarGroups v-if="listedGroupsByProject.get(project.id)" :project-id="project.id" />
           </template>
-        </template>
-      </section>
+        </section>
 
-      <section v-if="split.others.length" aria-labelledby="sidebar-others-title" class="flex flex-col gap-px">
-        <div class="flex h-[30px] items-center pl-2.5">
-          <h2 id="sidebar-others-title" data-test="section-title" class="font-mono text-[0.6875rem] font-normal tracking-[0.08em] text-fg-subtle uppercase">Outros projetos</h2>
-        </div>
+        <SidebarLane lane="review" title="Para revisar" />
+        <SidebarLane lane="later" title="Depois" start-collapsed />
+      </div>
+
+      <div class="relative flex min-h-8 shrink-0 items-center justify-between gap-1 border-t border-line px-1.5">
+        <span v-if="socket.status.value === 'connected'" data-test="connection-ok" class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[0.6875rem] text-fg-subtle">
+          <span class="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />Conectado
+        </span>
+        <details data-test="sidebar-usage" class="usage-disclosure ml-auto">
+          <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded px-1 text-[0.6875rem] whitespace-nowrap text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+            Limites de uso <IconChevron :size="10" open />
+          </summary>
+          <div class="absolute right-0 bottom-full z-20 mb-1 max-h-[min(14rem,40vh)] w-full min-w-56 overflow-y-auto rounded-lg border border-line-strong bg-panel shadow-lg">
+            <UsageMeter />
+            <UsageMeter v-if="layout.codexEnabled" provider="codex" />
+          </div>
+        </details>
+      </div>
+      <UpdatedNotice />
+      <AgentdNotice />
+      <div v-if="updates.state" data-test="app-version" class="flex min-w-0 shrink-0 items-center px-4 pb-2 font-mono text-xs text-fg-subtle">
         <button
+          v-if="updates.showNotice"
           type="button"
-          data-test="others-toggle"
-          :aria-expanded="othersOpen"
-          class="flex min-h-7 w-full items-center gap-1.5 rounded-md border-none bg-transparent px-2.5 text-left text-xs text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
-          @click="toggleOthers"
+          data-test="update-notice"
+          class="min-w-0 cursor-pointer truncate rounded-sm border-none bg-transparent p-0 text-left font-mono text-xs text-fg-subtle hover:text-fg"
+          :aria-label="`Versão ${updates.state.latest?.version} disponível. Você está na ${updates.state.current}.`"
+          @click="updates.openModal()"
         >
-          <IconChevron :open="othersOpen" :size="12" />
-          <span>{{ split.others.length }} sem conversa aberta</span>
+          v{{ updates.state.current }} <span class="text-secondary">· {{ updates.state.latest?.version }} disponível</span>
         </button>
-        <template v-if="othersOpen">
-          <RouterLink
-            v-for="project in split.others"
-            :key="project.id"
-            data-test="other-project"
-            :data-available="String(project.available)"
-            :to="{ name: 'project', params: { id: project.id } }"
-            :class="[itemClass(activeProjectId === project.id), 'min-h-8 py-1']"
-            :aria-current="route.name === 'project' && activeProjectId === project.id ? 'page' : undefined"
-          >
-            <span data-test="project-color" class="size-[9px] shrink-0 rounded-[3px]" :class="{ 'opacity-40': !project.available }" :style="{ backgroundColor: project.color }" />
-            <span class="flex min-w-0 grow flex-col">
-              <span data-test="other-project-name" :title="project.name" class="min-w-0 truncate" :class="project.available ? 'text-fg-muted' : 'text-fg-subtle'">{{ project.name }}</span>
-              <span v-if="showsBranch(project)" class="flex min-w-0 items-baseline gap-2">
-                <span
-                  data-test="other-project-branch"
-                  :title="repoLabel(git.reposFor(project.id)[0]!)"
-                  class="min-w-0 truncate font-mono text-[0.6875rem] text-fg-subtle"
-                >{{ repoLabel(git.reposFor(project.id)[0]!) }}</span>
-                <span
-                  v-if="behindRepo(project)"
-                  data-test="project-behind"
-                  :title="behindTitle(behindRepo(project)!, now)"
-                  class="inline-flex shrink-0 items-center self-center text-secondary-soft"
-                ><IconArrowDown :size="10" :stroke-width="2.6" /><span class="sr-only">{{ behindSrText(behindRepo(project)!) }}</span></span>
-              </span>
-              <span v-if="!project.available" class="text-xs text-fg-subtle">pasta indisponível</span>
-            </span>
-          </RouterLink>
-        </template>
-      </section>
-
-      <SidebarLane lane="review" title="Para revisar" />
-      <SidebarLane lane="later" title="Depois" start-collapsed />
+        <a
+          v-else
+          :href="`${updates.state.releases_url}/tag/v${updates.state.current}`"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="min-w-0 truncate text-fg-subtle no-underline hover:text-fg"
+          :title="`Versão instalada: ${updates.state.current}`"
+        >v{{ updates.state.current }}</a>
+      </div>
+      <ClaudeUpdateNotice />
+      <ConnectionIndicator class="mx-2.5 mb-2.5" :status="socket.status.value" />
     </div>
-
-    <UsageMeter />
-    <UsageMeter v-if="layout.codexEnabled" provider="codex" />
-    <div class="flex h-12 shrink-0 items-center gap-1.5 border-t border-line px-2.5">
-      <RouterLink to="/preferencias" data-test="preferences" :class="[itemClass(route.name === 'preferences'), 'grow']" :aria-current="route.name === 'preferences' ? 'page' : undefined">
-        <IconSettings />Preferências
-      </RouterLink>
-      <span v-if="socket.status.value === 'connected'" data-test="connection-ok" class="flex shrink-0 items-center gap-1.5 pr-1.5 text-xs text-fg-subtle">
-        <span class="size-[7px] rounded-full bg-primary" aria-hidden="true" />Conectado
-      </span>
-    </div>
-    <UpdatedNotice />
-    <AgentdNotice />
-    <div v-if="updates.state" data-test="app-version" class="flex min-w-0 shrink-0 items-center px-4 pb-2 font-mono text-xs text-fg-subtle">
-      <button
-        v-if="updates.showNotice"
-        type="button"
-        data-test="update-notice"
-        class="min-w-0 cursor-pointer truncate rounded-sm border-none bg-transparent p-0 text-left font-mono text-xs text-fg-subtle hover:text-fg"
-        :aria-label="`Versão ${updates.state.latest?.version} disponível. Você está na ${updates.state.current}.`"
-        @click="updates.openModal()"
-      >
-        v{{ updates.state.current }} <span class="text-secondary">· {{ updates.state.latest?.version }} disponível</span>
-      </button>
-      <a
-        v-else
-        :href="`${updates.state.releases_url}/tag/v${updates.state.current}`"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="min-w-0 truncate text-fg-subtle no-underline hover:text-fg"
-        :title="`Versão instalada: ${updates.state.current}`"
-      >v{{ updates.state.current }}</a>
-    </div>
-    <ClaudeUpdateNotice />
-    <ConnectionIndicator class="mx-2.5 mb-2.5" :status="socket.status.value" />
   </nav>
 </template>
+
+<style scoped>
+.usage-disclosure:not(:has(.usage-meter)) { display: none; }
+</style>

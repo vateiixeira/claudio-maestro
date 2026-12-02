@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
 
 // Every test fails when the page logs an error or throws, even if its own checks pass.
 export const test = base.extend<{ consoleErrors: string[] }>({
@@ -20,9 +20,21 @@ export { expect }
 
 /** Navigate through the visible disclosure before using a secondary destination. */
 export async function openNavigationGroup(page: import('@playwright/test').Page, name: string) {
-  const summary = page.getByText(name, { exact: true })
+  const summary = page.locator('summary', { hasText: name })
   await expect(summary).toBeVisible()
   if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) await summary.click()
+}
+
+export async function openSessionSearch(page: Page): Promise<Locator> {
+  const toggle = page.getByTestId('search-toggle')
+  const input = page.getByTestId('search-input')
+  await expect(toggle).toBeAttached()
+  if (!await input.isVisible()) {
+    if (await toggle.isVisible()) await toggle.click()
+    else await page.keyboard.press('Control+k')
+  }
+  await expect(input).toBeVisible()
+  return input
 }
 
 /** Select the seed by its data, so tests of a feature do not depend on duplicate or collapsed sidebar rows. */

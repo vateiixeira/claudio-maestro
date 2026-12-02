@@ -1,11 +1,11 @@
-import { expect, test } from './fixtures'
+import { expect, openSessionSearch, test } from './fixtures'
 
 // A conversa do projeto "Painel Demo" com a frase no meio da resposta é o SCENARIO de scripts/e2e_server.py.
 const TERM = 'tarefa automaticamente'
 
 test('a busca acha uma frase dita no meio da conversa e abre na mensagem', async ({ page }) => {
   await page.goto('/sessions')
-  const input = page.getByTestId('search-input')
+  const input = await openSessionSearch(page)
 
   // O índice se enche em segundo plano logo depois da primeira sincronização: digita de novo até o trecho aparecer.
   await expect(async () => {

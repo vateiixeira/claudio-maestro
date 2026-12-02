@@ -73,6 +73,15 @@ describe('menu lateral', () => {
     expect(wrapper.find('[data-test="new-project"]').attributes('href')).toBe('/projects/new')
   })
 
+  it('leva as páginas fixas para o trilho, ao lado da lista', () => {
+    const wrapper = mountSidebar()
+    const rail = wrapper.get('[data-test="navigation-rail"]')
+    for (const id of ['nav-start', 'nav-tasks', 'nav-agents', 'nav-projects', 'preferences']) {
+      expect(rail.get(`[data-test="${id}"]`).attributes('title')).toBeTruthy()
+    }
+    expect(rail.find('[data-test="project-session"]').exists()).toBe(false)
+  })
+
   it('nav tem Agentes e não tem CTO', () => {
     const wrapper = mountSidebar()
     const links = wrapper.findAll('[data-test^="nav-"]').map((l) => l.attributes('data-test'))
@@ -335,7 +344,7 @@ describe('menu lateral', () => {
     expect(useNewConversationStore(pinia).presetGroupId).toBeUndefined()
   })
 
-  it('mostra o consumo acima de Preferências quando há dados', async () => {
+  it('deixa o consumo em um bloco recolhido quando há dados', async () => {
     const wrapper = mountSidebar()
     expect(wrapper.find('[data-test="usage-meter"]').exists()).toBe(false)
     useUsageStore().apply({
@@ -344,9 +353,9 @@ describe('menu lateral', () => {
       fetched_at: 1, error: null, plan: null,
     })
     await nextTick()
-    const html = wrapper.html()
-    expect(html.indexOf('data-test="usage-meter"')).toBeGreaterThan(-1)
-    expect(html.indexOf('data-test="usage-meter"')).toBeLessThan(html.indexOf('data-test="preferences"'))
+    const limits = wrapper.get('[data-test="sidebar-usage"]')
+    expect(limits.attributes('open')).toBeUndefined()
+    expect(limits.get('[data-test="usage-meter"]').text()).toContain('14%')
   })
 
   it('mostra o indicador de conexão no rodapé, abaixo de Preferências, só sem conexão', async () => {
@@ -820,8 +829,8 @@ describe('contador de avisos no item Agentes', () => {
   })
 })
 
-describe('seção Agentes no topo', () => {
-  it('fica acima de "Conversas abertas" e tira as sessões de agente das listas por projeto', () => {
+describe('seção Agentes', () => {
+  it('fica abaixo de "Conversas abertas" e tira as sessões de agente das listas por projeto', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1, name: 'Loja' })]
     useProjectsStore(pinia).loaded = true
     useOrgStore(pinia).agents = [makeAgent({ id: 3, name: 'Triagem', project_id: 1, main_session_id: 'main', unseen: 1 })]
@@ -832,7 +841,7 @@ describe('seção Agentes no topo', () => {
     ])
     const w = mountSidebar()
     const titles = w.findAll('[data-test="section-title"]').map((t) => t.text())
-    expect(titles.slice(0, 2)).toEqual(['Agentes', 'Conversas abertas'])
+    expect(titles.slice(0, 2)).toEqual(['Conversas abertas', 'Agentes'])
     expect(w.findAll('[data-test="project-session"]').map((r) => r.attributes('href'))).toEqual(['/sessions/a'])
     expect(w.find('[data-test="project-waiting"]').exists()).toBe(false)
     // o pedido de ok da execução continua na Inbox e entra no contador do agente
@@ -886,7 +895,7 @@ describe('menu lateral: filtros e contagens', () => {
   it('mostra um chip por filtro, com a contagem, acima dos projetos', () => {
     seed()
     const w = mountSidebar()
-    expect(chips(w).map((c) => c.text())).toEqual(['2 rodando', '1 aguardando você', '3 não lidas'])
+    expect(chips(w).map((c) => c.attributes('aria-label'))).toEqual(['2 rodando', '1 aguardando você', '3 não lidas'])
     expect(chips(w).every((c) => c.attributes('aria-pressed') === 'false')).toBe(true)
     const box = w.get('[data-test="sidebar-filters"]').element
     expect(Boolean(box.compareDocumentPosition(w.get('[data-test="project"]').element) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
@@ -896,7 +905,7 @@ describe('menu lateral: filtros e contagens', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'r', display_state: 'running' })])
     const w = mountSidebar()
-    expect(chips(w).map((c) => c.text())).toEqual(['1 rodando'])
+    expect(chips(w).map((c) => c.attributes('aria-label'))).toEqual(['1 rodando'])
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'q', display_state: 'waiting', unread: false })])
     return nextTick().then(() => {
       expect(w.find('[data-test="sidebar-filters"]').exists()).toBe(false)
@@ -913,7 +922,7 @@ describe('menu lateral: filtros e contagens', () => {
       makeSession({ session_id: 'f', display_state: 'finished', unread: true }),
     ])
     const w = mountSidebar()
-    expect(chips(w).map((c) => c.text())).toEqual(['1 rodando'])
+    expect(chips(w).map((c) => c.attributes('aria-label'))).toEqual(['1 rodando'])
   })
 
   it('ligar "aguardando você" mostra só as que esperam e esconde os projetos sem nenhuma', async () => {

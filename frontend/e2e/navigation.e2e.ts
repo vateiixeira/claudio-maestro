@@ -12,10 +12,12 @@ test('a raiz leva ao Início e a navegação lateral abre cada tela', async ({ p
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
 
+  await openNavigationGroup(page, 'Mais ferramentas')
   await nav.getByTestId('nav-conversations').click()
   await expect(page).toHaveURL(/\/sessions$/)
   await expect(page.getByRole('heading', { name: 'Conversas', level: 1 })).toBeVisible()
 
+  await openNavigationGroup(page, 'Mais ferramentas')
   await nav.getByTestId('nav-deliveries').click()
   await expect(page).toHaveURL(/\/entregas$/)
   await expect(page.getByLabel('Dia anterior')).toBeVisible()

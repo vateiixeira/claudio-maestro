@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, openSessionSearch, test } from './fixtures'
 
 // The list of results is capped in height; with many results that carry a snippet and labels, each item
 // must keep its natural height (the list scrolls) instead of being squeezed until the title vanishes.
@@ -43,14 +43,14 @@ async function searchWith(page: Page, baseURL: string, { count, withLabel = true
     title: `Resultado número ${index + 1} com título`,
     created_at: 1_700_000_000,
     last_activity_at: 1_700_000_000 + index,
-    state: 'idle',
+    state: 'awaiting_decision',
     error: null,
     last_seen_at: null,
     finished: false,
     seq: 1,
-    display_state: 'idle',
+    display_state: 'waiting',
     unread: false,
-    awaiting_decision: false,
+    awaiting_decision: true,
     label_ids: labelId === null ? [] : [labelId],
     match: withSnippet
       ? { at: 1_700_000_000, parts: [{ text: 'começo ', hit: false }, { text: 'termo', hit: true }, { text: ` ${LONG}`, hit: false }] }
@@ -58,7 +58,7 @@ async function searchWith(page: Page, baseURL: string, { count, withLabel = true
   }))
   await page.route('**/api/sessions/search?*', (route) => route.fulfill({ json: results }))
   await page.goto('/sessions')
-  await page.getByTestId('search-input').fill('termo')
+  await (await openSessionSearch(page)).fill('termo')
   await expect(page.getByTestId('search-result')).toHaveCount(count)
   // The label line shows once the labels store has loaded; measuring before that catches the list mid-layout.
   if (withLabel) await expect(page.getByTestId('search-labels')).toHaveCount(count)
@@ -77,6 +77,8 @@ async function expectItemsIntact(page: Page, count: number, { withLabel = true, 
     const rows = item.locator(':scope > span')
     const title = (await rows.first().boundingBox())!
     const meta = (await rows.nth(withLabel ? 2 : 1).boundingBox())!
+    expect(await rows.nth(withLabel ? 2 : 1).evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    expect((await item.getByTestId('search-project').boundingBox())!.width).toBeGreaterThan(16)
     expect(title.height, `título do item ${index + 1} visível`).toBeGreaterThan(8)
     expect(meta.height, `linha de projeto do item ${index + 1} visível`).toBeGreaterThan(8)
     let above = title
@@ -153,6 +155,8 @@ test('Enter abre o primeiro resultado', async ({ page, baseURL }) => {
   await searchWith(page, baseURL!, { count: 12, real: { 0: ids[0], 7: ids[1] } })
   await page.getByTestId('search-input').press('Enter')
   await expect(page).toHaveURL(new RegExp(`/sessions/${ids[0]}`))
+  await expect(page.getByTestId('search-input')).toBeHidden()
+  await expect(await openSessionSearch(page)).toHaveValue('termo')
 })
 
 test('Esc limpa a busca e fecha a lista de resultados', async ({ page, baseURL }) => {

@@ -9,7 +9,7 @@ test('a navegação tem Agentes e não tem mais CTO', async ({ page }) => {
   await expect(nav.getByTestId('nav-agents')).toHaveText(/Agentes/)
   await expect(nav.getByTestId('nav-agents')).toHaveAttribute('href', '/agentes')
   await expect(nav.getByRole('link', { name: /^CTO/ })).toHaveCount(0)
-  await expect(nav.getByTestId('nav-tasks')).toHaveText(/Tarefas/)
+  await expect(nav.getByTestId('nav-tasks')).toHaveAccessibleName('Tarefas')
   // The links in the "more tools" fold are there too, and none of them is the CTO.
   await expect(nav.getByRole('link', { includeHidden: true }).filter({ hasText: 'CTO' })).toHaveCount(0)
   await nav.getByTestId('nav-agents').click()

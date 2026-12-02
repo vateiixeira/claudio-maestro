@@ -171,12 +171,18 @@ describe('busca no menu lateral', () => {
   })
 
   it('Ctrl+K e Cmd+K focam o campo', async () => {
+    await router.push('/inicio')
     const w = mountSidebar()
     const input = w.find('[data-test="search-input"]').element as HTMLInputElement
+    const toggle = w.get('[data-test="search-toggle"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
     expect(document.activeElement).toBe(input)
     input.blur()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
+    await flushPromises()
     expect(document.activeElement).toBe(input)
   })
 

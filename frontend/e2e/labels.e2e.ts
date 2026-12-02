@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, openSessionSearch, test } from './fixtures'
 
 // The texts below are the SCENARIO of scripts/e2e_server.py. Labels are global and the database
 // lives through the whole run, so every test deletes the labels it made (afterEach).
@@ -169,7 +169,7 @@ test('as etiquetas aparecem na Caixa de entrada, no Painel e na busca', async ({
   // Dashboard: the seeded conversations are not running, so the scenario has no NowCard to check.
 
   // The sidebar search finds the conversation by the label's slug and shows its badge.
-  await page.getByTestId('search-input').fill('achei')
+  await (await openSessionSearch(page)).fill('achei')
   const result = page.getByTestId('search-result').filter({ hasText: TITLE })
   await expect(result).toHaveCount(1)
   await expect(badge(result, 'achei-me')).toBeVisible()
@@ -367,7 +367,7 @@ test('a paleta do seletor aparece só ao criar, e filtrar mostra o trecho achado
   await expect(option(row, 'backend').getByTestId('label-count')).toHaveText('1 conversa')
 })
 
-test('no menu lateral e na busca, as etiquetas ficam numa linha abaixo do título, alinhadas a ele', async ({ page }) => {
+test('no menu lateral as etiquetas ficam num ícone e na busca mostram os nomes', async ({ page }) => {
   await openConversation(page)
   const row = await labelsRow(page)
   await createLabel(row, 'primeira', CYAN)
@@ -376,21 +376,11 @@ test('no menu lateral e na busca, as etiquetas ficam numa linha abaixo do títul
   for (const [slug, color] of [['segunda', GREEN], ['terceira', PINK], ['quarta', VIOLET]]) {
     await createLabel(row, slug, color)
   }
-  await expect(side.getByTestId('row-labels').getByTestId('label-badge')).toHaveCount(4)
-  await expect(side.getByTestId('row-labels').getByTestId('label-more')).toHaveCount(0)
-  // Badges are not on the title line.
-  await expect(side.getByTestId('row-line').getByTestId('label-badge')).toHaveCount(0)
-
-  const title = (await side.getByTestId('row-title').boundingBox())!
-  const labels = (await side.getByTestId('row-labels').boundingBox())!
-  const link = (await side.boundingBox())!
-  expect(labels.y, 'tags abaixo do título').toBeGreaterThanOrEqual(title.y + title.height - 1)
-  expect(Math.abs(labels.x - title.x), 'tags alinhadas à borda esquerda do título').toBeLessThanOrEqual(1)
-  expect(labels.x + labels.width, 'tags dentro da linha').toBeLessThanOrEqual(link.x + link.width + 1)
-  expect(labels.y + labels.height, 'tags dentro da linha, com folga embaixo').toBeLessThan(link.y + link.height)
+  const indicator = side.getByTestId('row-line').getByTestId('row-labels')
+  await expect(indicator).toHaveAttribute('title', 'Etiquetas: primeira, segunda, terceira, quarta')
 
   // The search result: the labels on their own line, between the title and the project line.
-  await page.getByTestId('search-input').fill('primeira')
+  await (await openSessionSearch(page)).fill('primeira')
   const result = page.getByTestId('search-result').filter({ hasText: TITLE })
   await expect(result).toHaveCount(1)
   const found = result.getByTestId('search-labels')
@@ -414,37 +404,24 @@ async function labelAll(page: Page, baseURL: string, slugs: string[], title: str
   await page.request.put(`/api/sessions/${target.session_id}/labels`, { headers, data: { label_ids: ids } })
 }
 
-test('conversa aninhada: sem tag mantém a altura, com tag ganha segunda linha alinhada ao título', async ({ page, baseURL }) => {
+test('etiquetas mantêm a altura das conversas aninhadas', async ({ page, baseURL }) => {
   await labelAll(page, baseURL!, ['um'], TITLE)
   await labelAll(page, baseURL!, ['m1', 'm2', 'm3', 'm4'], 'Investigue o módulo de pagamentos')
   await page.goto('/inbox')
   const nested = (title: string) => page.getByTestId('project-session').filter({ hasText: title })
-
+  await expect(nested(SECOND_TITLE)).toBeVisible()
   const plain = (await nested(SECOND_TITLE).boundingBox())!
-  expect(plain.height, 'linha sem tag mantém ~28px').toBeLessThanOrEqual(29)
+  expect(plain.height).toBeLessThanOrEqual(29)
   await expect(nested(SECOND_TITLE).getByTestId('row-labels')).toHaveCount(0)
 
-  for (const [title, count] of [[TITLE, 1], ['Investigue o módulo de pagamentos', 4]] as const) {
-    const row = nested(title)
-    const labels = row.getByTestId('row-labels')
-    await expect(labels.getByTestId('label-badge')).toHaveCount(count)
-    const box = (await row.boundingBox())!
-    const line = (await row.getByTestId('row-line').boundingBox())!
-    const name = (await row.getByTestId('row-title').boundingBox())!
-    const second = (await labels.boundingBox())!
-    const icon = (await row.locator('svg').first().boundingBox())!
-    expect(box.height, 'linha com tag é mais alta').toBeGreaterThan(plain.height + 10)
-    expect(Math.abs(second.x - name.x), 'segunda linha alinhada ao título').toBeLessThanOrEqual(1)
-    expect(second.y).toBeGreaterThanOrEqual(line.y + line.height - 1)
-    expect(second.y + second.height, 'folga embaixo').toBeLessThan(box.y + box.height)
-    expect(Math.abs(icon.y + icon.height / 2 - (line.y + line.height / 2)), 'ícone centrado na linha 1').toBeLessThanOrEqual(1.5)
-    await expect(row.getByTestId('row-age')).toBeVisible()
-    expect(second.x + second.width).toBeLessThanOrEqual(box.x + box.width + 1)
+  for (const [title, slugs] of [[TITLE, 'um'], ['Investigue o módulo de pagamentos', 'm1, m2, m3, m4']]) {
+    const row = nested(title!)
+    await expect(row.getByTestId('row-line').getByTestId('row-labels')).toHaveAttribute('title', 'Etiquetas: ' + slugs)
+    expect((await row.boundingBox())!.height).toBe(plain.height)
   }
-  await expect(nested('Investigue').getByTestId('label-more')).toHaveCount(0)
 })
 
-test('conversa avulsa (lane "Para revisar") com tags: segunda linha alinhada e menu de contexto abre e fecha', async ({ page, baseURL }) => {
+test('conversa marcada mantém o indicador de etiquetas na mesma linha e o menu de contexto', async ({ page, baseURL }) => {
   await labelAll(page, baseURL!, ['x1', 'x2'], SECOND_TITLE)
   await page.goto('/inbox')
   const nested = page.getByTestId('project-session').filter({ hasText: SECOND_TITLE })
@@ -459,12 +436,7 @@ test('conversa avulsa (lane "Para revisar") com tags: segunda linha alinhada e m
     await page.getByTestId('mark-review').click()
     const row = page.getByTestId('lane-review-row').filter({ hasText: SECOND_TITLE })
     await expect(row).toBeVisible()
-    const name = (await row.getByTestId('row-title').boundingBox())!
-    const second = (await row.getByTestId('row-labels').boundingBox())!
-    const box = (await row.boundingBox())!
-    expect(Math.abs(second.x - name.x)).toBeLessThanOrEqual(1)
-    expect(second.y).toBeGreaterThanOrEqual(name.y + name.height - 1)
-    expect(second.y + second.height).toBeLessThan(box.y + box.height)
+    await expect(row.getByTestId('row-line').getByTestId('row-labels')).toHaveAttribute('title', 'Etiquetas: x1, x2')
     await expect(row.getByTestId('row-age')).toBeVisible()
   } finally {
     await nested.click({ button: 'right' })
@@ -473,35 +445,24 @@ test('conversa avulsa (lane "Para revisar") com tags: segunda linha alinhada e m
   }
 })
 
-test('tag com slug longo aparece inteira, quebrando a linha sem estourar a barra', async ({ page, baseURL }) => {
+test('nome longo de etiqueta fica inteiro na dica e preserva espaço para o título', async ({ page, baseURL }) => {
   const long = 'subir-e-acompanhar-deploy-em-pro'
   await labelAll(page, baseURL!, [long, 'b'], TITLE)
   await page.goto('/inbox')
   const row = page.getByTestId('project-session').filter({ hasText: TITLE })
-  await expect(row.getByTestId('row-labels').getByTestId('label-badge')).toHaveCount(2)
-  const badge = row.locator(`[data-test="label-badge"][data-slug="${long}"]`)
-  await expect(badge).toHaveText(long)
-  expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth), 'nome inteiro, sem corte').toBe(true)
-  const box = (await row.boundingBox())!
-  for (const slug of [long, 'b']) {
-    const b = (await badgeBox(row, slug))!
-    expect(b.x + b.width, `${slug} dentro da barra`).toBeLessThanOrEqual(box.x + box.width + 1)
-    expect(b.y + b.height, `${slug} dentro da linha`).toBeLessThan(box.y + box.height)
-  }
+  await expect(row.getByTestId('row-labels')).toHaveAttribute('title', `Etiquetas: ${long}, b`)
+  const title = (await row.getByTestId('row-title').boundingBox())!
+  expect(title.width).toBeGreaterThan(30)
 })
-
-async function badgeBox(scope: Locator, slug: string) {
-  return scope.locator(`[data-test="label-badge"][data-slug="${slug}"]`).boundingBox()
-}
 
 test('busca: resultado sem tag não deixa linha vazia', async ({ page, baseURL }) => {
   await labelAll(page, baseURL!, ['achada'], TITLE)
   await page.goto('/inbox')
-  await page.getByTestId('search-input').fill('pendentes')
+  await (await openSessionSearch(page)).fill('pendentes')
   const plain = page.getByTestId('search-result').filter({ hasText: SECOND_TITLE })
   await expect(plain).toHaveCount(1)
   await expect(plain.getByTestId('search-labels')).toHaveCount(0)
-  await page.getByTestId('search-input').fill('estrutura do projeto')
+  await (await openSessionSearch(page)).fill('estrutura do projeto')
   const tagged = page.getByTestId('search-result').filter({ hasText: TITLE })
   await expect(tagged.getByTestId('search-labels').getByTestId('label-badge')).toHaveCount(1)
   const t = (await tagged.getByTestId('search-labels').boundingBox())!

@@ -82,7 +82,7 @@ function onKey(event: KeyboardEvent) {
   if (agentsCompactNavigation.value && agentsMenuOpen.value) {
     if (event.key === 'Escape') { event.preventDefault(); closeAgentsMenu() }
     else if (event.key === 'Tab') {
-      const focusable = [...document.querySelectorAll<HTMLElement>('.agents-mobile-sidebar a[href], .agents-mobile-sidebar button:not([disabled]), .agents-mobile-sidebar [tabindex="0"]')].filter((element) => element.getClientRects().length > 0)
+      const focusable = [...document.querySelectorAll<HTMLElement>('.agents-mobile-sidebar :is(a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex="0"])')].filter((element) => element.getClientRects().length > 0)
       const first = focusable[0], last = focusable.at(-1)
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }

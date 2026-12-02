@@ -12,7 +12,7 @@ import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
 import type { Agent } from '../../types/org'
 
-// The agents above the projects, grouped by project: a click opens the agent's main conversation, a permanent session.
+// Agent conversations grouped by project: a click opens the agent's permanent main session.
 const org = useOrgStore()
 const projects = useProjectsStore()
 const sessions = useSessionsStore()

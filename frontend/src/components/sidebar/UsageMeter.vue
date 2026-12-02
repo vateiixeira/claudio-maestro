@@ -48,7 +48,7 @@ function ariaLabel(limit: UsageLimit): string {
 </script>
 
 <template>
-  <div v-if="visible" :data-test="`${testPrefix}-meter`" class="flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-2.5">
+  <div v-if="visible" :data-test="`${testPrefix}-meter`" class="usage-meter flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-2.5">
     <div
       v-if="usage?.plan || isCodex"
       :data-test="`${testPrefix}-plan`"

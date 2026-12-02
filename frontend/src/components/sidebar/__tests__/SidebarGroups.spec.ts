@@ -116,7 +116,7 @@ describe('agrupadores no menu', () => {
     }
   })
 
-  it('mostra o tempo desde a última interação em toda conversa, inclusive a que roda', async () => {
+  it('mostra o tempo em espera comum e Rodando quando está em execução', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-02T12:00:00Z'))
     clockNow.value = Date.now()
@@ -129,17 +129,18 @@ describe('agrupadores no menu', () => {
     const [waiting, running] = wrapper.findAll('[data-test="sidebar-session"]')
     expect(waiting!.find('[data-test="row-age"]').text()).toBe('3 min')
     expect(waiting!.find('[data-test="row-age"]').attributes('title')).toContain('Última interação')
-    expect(running!.find('[data-test="row-age"]').text()).toBe('3 min')
+    expect(running!.get('[data-test="row-status"]').text()).toBe('Rodando')
   })
 
-  it('cada conversa é uma linha completa: atividade e etiquetas como no restante do menu', async () => {
+  it('conversa agrupada também mostra só o estado no canto', async () => {
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'p1', group_id: 1, title: 'Plano', display_state: 'waiting', unread: true, pending_kind: 'plan' }),
     ])
     const wrapper = await mountGroups()
     const row = wrapper.get('[data-test="sidebar-session"]')
     expect(row.get('[data-test="row-title"]').text()).toBe('Plano')
-    expect(row.get('[data-test="row-activity"]').text()).toBe('Plano para aprovar')
+    expect(row.get('[data-test="row-status"]').text()).toBe('Sua vez')
+    expect(row.find('[data-test="row-activity"]').exists()).toBe(false)
     expect(row.get('[data-test="row-title"]').classes()).toContain('font-medium')
   })
 

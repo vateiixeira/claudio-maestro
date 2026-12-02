@@ -1,11 +1,11 @@
-import { expect, test } from './fixtures'
+import { expect, openSessionSearch, test } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const TERM = 'tarefa automaticamente'
 
 // O índice se enche em segundo plano logo depois da primeira sincronização: digita de novo até o trecho aparecer.
 async function searchUntilSnippet(page: Page, term: string) {
-  const input = page.getByTestId('search-input')
+  const input = await openSessionSearch(page)
   await expect(async () => {
     await input.fill('')
     await input.fill(term)
@@ -23,7 +23,7 @@ async function openHit(page: Page) {
 test('a busca ignora acento e maiúsculas e trata o termo como frase', async ({ page }) => {
   await page.goto('/sessions')
   await searchUntilSnippet(page, TERM)
-  const input = page.getByTestId('search-input')
+  const input = await openSessionSearch(page)
   for (const variant of ['TAREFA AUTOMATICAMENTE', 'tarefa automáticamente', 'Tarefa   Automaticamente']) {
     await input.fill(variant)
     await expect(page.getByTestId('search-snippet').first()).toBeVisible()
@@ -37,7 +37,7 @@ test('termos com sintaxe de busca não quebram nem dão erro do servidor', async
     if (response.url().includes('/api/sessions/search')) statuses.push(response.status())
   })
   await page.goto('/sessions')
-  const input = page.getByTestId('search-input')
+  const input = await openSessionSearch(page)
   for (const term of ['"', 'tarefa "auto', '*', 'tar*', 'NEAR', 'a NEAR b', 'foo:bar', '-x', 'AND', '(', '^', "it's", '<b>', '<script>alert(1)</script>', '%', '\\']) {
     await input.fill(term)
     await expect(page.getByRole('list', { name: 'Resultados da busca' })).toBeVisible()
@@ -50,7 +50,7 @@ test('termos com sintaxe de busca não quebram nem dão erro do servidor', async
 test('termo curto não procura no conteúdo e termo de espaços não busca', async ({ page }) => {
   await page.goto('/sessions')
   await searchUntilSnippet(page, TERM)
-  const input = page.getByTestId('search-input')
+  const input = await openSessionSearch(page)
   await input.fill('zq')
   await expect(page.getByText('Nenhuma sessão encontrada')).toBeVisible()
   await expect(page.getByTestId('search-snippet')).toHaveCount(0)
@@ -159,7 +159,7 @@ test('o resultado abre pelo teclado: Enter no campo e Escape limpa', async ({ pa
   const message = page.locator('[data-item-id][data-highlighted="true"]')
   await expect(message).toContainText(TERM)
   await expect(message).toBeInViewport()
-  await page.getByTestId('search-input').focus()
+  await (await openSessionSearch(page)).fill('busca nova')
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('search-input')).toHaveValue('')
   await expect(page.getByTestId('search-result')).toHaveCount(0)
@@ -179,14 +179,14 @@ test('Tab leva ao resultado e Enter abre no trecho', async ({ page }) => {
 
 test('a busca por título continua achando e abre a conversa', async ({ page }) => {
   await page.goto('/sessions')
-  const input = page.getByTestId('search-input')
+  const input = await openSessionSearch(page)
   await input.fill('estrutura do projeto')
   const result = page.getByTestId('search-result').first()
   await expect(result).toContainText('Explique a estrutura do projeto')
   await result.click()
   await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]+$/)
   await expect(page.getByTestId('turn-entry').first()).toBeVisible()
-  await input.fill('zzzz sem resultado')
+  await (await openSessionSearch(page)).fill('zzzz sem resultado')
   await expect(page.getByText('Nenhuma sessão encontrada')).toBeVisible()
 })
 

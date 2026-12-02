@@ -28,7 +28,7 @@ async function mountRow(overrides: Parameters<typeof makeSession>[0], path = '/i
 }
 
 describe('linha de conversa do menu', () => {
-  it('em "Sua vez" mostra há quanto tempo foi a última interação', async () => {
+  it('em espera comum mostra há quanto tempo foi a última interação', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-02T12:00:00Z'))
     clockNow.value = Date.now()
@@ -46,12 +46,14 @@ describe('linha de conversa do menu', () => {
     expect(none.find('[data-test="closure-dot"]').exists()).toBe(false)
   })
 
-  it('em execução também mostra o tempo, "agora" quando acabou de mexer', async () => {
+  it('em execução exibe Rodando e mantém a última interação na dica', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-02T12:00:00Z'))
     clockNow.value = Date.now()
     const row = await mountRow({ display_state: 'running', last_activity_at: Math.floor(Date.now() / 1000) - 5 })
-    expect(row.get('[data-test="row-age"]').text()).toBe('agora')
+    expect(row.get('[data-test="row-status"]').text()).toBe('Rodando')
+    expect(row.get('[data-test="row-status"]').attributes('title')).toContain('Última interação')
+    expect(row.find('[data-test="row-age"]').exists()).toBe(false)
   })
 
   it('mostra o tempo em toda conversa, mesmo a que nada pede', async () => {
@@ -208,24 +210,16 @@ describe('clique direito', () => {
 })
 
 describe('etiquetas na linha do menu', () => {
-  it('mostra todas as etiquetas, com o nome inteiro, numa segunda linha abaixo do título', async () => {
+  it('mostra um indicador com os nomes inteiros das etiquetas na linha do título', async () => {
     useLabelsStore(pinia).labels = [1, 2, 3, 4].map((id) => makeLabel({ id, slug: id === 1 ? 'subir-e-acompanhar-deploy' : `et${id}` }))
     const row = await mountRow({ label_ids: [1, 2, 3, 4] })
     const labels = row.get('[data-test="row-labels"]')
-    expect(labels.findAll('[data-test="label-badge"]').map((b) => b.text())).toEqual(['subir-e-acompanhar-deploy', 'et2', 'et3', 'et4'])
-    expect(labels.find('[data-test="label-more"]').exists()).toBe(false)
-    expect(labels.get('[data-test="label-badges"]').classes()).toContain('flex-wrap')
-    expect(labels.get('[data-test="label-badge"]').classes()).not.toContain('truncate')
-    // Not on the title line, and after it.
-    expect(row.get('[data-test="row-title"]').element.closest('[data-test="row-labels"]')).toBeNull()
-    expect(labels.find('[data-test="row-title"]').exists()).toBe(false)
-    const html = row.html()
-    expect(html.indexOf('data-test="row-title"')).toBeLessThan(html.indexOf('data-test="row-labels"'))
-    // The only badges in the row are the ones in the second line.
-    expect(row.findAll('[data-test="label-badges"]')).toHaveLength(1)
+    expect(labels.attributes('title')).toContain('subir-e-acompanhar-deploy, et2, et3, et4')
+    expect(labels.attributes('aria-label')).toBe(labels.attributes('title'))
+    expect(labels.element.parentElement).toBe(row.get('[data-test="row-line"]').element)
   })
 
-  it('sem etiquetas (ou com ids que o store não conhece) não cria a segunda linha', async () => {
+  it('sem etiquetas conhecidas não mostra indicador', async () => {
     useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'et1' })]
     for (const label_ids of [[], [99]]) {
       const row = await mountRow({ label_ids })
@@ -234,55 +228,43 @@ describe('etiquetas na linha do menu', () => {
     }
   })
 
-  it('a linha sem etiquetas nem atividade também usa a grade, com o ícone alinhado ao título', async () => {
+  it('a linha comum mantém o título em uma linha', async () => {
     const row = await mountRow({ label_ids: [] })
-    expect(row.get('a').classes()).toContain('grid-cols-[auto_minmax(0,1fr)]')
-    expect(row.get('a').classes()).toContain('items-start')
+    expect(row.get('a').classes()).toContain('items-center')
     expect(row.get('[data-test="row-line"]').element.parentElement).toBe(row.get('a').element)
   })
 
-  it('alinha a segunda linha com o título nos dois tamanhos', async () => {
+  it('alinha as etiquetas com o título nos dois tamanhos', async () => {
     useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'et1' })]
     for (const nested of [false, true]) {
       const row = await mountRow({ label_ids: [1] }, '/inbox', { nested })
       const line = row.get('[data-test="row-line"]')
       const labels = row.get('[data-test="row-labels"]')
-      // Two columns: the state icon on its own, the title line and the labels line share the second one.
-      expect(row.get('a').classes()).toContain('grid-cols-[auto_minmax(0,1fr)]')
-      expect(row.get('a').classes()).toContain('py-1')
-      expect(line.classes()).not.toContain('contents')
       expect(line.element.parentElement).toBe(row.get('a').element)
-      expect(labels.element.parentElement).toBe(row.get('a').element)
-      expect(labels.classes()).toContain('col-start-2')
-      // The labels wrap instead of being clipped.
-      expect(labels.classes()).not.toContain('overflow-hidden')
-      expect(labels.classes()).not.toContain('whitespace-nowrap')
-      expect(row.get('a').classes()).toContain(nested ? 'gap-x-2' : 'gap-x-2.5')
-      expect(row.get('[data-test="row-title"]').element.closest('[data-test="row-line"]')).not.toBeNull()
+      expect(labels.element.parentElement).toBe(line.element)
+      expect(row.get('[data-test="row-title"]').element.parentElement).toBe(line.element)
     }
   })
 })
 
-describe('linha de atividade e título', () => {
-  it('conversa que pede um plano mostra o motivo em laranja, abaixo do título', async () => {
+describe('título e estado da conversa', () => {
+  it('conversa que pede um plano mostra Sua vez no canto, com o motivo na dica', async () => {
     const row = await mountRow({ display_state: 'waiting', unread: true, pending_kind: 'plan' })
-    const activity = row.get('[data-test="row-activity"]')
-    expect(activity.attributes('data-kind')).toBe('waiting')
-    expect(activity.text()).toBe('Plano para aprovar')
-    expect(activity.classes()).toContain('col-start-2')
-    const html = row.html()
-    expect(html.indexOf('data-test="row-title"')).toBeLessThan(html.indexOf('data-test="row-activity"'))
+    const status = row.get('[data-test="row-status"]')
+    expect(status.text()).toBe('Sua vez')
+    expect(status.attributes('title')).toContain('Plano para aprovar')
+    expect(status.element.parentElement).toBe(row.get('[data-test="row-line"]').element)
+    expect(row.find('[data-test="row-activity"]').exists()).toBe(false)
   })
 
-  it('conversa que roda um plano mostra os segmentos e a tarefa', async () => {
+  it('conversa que roda um plano mantém título e estado estáveis', async () => {
     const row = await mountRow({
       display_state: 'running',
       plan: { path: 'p.md', title: 'Plano', total: 5, done: 2, current: { number: 3, title: 'Segunda tarefa' } },
     })
-    const activity = row.get('[data-test="row-activity"]')
-    expect(activity.attributes('data-kind')).toBe('plan')
-    expect(activity.text()).toContain('Segunda tarefa')
-    expect(activity.find('[data-test="plan-segments"]').exists()).toBe(true)
+    expect(row.get('[data-test="row-status"]').text()).toBe('Rodando')
+    expect(row.text()).not.toContain('Segunda tarefa')
+    expect(row.find('[data-test="plan-segments"]').exists()).toBe(false)
   })
 
   it('espera comum sem resumo não tem linha de atividade', async () => {
@@ -294,6 +276,7 @@ describe('linha de atividade e título', () => {
     const unread = await mountRow({ display_state: 'waiting', unread: true })
     expect(unread.get('[data-test="row-title"]').classes()).toContain('text-fg')
     expect(unread.get('[data-test="row-title"]').classes()).toContain('font-medium')
+    expect(unread.get('[data-test="row-status"]').text()).toBe('Não lida')
     const read = await mountRow({ display_state: 'waiting', unread: false })
     expect(read.get('[data-test="row-title"]').classes()).not.toContain('text-fg')
     expect(read.get('[data-test="row-title"]').classes()).not.toContain('font-medium')
