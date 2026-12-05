@@ -563,7 +563,7 @@ async def test_client_falls_back_to_cwd_when_worktree_is_gone(make_env, tmp_path
 
 
 @pytest.mark.anyio
-async def test_resume_of_an_agent_launched_before_the_restart_shows_as_running(
+async def test_resume_of_an_agent_launched_before_the_restart_shows_as_background(
     make_env, monkeypatch
 ):
     monkeypatch.setattr("claudio_maestro.sessions.SUBAGENT_END_GRACE_SECONDS", 0.05)
@@ -602,8 +602,8 @@ async def test_resume_of_an_agent_launched_before_the_restart_shows_as_running(
     await env.manager.send(sid, "reconfira com o revisor")
     session = env.manager.get(sid)
     await wait_until(lambda: session.state == "idle" and session.subagents_running)
-    assert env.manager.summary(sid)["display_state"] == "running"
+    assert env.manager.summary(sid)["display_state"] == "background"
 
     env.factory.clients[0].push([task_notification_message(sid, "agent-1", "toolu_send")])
-    await wait_until(lambda: env.manager.summary(sid)["display_state"] != "running")
+    await wait_until(lambda: env.manager.summary(sid)["display_state"] != "background")
     assert not session.subagents_running

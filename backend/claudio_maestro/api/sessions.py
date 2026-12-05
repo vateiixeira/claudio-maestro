@@ -90,6 +90,12 @@ class PlanOut(BaseModel):
     current: PlanCurrentOut | None = None
 
 
+class BackgroundItemOut(BaseModel):
+    kind: Literal["command", "monitor", "subagent"]
+    label: str
+    since: int
+
+
 class CronOut(BaseModel):
     id: str
     schedule: str
@@ -112,7 +118,7 @@ class SessionOut(BaseModel):
     state: str
     error: str | None
     seq: int
-    display_state: Literal["running", "waiting", "finished"]
+    display_state: Literal["running", "background", "waiting", "finished"]
     unread: bool
     awaiting_decision: bool
     summary: str | None = None
@@ -178,6 +184,10 @@ class SessionOut(BaseModel):
     # hook; None when not known. `cron_hint`: one was created after that hook.
     crons: list[CronOut] | None = None
     cron_hint: bool = False
+    # The last turn ended with an error or an interruption.
+    last_turn_failed: bool = False
+    # What still runs after the main turn (with `subagents_running`), oldest first, up to 5.
+    background_items: list[BackgroundItemOut] = []
 
 
 class MatchPartOut(BaseModel):
@@ -331,7 +341,7 @@ async def list_sessions(project_id: int, conn: DbDep, manager: ManagerDep) -> li
 async def list_all_sessions(
     manager: ManagerDep,
     project_id: int | None = None,
-    state: Literal["running", "waiting", "finished"] | None = None,
+    state: Literal["running", "background", "waiting", "finished"] | None = None,
 ) -> list[dict[str, Any]]:
     return manager.list_sessions(project_id=project_id, display_state=state)
 

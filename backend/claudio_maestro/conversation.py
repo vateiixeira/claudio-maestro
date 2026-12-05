@@ -40,6 +40,7 @@ from claude_agent_sdk import (
 )
 
 from claudio_maestro.termformat import parse_terminal_message, split_terminal_snippets
+from claudio_maestro.textsafety import safe_display
 
 NoticeLevel = Literal["info", "warning", "error"]
 
@@ -177,6 +178,8 @@ RESULT_ERROR_TEXT = {
     "error_during_execution": "O turno terminou com erro.",
 }
 
+BACKGROUND_ITEMS_MAX = 5
+BACKGROUND_LABEL_MAX = 80
 INTERRUPTED_REASONS = {"aborted_streaming", "aborted_tools"}
 
 ECHO_PREFIXES = ("Set model to ",)
@@ -260,6 +263,9 @@ class ConversationBuilder:
         self._turn_tokens: dict[str, int] = {}
         self.init: SessionInit | None = None
         self.last_result: TurnResult | None = None
+        # The last turn ended with an error or an interruption: what still runs after it
+        # is no longer the agent working, the person decides what comes next.
+        self.last_turn_failed = False
         self.rate_limit: RateLimit | None = None
 
     # Public API ------------------------------------------------------------
@@ -1249,6 +1255,33 @@ class ConversationBuilder:
                     events.append(self._put(tool))
         return events
 
+    def background_items(self, limit: int = BACKGROUND_ITEMS_MAX) -> list[dict[str, Any]]:
+        """What still runs, oldest first: {kind: "command" | "monitor" | "subagent",
+        label, since (epoch seconds)}. Counts the same work `subagents_running` does."""
+        now = time.monotonic()
+        items = []
+        for tool_use_id, state in self._running_states():
+            if state["status"] != "running" or self._is_lost(tool_use_id, state, now):
+                continue
+            tool = self._tool_item(tool_use_id)
+            tool_input = tool.input if tool is not None else {}
+            if tool_use_id in self._subagents:
+                kind = "subagent"
+                label = state.get("description") or tool_input.get("description") or "Subagente"
+                since = state.get("started_at")
+            else:
+                kind = "monitor" if tool is not None and tool.name == "Monitor" else "command"
+                label = tool_input.get("description") if kind == "monitor" else None
+                label = label or tool_input.get("command") or (tool.name if tool else "Comando")
+                since = None
+            if not isinstance(since, int):
+                since = tool.at if tool is not None and tool.at is not None else int(self._wall_clock())
+            text = safe_display(label if isinstance(label, str) else str(label))
+            items.append({"kind": kind, "label": " ".join(text.split())[:BACKGROUND_LABEL_MAX],
+                          "since": since})
+        items.sort(key=lambda item: item["since"])
+        return items[:limit]
+
     def running_task_ids(self) -> list[str]:
         """Task ids still running (those the CLI already announced)."""
         return [
@@ -1314,6 +1347,9 @@ class ConversationBuilder:
             events.append(self._notice("error", result_error_text(message)))
         self._turn_error_shown = False
 
+        self.last_turn_failed = bool(
+            message.is_error or message.terminal_reason in INTERRUPTED_REASONS
+        )
         self.last_result = TurnResult(
             subtype=message.subtype,
             is_error=message.is_error,

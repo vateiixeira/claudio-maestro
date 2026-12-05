@@ -212,10 +212,10 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGES = 10
 MAX_IMAGES_TOTAL_BYTES = 30 * 1024 * 1024
 
-DisplayState = Literal["running", "waiting", "finished"]
+DisplayState = Literal["running", "background", "waiting", "finished"]
 # States in which the session has a client of the app.
 _WITH_CLIENT: tuple[str, ...] = ("idle", "running", "awaiting_decision")
-DISPLAY_STATES: tuple[str, ...] = ("running", "waiting", "finished")
+DISPLAY_STATES: tuple[str, ...] = ("running", "background", "waiting", "finished")
 MARKS: tuple[str, ...] = ("on_hold", "blocked", "review", "discarded")
 MARK_NOTE_MAX = 80
 
@@ -535,14 +535,16 @@ def display_state(
     cli_running: bool = False,
     subagents_running: bool = False,
     marked: bool = False,
+    last_turn_failed: bool = False,
 ) -> DisplayState:
-    """State shown to the user: running, waiting for them, or finished.
+    """State shown to the user: running, in the background, waiting for them, or finished.
 
     `finished_after` is in seconds: a session without activity for longer counts
     as finished. A pending decision always waits for the user. A session without a
-    client (`closed`) whose CLI is mid-turn is running, and so is an idle one whose
-    client still runs a subagent (in the background, after the main turn ended).
-    A marked session (`marked`) never finishes by inactivity.
+    client (`closed`) whose CLI is mid-turn is running. An idle one whose client still
+    runs a subagent or a background command after the main turn ended is in the
+    background, unless that turn failed or was interrupted (`last_turn_failed`): then
+    it waits for the person. A marked session (`marked`) never finishes by inactivity.
     """
     if state in ("connecting", "running"):
         return "running"
@@ -551,7 +553,7 @@ def display_state(
     if cli_running and state == "closed":
         return "running"
     if subagents_running and state == "idle":
-        return "running"
+        return "waiting" if last_turn_failed else "background"
     if finished:
         return "finished"
     if not marked and now - last_activity_at > finished_after:
@@ -702,6 +704,8 @@ def describe(
     remote_url: str | None = None,
     remote_error: str | None = None,
     cron_hint: bool = False,
+    last_turn_failed: bool = False,
+    background_items: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
@@ -733,6 +737,7 @@ def describe(
             cli_running=cli_running,
             subagents_running=subagents_running,
             marked=record.mark is not None,
+            last_turn_failed=last_turn_failed,
         ),
         "unread": record.last_activity_at > (record.last_seen_at or 0),
         "awaiting_decision": state == "awaiting_decision",
@@ -759,6 +764,9 @@ def describe(
         # whether one was created live since then.
         "crons": parse_crons(record.crons),
         "cron_hint": cron_hint,
+        "last_turn_failed": last_turn_failed,
+        # What still runs after the main turn ended (shown while in the background).
+        "background_items": list(background_items or []) if subagents_running else [],
     }
 
 
@@ -1870,6 +1878,8 @@ class ActiveSession:
             remote_url=self.remote_url,
             remote_error=self.remote_error,
             cron_hint=self.cron_hint,
+            last_turn_failed=self.builder.last_turn_failed,
+            background_items=self.builder.background_items(),
         )
 
     def emit_updated(self) -> None:
@@ -4954,6 +4964,8 @@ class SessionManager:
             "remote_url": active.remote_url,
             "remote_error": active.remote_error,
             "cron_hint": active.cron_hint,
+            "last_turn_failed": active.builder.last_turn_failed,
+            "background_items": active.builder.background_items(),
         }
 
     def _load_digest_briefs(self) -> None:
