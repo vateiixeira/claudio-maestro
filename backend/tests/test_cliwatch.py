@@ -344,11 +344,23 @@ async def write_continuously(env, sid: str, seconds: float, every: float = 0.02)
 
 @pytest.mark.anyio
 async def test_continuous_writing_updates_during_and_after_the_burst(env):
-    env.fake.add(str(env.folder), info("s1", str(env.folder)))
+    sid = "s1"
+    env.fake.add(str(env.folder), info(sid, str(env.folder)))
     await env.index.sync_all()
-    times: list[float] = []
     starts: list[float] = []
-    env.watcher._on_processed = lambda sid: times.append(time.monotonic())
+    interval = 0.1
+    mtime = 1_700_000_000
+
+    def write_change():
+        nonlocal mtime
+        mtime += 1
+        env.mtimes[sid] = float(mtime)
+        env.watch.push((Change.modified, env.touch(sid, mtime)))
+
+    env.watcher = CliWatcher(
+        env.root, env.index, env.manager, first_delay=0.03, interval=interval,
+        watch=env.watch, on_processed=env.processed.append,
+    )
     # The throttle spaces the *starts* of the passes by `interval`. A pass takes a
     # variable time (more under load), so the gap between two finishes can be shorter
     # than the interval without any throttling failure: measure starts, not finishes.
@@ -361,18 +373,20 @@ async def test_continuous_writing_updates_during_and_after_the_burst(env):
     env.watcher._process = recording_process
     env.start()
 
-    last_push = await write_continuously(env, "s1", 0.6)
-    during = len(times)
-    await wait_until(lambda: times and times[-1] > last_push)
-    await asyncio.sleep(0.3)
+    # Keep writing at a fixed cadence until the watcher has made progress. Slow passes
+    # under load cannot shorten the burst and leave too few passes to check the throttle.
+    async with asyncio.timeout(WAIT):
+        while len(env.processed) < 3:
+            write_change()
+            await asyncio.sleep(0.02)
 
-    # First pass after ~first_delay, then at most one per interval while writing.
-    assert 3 <= during <= 8
-    assert times[-1] > last_push  # final pass after the burst
+    # Stop writing immediately after one more change. The watcher must still catch it.
+    during = len(env.processed)
+    write_change()
+    await wait_until(lambda: len(env.processed) > during and env.watcher.pending == 0)
     gaps = [b - a for a, b in zip(starts, starts[1:])]
-    assert len(gaps) >= 2
-    assert min(gaps) >= 0.1 - 0.002  # `interval`, less the timer resolution
-    assert row(env.db_path, "s1")["file_modified_at"] == int(env.mtimes["s1"])
+    assert min(gaps) >= interval - 0.002  # Allow for timer resolution.
+    assert row(env.db_path, sid)["file_modified_at"] == mtime
 
 
 @pytest.mark.anyio

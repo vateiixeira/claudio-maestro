@@ -525,7 +525,8 @@ def test_the_cto_that_created_the_task_is_woken_with_a_comment_when_it_is_done(
                 )
                 assert not result.get("is_error"), result
         else:
-            await tools["tarefa_comentar"]({"id": task_id, "texto": "Recebi o resultado."})
+            result = await tools["tarefa_comentar"]({"id": task_id, "texto": "Recebi o resultado."})
+            assert not result.get("is_error"), result
 
     factory.on_task_run = on_task_run
     main = api.post(f"/api/agents/{cto['id']}/main").json()["session_id"]
@@ -548,10 +549,20 @@ def test_the_cto_that_created_the_task_is_woken_with_a_comment_when_it_is_done(
     )
     assert woken[0]["task_id"] == task_id
     assert woken[0]["payload"]["reason"] == "closed"
-    run = until(
-        lambda: next((r for r in runs_of(api, cto["id"]) if r["outcome"] == "concluded"), None)
+
+    # Closing the task enqueues the wakeup while the worker still holds the run.
+    # The creator cannot take it until the worker's turn has ended.
+    worker_run = until(
+        lambda: next((r for r in runs_of(api, worker["id"]) if r["ended_at"] is not None), None)
     )
+    assert worker_run["outcome"] == "concluded", worker_run
+    run = until(
+        lambda: next((r for r in runs_of(api, cto["id"]) if r["ended_at"] is not None), None)
+    )
+    assert run["outcome"] == "concluded", run
     assert run["source"] == "comment"
+    comments = api.get(f"/api/tasks/{task_id}").json()["comments"]
+    assert any(c["run_id"] == run["id"] and c["text"] == "Recebi o resultado." for c in comments)
 
 
 # Deleting a project ----------------------------------------------------------------------
