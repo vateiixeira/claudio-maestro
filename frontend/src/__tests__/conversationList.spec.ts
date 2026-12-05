@@ -172,3 +172,18 @@ describe('estados da tela Conversas', () => {
     expect(all.filter((s) => s !== discarded).some((s) => matchesConversationsState(s, 'descartadas'))).toBe(false)
   })
 })
+
+describe('em segundo plano nas listas', () => {
+  const background = makeSession({ session_id: 'bg', display_state: 'background', state: 'idle' })
+
+  it('entra em "Em execução" e em "Todas" da Inbox, nunca em "Aguardando você"', () => {
+    expect(inInbox(background, 'em-execucao')).toBe(true)
+    expect(inInbox(background, 'todas')).toBe(true)
+    expect(inInbox(background, 'pede-voce')).toBe(false)
+  })
+
+  it('entra em "Em execução" das Conversas', () => {
+    expect(matchesConversationsState(background, 'em-execucao')).toBe(true)
+    expect(matchesConversationsState(background, 'sua-vez')).toBe(false)
+  })
+})

@@ -1,4 +1,5 @@
 import type { ClosureVerdict, Session } from './types/api'
+import { isWorking } from './sessionState'
 
 export type ShownVerdict = Exclude<ClosureVerdict, 'in_progress'>
 
@@ -22,7 +23,7 @@ export const CLOSURE_DOT_CLASS: Record<ShownVerdict, string> = {
 
 /** Verdict worth a badge: none for finished or running sessions, open work or a stale check. */
 export function shownVerdict(session: Pick<Session, 'display_state' | 'closure_verdict'>): ShownVerdict | null {
-  if (session.display_state === 'finished' || session.display_state === 'running') return null
+  if (session.display_state === 'finished' || isWorking(session)) return null
   const verdict = session.closure_verdict
   return verdict && verdict !== 'in_progress' ? verdict : null
 }

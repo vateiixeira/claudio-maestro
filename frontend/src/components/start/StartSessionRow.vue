@@ -8,13 +8,14 @@ import SessionActivity from '../conversation/SessionActivity.vue'
 import { needsYou } from '../../conversation/needsYou'
 import { formatActivity } from '../../format'
 import type { Session } from '../../types/api'
+import { isWorking } from '../../sessionState'
 
 // One conversation in the columns of the start screen: the state, the title and one line under it with what
 // stands out (closure or finished plan), the project, and the activity (running) or the short summary (waiting).
 // The whole row opens the conversation.
 const props = defineProps<{ session: Session }>()
 
-const running = computed(() => props.session.display_state === 'running')
+const running = computed(() => isWorking(props.session))
 const wantsYou = computed(() => needsYou(props.session))
 </script>
 

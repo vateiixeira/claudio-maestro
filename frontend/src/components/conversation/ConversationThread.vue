@@ -8,6 +8,7 @@ import MessageComposer from './MessageComposer.vue'
 import PromptCards from './PromptCards.vue'
 import TurnEntries from './TurnEntries.vue'
 import SubagentStrip from './SubagentStrip.vue'
+import StalledNotice from './StalledNotice.vue'
 import TurnLiveLine from './TurnLiveLine.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
@@ -39,6 +40,8 @@ const changesPanel = useChangesPanelStore()
 const projects = useProjectsStore()
 const org = useOrgStore()
 const sessionsStore = useSessionsStore()
+// The session as the lists know it: what the backend says about it beyond the conversation (a stalled turn).
+const listedSession = computed(() => sessionsStore.find(conv.value?.sessionId ?? props.id) ?? null)
 const mainAgent = computed(() => org.isMainSession(props.id))
 // A run of an agent (not its main conversation): the agent and the task it works on.
 const { agent: runAgent, taskId: runTaskId } = useRunTask(toRef(props, 'id'))
@@ -746,6 +749,7 @@ function resolvePrompt(promptId: string) {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
             </button>
           </div>
+          <StalledNotice v-if="listedSession" :session="listedSession" />
           <MessageComposer ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>
             <template #controls><SessionControls :session-id="composerSession" /></template>

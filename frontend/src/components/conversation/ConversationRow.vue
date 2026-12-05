@@ -7,6 +7,7 @@ import MarkIcon from '../MarkIcon.vue'
 import MarkPopover from '../marks/MarkPopover.vue'
 import { contextPoint } from '../marks/menuPoint'
 import ClosureBadge from '../ClosureBadge.vue'
+import CronBadge from '../CronBadge.vue'
 import GroupTag from '../groups/GroupTag.vue'
 import LabelBadges from '../labels/LabelBadges.vue'
 import WorktreeLabel from '../git/WorktreeLabel.vue'
@@ -16,6 +17,8 @@ import { errorMessage, markSessionSeen } from '../../api/http'
 import { markChipText, markLabels } from '../../conversation/marks'
 import { waitingReason } from '../../conversationList'
 import { needsYou } from '../../conversation/needsYou'
+import { attentionActivity } from '../../conversation/rowActivity'
+import { useMinuteClock } from '../../minuteClock'
 import { formatActivity } from '../../format'
 import { planPosition, planStopped, planVisible } from '../plan/planText'
 import { displayStateLabel } from '../../sessionState'
@@ -45,6 +48,9 @@ const planShown = computed(() => planVisible(props.session))
 const branchText = computed(() => worktree.value ?? (repo.value ? repoLabel(repo.value) : null))
 const reason = computed(() => waitingReason(props.session))
 const wantsYou = computed(() => needsYou(props.session))
+const now = useMinuteClock()
+// A session that looks stalled, a long command, or what runs in the background after the turn.
+const attention = computed(() => attentionActivity(props.session, now.value / 1000))
 const projectLayout = computed(() => props.projectContextId != null)
 const sameProjectContext = computed(() => props.projectContextId === props.session.project_id)
 // The waiting reason is text on the row (`waiting-reason`), so the hidden state only names the state.
@@ -125,6 +131,15 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
       <PlanSegments v-if="planShown && session.plan" :plan="session.plan" :stopped="planStopped(session)" />
       <span v-if="session.plan_done" data-test="row-plan-done" class="shrink-0 rounded-full border border-primary/40 px-1.5 font-mono text-[0.6875rem] text-primary-soft">Plano concluído</span>
       <ClosureBadge :session="session" />
+      <CronBadge :session="session" />
+      <span
+        v-if="attention"
+        data-test="row-attention"
+        :data-kind="attention.kind"
+        :title="attention.title"
+        class="min-w-0 max-w-full truncate text-xs"
+        :class="attention.kind === 'stalled' ? 'text-warning-soft' : 'text-fg-muted'"
+      >{{ attention.text }}</span>
       <slot name="status">
         <span v-if="reason" data-test="waiting-reason" class="min-w-0 max-w-full truncate text-xs" :class="wantsYou ? 'text-secondary-soft' : 'text-fg-muted'">{{ reason }}</span>
       </slot>

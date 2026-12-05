@@ -19,6 +19,7 @@ describe('matchesSidebarFilter', () => {
 
   it('rodando: só a que está em execução', () => {
     expect(matchesSidebarFilter(makeSession({ display_state: 'running' }), 'running')).toBe(true)
+    expect(matchesSidebarFilter(makeSession({ display_state: 'background' }), 'running')).toBe(true)
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: true }), 'running')).toBe(false)
   })
 

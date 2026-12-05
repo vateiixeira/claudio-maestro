@@ -35,6 +35,7 @@ import { useOrgStore } from '../../stores/org'
 import { useTasksStore } from '../../stores/tasks'
 import { useUpdatesStore } from '../../stores/updates'
 import type { GitRepo, Project, Session, SessionGroup } from '../../types/api'
+import { isWorking } from '../../sessionState'
 import IconAgents from '../icons/IconAgents.vue'
 import IconArrowDown from '../icons/IconArrowDown.vue'
 import IconChat from '../icons/IconChat.vue'
@@ -95,7 +96,7 @@ function waitingIn(projectId: number): number {
   return sessions.forProject(projectId).filter((s) => isOrdinary(s) && isWaitingOnYou(s)).length
 }
 function runningIn(projectId: number): number {
-  return sessions.forProject(projectId).filter((s) => isOrdinary(s) && s.display_state === 'running' && !isDiscarded(s)).length
+  return sessions.forProject(projectId).filter((s) => isOrdinary(s) && isWorking(s) && !isDiscarded(s)).length
 }
 
 // The chips above the projects: what the sidebar lists (open, not an agent's, not discarded) that each filter keeps.

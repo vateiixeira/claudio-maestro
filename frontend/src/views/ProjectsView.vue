@@ -13,6 +13,7 @@ import { changedCount, repoLabel, useGitStore } from '../stores/git'
 import { useSessionsStore } from '../stores/sessions'
 import { useProjectsStore } from '../stores/projects'
 import type { Project } from '../types/api'
+import { isWorking } from '../sessionState'
 
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
@@ -27,7 +28,7 @@ const visibleProjects = computed(() => {
 })
 const activity = computed(() => Object.fromEntries(projects.regular.map(project => {
   const list = sessions.forProject(project.id).filter(session => !isDiscarded(session))
-  const running = list.filter(s => s.display_state === 'running').length
+  const running = list.filter(isWorking).length
   const open = list.filter(s => s.display_state !== 'finished').length
   const latest = Math.max(0, ...list.map(s => s.last_activity_at))
   return [project.id, { running, open, latest }]

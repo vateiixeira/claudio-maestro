@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { needsYou } from './conversation/needsYou'
 import type { Session } from './types/api'
+import { isWorking } from './sessionState'
 
 export type SidebarFilter = 'running' | 'waiting' | 'unread'
 
@@ -10,7 +11,7 @@ export const sidebarFilter = ref<SidebarFilter | null>(null)
 /** Whether a conversation shows with the filter on; `null` (no filter) accepts everything. */
 export function matchesSidebarFilter(s: Session, filter: SidebarFilter | null): boolean {
   if (filter === null) return true
-  if (filter === 'running') return s.display_state === 'running'
+  if (filter === 'running') return isWorking(s)
   if (filter === 'waiting') return s.display_state === 'waiting' && needsYou(s)
   return s.unread
 }

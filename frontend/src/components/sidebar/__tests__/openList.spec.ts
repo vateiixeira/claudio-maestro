@@ -16,6 +16,15 @@ describe('ordem das conversas abertas', () => {
     expect(ids(openSessions(all))).toEqual(['pede1', 'pede2', 'roda1', 'roda2', 'quieta'])
   })
 
+  it('em segundo plano vem logo depois do que roda', () => {
+    const all = [
+      makeSession({ session_id: 'quieta', display_state: 'waiting', unread: false }),
+      makeSession({ session_id: 'fundo', display_state: 'background' }),
+      makeSession({ session_id: 'roda', display_state: 'running' }),
+    ]
+    expect(ids(openSessions(all))).toEqual(['roda', 'fundo', 'quieta'])
+  })
+
   it('tira as finalizadas', () => {
     const all = [
       makeSession({ session_id: 'a' }),

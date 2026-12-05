@@ -79,3 +79,13 @@ describe('DisplayStateIcon', () => {
     expect(finished.classes()).toContain('stroke-fg-muted')
   })
 })
+
+describe('DisplayStateIcon em segundo plano', () => {
+  it('tem forma própria, parada, e nunca usa o laranja de "precisa de você"', () => {
+    const wrapper = mount(DisplayStateIcon, { props: { display: 'background' } })
+    expect(wrapper.attributes('data-shape')).toBe('background')
+    expect(wrapper.html()).not.toContain('animate-spin')
+    expect(wrapper.html()).not.toContain('stroke-secondary')
+    expect(wrapper.html()).toContain('stroke-primary')
+  })
+})

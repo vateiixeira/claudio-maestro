@@ -16,6 +16,7 @@ import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import { useUsageStore } from '../stores/usage'
 import type { Session } from '../types/api'
+import { isWorking } from '../sessionState'
 
 const sessions = useSessionsStore()
 const projects = useProjectsStore()
@@ -35,16 +36,16 @@ const weeklyText = computed(() => (weekly.value ? `${weekly.value.percent}%${wee
 const weeklyLabel = computed(() => (weekly.value ? `Semana: ${weekly.value.percent}%${weeklyReset.value ? `, renova ${resetPhrase(weeklyReset.value)}` : ''}` : ''))
 
 // Only what is for now or for review gets a row; sessions on hold or blocked stay out.
-const active = computed(() => sessions.all.filter((s) => (s.display_state === 'running' || s.display_state === 'waiting') && markLane(s) !== 'later' && !isDiscarded(s)))
+const active = computed(() => sessions.all.filter((s) => (isWorking(s) || s.display_state === 'waiting') && markLane(s) !== 'later' && !isDiscarded(s)))
 // Pending requests first, then running, then the rest of the waiting ones; newest first inside each group.
-const nowRank = (s: Session) => (s.awaiting_decision || s.pending_kind != null ? 0 : s.display_state === 'running' ? 1 : 2)
+const nowRank = (s: Session) => (s.awaiting_decision || s.pending_kind != null ? 0 : s.display_state === 'running' ? 1 : s.display_state === 'background' ? 2 : 3)
 const nowRows = computed(() =>
   [...active.value]
     .sort((a, b) => nowRank(a) - nowRank(b) || b.last_activity_at - a.last_activity_at)
     .slice(0, NOW_LIMIT),
 )
 // "Running" is a fact, not a queue: it counts the ones on hold too.
-const running = computed(() => sessions.all.filter((s) => s.display_state === 'running' && !isDiscarded(s)).length)
+const running = computed(() => sessions.all.filter((s) => isWorking(s) && !isDiscarded(s)).length)
 // Only the waits that need you count, the same rule as the sidebar.
 const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && markLane(s) === 'now'
 const waiting = computed(() => active.value.filter(isWaitingOnYou).length)

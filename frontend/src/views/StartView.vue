@@ -18,6 +18,7 @@ import StartSessionRow from '../components/start/StartSessionRow.vue'
 import ClaudeAuthStatus from '../components/start/ClaudeAuthStatus.vue'
 import FilterChip from '../components/ui/FilterChip.vue'
 import { BTN, BTN_PRIMARY, ERROR } from '../components/org/styles'
+import { isWorking } from '../sessionState'
 
 // The hint shows the key of the user's system; the field accepts both.
 const submitKey = isMacPlatform() ? '⌘' : 'Ctrl'
@@ -128,7 +129,7 @@ const withYouText = computed(() => {
   ].filter(Boolean).join(' · ')
 })
 
-const running = computed(() => sessions.all.filter((s) => s.display_state === 'running' && !isDiscarded(s)))
+const running = computed(() => sessions.all.filter((s) => isWorking(s) && !isDiscarded(s)))
 
 // "Entregue hoje": the store is shared with the Entregas screen, which may have left another day in it.
 // The day follows the clock, so a screen left open past midnight moves on to the new day.

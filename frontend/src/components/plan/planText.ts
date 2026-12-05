@@ -1,4 +1,5 @@
 import type { PlanSummary, Session } from '../../types/api'
+import { isWorking } from '../../sessionState'
 
 /** "Tarefa 4 de 12: título", or "Concluído" when the plan has no task left. */
 export function planPosition(plan: PlanSummary): string {
@@ -17,7 +18,7 @@ export function planVisible(session: Pick<Session, 'plan' | 'finished' | 'displa
 
 /** True while nothing is running the conversation (neither the app nor the CLI): the strip shows "parado". */
 export function planStopped(session: Pick<Session, 'display_state' | 'cli_running'>): boolean {
-  return session.display_state !== 'running' && !session.cli_running
+  return !isWorking(session) && !session.cli_running
 }
 
 /** "3 de 5": the current task over the total, or "Concluído" when the plan has no task left. */

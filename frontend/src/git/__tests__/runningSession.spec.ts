@@ -11,6 +11,10 @@ describe('runningSessionIn', () => {
     ]
     expect(runningSessionIn(sessions, repo)?.session_id).toBe('a')
   })
+  it('conta a sessão em segundo plano: seus comandos ainda podem mexer no repositório', () => {
+    const s = makeSession({ session_id: 'bg', cwd: '/home/vi/dev/loja/api', display_state: 'background' })
+    expect(runningSessionIn([s], repo)?.session_id).toBe('bg')
+  })
   it('não confunde prefixo de nome', () => {
     expect(runningSessionIn([makeSession({ cwd: '/home/vi/dev/loja/api-v2', display_state: 'running' })], repo)).toBeNull()
   })
