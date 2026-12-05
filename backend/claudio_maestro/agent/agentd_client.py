@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro.agent.spawn import SpawnSpec
-from claudio_maestro.agentd import PROTOCOL
+from claudio_maestro.agentd import PROTOCOL, peer
 from claudio_maestro.agentd.paths import socket_path
 
 logger = logging.getLogger(__name__)
@@ -124,6 +124,12 @@ class AgentdClient:
             reader, writer = await asyncio.open_unix_connection(
                 str(socket_path(self.data_dir)), limit=STREAM_LIMIT)
         except (FileNotFoundError, ConnectionRefusedError, OSError):
+            return False
+        owner = peer.peer_uid(writer.get_extra_info("socket"))
+        if owner not in (os.getuid(), None):
+            logger.error("O agentd em %s é de outro usuário (uid %s); conexão recusada",
+                         socket_path(self.data_dir), owner)
+            writer.close()
             return False
         self._reader, self._writer = reader, writer
         self._read_task = asyncio.create_task(self._read_loop(reader, writer))

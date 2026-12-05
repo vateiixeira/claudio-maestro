@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import stat
 from pathlib import Path
 
 from claudio_maestro.agentd import LOCK_NAME, SOCKET_NAME
@@ -30,6 +31,29 @@ def lock_path(data_dir: Path) -> Path:
 
 
 def private_dir(path: Path) -> None:
-    """Create `path` (and parents) and make it 0700."""
-    path.mkdir(parents=True, exist_ok=True)
+    """Create `path` (and the parents it lacks) as 0700 and make sure it is a folder of this
+    user, then make it 0700. A symlink is accepted only when the link and its target are
+    this user's. Raises PermissionError otherwise, before anything is written in it."""
+    missing: list[Path] = []
+    current = path
+    while not os.path.lexists(current):
+        missing.append(current)
+        current = current.parent
+    for folder in reversed(missing):
+        try:
+            os.mkdir(folder, 0o700)
+        except FileExistsError:
+            pass
+    uid = os.getuid()
+    link = os.lstat(path)
+    if stat.S_ISLNK(link.st_mode) and link.st_uid != uid:
+        raise PermissionError(f"{path} é um link de outro usuário; o app não usa essa pasta")
+    try:
+        target = os.stat(path)
+    except FileNotFoundError as error:
+        raise PermissionError(f"{path} aponta para um caminho que não existe") from error
+    if not stat.S_ISDIR(target.st_mode):
+        raise PermissionError(f"{path} não é uma pasta")
+    if target.st_uid != uid:
+        raise PermissionError(f"{path} pertence a outro usuário; o app não usa essa pasta")
     os.chmod(path, 0o700)

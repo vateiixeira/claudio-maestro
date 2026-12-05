@@ -288,6 +288,33 @@ async def test_silent_listener_does_not_hang_ensure_running(tmp_path):
 
 
 @pytest.mark.anyio
+async def test_client_refuses_an_agentd_of_another_user(tmp_path, monkeypatch):
+    """Another user who got to the socket folder first must not receive our requests."""
+    from claudio_maestro.agentd import peer
+
+    path = socket_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    received: list[bytes] = []
+
+    async def accept(reader, writer):
+        received.append(await reader.read(1024))
+        writer.close()
+
+    server = await asyncio.start_unix_server(accept, str(path))
+    real = os.getuid()
+    monkeypatch.setattr(peer, "peer_uid", lambda _sock: real + 1)
+    client = AgentdClient(tmp_path, spawn_allowed=False)
+    try:
+        assert await client._try_connect() is False
+        assert not client.connected
+        await asyncio.sleep(0.05)
+        assert received in ([], [b""])
+    finally:
+        server.close()
+        await client.aclose()
+
+
+@pytest.mark.anyio
 async def test_failed_subscribe_leaves_no_queue(agentd, tmp_path):
     with pytest.raises(AgentdUnavailable):
         await agentd.subscribe("nope", 0)

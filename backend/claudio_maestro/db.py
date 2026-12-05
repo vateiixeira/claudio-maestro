@@ -1,11 +1,14 @@
 """SQLite connection and schema migrations versioned by `PRAGMA user_version`."""
 
 import logging
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
+
+from claudio_maestro.agentd.paths import private_dir
 
 logger = logging.getLogger(__name__)
 
@@ -1542,7 +1545,7 @@ def init_db(path: Path) -> None:
     is made before `PRAGMA journal_mode = WAL`, which already rewrites the header
     of a database that is not in WAL yet.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(path.parent)
     existed = path.exists()
     conn = connect(path)
     try:
@@ -1560,3 +1563,11 @@ def init_db(path: Path) -> None:
         migrate(conn)
     finally:
         conn.close()
+    _make_private(path)
+
+
+def _make_private(path: Path) -> None:
+    """The database and its WAL files are the user's alone (SQLite creates them 0644)."""
+    for file in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if file.exists():
+            os.chmod(file, 0o600)

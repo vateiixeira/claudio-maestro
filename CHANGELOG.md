@@ -28,6 +28,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Referências de visualizações do Codex aparecem com o título e abrem o HTML no leitor, inclusive quando o arquivo está em uma subpasta de artefatos.
 - Caminhos de arquivos nas respostas do Claude e do Codex abrem no Maestro, inclusive arquivos do projeto e do scratchpad da própria conversa do Claude. O leitor mostra imagens, HTML e texto mesmo com extensões incomuns. O arquivo original fica disponível para baixar.
 - Um subagente rodando em primeiro plano não aparece mais como interrompido quando um comando em segundo plano da mesma conversa termina.
+- A pasta de dados e o banco passam a ser só seus (`700` e `600`; antes o `maestro.db` ficava legível por outros usuários), e o app recusa uma pasta de dados ou um agentd de outro usuário.
 
 ## [0.13.0] - 2026-11-18
 
