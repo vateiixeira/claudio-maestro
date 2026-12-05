@@ -76,8 +76,11 @@ def test_private_dir_refuses_a_symlink_to_a_file(tmp_path):
         private_dir(link)
 
 
-def test_socket_dirs_is_the_data_dir_when_the_path_is_short(tmp_path):
-    assert socket_dirs(tmp_path) == [tmp_path]
+def test_socket_dirs_is_the_data_dir_when_the_path_is_short():
+    # Not tmp_path: on macOS it is long enough to take the /tmp fallback.
+    short = Path("/home/ana/.local/share/claudio-maestro")
+
+    assert socket_dirs(short) == [short]
 
 
 def test_socket_dirs_include_the_app_folder_of_the_tmp_fallback(monkeypatch):
