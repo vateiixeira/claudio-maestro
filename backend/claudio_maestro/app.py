@@ -489,6 +489,12 @@ def create_app(
                 app.state.sessions.run_idle_sweep(app.state.settings.idle_sweep_interval_seconds)
             ),
             asyncio.create_task(
+                app.state.sessions.run_scratchpad_sweep(
+                    app.state.settings.scratchpad_sweep_interval_seconds,
+                    app.state.settings.scratchpad_retention_hours * 3600,
+                )
+            ),
+            asyncio.create_task(
                 app.state.history.run_periodic(app.state.settings.history_sync_interval_seconds)
             ),
             asyncio.create_task(

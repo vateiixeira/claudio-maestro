@@ -100,6 +100,10 @@ class Settings:
     # A session idle this long has its client closed; it resumes on the next message.
     idle_timeout_seconds: float = 30 * 60
     idle_sweep_interval_seconds: float = 60
+    # The CLI's temp folder of a session (`/tmp/claude-<uid>/...`) is deleted once the session
+    # is not running and nothing in it changed for this long; checked every sweep interval.
+    scratchpad_retention_hours: float = 24
+    scratchpad_sweep_interval_seconds: float = 3600
     # Default for "finished by inactivity"; `preferences.finished_after_days` overrides it.
     finished_after_days: float = 3
     # The history index is synced at startup and then every this many seconds.

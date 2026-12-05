@@ -233,6 +233,8 @@ ReadToolResults = history_module.ReadToolResults
 FileMtime = Callable[[str, str], float | None]
 
 DEFAULT_IDLE_TIMEOUT = 30 * 60  # seconds
+SCRATCHPAD_FIRST_SWEEP_DELAY = 60.0  # seconds after startup
+SCRATCHPAD_AGENTD_TIMEOUT = 5.0  # seconds to reach the agentd before a sweep
 # How long a discarded session may live on (finishing a turn, background work, its
 # terminal) before the sweep closes it; the user can take the mark off meanwhile.
 DEFAULT_DISCARD_GRACE = 60 * 60  # seconds
@@ -1688,6 +1690,37 @@ class ActiveSession:
             and (self._disposal is None or self._disposal.done())
             # Only memory says another process holds the conversation.
             and self.remote_state != "elsewhere"
+        )
+
+    async def delete_temp_folder(self, delete: Callable[[], bool]) -> bool:
+        """Run the blocking `delete` (the sweep of the session's temp folder) in a thread, as
+        a disposal: a connect or send waits for it, so a process never starts on a folder
+        being deleted. Does nothing, and returns False, when the session may have a process.
+        The check and the start of the disposal share no await."""
+        if self.process_may_run:
+            return False
+        task = asyncio.create_task(asyncio.to_thread(delete))
+        self._disposal = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._disposal is task and task.done():
+                self._disposal = None
+
+    @property
+    def process_may_run(self) -> bool:
+        """The session has, or may still have, a process or work using its temp folders:
+        a client (even one whose close failed), a connect, a turn, a send, a disposal."""
+        return (
+            self.active
+            or self.client is not None
+            or bool(self._unclosed_clients)
+            or self.pending_turns > 0
+            or self._autonomous_turn
+            or self.busy
+            or self.sending_message
+            or self.record.turn_open
+            or (self._disposal is not None and not self._disposal.done())
         )
 
     async def _current_mtime(self) -> float | None:
@@ -3877,7 +3910,7 @@ class ActiveSession:
             reader.cancel()
             await asyncio.wait([reader])
         if cleanup_temp and client is not None and self.process_closed:
-            await asyncio.to_thread(sessiontemp.delete_pytest_temp, self.record)
+            await asyncio.to_thread(sessiontemp.clean_scratchpad, self.record)
 
     # Permissions -----------------------------------------------------------
 
@@ -5847,6 +5880,114 @@ class SessionManager:
             except Exception:
                 logger.exception("Falha na varredura dos turnos do CLI")
             await sleep(interval)
+
+    async def _agentd_session_ids(self) -> set[str]:
+        """Sessions whose process the agentd holds now. Empty when no agentd exists or none
+        is running (the sweep never starts one). Raises `AgentdUnavailable` when one runs
+        but did not answer: it may hold processes nobody knows about (`reattach_all` can
+        have failed too), so the sweep must delete nothing then."""
+        if self._agentd is None:
+            return set()
+        ensure_running = getattr(self._agentd, "ensure_running", None)
+        try:
+            async with asyncio.timeout(SCRATCHPAD_AGENTD_TIMEOUT):
+                if ensure_running is not None:
+                    await ensure_running(start=False)
+        except AgentdUnavailable:
+            return set()  # no agentd running: no process of its own either
+        except TimeoutError as error:
+            raise AgentdUnavailable("agentd não respondeu") from error
+        children = await self._agentd.live_children()
+        if children is None:  # it ran a moment ago: a hang or a connection that dropped
+            raise AgentdUnavailable("agentd não respondeu")
+        return {child.session_id for child in children if child.exit_code is None}
+
+    def _scratchpad_in_use(self, session_id: str) -> bool:
+        session = self._sessions.get(session_id)
+        return (
+            session_id in self._agentd_held
+            or self._cli_running(session_id)
+            or (session is not None and session.process_may_run)
+        )
+
+    def _claude_slugs(self, session_ids: Collection[str]) -> dict[str, set[str]]:
+        """session_id -> temp folder names of the known Claude sessions among `session_ids`."""
+        ids = list(session_ids)
+        slugs: dict[str, set[str]] = {}
+        with closing(db.connect(self._db_path)) as conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                marks = ",".join("?" * len(chunk))
+                for row in conn.execute(
+                    f"SELECT {_COLUMNS} FROM sessions WHERE provider = ? AND session_id IN ({marks})",
+                    (providers_module.CLAUDE, *chunk),
+                ):
+                    slugs[row["session_id"]] = sessiontemp.session_slugs(_record(row))
+        return slugs
+
+    async def sweep_scratchpads(self, retention_seconds: float, now: float | None = None) -> int:
+        """Delete the CLI's temp folder (`scratchpad/`, `tasks/`) of sessions that are known
+        Claude sessions of the app, have nothing running and have not changed within the
+        retention. Anything else (the CLI outside the app, other projects) is left alone,
+        and so is everything when it is not certain no process holds the session. Returns
+        how many folders were deleted. A failure on one folder is logged, not raised."""
+        listed = await asyncio.to_thread(sessiontemp.list_session_folders)
+        if not listed:
+            return 0
+        slugs = await asyncio.to_thread(self._claude_slugs, {item.session_id for item in listed})
+        # Only what could be deleted has its tree walked: the CLI's own folders are not.
+        known = [item for item in listed if item.slug in slugs.get(item.session_id, ())]
+        folders = await asyncio.to_thread(sessiontemp.only_stale, known, retention_seconds, now)
+        folders = [item for item in folders if not self._scratchpad_in_use(item.session_id)]
+        if not folders:
+            return 0
+        try:
+            held = await self._agentd_session_ids()
+            # A `claude --resume <id>` opened by hand and idle for long is no one's client.
+            running = await asyncio.to_thread(sessiontemp.session_ids_in_processes)
+        except Exception:
+            logger.warning(
+                "Não foi possível saber quais processos seguram as sessões; "
+                "temporários antigos mantidos",
+                exc_info=True,
+            )
+            return 0
+        removed = 0
+        for folder in folders:
+            if folder.session_id in held or folder.session_id in running:
+                continue
+            try:
+                session = self.get(folder.session_id)
+                # The session re-checks it has no process and blocks its own connect
+                # until the deletion ends.
+                if self._scratchpad_in_use(folder.session_id) or not await session.delete_temp_folder(
+                    lambda folder=folder: sessiontemp.delete_session_folder(
+                        folder, retention_seconds, now
+                    )
+                ):
+                    continue
+                removed += 1
+                logger.info("Temporários da sessão %s apagados", folder.session_id)
+            except Exception:
+                logger.warning(
+                    "Não foi possível apagar os temporários da sessão %s",
+                    folder.session_id, exc_info=True,
+                )
+        return removed
+
+    async def run_scratchpad_sweep(
+        self, interval: float, retention_seconds: float, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep
+    ) -> None:
+        """Sweep the temp folders of old sessions: shortly after startup, then every
+        `interval`. Slow on purpose; the disk is only walked here."""
+        delay = min(interval, SCRATCHPAD_FIRST_SWEEP_DELAY)
+        while True:
+            await sleep(delay)
+            delay = interval
+            try:
+                await self.sweep_scratchpads(retention_seconds)
+            except Exception:
+                logger.exception("Falha na varredura dos temporários das sessões")
 
     async def run_idle_sweep(self, interval: float) -> None:
         while True:

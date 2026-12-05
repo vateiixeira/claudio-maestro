@@ -384,7 +384,7 @@ async def test_finish_closes_cleans_temp_and_reopen_resumes(make_env, env_cleanu
     cleaned = []
     monkeypatch.setattr(
         sessions_module.sessiontemp,
-        "delete_pytest_temp",
+        "clean_scratchpad",
         lambda record: cleaned.append(record.session_id),
     )
 
@@ -414,7 +414,7 @@ async def test_failed_process_close_preserves_temp(make_env, env_cleanup, monkey
     cleaned = []
     monkeypatch.setattr(
         sessions_module.sessiontemp,
-        "delete_pytest_temp",
+        "clean_scratchpad",
         lambda record: cleaned.append(record.session_id),
     )
 
@@ -443,7 +443,7 @@ async def test_reopen_waits_for_temp_cleanup(make_env, env_cleanup, monkeypatch)
         started.set()
         release.wait(1)
 
-    monkeypatch.setattr(sessions_module.sessiontemp, "delete_pytest_temp", slow_cleanup)
+    monkeypatch.setattr(sessions_module.sessiontemp, "clean_scratchpad", slow_cleanup)
     closing = asyncio.create_task(session.close())
     assert await asyncio.to_thread(started.wait, 1)
     sending = asyncio.create_task(session.send("de novo"))

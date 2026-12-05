@@ -1,11 +1,14 @@
 """Identifier-based reads for artifacts and safe reads for files cited in replies."""
 
 import os
+import shutil
+import time
 from hashlib import sha256
 
 import pytest
 from test_git_api import add_project, api, factory, spawn  # noqa: F401 (fixtures)
 
+from claudio_maestro import sessiontemp
 from claudio_maestro.cliwatch import history_folder_name
 
 
@@ -124,6 +127,29 @@ def test_reads_only_the_scratchpad_of_a_claude_session(api, home, scratchpad):  
     assert api.get(scratchpad_url(other, target)).status_code == 404
     record = api.app.state.sessions.get(sid).record
     record.provider = "codex"
+    assert api.get(url).status_code == 404
+
+
+def test_scratchpad_answers_404_after_the_cleanup(api, home, scratchpad, monkeypatch):  # noqa: F811
+    sid, folder = scratchpad
+    target = folder / "relatorio.txt"
+    target.write_bytes(b"resultado")
+    url = scratchpad_url(sid, target)
+    assert api.get(url).status_code == 200
+    monkeypatch.setattr("claudio_maestro.sessiontemp.gettempdir", lambda: str(folder.parents[3]))
+
+    # The sweep drops the whole session folder: the link in the chat is a clean 404.
+    found = sessiontemp.stale_session_folders(24 * 3600, time.time() + 3 * 86_400)
+    assert [item.session_id for item in found] == [sid]
+    assert sessiontemp.delete_session_folder(found[0], 24 * 3600, time.time() + 3 * 86_400)
+    assert not folder.exists()
+    assert api.get(url).status_code == 404
+
+    # Same when only the scratchpad is gone and the slug folder is left.
+    folder.mkdir(parents=True)
+    target.write_bytes(b"resultado")
+    assert api.get(url).status_code == 200
+    shutil.rmtree(folder)
     assert api.get(url).status_code == 404
 
 
