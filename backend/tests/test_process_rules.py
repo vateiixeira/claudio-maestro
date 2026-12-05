@@ -56,7 +56,8 @@ def violations(source: str, filename: str) -> list[str]:
                 found.append(f"{where}: shell=True")
         if name == "create_subprocess_shell" or (owner, name) in SHELL_CALLS:
             found.append(f"{where}: {name} roda por shell")
-        if _runs_a_program(owner, name):
+        terminal_exec = Path(filename).name == "terminal.py" and (owner, name) == ("os", "execv")
+        if _runs_a_program(owner, name) and not terminal_exec:
             found.append(f"{where}: {owner}.{name} fora das regras de processo")
         if Path(filename).name == GIT_HOME or name not in EXEC_CALLS:
             continue
@@ -98,6 +99,14 @@ def test_programs_started_without_subprocess_are_caught():
                  "os.posix_spawn('/bin/ls', ['ls'], {})", "pty.spawn(['bash'])",
                  "subprocess.run(['ls'], shell=flag)"):
         assert len(violations(code, "x.py")) == 1, code
+
+
+def test_session_terminal_helper_can_replace_itself_with_the_validated_shell():
+    code = "os.execv(shell_args[0], shell_args)"
+    assert violations(code, "claudio_maestro/terminal.py") == []
+    assert violations(code, "claudio_maestro/other.py") == [
+        "claudio_maestro/other.py:1: os.execv fora das regras de processo"
+    ]
 
 
 def test_shell_false_and_a_shell_program_are_allowed():
