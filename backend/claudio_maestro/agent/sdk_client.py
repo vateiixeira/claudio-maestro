@@ -6,7 +6,7 @@ Nothing here starts the `claude` process until `connect()` is called.
 import logging
 import os
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Collection
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from typing import Any, Literal
 
 from claude_agent_sdk import (
@@ -16,12 +16,13 @@ from claude_agent_sdk import (
     CLIConnectionError,
     CLIJSONDecodeError,
     CLINotFoundError,
+    HookMatcher,
     Message,
     ProcessError,
 )
 
 from claudio_maestro.agent.agentd_transport import AgentdConnectError, AgentdTransport
-from claudio_maestro.agent.base import AgentError, AgentOptions
+from claudio_maestro.agent.base import AgentError, AgentOptions, StopCallback
 from claudio_maestro.agent.spawn import build_cli_spawn
 from claudio_maestro.authsettings import selected_auth_settings
 
@@ -134,6 +135,8 @@ def build_sdk_options(
         kwargs["mcp_servers"] = dict(options.mcp_servers)
     if options.disallowed_tools:
         kwargs["disallowed_tools"] = list(options.disallowed_tools)
+    if options.on_stop is not None:
+        kwargs["hooks"] = {"Stop": [HookMatcher(hooks=[_stop_hook(options.on_stop)])]}
     # The SDK applies `env` over the inherited environment and its own default.
     env = dict(options.env)
     if options.entrypoint is not None:
@@ -149,6 +152,20 @@ def build_sdk_options(
             kwargs["env"] = {**env, **auth.env}
             kwargs["settings"] = auth.settings
     return ClaudeAgentOptions(**kwargs)
+
+
+def _stop_hook(on_stop: StopCallback) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """SDK hook callback that hands the Stop input to `on_stop`. It never fails and
+    answers `{}`, so it never changes how the turn ends."""
+
+    async def stop(data: Any, tool_use_id: str | None, context: Any) -> dict[str, Any]:
+        try:
+            await on_stop(dict(data))
+        except Exception:
+            logger.exception("Falha ao tratar o hook Stop")
+        return {}
+
+    return stop
 
 
 def to_agent_error(error: BaseException) -> AgentError:

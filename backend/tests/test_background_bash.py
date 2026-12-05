@@ -16,6 +16,7 @@ from claudio_maestro.agent.fake import (
     bash_task_notification_message,
     bash_task_started_message,
     init_message,
+    monitor_task_started_message,
     response_messages,
     result_message,
     task_started_message,
@@ -196,6 +197,53 @@ def test_empty_background_tasks_ends_running_bash_and_a_later_message_overwrites
     assert background_of(builder)["status"] == "failed"
 
 
+@pytest.mark.parametrize("flag", ["ambient", "skip_transcript"])
+def test_ambient_task_started_is_not_tracked(flag):
+    """Tasks the CLI keeps for itself (artifact live updates, presence) are not work."""
+    builder = ConversationBuilder()
+    feed(builder, bash_call())
+    message = bash_task_started_message(SID, "bg-1", "toolu_bash")
+    message.data[flag] = True
+
+    feed(builder, [message, bash_task_notification_message(SID, "bg-1", "toolu_bash")])
+
+    assert background_of(builder) is None
+    assert not builder.subagents_running
+
+
+@pytest.mark.parametrize("flag", ["ambient", "skip_transcript"])
+def test_ambient_subagent_task_is_not_tracked(flag):
+    builder = ConversationBuilder()
+    feed(builder, response_messages(
+        SID, [ToolUseBlock(id="toolu_agent", name="Agent",
+                           input={"description": "Explorar", "subagent_type": "Explore",
+                                  "prompt": "olhe"})],
+        stop_reason="tool_use"))
+    message = task_started_message(SID, "task-1", "toolu_agent")
+    message.data[flag] = True
+
+    feed(builder, [message])
+
+    assert tool_item(builder, "toolu_agent")["subagent"]["task_id"] is None
+
+
+def test_empty_background_list_ends_the_bash_but_not_a_foreground_agent():
+    builder = started_builder()
+    feed(builder, response_messages(
+        SID, [ToolUseBlock(id="toolu_agent", name="Agent",
+                           input={"description": "Explorar", "subagent_type": "Explore",
+                                  "prompt": "olhe"})],
+        stop_reason="tool_use"))
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False),
+                   tool_result_message("toolu_bash", "Command running in background")])
+
+    feed(builder, [background_tasks_changed_message(SID, [])])
+
+    assert background_of(builder)["status"] == "completed"
+    assert tool_item(builder, "toolu_agent")["subagent"]["status"] == "running"
+    assert builder.subagents_running
+
+
 def test_empty_background_tasks_without_result_stops_bash():
     builder = started_builder()
 
@@ -282,7 +330,12 @@ async def test_session_stays_running_after_the_turn_result(make_env, env_cleanup
 
     summary = env.manager.summary(sid)
     assert summary["state"] == "idle"
-    assert summary["display_state"] == "running"
+    assert summary["display_state"] == "background"
+    assert summary["last_turn_failed"] is False
+    [item] = summary["background_items"]
+    assert item["kind"] == "command"
+    assert item["label"] == "sleep 8; echo done"
+    assert isinstance(item["since"], int)
     assert summary["subagents_running"] is True
     assert _updates(env, sid)[-1]["subagents_running"] is True
     assert card(session)["background"]["status"] == "running"
@@ -389,3 +442,62 @@ async def test_tool_result_after_task_started_does_not_end_the_task(make_env, en
 
     assert card(session)["result"] is not None
     assert session.subagents_running
+
+
+# Background items -----------------------------------------------------------
+
+
+def test_background_items_of_a_command():
+    builder = started_builder()
+    [item] = builder.background_items()
+    assert item["kind"] == "command"
+    assert item["label"] == "sleep 8; echo done"
+    assert isinstance(item["since"], int)
+
+
+def test_background_items_label_is_made_safe_and_cut():
+    builder = ConversationBuilder()
+    feed(builder, bash_call(command="\x1b[31m" + "x" * 200))
+    feed(builder, [bash_task_started_message(SID, "bg-1", "toolu_bash")])
+    [item] = builder.background_items()
+    assert "\x1b" not in item["label"]
+    assert len(item["label"]) == 80
+
+
+def test_background_items_of_a_monitor_and_a_subagent():
+    builder = ConversationBuilder()
+    feed(builder, response_messages(SID, [ToolUseBlock(id="toolu_mon", name="Monitor", input={
+        "command": "tail -f log", "description": "Vigia o log"})], stop_reason="tool_use"))
+    feed(builder, [monitor_task_started_message(SID, "mon-1", "toolu_mon")])
+    feed(builder, response_messages(SID, [ToolUseBlock(id="toolu_agent", name="Agent", input={
+        "description": "Revisar o diff", "prompt": "x", "run_in_background": True})],
+        stop_reason="tool_use"))
+    feed(builder, [task_started_message(SID, "ag-1", "toolu_agent", description="Revisar o diff")])
+    items = {item["kind"]: item for item in builder.background_items()}
+    assert items["monitor"]["label"] == "Vigia o log"
+    assert items["subagent"]["label"] == "Revisar o diff"
+
+
+def test_background_items_skip_finished_and_cap_at_five():
+    builder = ConversationBuilder()
+    for n in range(7):
+        feed(builder, bash_call(f"toolu_{n}", command=f"sleep {n}"))
+        feed(builder, [bash_task_started_message(SID, f"bg-{n}", f"toolu_{n}")])
+    feed(builder, [bash_task_notification_message(SID, "bg-0", "toolu_0")])
+    items = builder.background_items()
+    assert len(items) == 5
+    assert "sleep 0" not in [i["label"] for i in items]
+
+
+def test_last_turn_failed_follows_the_result():
+    builder = ConversationBuilder()
+    feed(builder, [result_message(SID)])
+    assert builder.last_turn_failed is False
+    feed(builder, [result_message(SID, is_error=True, subtype="error_during_execution",
+                                  terminal_reason="aborted_tools")])
+    assert builder.last_turn_failed is True
+    feed(builder, [result_message(SID, is_error=True, subtype="error_max_turns",
+                                  terminal_reason="max_turns")])
+    assert builder.last_turn_failed is True
+    feed(builder, [result_message(SID)])
+    assert builder.last_turn_failed is False

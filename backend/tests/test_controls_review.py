@@ -242,16 +242,16 @@ def _updates(env, sid):
 
 
 @pytest.mark.anyio
-async def test_idle_with_background_subagent_shows_as_running(make_env, env_cleanup):
+async def test_idle_with_background_subagent_shows_as_background(make_env, env_cleanup):
     env, session = await with_background_agent(make_env, env_cleanup)
     sid = session.session_id
 
     summary = env.manager.summary(sid)
     assert summary["state"] == "idle"
-    assert summary["display_state"] == "running"
+    assert summary["display_state"] == "background"
     assert summary["subagents_running"] is True
     last = _updates(env, sid)[-1]
-    assert last["display_state"] == "running"
+    assert last["display_state"] == "background"
     assert last["subagents_running"] is True
 
 
@@ -291,8 +291,8 @@ async def test_subagent_end_before_autonomous_turn_does_not_flash_waiting(make_e
     await asyncio.wait_for(pause.reached.wait(), 2)
     await asyncio.sleep(0.02)
 
-    # The subagent is done and the CLI has not opened its turn yet: still "running".
-    assert env.manager.summary(sid)["display_state"] == "running"
+    # The subagent is done and the CLI has not opened its turn yet: still "background".
+    assert env.manager.summary(sid)["display_state"] == "background"
     assert all(u["display_state"] != "waiting" for u in _updates(env, sid)[before:])
 
     pause.release.set()
@@ -325,7 +325,7 @@ async def test_subagent_end_without_autonomous_turn_settles_to_waiting(
 
     client.push([task_notification_message(sid, "task-1", "toolu_agent")])
     await asyncio.sleep(0.01)
-    assert env.manager.summary(sid)["display_state"] == "running"
+    assert env.manager.summary(sid)["display_state"] == "background"
     assert not _updates(env, sid)[before:]
 
     await wait_until(lambda: env.manager.summary(sid)["display_state"] == "waiting")
@@ -348,7 +348,7 @@ async def test_close_during_subagent_end_grace_announces_waiting(make_env, env_c
 
     assert not session.subagents_running
     assert session._subagent_hold is None
-    assert _updates(env, sid)[-1]["display_state"] != "running"
+    assert _updates(env, sid)[-1]["display_state"] not in ("running", "background")
 
 
 @pytest.mark.anyio
@@ -380,7 +380,7 @@ async def test_close_announces_subagents_stopped(make_env, env_cleanup):
 
     later = _updates(env, sid)[before:]
     assert later, "close() must announce the session"
-    assert later[-1]["display_state"] != "running"
+    assert later[-1]["display_state"] not in ("running", "background")
     assert later[-1]["subagents_running"] is False
 
 
@@ -427,7 +427,7 @@ async def test_subagent_resumed_by_send_message_shows_as_running(
     await wait_until(lambda: session.state == "idle" and session.subagents_running)
     await asyncio.sleep(0.02)
 
-    assert env.manager.summary(sid)["display_state"] == "running"
+    assert env.manager.summary(sid)["display_state"] == "background"
     assert _updates(env, sid)[-1]["subagents_running"] is True
 
     client.push([task_notification_message(sid, "task-1", "toolu_send")])

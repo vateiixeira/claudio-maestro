@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import ClosureBadge from '../ClosureBadge.vue'
+import CronBadge from '../CronBadge.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import MarkIcon from '../MarkIcon.vue'
 import MarkPopover from '../marks/MarkPopover.vue'
@@ -9,6 +10,8 @@ import { contextPoint } from '../marks/menuPoint'
 import { isQuietSession, sidebarItemClass, sidebarNestedItemClass } from './itemClass'
 import { hasRequest, markChipText, markLabels, untilShort } from '../../conversation/marks'
 import { waitingReason } from '../../conversationList'
+import { attentionActivity } from '../../conversation/rowActivity'
+import { isWorking } from '../../sessionState'
 import { CLOSURE_LABELS, shownVerdict } from '../../closure'
 import { formatActivity, formatElapsedShort } from '../../format'
 import { useMinuteClock } from '../../minuteClock'
@@ -24,20 +27,23 @@ const labels = useLabelsStore()
 const project = computed(() => projects.byId(props.session.project_id))
 const worktree = computed(() => worktreeLabel(props.session))
 const active = computed(() => route.name === 'session' && route.params.id === props.session.session_id)
-const prominent = computed(() => props.session.display_state === 'running' || (props.session.display_state === 'waiting' && !isQuietSession(props.session)))
+const prominent = computed(() => isWorking(props.session) || (props.session.display_state === 'waiting' && !isQuietSession(props.session)))
 const now = useMinuteClock()
 const age = computed(() => formatElapsedShort(props.session.last_activity_at, now.value))
 const lastInteraction = computed(() => `Última interação ${formatActivity(props.session.last_activity_at)}`)
 const status = computed(() => {
   const session = props.session
+  if (session.display_state === 'running' && session.stalled_since != null) return { label: 'Parece parada', tone: 'text-warning-soft' }
   if (session.display_state === 'running') return { label: 'Rodando', tone: 'text-primary-soft' }
+  if (session.display_state === 'background') return { label: 'Em segundo plano', tone: 'text-primary-soft' }
   if (session.display_state === 'waiting' && hasRequest(session)) return { label: 'Sua vez', tone: 'text-secondary-soft' }
   if (session.interrupted) return { label: 'Interrompida', tone: 'text-fg-muted' }
   if (session.unread) return { label: 'Não lida', tone: 'text-info-soft' }
   return null
 })
 const statusHint = computed(() => {
-  const reason = status.value?.label === 'Sua vez' ? waitingReason(props.session) : null
+  const attention = isWorking(props.session) ? attentionActivity(props.session, now.value / 1000) : null
+  const reason = status.value?.label === 'Sua vez' ? waitingReason(props.session) : attention?.text ?? null
   return reason ? `${reason} · ${lastInteraction.value}` : lastInteraction.value
 })
 const markTitle = computed(() => markChipText(props.session, new Date(now.value)) ?? undefined)
@@ -88,6 +94,7 @@ const titleClass = computed(() => [
       <span v-if="session.mark" data-test="row-mark" role="img" :title="markTitle" :aria-label="markLabels[session.mark]" class="row-detail shrink-0 text-fg-subtle"><MarkIcon :mark="session.mark" /></span>
       <span v-if="session.priority" data-test="row-priority" role="img" title="Prioridade" aria-label="Prioridade" class="row-detail shrink-0 text-fg-muted"><MarkIcon mark="priority" /></span>
       <ClosureBadge :session="session" class="row-detail" compact />
+      <CronBadge :session="session" class="row-detail" compact />
       <span
         v-if="project && !hideProject"
         data-test="row-project"

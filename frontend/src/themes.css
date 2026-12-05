@@ -7,6 +7,7 @@
 [data-theme] {
   --color-primary-tint: color-mix(in srgb, var(--color-primary) 10%, transparent);
   --color-secondary-tint: color-mix(in srgb, var(--color-secondary) 12%, transparent);
+  --color-warning-soft: var(--color-type-think);
 }
 
 /* Maestro (padrão): os mesmos valores do @theme de style.css, para que um elemento com data-theme="maestro"

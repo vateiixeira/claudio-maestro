@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import ConversationRow from '../ConversationRow.vue'
+import { clockNow } from '../../../minuteClock'
 import { createAppRouter } from '../../../router'
 import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
@@ -488,5 +489,39 @@ describe('selo de agente na linha', () => {
   it('sessão comum não tem o selo', () => {
     expect(mountRow(makeSession()).find('[data-test="agent-badge"]').exists()).toBe(false)
     expect(mountRow(makeSession({ agent_id: null })).find('[data-test="agent-badge"]').exists()).toBe(false)
+  })
+})
+
+describe('linha de conversa com trabalho que dura', () => {
+  const now = () => Math.floor(Date.now() / 1000)
+  beforeEach(() => { clockNow.value = Date.now() })
+
+  it('em segundo plano mostra o que roda', () => {
+    const row = mountRow(makeSession({
+      display_state: 'background', state: 'idle',
+      background_items: [{ kind: 'command', label: 'pnpm dev', since: now() - 600 }],
+    }))
+    const attention = row.get('[data-test="row-attention"]')
+    expect(attention.attributes('data-kind')).toBe('background')
+    expect(attention.text()).toMatch(/^1 comando · desde \d\d:\d\d$/)
+    expect(attention.attributes('title')).toBe('pnpm dev')
+  })
+
+  it('comando longo e parece parada', () => {
+    const long = mountRow(makeSession({ display_state: 'running', state: 'running', long_tool: { label: 'pytest', since: now() - 17 * 60 } }))
+    expect(long.get('[data-test="row-attention"]').text()).toBe('Comando há 17 min · pytest')
+    const stalled = mountRow(makeSession({ display_state: 'running', state: 'running', stalled_since: now() - 6 * 60 }))
+    const attention = stalled.get('[data-test="row-attention"]')
+    expect(attention.text()).toBe('Parece parada · 6 min')
+    expect(attention.classes()).toContain('text-warning-soft')
+  })
+
+  it('sem nada disso não mostra a linha', () => {
+    expect(mountRow(makeSession({ display_state: 'running', state: 'running' })).find('[data-test="row-attention"]').exists()).toBe(false)
+  })
+
+  it('mostra o selo de agendamento', () => {
+    const row = mountRow(makeSession({ cron_hint: true }))
+    expect(row.get('[data-test="cron-badge"]').text()).toContain('agendamento')
   })
 })

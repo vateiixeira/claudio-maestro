@@ -6,12 +6,13 @@ function band(s: Session): number {
   if (s.display_state === 'waiting' && needsYou(s)) return 0
   if (s.priority) return 1
   if (s.display_state === 'running') return 2
-  return 3
+  if (s.display_state === 'background') return 3
+  return 4
 }
 
 /**
  * Conversations not finished nor discarded, in the order the sidebar lists them: first what waits for you, then what is
- * marked as a priority, then what is running, then the rest. `all` comes newest first and the sort is stable, so each band keeps that order.
+ * marked as a priority, then what is running, then what runs in the background, then the rest. `all` comes newest first and the sort is stable, so each band keeps that order.
  */
 export function openSessions(all: Session[]): Session[] {
   return all.filter((s) => s.display_state !== 'finished' && !isDiscarded(s)).sort((a, b) => band(a) - band(b))

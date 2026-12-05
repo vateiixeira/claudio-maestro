@@ -8,6 +8,7 @@ import signal
 import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -571,3 +572,83 @@ async def test_a_relative_nice_path_is_made_absolute(tmp_path, monkeypatch):
         await server._spawn("s1", FAKE_CLI, str(tmp_path), dict(os.environ))
     assert os.path.isabs(started[0][0])
     assert started[0][:3] == (os.path.abspath("bin/nice"), "-n", "7")
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lê /proc")
+async def test_kill_ends_what_the_cli_left_running(agentd, tmp_path, monkeypatch):
+    monkeypatch.setattr("claudio_maestro.agentd.server.KILL_GRACE", 0.3)
+    pidfile = tmp_path / "grandchild.pid"
+    conn = await Conn.open(socket_path(tmp_path))
+    try:
+        child = await spawn_cmd(conn, tmp_path, [
+            "sh", "-c", f"sleep 30 & echo $! > {pidfile}; exec sleep 30"])
+        await conn.call("subscribe", id=child, **{"from": 0})
+        for _ in range(100):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            await asyncio.sleep(0.02)
+        grandchild = int(pidfile.read_text())
+        await conn.call("kill", id=child)
+        await wait_for_exit(conn)
+        for _ in range(100):
+            try:
+                os.kill(grandchild, 0)
+            except ProcessLookupError:
+                break
+            if Path(f"/proc/{grandchild}/stat").read_text().split(") ")[1].startswith("Z"):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("o neto continuou vivo")
+    finally:
+        with contextlib.suppress(Exception):
+            os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        await conn.close()
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split(") ")[1].startswith("Z")
+    except FileNotFoundError:
+        return True
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lê /proc")
+async def test_stop_ends_what_the_cli_left_running_before_returning(tmp_path):
+    # The agentd going away (orphan timeout, SIGTERM) must not return before the
+    # leftovers are ended: once `serve` returns, `asyncio.run` cancels what is pending.
+    pidfile = tmp_path / "grandchild.pid"
+    server = Agentd(tmp_path, idle_exit=60, orphan_timeout=60)
+    task = asyncio.create_task(server.serve())
+    await asyncio.wait_for(server.ready.wait(), 5)
+    conn = await Conn.open(socket_path(tmp_path))
+    try:
+        reply = await conn.call("spawn", session_id="s1", cwd=str(tmp_path), env=dict(os.environ),
+                                cmd=["sh", "-c", f"sleep 30 & echo $! > {pidfile}; exec sleep 30"])
+        assert reply["ok"]
+        for _ in range(100):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            await asyncio.sleep(0.02)
+        grandchild = int(pidfile.read_text())
+        await conn.close()
+        await server.stop()
+        await asyncio.wait_for(task, 15)
+        # Blocking waits only: nothing left running in this loop gets a chance to finish.
+        for _ in range(40):
+            if _gone(grandchild):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("o neto continuou vivo depois de o agentd sair")
+    finally:
+        with contextlib.suppress(Exception):
+            os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            await conn.close()

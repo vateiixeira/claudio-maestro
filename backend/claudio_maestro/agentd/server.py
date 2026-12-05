@@ -19,8 +19,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from claudio_maestro.agentd import PROTOCOL, peer
-from claudio_maestro.agentd.paths import lock_path, private_dir, socket_path
+from claudio_maestro.agentd import PROTOCOL, descendants, peer
+from claudio_maestro.agentd.paths import (
+    lock_path,
+    private_dir,
+    socket_dirs,
+    socket_path,
+)
 
 logger = logging.getLogger("claudio_maestro.agentd")
 
@@ -59,6 +64,7 @@ class Child:
     stderr: deque[str] = field(default_factory=lambda: deque(maxlen=STDERR_LINES))
     exit_code: int | None = None
     terminating: bool = False
+    reaper: asyncio.Task[None] | None = None  # the `_reap` that ends it and its leftovers
     subscribers: set["Client"] = field(default_factory=set)
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -150,7 +156,8 @@ class Agentd:
     async def serve(self) -> None:
         self._acquire_lock()
         path = socket_path(self.data_dir)
-        private_dir(path.parent)
+        for folder in socket_dirs(self.data_dir):
+            private_dir(folder)
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
         server = await asyncio.start_unix_server(self._handle, str(path), limit=STREAM_LIMIT)
@@ -205,14 +212,17 @@ class Agentd:
                 return
 
     async def _kill_all(self) -> None:
-        for child in list(self.children.values()):
+        children = list(self.children.values())
+        for child in children:
             self._terminate(child)
-        waits = [c.done.wait() for c in self.children.values()]
+        # The reapers, not only the exits: each ends what its process left running after
+        # the exit, and once `serve` returns `asyncio.run` cancels whatever is pending.
+        waits = [child.reaper for child in children if child.reaper is not None]
         if waits:
-            try:
-                await asyncio.wait_for(asyncio.gather(*waits),
-                                       KILL_GRACE * 2 + KILL_FORCE_WAIT + DRAIN_GRACE)
-            except TimeoutError:
+            _done, pending = await asyncio.wait(
+                waits, timeout=KILL_GRACE * 2 + KILL_FORCE_WAIT + descendants.DESCENDANT_KILL_GRACE
+                + DRAIN_GRACE * 3 + 1.0)
+            if pending:
                 logger.warning("Alguns processos não encerraram a tempo")
 
     # Connections -----------------------------------------------------------
@@ -495,7 +505,7 @@ class Agentd:
         if child.terminating:
             return
         child.terminating = True
-        self._background(self._reap(child))
+        child.reaper = self._background(self._reap(child))
 
     async def _wait_exit(self, child: Child, timeout: float) -> bool:
         try:
@@ -505,6 +515,16 @@ class Agentd:
         return True
 
     async def _reap(self, child: Child) -> None:
+        # What the CLI started (dev servers, watchers, a stuck test run) would outlive it:
+        # take the picture while it still runs, end the survivors once it exited. Codex
+        # runs in its own process group, which the signals already reach.
+        taken: dict[int, descendants.ProcId] = {}
+        if child.wire == "claude" and child.exit_code is None and child.proc.returncode is None:
+            try:
+                taken = await asyncio.to_thread(descendants.snapshot, child.proc.pid)
+            except Exception:
+                logger.exception("Sessão %s: falha ao listar os processos do agente",
+                                 child.session_id)
         if child.exit_code is None and child.proc.returncode is None:
             stdin = child.proc.stdin
             if stdin is not None:
@@ -519,6 +539,12 @@ class Agentd:
                     if not await self._wait_exit(child, KILL_FORCE_WAIT):
                         logger.warning("Sessão %s: processo %s não saiu nem com SIGKILL",
                                        child.session_id, child.proc.pid)
+        if taken and child.proc.returncode is not None:
+            try:
+                await descendants.kill_survivors(taken)
+            except Exception:
+                logger.exception("Sessão %s: falha ao encerrar os processos que sobraram",
+                                 child.session_id)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(child.done.wait(), DRAIN_GRACE * 3)
         if child.proc.returncode is not None or child.exit_code is not None:

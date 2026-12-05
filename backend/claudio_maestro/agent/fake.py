@@ -222,6 +222,11 @@ class FakeAgentClient:
         played like a sent turn, but without anything in `sent`."""
         self._turns.put_nowait(list(steps))
 
+    async def fire_stop(self, data: dict[str, Any]) -> None:
+        """Deliver a Stop hook input, as the CLI does when a turn ends."""
+        if self.options.on_stop is not None:
+            await self.options.on_stop(data)
+
     async def get_server_info(self) -> dict[str, Any] | None:
         self.server_info_calls += 1
         return self.server_info
@@ -713,12 +718,13 @@ def task_started_message(
     description: str = "Explorar o código",
     subagent_type: str = "Explore",
     prompt: str = "explore",
+    is_backgrounded: bool = True,
 ) -> TaskStartedMessage:
     data = {
         "type": "system", "subtype": "task_started", "session_id": session_id,
         "task_id": task_id, "tool_use_id": tool_use_id, "description": description,
         "task_type": "local_agent", "subagent_type": subagent_type,
-        "is_backgrounded": True, "prompt": prompt,
+        "is_backgrounded": is_backgrounded, "prompt": prompt,
     }
     return TaskStartedMessage(
         subtype="task_started", data=data, task_id=task_id, description=description,

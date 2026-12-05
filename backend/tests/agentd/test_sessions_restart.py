@@ -18,7 +18,7 @@ from claudio_maestro.agent.agentd_client import AgentdClient
 from claudio_maestro.agent.fake import FakeAgentFactory
 from claudio_maestro.agent.sdk_client import SdkAgentClient
 from claudio_maestro.agent.spawn import SpawnSpec
-from claudio_maestro.sessions import INTERRUPTED_TEXT, SessionManager
+from claudio_maestro.sessions import INTERRUPTED_TEXT, SessionManager, transcript_path
 
 FAKE_CLI = [sys.executable, str(Path(__file__).with_name("fake_cli.py"))]
 WAIT = 10  # seconds
@@ -506,3 +506,27 @@ async def test_reattach_all_reports_the_session_whose_child_could_not_be_killed(
         held = await manager2.reattach_all()
 
     assert held == {env.session_id}
+
+
+@pytest.mark.anyio
+async def test_child_that_exited_after_ending_its_turn_is_not_interrupted(env):
+    await start_streaming_and_detach(env)
+    child = (await env.agentd.list())[0]
+    await env.agentd.write(child.id, user_line("exit:3"))
+    for _ in range(100):
+        if (await env.agentd.list())[0].exit_code is not None:
+            break
+        await asyncio.sleep(0.05)
+    manager2 = env.manager()
+    # The CLI wrote the end of the turn before it went away.
+    path = transcript_path(manager2.find_record(env.session_id))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"type": "assistant", "message": {
+        "role": "assistant", "model": "x", "stop_reason": "end_turn",
+        "content": [{"type": "text", "text": "pronto"}]}}) + "\n")
+    held = await manager2.reattach_all()
+    await env._wait_no_children()
+    await manager2.settle_ended_turns(held)
+    assert env.turn_open(env.session_id) == 0
+    await manager2.open(env.session_id)
+    assert INTERRUPTED_TEXT not in notices(manager2.get(env.session_id))

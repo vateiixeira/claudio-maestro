@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import BranchLabel from '../git/BranchLabel.vue'
 import WorktreeLabel from '../git/WorktreeLabel.vue'
+import CronBadge from '../CronBadge.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import MarkIcon from '../MarkIcon.vue'
 import MarkPopover from '../marks/MarkPopover.vue'
@@ -247,6 +248,7 @@ async function openProject() {
         <span v-else-if="agentId != null" data-test="agent-badge" :title="agentName ? `Agente · ${agentName}` : 'Agente'" :class="BADGE">{{ agentName ? `Agente · ${agentName}` : 'Agente' }}</span>
         <RouterLink v-if="taskId != null" :to="`/tarefas/${taskId}`" data-test="task-badge" :class="[BADGE, 'text-info-soft no-underline hover:bg-card focus-visible:outline-2 focus-visible:outline-primary']">Tarefa #{{ taskId }}</RouterLink>
         <LabelBadges :ids="listed?.label_ids" class="[&>[data-test=label-badge]]:min-w-0 [&>[data-test=label-badge]]:shrink" />
+        <CronBadge v-if="listed" :session="listed" />
       </div>
       <!-- Quebram linha numa coluna estreita: shrink-0 em fila única vazava e fazia a página rolar. -->
       <div data-test="header-actions" class="flex min-w-0 flex-wrap items-center justify-end gap-3">

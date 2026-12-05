@@ -86,6 +86,8 @@
   --color-type-file: #8bd6c1;
   --color-type-agent: #cbafed;
   --color-type-think: #dfc48b;
+  /* Warning that is not "needs you" (a session that looks stalled): follows the think tone of the theme. */
+  --color-warning-soft: var(--color-type-think);
   --font-sans: 'Rubik', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --radius-DEFAULT: 8px;

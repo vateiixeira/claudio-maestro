@@ -21,11 +21,18 @@ const STATUS_LABEL: Record<SubagentStatus, string> = {
   stopped: 'Parado',
 }
 
-// A command's state reads like its card's ("Em background"); a subagent's like its own.
-const stateLabel = (entry: SubagentEntry) => (entry.type === 'command' ? BACKGROUND_LABEL[entry.status] : STATUS_LABEL[entry.status])
-
 const now = useMinuteClock()
 const clockOf = (entry: SubagentEntry) => subagentClock(entry, now.value)
+
+// A command's state reads like its card's ("Em background"); a subagent's like its own. A running subagent with no
+// news for a while says for how long instead ("Sem sinal há 12 min"): never "done" without the CLI saying so.
+const stateLabel = (entry: SubagentEntry) => {
+  if (entry.type === 'command') return BACKGROUND_LABEL[entry.status]
+  if (entry.status === 'running' && entry.lastActivityAt != null && clockOf(entry)?.stale) {
+    return `Sem sinal há ${Math.floor(now.value / 1000 / 60 - entry.lastActivityAt / 60)} min`
+  }
+  return STATUS_LABEL[entry.status]
+}
 
 const hasCommands = computed(() => props.entries.some((e) => e.type === 'command'))
 const regionLabel = computed(() => (hasCommands.value ? 'Tarefas em background' : 'Subagentes'))

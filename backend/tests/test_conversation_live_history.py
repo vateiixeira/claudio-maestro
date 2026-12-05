@@ -170,3 +170,33 @@ def test_stream_without_message_start_outside_live_mode_still_creates_an_item():
     builder.handle(stream({"type": "content_block_start", "index": 0,
                            "content_block": {"type": "text", "text": ""}}))
     assert any(isinstance(i, TextItem) and i.streaming for i in builder.items)
+
+
+def bash_entry(uuid: str, message_id: str, tool_id: str, command: str) -> SimpleNamespace:
+    return assistant_entry(uuid, message_id, {"type": "tool_use", "id": tool_id, "name": "Bash",
+                                              "input": {"command": command}})
+
+
+def test_live_history_judges_only_the_open_turn():
+    # A tool left without a result in an older turn (one that was interrupted) is not
+    # the command running now: only what follows the last prompt is the open turn.
+    builder = ConversationBuilder()
+    builder.load_history([
+        entry("user", "u1", {"content": "rode os testes"}),
+        bash_entry("a1", "msg_1", "toolu_old", "pytest antigo"),
+        entry("user", "u2", {"content": "tente de novo"}),
+        bash_entry("a2", "msg_2", "toolu_new", "pytest novo"),
+    ], live=True)
+    label, _since = builder.oldest_foreground_tool()
+    assert label == "pytest novo"
+
+
+def test_live_history_ending_with_a_prompt_has_no_running_tool():
+    builder = ConversationBuilder()
+    builder.load_history([
+        entry("user", "u1", {"content": "rode os testes"}),
+        bash_entry("a1", "msg_1", "toolu_old", "pytest antigo"),
+        entry("user", "u2", {"content": "e agora?"}),
+    ], live=True)
+    assert builder.oldest_foreground_tool() is None
+    assert builder.last_tools_answered() is False

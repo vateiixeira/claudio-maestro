@@ -287,3 +287,24 @@ describe('título e estado da conversa', () => {
     expect(row.get('[data-test="row-title"]').classes()).toContain('text-fg')
   })
 })
+
+describe('linha do menu com trabalho que dura', () => {
+  beforeEach(() => { clockNow.value = Date.now() })
+  it('em segundo plano diz isso, no tom de quem trabalha', async () => {
+    const row = await mountRow({ display_state: 'background', state: 'idle' })
+    expect(row.get('[data-test="row-status"]').text()).toBe('Em segundo plano')
+    expect(row.get('[data-test="row-status"]').classes()).not.toContain('text-secondary-soft')
+  })
+
+  it('parece parada aparece no lugar de "Rodando", em amarelo de aviso', async () => {
+    const row = await mountRow({ display_state: 'running', state: 'running', stalled_since: Math.floor(Date.now() / 1000) - 360 })
+    const status = row.get('[data-test="row-status"]')
+    expect(status.text()).toBe('Parece parada')
+    expect(status.classes()).toContain('text-warning-soft')
+  })
+
+  it('mostra o selo de agendamento', async () => {
+    const row = await mountRow({ display_state: 'waiting', crons: [{ id: 'a', schedule: '7 * * * *', recurring: true, prompt: 'diga oi' }] })
+    expect(row.get('[data-test="cron-badge"]').attributes('aria-label')).toBe('1 agendamento')
+  })
+})

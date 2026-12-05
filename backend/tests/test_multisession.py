@@ -273,9 +273,14 @@ def test_cli_mid_turn_shows_as_running():
     assert display_state("closed", cli_running=True, **{**kw, "finished": True}) == "running"
 
 
-def test_idle_with_running_subagent_shows_as_running():
+def test_idle_with_running_subagent_shows_as_background():
     kw = dict(finished=False, last_activity_at=100, last_seen_at=100, now=110, finished_after=3600)
-    assert display_state("idle", subagents_running=True, **kw) == "running"
+    assert display_state("idle", subagents_running=True, **kw) == "background"
+    # The last turn failed or was interrupted: the person decides what comes next.
+    assert display_state("idle", subagents_running=True, last_turn_failed=True, **kw) == "waiting"
+    # A long-gone activity does not finish a session whose work still runs.
+    old = {**kw, "last_activity_at": 0, "last_seen_at": 0, "now": 10 * 3600}
+    assert display_state("idle", subagents_running=True, **old) == "background"
     assert display_state("idle", **kw) == "waiting"
     # Without a client there is no subagent of the app running: the flag is ignored.
     assert display_state("closed", subagents_running=True, **kw) == "waiting"
@@ -286,7 +291,11 @@ def test_idle_with_running_subagent_shows_as_running():
 def test_describe_uses_subagents_running_for_display_state():
     record = SessionRecord(session_id="s", project_id=1, cwd="/p", title="t", created_at=1, last_activity_at=100)
     idle = describe(record, "idle", None, 0, finished_after=3600, now=110, subagents_running=True)
-    assert idle["display_state"] == "running"
+    assert idle["display_state"] == "background"
+    failed = describe(record, "idle", None, 0, finished_after=3600, now=110, subagents_running=True,
+                      last_turn_failed=True)
+    assert failed["display_state"] == "waiting"
+    assert failed["last_turn_failed"] is True
     assert idle["subagents_running"] is True
     plain = describe(record, "idle", None, 0, finished_after=3600, now=110)
     assert plain["display_state"] == "waiting"

@@ -183,6 +183,36 @@ def test_init_db_creates_data_dir(tmp_path: Path):
         assert {"projects", "sessions", "app_state"} <= table_names(conn)
 
 
+def test_init_db_makes_a_new_database_private(tmp_path: Path):
+    path = tmp_path / "nested" / "maestro.db"
+
+    db.init_db(path)
+
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    assert oct(path.parent.stat().st_mode & 0o777) == "0o700"
+
+
+def test_init_db_tightens_an_existing_database_and_its_wal(tmp_path: Path):
+    path = tmp_path / "maestro.db"
+    db.init_db(path)
+    with open_db(path) as conn:
+        conn.execute("INSERT INTO app_state (key, value) VALUES ('marca', 'fica')")
+    files = [path, path.with_name("maestro.db-wal"), path.with_name("maestro.db-shm")]
+    for file in files:
+        file.touch()
+        file.chmod(0o644)
+    tmp_path.chmod(0o755)
+
+    db.init_db(path)
+
+    # SQLite may remove the WAL files on close; whatever is left is private.
+    assert path.exists()
+    assert {oct(f.stat().st_mode & 0o777) for f in files if f.exists()} == {"0o600"}
+    assert oct(tmp_path.stat().st_mode & 0o777) == "0o700"
+    with open_db(path) as conn:
+        assert conn.execute("SELECT value FROM app_state WHERE key = 'marca'").fetchone()[0] == "fica"
+
+
 def test_foreign_keys_enabled(tmp_path: Path):
     with open_db(tmp_path / "test.db") as conn:
         db.migrate(conn)
@@ -1365,3 +1395,13 @@ def test_projects_kind_defaults_to_regular_and_allows_one_scratch(tmp_path: Path
                 "INSERT INTO projects (name, path, color, position, created_at, kind)"
                 " VALUES ('s2', '/s2', '#fff', 0, 0, 'scratch')"
             )
+
+
+def test_migration_adds_session_crons(tmp_path: Path):
+    path = tmp_path / "maestro.db"
+    db.init_db(path)
+    with closing(db.connect(path)) as conn:
+        cols = {row["name"]: row for row in conn.execute("PRAGMA table_info(sessions)")}
+    assert "crons" in cols
+    assert cols["crons"]["dflt_value"] is None
+    assert cols["crons"]["notnull"] == 0

@@ -211,7 +211,7 @@ def closure_candidate(
 ) -> bool:
     """What the session dictionary alone says: turn closed and not finished; the
     automatic check also needs the switches on and activity within the window."""
-    if session.get("display_state") in ("finished", "running") or session.get("finished"):
+    if session.get("display_state") in ("finished", "running", "background") or session.get("finished"):
         return False
     if session.get("state") not in CLOSED_STATES:
         return False

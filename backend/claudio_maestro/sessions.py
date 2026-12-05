@@ -84,6 +84,8 @@ from claudio_maestro.projects import SCRATCH_KIND, Project
 from claudio_maestro.projects import project_roots as registered_project_roots
 from claudio_maestro.termformat import SNIPPET_TITLE, terminal_title_text
 from claudio_maestro.textindex import Match
+from claudio_maestro.textsafety import safe_display
+from claudio_maestro.transcript_end import transcript_turn_ended
 from claudio_maestro.worktree import linked_worktree
 
 logger = logging.getLogger(__name__)
@@ -211,10 +213,10 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGES = 10
 MAX_IMAGES_TOTAL_BYTES = 30 * 1024 * 1024
 
-DisplayState = Literal["running", "waiting", "finished"]
+DisplayState = Literal["running", "background", "waiting", "finished"]
 # States in which the session has a client of the app.
 _WITH_CLIENT: tuple[str, ...] = ("idle", "running", "awaiting_decision")
-DISPLAY_STATES: tuple[str, ...] = ("running", "waiting", "finished")
+DISPLAY_STATES: tuple[str, ...] = ("running", "background", "waiting", "finished")
 MARKS: tuple[str, ...] = ("on_hold", "blocked", "review", "discarded")
 MARK_NOTE_MAX = 80
 
@@ -443,6 +445,8 @@ class SessionRecord:
     provider: str = "claude"
     # The id the provider's CLI gave the conversation, to resume it.
     provider_session_id: str | None = None
+    # JSON list of the session's crons from the last Stop hook; None: not known.
+    crons: str | None = None
 
     @property
     def history_directory(self) -> str:
@@ -486,13 +490,13 @@ _COLUMNS = (
     + ", history_dir, worktree_name, worktree_path, git_branch, turn_open"
     + ", mark, mark_note, mark_until, priority, detached_at"
     + ", remote_control, remote_control_bridge, spawn_version, agent_id"
-    + ", provider, provider_session_id"
+    + ", provider, provider_session_id, crons"
 )
 # Record fields kept out of what the frontend receives.
 _INTERNAL_FIELDS = (
     "title_custom", "rename_pending", "file_modified_at", "app_modified_at",
     "plan_path", "plan_link", "history_dir", "turn_open", "detached_at",
-    "remote_control_bridge", "spawn_version", "provider_session_id",
+    "remote_control_bridge", "spawn_version", "provider_session_id", "crons",
 )
 _BOOL_FIELDS = (
     "finished", "title_custom", "rename_pending", "turn_open", "priority", "remote_control"
@@ -532,14 +536,16 @@ def display_state(
     cli_running: bool = False,
     subagents_running: bool = False,
     marked: bool = False,
+    last_turn_failed: bool = False,
 ) -> DisplayState:
-    """State shown to the user: running, waiting for them, or finished.
+    """State shown to the user: running, in the background, waiting for them, or finished.
 
     `finished_after` is in seconds: a session without activity for longer counts
     as finished. A pending decision always waits for the user. A session without a
-    client (`closed`) whose CLI is mid-turn is running, and so is an idle one whose
-    client still runs a subagent (in the background, after the main turn ended).
-    A marked session (`marked`) never finishes by inactivity.
+    client (`closed`) whose CLI is mid-turn is running. An idle one whose client still
+    runs a subagent or a background command after the main turn ended is in the
+    background, unless that turn failed or was interrupted (`last_turn_failed`): then
+    it waits for the person. A marked session (`marked`) never finishes by inactivity.
     """
     if state in ("connecting", "running"):
         return "running"
@@ -548,7 +554,7 @@ def display_state(
     if cli_running and state == "closed":
         return "running"
     if subagents_running and state == "idle":
-        return "running"
+        return "waiting" if last_turn_failed else "background"
     if finished:
         return "finished"
     if not marked and now - last_activity_at > finished_after:
@@ -636,6 +642,57 @@ def context_from_sdk(usage: Any) -> dict[str, Any] | None:
     return {"used_tokens": used, "max_tokens": limit, "percent": _percent(used, limit)}
 
 
+CRON_PROMPT_MAX = 200
+# A foreground tool without a result for this long shows in the lists ("Comando há 17 min").
+LONG_TOOL_SECONDS = 10 * 60
+# Tools answered and nothing from the model for this long: the session looks stalled.
+STALLED_SECONDS = 5 * 60
+# Tools that schedule a cron of the session.
+CRON_TOOLS = frozenset({"CronCreate", "ScheduleWakeup"})
+
+
+def cron_summaries(value: Any) -> list[dict[str, Any]] | None:
+    """The `session_crons` of a Stop hook as the app keeps them: id, schedule,
+    recurring and the start of the prompt, made safe to show. None when not a list;
+    entries without a string id and schedule are left out."""
+    if not isinstance(value, list):
+        return None
+    crons = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        cron_id, schedule = entry.get("id"), entry.get("schedule")
+        if not isinstance(cron_id, str) or not isinstance(schedule, str):
+            continue
+        prompt = entry.get("prompt")
+        crons.append({
+            "id": safe_display(cron_id)[:64],
+            "schedule": safe_display(schedule)[:64],
+            "recurring": entry.get("recurring") is True,
+            "prompt": safe_display(prompt)[:CRON_PROMPT_MAX] if isinstance(prompt, str) else "",
+        })
+    return crons
+
+
+def parse_crons(raw: str | None) -> list[dict[str, Any]] | None:
+    """Crons saved in the record; None when not known or unreadable."""
+    if raw is None:
+        return None
+    try:
+        return cron_summaries(json.loads(raw))
+    except ValueError:
+        return None
+
+
+def transcript_path(record: SessionRecord) -> Path:
+    """The CLI's JSONL of a Claude session."""
+    # cliwatch imports this module, so the import cannot be at the top.
+    from claudio_maestro.cliwatch import history_folder_name
+
+    folder = claude_projects_dir() / history_folder_name(record.history_directory)
+    return folder / f"{record.session_id}.jsonl"
+
+
 def describe(
     record: SessionRecord,
     state: SessionState,
@@ -660,6 +717,11 @@ def describe(
     remote_state: RemoteState = "off",
     remote_url: str | None = None,
     remote_error: str | None = None,
+    cron_hint: bool = False,
+    last_turn_failed: bool = False,
+    background_items: list[dict[str, Any]] | None = None,
+    long_tool: dict[str, Any] | None = None,
+    stalled_since: int | None = None,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
@@ -691,6 +753,7 @@ def describe(
             cli_running=cli_running,
             subagents_running=subagents_running,
             marked=record.mark is not None,
+            last_turn_failed=last_turn_failed,
         ),
         "unread": record.last_activity_at > (record.last_seen_at or 0),
         "awaiting_decision": state == "awaiting_decision",
@@ -713,6 +776,17 @@ def describe(
         "remote_control_state": remote_state,
         "remote_control_url": remote_url,
         "remote_control_error": remote_error,
+        # Crons of the session as the last Stop hook listed them (None: not known), and
+        # whether one was created live since then.
+        "crons": parse_crons(record.crons),
+        "cron_hint": cron_hint,
+        "last_turn_failed": last_turn_failed,
+        # What still runs after the main turn ended (shown while in the background).
+        "background_items": list(background_items or []) if subagents_running else [],
+        # A foreground tool running for long, and a turn whose model went quiet after its
+        # tools answered (both only with a client and an open turn).
+        "long_tool": long_tool,
+        "stalled_since": stalled_since,
     }
 
 
@@ -1227,6 +1301,13 @@ class ActiveSession:
         self._followup_task: asyncio.Task[None] | None = None
         self.builder = ConversationBuilder()
         self.pending_turns = 0
+        # A CronCreate or ScheduleWakeup came on the live stream after the last Stop hook
+        # (which lists the crons and clears this).
+        self.cron_hint = False
+        # Wall clock of the last message the current client delivered, and what the clients
+        # last heard about `long_tool` and `stalled_since` (set or not).
+        self._last_message_at: float | None = None
+        self._attention_announced = (False, False)
         self.prompts: dict[str, PendingPrompt] = {}
         self.client: AgentClient | None = None
         self.process_closed = False
@@ -1383,6 +1464,94 @@ class ActiveSession:
             hold.cancel()
         if announce:
             self.sync_subagents()
+
+    @property
+    def crons(self) -> list[dict[str, Any]] | None:
+        """Crons of the session from the last Stop hook (kept in the record); None:
+        not known."""
+        return parse_crons(self.record.crons)
+
+    @property
+    def has_crons(self) -> bool:
+        """A cron would wake the session: closing its client would lose it."""
+        return bool(self.crons) or self.cron_hint
+
+    async def _on_stop_hook(self, data: dict[str, Any]) -> None:
+        """The CLI's Stop hook: its `session_crons` replace what the session knew."""
+        crons = cron_summaries(data.get("session_crons"))
+        if crons is None:
+            return
+        raw = json.dumps(crons, ensure_ascii=False)
+        changed = raw != self.record.crons or self.cron_hint
+        self.cron_hint = False
+        if raw != self.record.crons:
+            try:
+                self.save(crons=raw)
+            except Exception:
+                logger.exception("Falha ao gravar os agendamentos da sessão %s", self.session_id)
+                self.record.crons = raw
+        if changed:
+            self.emit_updated()
+
+    def _forget_crons(self) -> None:
+        """The process ended, and its crons with it (the CLI keeps them in memory; a
+        resumed process starts without them)."""
+        if self.record.crons is None and not self.cron_hint:
+            return
+        self.cron_hint = False
+        try:
+            self.save(crons=None)
+        except Exception:
+            logger.exception("Falha ao apagar os agendamentos da sessão %s", self.session_id)
+            self.record.crons = None
+        if not self._final:
+            self.emit_updated()
+
+    def long_tool(self, now: float | None = None) -> dict[str, Any] | None:
+        """{label, since} of a foreground tool running for LONG_TOOL_SECONDS or more in
+        the open turn; None otherwise."""
+        if self.state != "running" or self.prompts:
+            return None
+        found = self.builder.oldest_foreground_tool()
+        if found is None:
+            return None
+        label, since = found
+        now = time.time() if now is None else now
+        return {"label": label, "since": since} if now - since >= LONG_TOOL_SECONDS else None
+
+    def stalled_since(self, now: float | None = None) -> int | None:
+        """Epoch seconds of the last message when the open turn of a Claude session got
+        every tool result and nothing came for STALLED_SECONDS (no pending prompt, no
+        subagent running); None otherwise. Only what the stream proves."""
+        if (
+            self.record.provider != providers_module.CLAUDE
+            or self.state != "running"
+            or self.prompts
+            or self.subagents_running
+            or self._last_message_at is None
+            or not self.builder.last_tools_answered()
+        ):
+            return None
+        now = time.time() if now is None else now
+        if now - self._last_message_at < STALLED_SECONDS:
+            return None
+        return int(self._last_message_at)
+
+    def sync_attention(self) -> None:
+        """Announce the session when `long_tool` or `stalled_since` appeared or went
+        away since the clients last heard (time alone moves them)."""
+        if (self.long_tool() is not None, self.stalled_since() is not None) != self._attention_announced:
+            self.emit_updated()
+
+    def _note_live_crons(self, message: Any) -> None:
+        """A cron tool called on the live stream: the session has one until the next
+        Stop hook says otherwise. History loads never come through here."""
+        if self.cron_hint or not isinstance(message, AssistantMessage):
+            return
+        if any(isinstance(block, ToolUseBlock) and block.name in CRON_TOOLS
+               for block in message.content):
+            self.cron_hint = True
+            self.emit_updated()
 
     @property
     def busy(self) -> bool:
@@ -1614,7 +1783,10 @@ class ActiveSession:
                 subagent_models=subagent_models, process_started_at=process_started_at,
                 background_entries=background_entries, background_launches=background_launches,
             )
-            if self.record.turn_open and not self.active and not live:
+            if (
+                self.record.turn_open and not self.active and not live
+                and not await asyncio.to_thread(self._settle_ended_turn)
+            ):
                 self.builder.add_notice("warning", INTERRUPTED_TEXT)
                 if self._exit_note:
                     self.builder.add_notice("warning", self._exit_note)
@@ -1782,12 +1954,20 @@ class ActiveSession:
             remote_state=self.remote_state,
             remote_url=self.remote_url,
             remote_error=self.remote_error,
+            cron_hint=self.cron_hint,
+            last_turn_failed=self.builder.last_turn_failed,
+            background_items=self.builder.background_items(),
+            long_tool=self.long_tool(),
+            stalled_since=self.stalled_since(),
         )
 
     def emit_updated(self) -> None:
         data = self.summary()
         data["seq"] = self.seq + 1  # the seq of this very event
         self._subagents_announced = bool(data.get("subagents_running"))
+        self._attention_announced = (
+            data.get("long_tool") is not None, data.get("stalled_since") is not None,
+        )
         self._emit("session.updated", data)
 
     def sync_subagents(self) -> None:
@@ -2258,6 +2438,11 @@ class ActiveSession:
                 # attaching always uses it (MAESTRO_AGENTD=0 still reattaches).
                 agentd=self._agentd if attach is None else self._agentd_any,
                 attach=attach,
+                on_stop=(
+                    self._on_stop_hook
+                    if self.record.provider == providers_module.CLAUDE
+                    else None
+                ),
                 system_prompt_append=(
                     extras.system_prompt_append if extras is not None else scratch_prompt
                 ),
@@ -2323,7 +2508,11 @@ class ActiveSession:
                     # exists right after an autonomous result, so this init is that turn's.
                     self._clear_followup()
                 had_subagents = self.builder.subagents_running
+                self._last_message_at = time.time()
                 self._emit_events(self.builder.handle(message))
+                self._note_live_crons(message)
+                if any(self._attention_announced):
+                    self.sync_attention()
                 if (
                     had_subagents
                     and self._announces_task_end(message)
@@ -3176,6 +3365,7 @@ class ActiveSession:
         self._release_subagent_hold(announce=False)
         self._emit_events(self.builder.stop_running_subagents())
         self.sync_subagents()
+        self._forget_crons()
         await self._dispose(client, reader)
         if self._final or generation != self._generation:
             # close() ran meanwhile: no new client.
@@ -3383,6 +3573,7 @@ class ActiveSession:
         self._refresh_state()
         self.sync_subagents()
         self._report_turn_error(message)
+        self._forget_crons()
         await self._dispose(client, reader)
         if client is not None:
             await self._record_app_mtime()
@@ -3435,6 +3626,7 @@ class ActiveSession:
         self._cancel_prompts()
         self._refresh_state()
         self.sync_subagents()
+        self._forget_crons()
         await self._dispose(client, reader)
         if client is not None and record_mtime:
             await self._record_app_mtime()
@@ -3598,9 +3790,28 @@ class ActiveSession:
             self._schedule_effort()
 
     def _mark_interrupted(self, was_open: bool) -> None:
-        """The turn that was open when the backend went away has no process to finish it."""
-        if was_open:
+        """The turn that was open when the backend went away has no process to finish it,
+        unless the transcript shows that the CLI ended it before that."""
+        if was_open and not self._settle_ended_turn():
             self._emit_events(self.builder.add_notice("warning", INTERRUPTED_TEXT))
+
+    def _settle_ended_turn(self) -> bool:
+        """True when the transcript shows the open turn of a Claude session over: the
+        record then stops saying so (nothing is announced). Blocking: reads the file."""
+        if self.record.provider != providers_module.CLAUDE:
+            return False
+        if transcript_turn_ended(self.transcript_path()) is not True:
+            return False
+        try:
+            self.save(turn_open=False)
+        except Exception:
+            logger.exception("Falha ao gravar o turno da sessão %s", self.session_id)
+            self.record.turn_open = False
+        return True
+
+    def transcript_path(self) -> Path:
+        """The CLI's JSONL of this session."""
+        return transcript_path(self.record)
 
     async def wait_settled(self) -> None:
         """Wait for a send or connect still holding the lock and for any disposal."""
@@ -4859,6 +5070,11 @@ class SessionManager:
             "remote_state": active.remote_state,
             "remote_url": active.remote_url,
             "remote_error": active.remote_error,
+            "cron_hint": active.cron_hint,
+            "last_turn_failed": active.builder.last_turn_failed,
+            "background_items": active.builder.background_items(),
+            "long_tool": active.long_tool(),
+            "stalled_since": active.stalled_since(),
         }
 
     def _load_digest_briefs(self) -> None:
@@ -5348,6 +5564,7 @@ class SessionManager:
             # A subagent that outlived its limit has its card stopped and stops counting:
             # tell the clients, so the session stops showing as running.
             session.sync_subagents()
+            session.sync_attention()
             if session.foreign_pending and session.idle_client_only:
                 await session.release_for_external()
                 continue
@@ -5355,6 +5572,8 @@ class SessionManager:
                 session.state == "idle"
                 and not session.busy
                 and not session.subagents_running
+                # A cron (CronCreate, ScheduleWakeup, /loop) dies with the process.
+                and not session.has_crons
                 and session.idle_since is not None
                 and now - session.idle_since >= self._idle_timeout
                 # Closing would end the access from the phone while the user is away.
@@ -5694,6 +5913,67 @@ class SessionManager:
                     logger.exception("Falha ao religar o Remote Control da sessão %s", session_id)
 
         await asyncio.gather(*(one(row["session_id"]) for row in rows))
+
+    async def forget_dead_crons(self, held: set[str] | None) -> None:
+        """Startup, after `reattach_all`: crons live in the CLI process, so a session
+        whose process is gone (none attached, none `held` by the agentd) has none left.
+        With `held` None (the agentd could not be asked) nothing changes."""
+        if held is None:
+            return
+        with closing(db.connect(self._db_path)) as conn:
+            rows = conn.execute(
+                "SELECT session_id FROM sessions WHERE crons IS NOT NULL"
+            ).fetchall()
+        dead = []
+        for row in rows:
+            session_id = row["session_id"]
+            active = self._sessions.get(session_id)
+            if session_id in held or (active is not None and active.client is not None):
+                continue
+            dead.append(session_id)
+            if active is not None:
+                active.record.crons = None
+                active.cron_hint = False
+        if not dead:
+            return
+        with closing(db.connect(self._db_path)) as conn:
+            conn.executemany(
+                "UPDATE sessions SET crons = NULL WHERE session_id = ?",
+                [(session_id,) for session_id in dead],
+            )
+
+    async def settle_ended_turns(self, held: set[str] | None) -> None:
+        """Startup, after `reattach_all`: a Claude session left with its turn open and no
+        process (none attached, none `held` by the agentd) stops showing as interrupted
+        when its transcript shows the turn over. With `held` None (the agentd could not
+        be asked) nothing changes."""
+        if held is None:
+            return
+        with closing(db.connect(self._db_path)) as conn:
+            rows = conn.execute(
+                f"SELECT {_COLUMNS} FROM sessions WHERE turn_open = 1 AND provider = ?",
+                (providers_module.CLAUDE,),
+            ).fetchall()
+        for row in rows:
+            session_id = row["session_id"]
+            active = self._sessions.get(session_id)
+            if session_id in held or (active is not None and active.client is not None):
+                continue
+            record = _record(row)
+            try:
+                ended = await asyncio.to_thread(transcript_turn_ended, transcript_path(record))
+                if ended is not True:
+                    continue
+                with closing(db.connect(self._db_path)) as conn:
+                    conn.execute(
+                        "UPDATE sessions SET turn_open = 0 WHERE session_id = ? AND turn_open = 1",
+                        (session_id,),
+                    )
+            except Exception:
+                logger.exception("Falha ao conferir o fim do turno da sessão %s", session_id)
+                continue
+            if active is not None:
+                active.record.turn_open = False
 
     async def reattach_all(self) -> set[str] | None:
         """Startup: attach to every session the agentd kept running. Never raises: a

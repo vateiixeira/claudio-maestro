@@ -2,6 +2,7 @@ import { shownVerdict } from './closure'
 import { isDiscarded, markLane } from './conversation/marks'
 import { needsYou } from './conversation/needsYou'
 import type { Session } from './types/api'
+import { isWorking } from './sessionState'
 
 /** Why a session waits for the user, or null when it does not wait. */
 export function waitingReason(session: Session): string | null {
@@ -33,7 +34,7 @@ export function isInboxTab(value: unknown): value is InboxTab {
 export function inInbox(session: Session, tab: InboxTab): boolean {
   if (isDiscarded(session)) return false
   const waiting = session.display_state === 'waiting'
-  const running = session.display_state === 'running'
+  const running = isWorking(session)
   const open = session.display_state !== 'finished'
   const unread = session.unread && open
   const lane = markLane(session)
@@ -55,7 +56,7 @@ export function matchesConversationsState(session: Session, state: Conversations
   if (state === 'descartadas') return isDiscarded(session)
   if (isDiscarded(session)) return false
   const finished = session.display_state === 'finished'
-  if (state === 'em-execucao') return session.display_state === 'running'
+  if (state === 'em-execucao') return isWorking(session)
   if (state === 'sua-vez') return session.display_state === 'waiting' && markLane(session) === 'now'
   if (state === 'nao-lidas') return session.unread && !finished
   if (state === 'finalizadas') return finished

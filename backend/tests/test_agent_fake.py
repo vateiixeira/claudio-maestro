@@ -630,3 +630,23 @@ def test_bridge_state_and_remote_user_message_helpers():
     assert human.origin == {"kind": "human"}
     assert human.parent_tool_use_id is None
     assert human.uuid and human.uuid != remote_user_message("oi").uuid
+
+
+@pytest.mark.anyio
+async def test_fire_stop_calls_on_stop(tmp_path):
+    received = []
+
+    async def on_stop(data):
+        received.append(data)
+
+    options = make_options(tmp_path)
+    options.on_stop = on_stop
+    client = FakeAgentClient(options)
+    await client.fire_stop({"session_crons": []})
+    assert received == [{"session_crons": []}]
+
+
+@pytest.mark.anyio
+async def test_fire_stop_without_on_stop_does_nothing(tmp_path):
+    client = FakeAgentClient(make_options(tmp_path))
+    await client.fire_stop({"session_crons": []})

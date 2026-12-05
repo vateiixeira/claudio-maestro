@@ -20,6 +20,7 @@ from typing import Any
 
 from claudio_maestro import gitfetch, gitinfo
 from claudio_maestro.security import PathNotAllowedError, resolve_within
+from claudio_maestro.textsafety import safe_display
 
 LOCAL_TIMEOUT = 30.0
 NETWORK_TIMEOUT = 120.0
@@ -135,8 +136,9 @@ def describe_failure(stderr: str, *, target: str | None = None, upstream: str | 
 
 
 def clean_output(text: str) -> str:
-    """git's output for "Ver saída do git": no credentials, at most OUTPUT_LIMIT characters."""
-    return gitinfo.strip_credentials(text).strip()[-OUTPUT_LIMIT:]
+    """git's output for "Ver saída do git": no credentials, tokens or invisible characters,
+    at most OUTPUT_LIMIT characters."""
+    return safe_display(gitinfo.strip_credentials(text)).strip()[-OUTPUT_LIMIT:]
 
 
 # Lock -------------------------------------------------------------------------------

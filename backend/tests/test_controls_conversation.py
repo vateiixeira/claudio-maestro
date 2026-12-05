@@ -261,6 +261,70 @@ def test_empty_background_tasks_ends_running_subagents():
     assert not builder.subagents_running
 
 
+def test_empty_background_list_keeps_a_foreground_subagent():
+    """The list only names background tasks: a subagent running in the foreground is not
+    in it, so an empty list says nothing about it."""
+    builder = ConversationBuilder()
+    feed(builder, agent_call())
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False)])
+
+    events = feed(builder, [background_tasks_changed_message(SID, [])])
+
+    assert events == []
+    assert status_of(builder) == "running"
+    assert builder.subagents_running
+
+
+def test_empty_background_list_ends_a_subagent_sent_to_background():
+    """A foreground subagent sent to the background returns its Agent result at once."""
+    builder = ConversationBuilder()
+    feed(builder, agent_call())
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False),
+                   tool_result_message("toolu_agent", "launched")])
+
+    feed(builder, [background_tasks_changed_message(SID, [])])
+
+    assert status_of(builder) == "completed"
+
+
+def test_end_of_turn_stops_a_foreground_subagent_left_without_result():
+    """A foreground subagent lives inside the turn: when the turn ends (interrupted) and
+    neither its result nor a notification came, it is not left running for hours."""
+    builder = ConversationBuilder()
+    feed(builder, agent_call())
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False)])
+
+    feed(builder, [result_message(SID, terminal_reason="aborted_tools")])
+
+    assert status_of(builder) == "stopped"
+    assert not builder.subagents_running
+
+
+def test_end_of_turn_keeps_a_subagent_sent_to_background():
+    builder = ConversationBuilder()
+    feed(builder, agent_call())
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False),
+                   tool_result_message("toolu_agent", "launched")])
+
+    feed(builder, [result_message(SID)])
+
+    assert status_of(builder) == "running"
+
+
+def test_empty_background_list_ends_a_subagent_asked_to_run_in_background():
+    builder = ConversationBuilder()
+    feed(builder, response_messages(
+        SID, [ToolUseBlock(id="toolu_agent", name="Agent",
+                           input={"description": "Explorar", "subagent_type": "Explore",
+                                  "prompt": "olhe", "run_in_background": True})],
+        stop_reason="tool_use"))
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False)])
+
+    feed(builder, [background_tasks_changed_message(SID, [])])
+
+    assert status_of(builder) == "stopped"
+
+
 def test_background_tasks_in_other_formats_are_ignored():
     builder = ConversationBuilder()
     feed(builder, agent_call())

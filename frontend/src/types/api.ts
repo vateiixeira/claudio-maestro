@@ -150,6 +150,18 @@ export interface Session {
   label_ids?: number[]
   /** The agent (`/agentes`) that started the session; null (or absent) for an ordinary one. */
   agent_id?: number | null
+  /** Crons of the session (CronCreate, ScheduleWakeup, /loop) from the CLI's last Stop hook; null when not known. */
+  crons?: SessionCron[] | null
+  /** A cron was created after that hook: there is one, not yet listed. */
+  cron_hint?: boolean
+  /** The last turn ended with an error or an interruption. */
+  last_turn_failed?: boolean
+  /** What still runs after the main turn, oldest first (up to 5). */
+  background_items?: BackgroundItem[]
+  /** A foreground tool without a result for 10 min or more in the open turn. */
+  long_tool?: { label: string; since: number } | null
+  /** Epoch seconds of the last message when the model went quiet for 5 min after its tools answered. */
+  stalled_since?: number | null
   /** Agent provider, absent in old Claude records. */
   provider?: AgentProvider
   /** Native conversation identifier used by `codex resume`. */
@@ -232,8 +244,21 @@ export interface PendingPermission {
   can_allow_always: boolean
 }
 
-/** What the user sees: running, waiting for them, or marked as finished. */
-export type DisplayState = 'running' | 'waiting' | 'finished'
+/** What the user sees: running, its turn over with work still in the background, waiting for them, or finished. */
+export type DisplayState = 'running' | 'background' | 'waiting' | 'finished'
+
+export interface SessionCron {
+  id: string
+  schedule: string
+  recurring: boolean
+  prompt: string
+}
+
+export interface BackgroundItem {
+  kind: 'command' | 'monitor' | 'subagent'
+  label: string
+  since: number
+}
 
 export interface SendResult {
   send_started?: boolean

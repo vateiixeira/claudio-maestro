@@ -23,7 +23,7 @@ const NEW_IDS = [
 ]
 const IDS = ['maestro', ...NEW_IDS]
 // Derived with color-mix from other tokens, so a theme does not redefine them.
-const DERIVED = ['primary-tint', 'secondary-tint']
+const DERIVED = ['primary-tint', 'secondary-tint', 'warning-soft']
 
 const declarations = (block: string) =>
   new Map([...block.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()] as const))

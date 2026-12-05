@@ -44,7 +44,7 @@ describe('faixa de subagentes', () => {
 
   it('em coluna estreita a descrição cede primeiro, depois o tipo; o modelo, o tempo e o estado não encolhem', () => {
     const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running', {
-      kind: 'superpowers:code-reviewer-extra-long', model: 'claude-opus-4-7[1m]', startedAt: 1000, lastActivityAt: 1000,
+      kind: 'superpowers:code-reviewer-extra-long', model: 'claude-opus-4-7[1m]', startedAt: Math.floor(clockNow.value / 1000) - 60, lastActivityAt: Math.floor(clockNow.value / 1000) - 60,
     })] } })
     const row = rows(w)[0]!
     const kind = row.find('[data-test="subagent-kind"]')
@@ -332,6 +332,18 @@ describe('faixa de subagentes', () => {
       expect(time(w).classes()).toContain('text-secondary-soft')
       expect(time(w).classes()).not.toContain('text-fg-subtle')
       expect(time(w).attributes('title')).toBe('Sem atividade há algum tempo')
+    })
+
+    it('rodando sem sinal há mais de 10 minutos: o estado diz há quanto tempo', () => {
+      const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running', { startedAt: ago(30), lastActivityAt: ago(12) })] } })
+      expect(rows(w)[0]!.find('[data-test="subagent-state"]').text()).toBe('Sem sinal há 12 min')
+      expect(rows(w)[0]!.find('[data-status="running"]').attributes('aria-label')).toBe('Sem sinal há 12 min')
+    })
+
+    it('comando em background calado continua só "em background"', () => {
+      const cmd: SubagentEntry = { ...entry('c', 'running'), type: 'command', kind: 'Comando', startedAt: null, lastActivityAt: ago(60) }
+      const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [cmd] } })
+      expect(rows(w)[0]!.find('[data-test="subagent-state"]').text()).not.toContain('Sem sinal')
     })
 
     it('com atividade nos últimos 10 minutos não avisa', () => {

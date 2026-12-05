@@ -40,6 +40,7 @@ from claude_agent_sdk import (
 )
 
 from claudio_maestro.termformat import parse_terminal_message, split_terminal_snippets
+from claudio_maestro.textsafety import safe_display
 
 NoticeLevel = Literal["info", "warning", "error"]
 
@@ -177,6 +178,8 @@ RESULT_ERROR_TEXT = {
     "error_during_execution": "O turno terminou com erro.",
 }
 
+BACKGROUND_ITEMS_MAX = 5
+BACKGROUND_LABEL_MAX = 80
 INTERRUPTED_REASONS = {"aborted_streaming", "aborted_tools"}
 
 ECHO_PREFIXES = ("Set model to ",)
@@ -228,6 +231,9 @@ class ConversationBuilder:
         self._task_tools: dict[str, str] = {}
         # Background Bash/Monitor state by tool_use_id; task_id maps in `_task_tools` too.
         self._backgrounds: dict[str, dict[str, Any]] = {}
+        # Agent/Task calls whose task started in the foreground: `background_tasks_changed`
+        # never lists them, so an empty list does not end them.
+        self._foreground_subagents: set[str] = set()
         # Monotonic time of the last sign of life of each subagent or background task
         # (its start, then every Task* message or message of its own), by tool_use_id.
         self._subagent_started: dict[str, float] = {}
@@ -257,6 +263,11 @@ class ConversationBuilder:
         self._turn_tokens: dict[str, int] = {}
         self.init: SessionInit | None = None
         self.last_result: TurnResult | None = None
+        # The last turn ended with an error or an interruption: what still runs after it
+        # is no longer the agent working, the person decides what comes next.
+        self.last_turn_failed = False
+        # Items before this index belong to turns that already ended.
+        self._turn_floor = 0
         self.rate_limit: RateLimit | None = None
 
     # Public API ------------------------------------------------------------
@@ -384,6 +395,10 @@ class ConversationBuilder:
             if entry.type == "user" and getattr(entry, "uuid", None) in compact_uuids:
                 self.add_notice("info", COMPACTED_TEXT)
             elif entry.type == "user":
+                if _is_user_prompt(content):
+                    # The open turn (live load) starts at the last prompt: a tool left
+                    # without a result before it is no longer running.
+                    self._turn_floor = len(self.items)
                 self._load_user(content, getattr(entry, "uuid", None))
             elif entry.type == "assistant" and isinstance(content, list):
                 blocks = [b for b in (_block_from_dict(raw) for raw in content) if b is not None]
@@ -1054,7 +1069,11 @@ class ConversationBuilder:
 
     def _on_task(self, message: SystemMessage) -> list[Event]:
         """Task* messages update the subagent card of the Agent/Task call, or the
-        background state of a Bash/Monitor call."""
+        background state of a Bash/Monitor call. Tasks the CLI keeps for itself (`ambient`,
+        `skip_transcript`: artifact live updates, presence) are not work and are ignored;
+        their later messages repeat the flag."""
+        if message.data.get("ambient") is True or message.data.get("skip_transcript") is True:
+            return []
         task_id = getattr(message, "task_id", None)
         tool_use_id = getattr(message, "tool_use_id", None)
         tool = self._tool_item(tool_use_id) if tool_use_id else None
@@ -1080,6 +1099,11 @@ class ConversationBuilder:
         sub["task_id"] = task_id
         sub["last_activity_at"] = int(self._wall_clock())
         if isinstance(message, TaskStartedMessage):
+            if (message.data.get("is_backgrounded") is False
+                    and tool.input.get("run_in_background") is not True):
+                self._foreground_subagents.add(tool.tool_use_id)
+            else:
+                self._foreground_subagents.discard(tool.tool_use_id)
             sub["subagent_type"] = message.data.get("subagent_type") or sub["subagent_type"]
             sub["description"] = message.description or sub["description"]
             sub["status"] = "running"
@@ -1237,6 +1261,69 @@ class ConversationBuilder:
                     events.append(self._put(tool))
         return events
 
+    def background_items(self, limit: int = BACKGROUND_ITEMS_MAX) -> list[dict[str, Any]]:
+        """What still runs, oldest first: {kind: "command" | "monitor" | "subagent",
+        label, since (epoch seconds)}. Counts the same work `subagents_running` does."""
+        now = time.monotonic()
+        items = []
+        for tool_use_id, state in self._running_states():
+            if state["status"] != "running" or self._is_lost(tool_use_id, state, now):
+                continue
+            tool = self._tool_item(tool_use_id)
+            tool_input = tool.input if tool is not None else {}
+            if tool_use_id in self._subagents:
+                kind = "subagent"
+                label = state.get("description") or tool_input.get("description") or "Subagente"
+                since = state.get("started_at")
+            else:
+                kind = "monitor" if tool is not None and tool.name == "Monitor" else "command"
+                label = tool_input.get("description") if kind == "monitor" else None
+                label = label or tool_input.get("command") or (tool.name if tool else "Comando")
+                since = None
+            if not isinstance(since, int):
+                since = tool.at if tool is not None and tool.at is not None else int(self._wall_clock())
+            text = safe_display(label if isinstance(label, str) else str(label))
+            items.append({"kind": kind, "label": " ".join(text.split())[:BACKGROUND_LABEL_MAX],
+                          "since": since})
+        items.sort(key=lambda item: item["since"])
+        return items[:limit]
+
+    def oldest_foreground_tool(self) -> tuple[str, int] | None:
+        """(label, start in epoch seconds) of the oldest tool of the main agent in the
+        current turn still without a result. Subagents, background commands and calls
+        loaded from history without a result are left out."""
+        for item in self.items[self._turn_floor:]:
+            if (
+                not isinstance(item, ToolItem)
+                or item.parent_tool_use_id is not None
+                or item.result is not None
+                or item.result_missing
+                or item.name in SUBAGENT_TOOLS
+                or item.tool_use_id in self._subagents
+                or item.tool_use_id in self._backgrounds
+                or item.input.get("run_in_background") is True
+            ):
+                continue
+            command = item.input.get("command") if item.name == "Bash" else None
+            label = command if isinstance(command, str) and command.strip() else item.name
+            since = item.at if item.at is not None else int(self._wall_clock())
+            return " ".join(safe_display(label).split())[:BACKGROUND_LABEL_MAX], since
+        return None
+
+    def last_tools_answered(self) -> bool:
+        """The main agent's latest step in the current turn was tool calls, and every
+        one of them has its result: the model is the one expected to speak next."""
+        answered = False
+        for item in reversed(self.items[self._turn_floor:]):
+            if isinstance(item, (ThinkingItem, NoticeItem)) or getattr(item, "parent_tool_use_id", None):
+                continue
+            if not isinstance(item, ToolItem):
+                break
+            if item.result is None:
+                return False
+            answered = True
+        return answered
+
     def running_task_ids(self) -> list[str]:
         """Task ids still running (those the CLI already announced)."""
         return [
@@ -1249,15 +1336,22 @@ class ConversationBuilder:
         return self._end_subagents(lambda _id, _tool: "stopped")
 
     def _on_background_tasks(self, data: Any) -> list[Event]:
-        """No background task left: every subagent and background Bash/Monitor still running
-        has ended. Any other shape of `tasks` is ignored."""
+        """No background task left: every background subagent and Bash/Monitor still running
+        has ended. The list only names background tasks, so a subagent still running in the
+        foreground (no result yet) is kept. Any other shape of `tasks` is ignored."""
         tasks = data.get("tasks") if isinstance(data, dict) else None
         if not isinstance(tasks, list) or tasks:
             return []
-        return self._end_subagents(
-            # A command without a card was restored from a successful launch.
-            lambda _id, tool: "completed" if tool is None or tool.result is not None else "stopped"
-        )
+
+        def status_for(tool_use_id: str, tool: ToolItem | None) -> str | None:
+            if tool is None:
+                # A command without a card was restored from a successful launch.
+                return "completed"
+            if tool_use_id in self._foreground_subagents and tool.result is None:
+                return None
+            return "completed" if tool.result is not None else "stopped"
+
+        return self._end_subagents(status_for)
 
     def close_open_items(self) -> list[Event]:
         """End every item still streaming; used at the end of a turn or on failure."""
@@ -1275,15 +1369,19 @@ class ConversationBuilder:
     def _on_result(self, message: ResultMessage) -> list[Event]:
         events = self.close_open_items()
         # A subagent that never got a task_id did not survive the turn (a background
-        # Bash/Monitor only exists once it has one).
+        # Bash/Monitor only exists once it has one), nor did a foreground one still
+        # without its result: it lives inside the turn.
         events.extend(self._end_subagents(
-            lambda tool_use_id, _tool: (
+            lambda tool_use_id, tool: (
                 "stopped"
                 if tool_use_id in self._subagents
-                and self._subagents[tool_use_id]["task_id"] is None
+                and (self._subagents[tool_use_id]["task_id"] is None
+                     or (tool_use_id in self._foreground_subagents
+                         and tool is not None and tool.result is None))
                 else None
             )
         ))
+        self._foreground_subagents.clear()
 
         if message.terminal_reason in INTERRUPTED_REASONS:
             events.append(self._notice("info", "Interrompido."))
@@ -1291,6 +1389,10 @@ class ConversationBuilder:
             events.append(self._notice("error", result_error_text(message)))
         self._turn_error_shown = False
 
+        self.last_turn_failed = bool(
+            message.is_error or message.terminal_reason in INTERRUPTED_REASONS
+        )
+        self._turn_floor = len(self.items)
         self.last_result = TurnResult(
             subtype=message.subtype,
             is_error=message.is_error,

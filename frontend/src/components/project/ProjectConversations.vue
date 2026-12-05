@@ -15,6 +15,7 @@ import { useNewConversationStore } from '../../stores/newConversation'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
 import type { Session } from '../../types/api'
+import { isWorking } from '../../sessionState'
 
 const props = withDefaults(defineProps<{
   projectId: number
@@ -61,7 +62,7 @@ const sections = computed(() => {
   const buckets: Record<SectionId, Session[]> = { running: [], waiting: [], recent: [] }
   for (const session of filtered.value) {
     const wants = needsYou(session)
-    const bucket: SectionId = session.display_state === 'finished' ? 'recent' : wants || session.display_state !== 'running' ? 'waiting' : 'running'
+    const bucket: SectionId = session.display_state === 'finished' ? 'recent' : wants || !isWorking(session) ? 'waiting' : 'running'
     buckets[bucket].push(session)
   }
   // Stable sort: keeps the last-activity order inside each half.

@@ -15,6 +15,7 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
+StopCallback = Callable[[dict[str, Any]], Awaitable[None]]
 PermissionCallback = Callable[
     [str, dict[str, Any], ToolPermissionContext],
     Awaitable[PermissionResultAllow | PermissionResultDeny],
@@ -103,6 +104,10 @@ class AgentOptions:
     mcp_servers: dict[str, Any] | None = None
     # Ferramentas que o CLI recusa, no formato de `permissions.deny`.
     disallowed_tools: list[str] = field(default_factory=list)
+    # Claude only: called with the input of the CLI's Stop hook (session_crons and the
+    # background tasks when the turn ends). Registered on reattach too, in the same order,
+    # so the hook id the CLI kept from the first connect still reaches this backend.
+    on_stop: StopCallback | None = None
 
 
 @runtime_checkable

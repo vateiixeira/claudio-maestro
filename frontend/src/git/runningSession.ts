@@ -1,4 +1,5 @@
 import type { Session } from '../types/api'
+import { isWorking } from '../sessionState'
 
 const inside = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
 
@@ -9,7 +10,7 @@ const inside = (path: string, folder: string) => path === folder || path.startsW
  * repository inside it), not for the main repository that the worktree hangs from.
  */
 export function runningSessionIn(sessions: Session[], repoPath: string): Session | null {
-  const running = sessions.filter((s) => s.display_state === 'running')
+  const running = sessions.filter(isWorking)
   const within = running.find((s) => (s.worktree_path ? inside(repoPath, s.worktree_path) : inside(s.cwd, repoPath)))
   return within ?? running.find((s) => !s.worktree_path && inside(repoPath, s.cwd)) ?? null
 }
