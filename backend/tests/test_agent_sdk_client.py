@@ -912,3 +912,56 @@ async def test_no_warning_without_sdk_servers_in_the_options(tmp_path, caplog):
         await client.connect()
 
     assert caplog.text == ""
+
+
+# Stop hook -------------------------------------------------------------------
+
+
+def test_stop_hook_absent_without_on_stop(tmp_path):
+    options = build_sdk_options(make_options(tmp_path))
+    assert not options.hooks
+
+
+def test_stop_hook_registered_when_on_stop_set(tmp_path):
+    async def on_stop(data):
+        return None
+
+    options = build_sdk_options(make_options(tmp_path, on_stop=on_stop))
+    assert list(options.hooks) == ["Stop"]
+    [matcher] = options.hooks["Stop"]
+    assert len(matcher.hooks) == 1
+
+
+def test_stop_hook_registered_when_reattaching(tmp_path):
+    async def on_stop(data):
+        return None
+
+    attach = AttachInfo(agentd_id="c1", from_pos=0, init_response={"commands": []})
+    options = build_sdk_options(make_options(tmp_path, on_stop=on_stop, attach=attach))
+    assert list(options.hooks) == ["Stop"]
+
+
+@pytest.mark.anyio
+async def test_stop_hook_forwards_input(tmp_path):
+    received = []
+
+    async def on_stop(data):
+        received.append(data)
+
+    options = build_sdk_options(make_options(tmp_path, on_stop=on_stop))
+    [callback] = options.hooks["Stop"][0].hooks
+    data = {"hook_event_name": "Stop", "session_crons": [{"id": "a"}]}
+    assert await callback(data, None, {"signal": None}) == {}
+    assert received == [data]
+
+
+@pytest.mark.anyio
+async def test_stop_hook_swallows_errors(tmp_path, caplog):
+    async def on_stop(data):
+        raise RuntimeError("boom")
+
+    options = build_sdk_options(make_options(tmp_path, on_stop=on_stop))
+    [callback] = options.hooks["Stop"][0].hooks
+    with caplog.at_level(logging.ERROR):
+        assert await callback({"hook_event_name": "Stop"}, None, {"signal": None}) == {}
+    assert "boom" in caplog.text

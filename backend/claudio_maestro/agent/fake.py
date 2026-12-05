@@ -222,6 +222,11 @@ class FakeAgentClient:
         played like a sent turn, but without anything in `sent`."""
         self._turns.put_nowait(list(steps))
 
+    async def fire_stop(self, data: dict[str, Any]) -> None:
+        """Deliver a Stop hook input, as the CLI does when a turn ends."""
+        if self.options.on_stop is not None:
+            await self.options.on_stop(data)
+
     async def get_server_info(self) -> dict[str, Any] | None:
         self.server_info_calls += 1
         return self.server_info
