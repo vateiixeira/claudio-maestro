@@ -2,10 +2,10 @@
 
 A picture of the process tree is taken while the agent still runs. After it exits, only
 the processes of that picture that are still the same process get a signal: on Linux the
-start time in `/proc/<pid>/stat` must match (a reused pid has another one). On macOS `ps`
-gives no reliable start time, so a process counts as the same while its parent is still
-the original one or it was handed to pid 1 when that parent died; the window is the few
-seconds between the picture and the signal.
+start time in `/proc/<pid>/stat` must match (a reused pid has another one). Without
+`/proc` (macOS) `ps` gives `lstart`, to the second. Should a `ps` give no start time, a
+process counts as the same while its parent is still the original one or it was handed
+to pid 1 when that parent died.
 
 A process that had already left the tree when the picture was taken (`nohup … &` whose
 shell exited) is not in it, on purpose: it was meant to outlive the session.
@@ -26,7 +26,7 @@ DESCENDANT_KILL_GRACE = 3.0
 _POLL = 0.1
 _PS_TIMEOUT = 2.0
 
-# (parent pid, start time); the start time is "" where it cannot be read (macOS).
+# (parent pid, start time); the start time is "" where it cannot be read.
 ProcId = tuple[int, str]
 
 
@@ -61,19 +61,29 @@ def _linux_table() -> dict[int, tuple[str, int, str]]:
     return table
 
 
+def parse_ps_line(line: str) -> tuple[int, int, str] | None:
+    """(pid, parent pid, start time) from a line of `ps -o pid=,ppid=,lstart=`; the start
+    time is "" when the line has none."""
+    parts = line.split()
+    if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        return None
+    return int(parts[0]), int(parts[1]), " ".join(parts[2:])
+
+
 def _ps_table() -> dict[int, tuple[str, int, str]]:
     try:
         out = subprocess.run(
-            ["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True,
-            timeout=_PS_TIMEOUT, check=False,
+            ["ps", "-A", "-o", "pid=,ppid=,lstart="], capture_output=True, text=True,
+            timeout=_PS_TIMEOUT, check=False, env={**os.environ, "LC_ALL": "C"},
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return {}
     table: dict[int, tuple[str, int, str]] = {}
     for line in out.splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-            table[int(parts[0])] = ("", int(parts[1]), "")
+        parsed = parse_ps_line(line)
+        if parsed is not None:
+            pid, ppid, start = parsed
+            table[pid] = ("", ppid, start)
     return table
 
 

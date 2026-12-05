@@ -12,6 +12,7 @@ import pytest
 from claudio_maestro.agentd import descendants
 from claudio_maestro.agentd.descendants import (
     kill_survivors,
+    parse_ps_line,
     parse_stat,
     snapshot,
     survivors,
@@ -85,8 +86,24 @@ def test_survivor_with_another_start_time_is_left_alone(tree, monkeypatch):
     assert survivors(reused) == []
 
 
+def test_parse_ps_line_keeps_the_start_time():
+    assert parse_ps_line("  4242     1 Thu Dec  5 10:00:00 2026") == (4242, 1, "Thu Dec 5 10:00:00 2026")
+    assert parse_ps_line("  4242     1") == (4242, 1, "")
+    assert parse_ps_line("lixo") is None
+    assert parse_ps_line("12 x Thu") is None
+
+
+def test_ps_table_gives_start_times():
+    # The fallback where /proc does not exist (macOS): `ps` with `lstart`, so a reused
+    # pid is told apart by its start time, as on Linux.
+    table = descendants._ps_table()
+    state, ppid, start = table[os.getpid()]
+    assert ppid == os.getppid()
+    assert start
+
+
 def test_without_start_time_the_parent_decides(monkeypatch):
-    # macOS: no start time, the original parent or pid 1 counts as the same process.
+    # A `ps` without `lstart`: the original parent or pid 1 counts as the same process.
     monkeypatch.setattr(descendants, "process_table", lambda: {
         10: ("", 5, ""), 11: ("", 1, ""), 12: ("", 99, ""), 13: ("Z", 5, "")})
     taken = {10: (5, ""), 11: (5, ""), 12: (5, ""), 13: (5, ""), 14: (5, "")}
