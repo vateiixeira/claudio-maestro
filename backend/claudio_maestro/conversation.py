@@ -1057,7 +1057,11 @@ class ConversationBuilder:
 
     def _on_task(self, message: SystemMessage) -> list[Event]:
         """Task* messages update the subagent card of the Agent/Task call, or the
-        background state of a Bash/Monitor call."""
+        background state of a Bash/Monitor call. Tasks the CLI keeps for itself (`ambient`,
+        `skip_transcript`: artifact live updates, presence) are not work and are ignored;
+        their later messages repeat the flag."""
+        if message.data.get("ambient") is True or message.data.get("skip_transcript") is True:
+            return []
         task_id = getattr(message, "task_id", None)
         tool_use_id = getattr(message, "tool_use_id", None)
         tool = self._tool_item(tool_use_id) if tool_use_id else None

@@ -196,6 +196,36 @@ def test_empty_background_tasks_ends_running_bash_and_a_later_message_overwrites
     assert background_of(builder)["status"] == "failed"
 
 
+@pytest.mark.parametrize("flag", ["ambient", "skip_transcript"])
+def test_ambient_task_started_is_not_tracked(flag):
+    """Tasks the CLI keeps for itself (artifact live updates, presence) are not work."""
+    builder = ConversationBuilder()
+    feed(builder, bash_call())
+    message = bash_task_started_message(SID, "bg-1", "toolu_bash")
+    message.data[flag] = True
+
+    feed(builder, [message, bash_task_notification_message(SID, "bg-1", "toolu_bash")])
+
+    assert background_of(builder) is None
+    assert not builder.subagents_running
+
+
+@pytest.mark.parametrize("flag", ["ambient", "skip_transcript"])
+def test_ambient_subagent_task_is_not_tracked(flag):
+    builder = ConversationBuilder()
+    feed(builder, response_messages(
+        SID, [ToolUseBlock(id="toolu_agent", name="Agent",
+                           input={"description": "Explorar", "subagent_type": "Explore",
+                                  "prompt": "olhe"})],
+        stop_reason="tool_use"))
+    message = task_started_message(SID, "task-1", "toolu_agent")
+    message.data[flag] = True
+
+    feed(builder, [message])
+
+    assert tool_item(builder, "toolu_agent")["subagent"]["task_id"] is None
+
+
 def test_empty_background_list_ends_the_bash_but_not_a_foreground_agent():
     builder = started_builder()
     feed(builder, response_messages(
