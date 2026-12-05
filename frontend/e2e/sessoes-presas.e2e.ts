@@ -43,8 +43,9 @@ function patch(session: Record<string, unknown>) {
 async function patchSessions(page: Page) {
   await page.route(/\/api\/(projects\/\d+\/)?sessions(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    const sessions = (await response.json()) as Record<string, unknown>[]
+    const response = await route.fetch().catch(() => null)
+    const sessions = response && ((await response.json().catch(() => null)) as Array<Record<string, unknown>> | null)
+    if (!response || !sessions) return
     sessions.forEach(patch)
     await route.fulfill({ response, json: sessions })
   })
