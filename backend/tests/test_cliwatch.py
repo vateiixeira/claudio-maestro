@@ -344,11 +344,31 @@ async def write_continuously(env, sid: str, seconds: float, every: float = 0.02)
 
 @pytest.mark.anyio
 async def test_continuous_writing_updates_during_and_after_the_burst(env):
-    env.fake.add(str(env.folder), info("s1", str(env.folder)))
+    sid = "s1"
+    env.fake.add(str(env.folder), info(sid, str(env.folder)))
     await env.index.sync_all()
-    times: list[float] = []
     starts: list[float] = []
-    env.watcher._on_processed = lambda sid: times.append(time.monotonic())
+    interval = 0.1
+    mtime = 1_700_000_000
+    target_passes = 4
+
+    def write_batch():
+        nonlocal mtime
+        for _ in range(3):
+            mtime += 1
+            env.mtimes[sid] = float(mtime)
+            env.watch.push((Change.modified, env.touch(sid, mtime)))
+
+    def on_processed(session_id):
+        env.processed.append(session_id)
+        # Add more writes during the same burst, regardless of how long a pass takes.
+        if len(env.processed) < target_passes:
+            write_batch()
+
+    env.watcher = CliWatcher(
+        env.root, env.index, env.manager, first_delay=0.03, interval=interval,
+        watch=env.watch, on_processed=on_processed,
+    )
     # The throttle spaces the *starts* of the passes by `interval`. A pass takes a
     # variable time (more under load), so the gap between two finishes can be shorter
     # than the interval without any throttling failure: measure starts, not finishes.
@@ -360,19 +380,14 @@ async def test_continuous_writing_updates_during_and_after_the_burst(env):
 
     env.watcher._process = recording_process
     env.start()
+    write_batch()
 
-    last_push = await write_continuously(env, "s1", 0.6)
-    during = len(times)
-    await wait_until(lambda: times and times[-1] > last_push)
-    await asyncio.sleep(0.3)
-
-    # First pass after ~first_delay, then at most one per interval while writing.
-    assert 3 <= during <= 8
-    assert times[-1] > last_push  # final pass after the burst
+    await wait_until(lambda: len(env.processed) >= target_passes and env.watcher.pending == 0)
+    assert env.processed == [sid] * target_passes
     gaps = [b - a for a, b in zip(starts, starts[1:])]
-    assert len(gaps) >= 2
-    assert min(gaps) >= 0.1 - 0.002  # `interval`, less the timer resolution
-    assert row(env.db_path, "s1")["file_modified_at"] == int(env.mtimes["s1"])
+    assert len(gaps) == target_passes - 1
+    assert min(gaps) >= interval - 0.002  # Allow for timer resolution.
+    assert row(env.db_path, sid)["file_modified_at"] == mtime
 
 
 @pytest.mark.anyio
