@@ -196,6 +196,23 @@ def test_empty_background_tasks_ends_running_bash_and_a_later_message_overwrites
     assert background_of(builder)["status"] == "failed"
 
 
+def test_empty_background_list_ends_the_bash_but_not_a_foreground_agent():
+    builder = started_builder()
+    feed(builder, response_messages(
+        SID, [ToolUseBlock(id="toolu_agent", name="Agent",
+                           input={"description": "Explorar", "subagent_type": "Explore",
+                                  "prompt": "olhe"})],
+        stop_reason="tool_use"))
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False),
+                   tool_result_message("toolu_bash", "Command running in background")])
+
+    feed(builder, [background_tasks_changed_message(SID, [])])
+
+    assert background_of(builder)["status"] == "completed"
+    assert tool_item(builder, "toolu_agent")["subagent"]["status"] == "running"
+    assert builder.subagents_running
+
+
 def test_empty_background_tasks_without_result_stops_bash():
     builder = started_builder()
 

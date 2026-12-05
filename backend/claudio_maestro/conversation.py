@@ -228,6 +228,9 @@ class ConversationBuilder:
         self._task_tools: dict[str, str] = {}
         # Background Bash/Monitor state by tool_use_id; task_id maps in `_task_tools` too.
         self._backgrounds: dict[str, dict[str, Any]] = {}
+        # Agent/Task calls whose task started in the foreground: `background_tasks_changed`
+        # never lists them, so an empty list does not end them.
+        self._foreground_subagents: set[str] = set()
         # Monotonic time of the last sign of life of each subagent or background task
         # (its start, then every Task* message or message of its own), by tool_use_id.
         self._subagent_started: dict[str, float] = {}
@@ -1080,6 +1083,11 @@ class ConversationBuilder:
         sub["task_id"] = task_id
         sub["last_activity_at"] = int(self._wall_clock())
         if isinstance(message, TaskStartedMessage):
+            if (message.data.get("is_backgrounded") is False
+                    and tool.input.get("run_in_background") is not True):
+                self._foreground_subagents.add(tool.tool_use_id)
+            else:
+                self._foreground_subagents.discard(tool.tool_use_id)
             sub["subagent_type"] = message.data.get("subagent_type") or sub["subagent_type"]
             sub["description"] = message.description or sub["description"]
             sub["status"] = "running"
@@ -1249,15 +1257,22 @@ class ConversationBuilder:
         return self._end_subagents(lambda _id, _tool: "stopped")
 
     def _on_background_tasks(self, data: Any) -> list[Event]:
-        """No background task left: every subagent and background Bash/Monitor still running
-        has ended. Any other shape of `tasks` is ignored."""
+        """No background task left: every background subagent and Bash/Monitor still running
+        has ended. The list only names background tasks, so a subagent still running in the
+        foreground (no result yet) is kept. Any other shape of `tasks` is ignored."""
         tasks = data.get("tasks") if isinstance(data, dict) else None
         if not isinstance(tasks, list) or tasks:
             return []
-        return self._end_subagents(
-            # A command without a card was restored from a successful launch.
-            lambda _id, tool: "completed" if tool is None or tool.result is not None else "stopped"
-        )
+
+        def status_for(tool_use_id: str, tool: ToolItem | None) -> str | None:
+            if tool is None:
+                # A command without a card was restored from a successful launch.
+                return "completed"
+            if tool_use_id in self._foreground_subagents and tool.result is None:
+                return None
+            return "completed" if tool.result is not None else "stopped"
+
+        return self._end_subagents(status_for)
 
     def close_open_items(self) -> list[Event]:
         """End every item still streaming; used at the end of a turn or on failure."""
