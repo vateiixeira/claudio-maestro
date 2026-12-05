@@ -4,7 +4,7 @@ Obrigado pelo interesse! Issues e pull requests são bem-vindos, em português.
 
 ## Ambiente de desenvolvimento
 
-Requisitos: os mesmos do [README](README.md#requisitos).
+Requisitos: os mesmos do [README](README.md#requisitos), mais Rust estável com `rustfmt` e `clippy` para o desktop. O `uv sync` instala também o PyInstaller. No Ubuntu, o Tauri precisa dos pacotes `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev` e `patchelf`.
 
 ```bash
 uv sync
@@ -23,6 +23,29 @@ Use `--loop asyncio` também ao iniciar o uvicorn diretamente: é o loop usado p
 Acesse **http://localhost:6600**. O Vite repassa `/api` e `/ws` para o backend. Para mudar as portas, use `MAESTRO_PORT` e `MAESTRO_DEV_PORT` (e o mesmo valor no `--port` do uvicorn).
 
 Para não misturar com os seus dados de uso, aponte `MAESTRO_DATA_DIR` para outra pasta enquanto desenvolve.
+
+### Desktop Tauri
+
+O shell fica em `frontend/src-tauri/`; o backend é congelado pelo PyInstaller como sidecar. Os comandos abaixo compilam esse binário antes de abrir ou empacotar o app:
+
+```bash
+pnpm --dir frontend desktop:dev       # sidecar, Vite e janela Tauri com recarga
+pnpm --dir frontend desktop:build     # sidecar e instaladores de release
+pnpm --dir frontend desktop:test      # testes Rust
+pnpm --dir frontend desktop:sidecar   # só o binário Python congelado
+```
+
+Use `MAESTRO_DATA_DIR`, `MAESTRO_HOME` e `CLAUDE_CONFIG_DIR` descartáveis ao explorar o desktop, como no servidor web de desenvolvimento. O bootstrap nativo escolhe a porta, entrega um token por execução ao frontend e espera o health autenticado antes de mostrar a interface. Não exponha esse token em logs.
+
+Para usar a janela Tauri sobre um Vite/backend que já estão rodando, sem iniciar sidecar nem alterar os dados dessa instância:
+
+```bash
+MAESTRO_DESKTOP_DEV_URL=http://localhost:6600 pnpm --dir frontend exec tauri dev --no-dev-server --no-watch --config '{"build":{"devUrl":"http://localhost:6600/inbox","beforeDevCommand":"true"}}'
+```
+
+A variável aceita somente HTTP loopback. Nesse modo externo, a janela usa o frontend e o backend existentes e o encerramento do Tauri não derruba nenhum deles.
+
+Para medir a renderização, use esse mesmo comando com `--release` e `MAESTRO_DESKTOP_PERF=1`. Um overlay no canto inferior esquerdo mostra FPS, tempo médio/p95/máximo de quadro, quadros acima de 25/50 ms, tarefas JavaScript longas quando a API existe, atraso de entrada e quantidade de animações. Amostras de dois segundos saem no log com o prefixo `MAESTRO_PERF`, incluindo o `data-test` do controle usado e somente o pathname da rota. A variável define o estado inicial para diagnóstico; em Preferências → Aparência → Desempenho, a chave **Monitor de FPS** alterna o overlay sem reiniciar e guarda a escolha localmente. Sem preferência salva nem a variável, o monitor fica desligado.
 
 ### Ver uma worktree ao lado do app
 
@@ -58,15 +81,20 @@ uv run ruff check              # lint do backend
 pnpm --dir frontend test       # frontend
 pnpm --dir frontend build      # compilação e checagem de tipos
 pnpm --dir frontend e2e        # testes de ponta a ponta no navegador
+cargo fmt --manifest-path frontend/src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path frontend/src-tauri/Cargo.toml -- -D warnings
+cargo test --manifest-path frontend/src-tauri/Cargo.toml
+uv run python scripts/build_sidecar.py
+pnpm --dir frontend exec tauri build --debug --no-bundle
 scripts/check.sh               # só o que a mudança pede
 scripts/check.sh --e2e         # o que a mudança pede, mais o E2E
 scripts/check.sh --all         # tudo, menos o E2E
 scripts/check.sh --full        # tudo, igual à CI
 ```
 
-Sem argumentos, o `scripts/check.sh` compara o que mudou com a `develop` (commitado ou não) e roda só o necessário: mudança em `backend/`, `pyproject.toml`, `uv.lock` ou `scripts/` roda o ruff e o pytest; em `frontend/`, os testes e a compilação; em `.github/` ou no próprio `check.sh`, tudo menos o E2E; só documentação, nada. Ele diz o que vai rodar e por quê, e roda todas as verificações escolhidas mesmo quando uma falha. Sem a `develop` (nem a local nem `origin/develop`), ele roda como `--all`. Rode `--full` quando quiser a mesma cobertura da CI.
+Sem argumentos, o `scripts/check.sh` compara o que mudou com a `develop` (commitado ou não) e roda só o necessário: mudança em `backend/`, `pyproject.toml`, `uv.lock` ou `scripts/` roda o ruff e o pytest; em `frontend/`, os testes e a compilação; em `frontend/src-tauri/` ou `packaging/`, também fmt, clippy, testes Rust, sidecar e build Tauri; em `.github/` ou no próprio `check.sh`, tudo menos o E2E; só documentação, nada. Ele diz o que vai rodar e por quê, e roda todas as verificações escolhidas mesmo quando uma falha. Sem a `develop` (nem a local nem `origin/develop`), ele roda como `--all`. Rode `--full` quando quiser a mesma cobertura da CI.
 
-A CI roda tudo isso (o mesmo que o `--full`) em cada pull request e em cada push na `main`: o backend no Linux e no macOS; o frontend e o E2E no Linux.
+A CI roda tudo isso (o mesmo que o `--full`) em cada pull request e em cada push na `main`: o backend no Linux e no macOS; o frontend, o E2E, o Rust, o sidecar e o build Tauri no Linux.
 
 ### Testes de ponta a ponta (E2E)
 
@@ -81,7 +109,8 @@ O receptor opcional de comentários do GitHub usa `MAESTRO_HOOKS_PORT`, em uma p
 O agentd é o processo auxiliar que mantém os processos do agente vivos quando o backend reinicia. O código fica em `backend/claudio_maestro/agentd/`, só usa a biblioteca padrão do Python, e o protocolo tem versão (`PROTOCOL`).
 
 - Um agentd já em execução continua com o código antigo. Quem muda o agentd precisa encerrá-lo para testar (`kill $(cat <data_dir>/agentd-v1.lock)`) ou subir o `PROTOCOL`.
-- Neste trabalho, o protocolo e a recuperação foram exercitados só com clientes falsos e sockets/processos temporários. Nenhum agentd ou serviço real foi alterado ou testado; a compatibilidade na instalação em uso não foi ensaiada.
+- O binário desktop chama os subcomandos `agentd`, `terminal-helper` e `auth-key-helper` do mesmo executável congelado; o modo web continua usando `sys.executable` e módulos Python.
+- Os testes automatizados usam clientes falsos e sockets/processos temporários. O smoke do sidecar congelado cobre o daemon real sem abrir sessões do SDK; a compatibilidade de uma instalação em uso deve ser ensaiada separadamente.
 - O log fica em `<data_dir>/agentd.log`.
 - O teste de contrato `backend/tests/test_agent_spawn.py` quebra quando o SDK muda a montagem do comando que inicia o agente.
 - `MAESTRO_AGENTD=0` desliga o agentd; os testes automatizados já rodam assim.
@@ -138,9 +167,11 @@ Para quem mantém o projeto. A versão sai da `develop`; o GitHub confere e publ
 
 No Claude Code, `/release` (com `patch`, `minor` ou `atual`; sem argumento, ele sugere o tipo olhando o CHANGELOG) conduz o lado local: revisa o "Não lançado" com você, carimba o CHANGELOG e o `pyproject.toml`, atualiza o `uv.lock` e, só depois do seu "ok", faz `git push --atomic origin HEAD:develop HEAD:main` do commit `[Release]`. Os dois destinos precisam ser fast-forward; ele nunca faz merge nem force push. Não espera a CI.
 
-O push na `main` roda a CI completa. Se todos os jobs passam, o workflow `Release` (`.github/workflows/release.yml`) cria a tag anotada `vX.Y.Z` e publica a release com as notas da versão no CHANGELOG. Se a CI falhar, a `main` fica com o commit `[Release]`, mas sem tag e sem release, e o app de quem instalou não oferece atualização. A correção entra na `develop` pelo fluxo normal, e um novo `/release` percebe que a versão já está carimbada e sem tag: não carimba de novo, só envia a `develop` para a `main`.
+O push na `main` roda a CI completa. Se todos os jobs passam, o workflow `Release` (`.github/workflows/release.yml`) cria a tag anotada `vX.Y.Z` e publica a release com as notas da versão no CHANGELOG. Em seguida, `Desktop Release` (`.github/workflows/desktop-release.yml`) constrói os sidecars nativos, assina os pacotes, notariza o macOS e publica instaladores e `latest.json`. Se a CI falhar, a `main` fica com o commit `[Release]`, mas sem tag e sem release, e o app de quem instalou não oferece atualização. A correção entra na `develop` pelo fluxo normal, e um novo `/release` percebe que a versão já está carimbada e sem tag: não carimba de novo, só envia a `develop` para a `main`.
 
-O cálculo da versão e a troca nos arquivos ficam em `scripts/release.py` (`suggest`, `check`, `prepare`, `pending` e `notes`), que também dá para rodar à mão. O passo a passo está em `.claude/skills/release/SKILL.md`.
+O cálculo da versão e a troca nos arquivos ficam em `scripts/release.py` (`suggest`, `check`, `prepare`, `pending` e `notes`), que também dá para rodar à mão. O `prepare` mantém `pyproject.toml`, `tauri.conf.json`, `Cargo.toml` e `Cargo.lock` na mesma versão. O passo a passo está em `.claude/skills/release/SKILL.md`.
+
+A publicação desktop exige a variável de repositório `TAURI_UPDATER_PUBLIC_KEY` e os secrets `TAURI_SIGNING_PRIVATE_KEY`, sua senha opcional e as credenciais Apple (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` e `APPLE_TEAM_ID`). A chave privada do updater não pode ser recuperada nem publicada; sem ela, instalações antigas não aceitam as próximas atualizações. O manifesto `latest.json` só é enviado depois que todos os targets e assinaturas foram publicados.
 
 Os scripts de `scripts/` são ferramentas de quem mantém o projeto e chamam o `git` direto; a regra do `run_git` vale para o app, não para eles.
 

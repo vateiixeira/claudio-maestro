@@ -58,8 +58,13 @@ vi.mock('@xterm/xterm', () => {
 })
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() { fake.fits += 1 } } }))
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
+vi.mock('../../../api/http', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../api/http')>()
+  return { ...actual, openSystemTerminal: vi.fn() }
+})
 
 import TerminalPane from '../TerminalPane.vue'
+import { openSystemTerminal } from '../../../api/http'
 import { useTerminalStore } from '../../../stores/terminal'
 
 enableAutoUnmount(afterEach)
@@ -72,6 +77,7 @@ beforeEach(() => {
   fake.fits = 0
   fake.holdWrites = false
   fake.observers.length = 0
+  vi.mocked(openSystemTerminal).mockReset().mockResolvedValue(undefined)
   vi.stubGlobal('ResizeObserver', class {
     constructor(cb: () => void) { fake.observers.push(cb) }
     observe() {}
@@ -341,5 +347,16 @@ describe('terminal da sessão', () => {
     expect(term().disposed).toBe(true)
     expect(unsubscribe).toHaveBeenCalled()
     expect(disconnect).not.toHaveBeenCalled()
+  })
+})
+
+describe('terminal do sistema', () => {
+  it('abre o aplicativo nativo na pasta da sessão sem iniciar o shell integrado', async () => {
+    const { wrapper, connect } = setup()
+    connect.mockClear()
+    await wrapper.find('[data-test="terminal-open-system"]').trigger('click')
+    await flushPromises()
+    expect(openSystemTerminal).toHaveBeenCalledWith('s1')
+    expect(connect).not.toHaveBeenCalled()
   })
 })

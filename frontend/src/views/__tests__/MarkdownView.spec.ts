@@ -54,6 +54,16 @@ describe('MarkdownView', () => {
     expect(wrapper.find('[data-test="md-body"] h1').text()).toBe('B')
   })
 
+  it('abre o arquivo no aplicativo padrão do sistema', async () => {
+    const openSystem = vi.fn((_init?: RequestInit) => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', routeFetch({ [URL_A]: () => jsonResponse(fileA()), 'POST /api/open-in-system': openSystem }))
+    const { wrapper } = await open()
+    await wrapper.find('[data-test="md-open-system"]').trigger('click')
+    await flushPromises()
+    expect(openSystem).toHaveBeenCalled()
+    expect(JSON.parse(String(openSystem.mock.calls[0]![0]?.body))).toEqual({ path: '/p/docs/plans/a.md' })
+  })
+
   it('mostra o erro do servidor no lugar do documento', async () => {
     vi.stubGlobal('fetch', routeFetch({ [URL_A]: () => jsonResponse({ detail: 'O arquivo precisa estar dentro de um projeto.' }, 403) }))
     const { wrapper } = await open()

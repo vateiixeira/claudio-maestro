@@ -1,7 +1,7 @@
 [project]
 name = "claudio-maestro"
 version = "0.13.0"
-description = "Cláudio Maestro: app web local para conduzir sessões do Claude em vários projetos numa tela só"
+description = "Cláudio Maestro: app local desktop e web para conduzir sessões do Claude em vários projetos numa tela só"
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
@@ -38,6 +38,7 @@ dev = [
     "httpx>=0.28",
     "ruff>=0.16.9",
     "pytest-xdist>=3.8.0",
+    "pyinstaller>=6.22.3",
 ]
 
 [build-system]

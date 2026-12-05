@@ -15,6 +15,7 @@ from typing import Any
 from claudio_maestro.agent.spawn import SpawnSpec
 from claudio_maestro.agentd import PROTOCOL
 from claudio_maestro.agentd.paths import socket_path
+from claudio_maestro.runtime import is_frozen
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,16 @@ START_COOLDOWN = 60.0  # after a failed start, new attempts wait this long (seco
 GONE_WAIT = 13.0  # a killed child may take stdin grace + SIGTERM grace + SIGKILL (seconds)
 GONE_POLL = 0.1
 LIVE_CHILDREN_TIMEOUT = 3.0  # a hung agentd must not hang the callers (seconds)
+
+
+def agentd_command(data_dir: Path, *, idle_exit: float, orphan_timeout: float) -> list[str]:
+    common = [
+        "--data-dir", str(data_dir), "--idle-exit", str(idle_exit),
+        "--orphan-timeout", str(orphan_timeout),
+    ]
+    if is_frozen():
+        return [sys.executable, "agentd", *common]
+    return [sys.executable, "-m", "claudio_maestro.agentd", *common]
 
 
 class AgentdUnavailable(Exception):
@@ -112,8 +123,9 @@ class AgentdClient:
 
     def _start_server(self) -> None:
         proc = subprocess.Popen(  # noqa: S603 - argument list, no shell
-            [sys.executable, "-m", "claudio_maestro.agentd", "--data-dir", str(self.data_dir),
-             "--idle-exit", str(self._idle_exit), "--orphan-timeout", str(self._orphan_timeout)],
+            agentd_command(
+                self.data_dir, idle_exit=self._idle_exit, orphan_timeout=self._orphan_timeout
+            ),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True, close_fds=True, env=os.environ.copy(),
         )

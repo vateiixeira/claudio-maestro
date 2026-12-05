@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -27,6 +28,7 @@ def allowed_origins(ports: Iterable[int]) -> frozenset[str]:
 
 
 DEFAULT_PORTS = (DEFAULT_DEV_PORT, DEFAULT_BACKEND_PORT)
+DESKTOP_WS_AUTH_PREFIX = "maestro-auth-"
 ALLOWED_HOSTS = allowed_hosts(DEFAULT_PORTS)
 ALLOWED_ORIGINS = allowed_origins(DEFAULT_PORTS)
 CUSTOM_HEADER = "x-maestro"
@@ -53,10 +55,12 @@ class HostOriginMiddleware:
         app: ASGIApp,
         allowed_hosts: Iterable[str] = ALLOWED_HOSTS,
         allowed_origins: Iterable[str] = ALLOWED_ORIGINS,
+        desktop_token: str | None = None,
     ) -> None:
         self.app = app
         self.allowed_hosts = frozenset(allowed_hosts)
         self.allowed_origins = frozenset(allowed_origins)
+        self.desktop_token = desktop_token
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
@@ -79,6 +83,25 @@ class HostOriginMiddleware:
         elif origin not in self.allowed_origins:
             await self._reject(scope, send, 403, "Origem não permitida.")
             return
+
+        # A desktop token authenticates the loopback API in addition to Host and Origin.
+        # WebSocket browsers cannot set Authorization, so the token uses a subprotocol.
+        if self.desktop_token is not None:
+            if scope["type"] == "http" and scope["path"].startswith("/api/"):
+                expected = f"Bearer {self.desktop_token}"
+                supplied = headers.get("authorization", "")
+                if len(supplied) != len(expected) or not secrets.compare_digest(supplied, expected):
+                    await self._reject(scope, send, 403, "Token do app ausente ou inválido.")
+                    return
+            elif scope["type"] == "websocket":
+                protocols = [item.strip() for item in headers.get("sec-websocket-protocol", "").split(",")]
+                expected = DESKTOP_WS_AUTH_PREFIX + self.desktop_token
+                if not any(
+                    len(item) == len(expected) and secrets.compare_digest(item, expected)
+                    for item in protocols
+                ):
+                    await self._reject(scope, send, 1008, "")
+                    return
 
         # Browsers only send a custom header cross-site after a CORS preflight,
         # which the app refuses, so this blocks <img>/<form> reads from other sites.

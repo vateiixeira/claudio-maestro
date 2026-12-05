@@ -7,11 +7,15 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 ### Adicionado
 
 - Codex CLI como provedor de conversas. Preferências → Conversas permite ativar a integração e escolher modelo, raciocínio e modo de permissão padrão. Nas conversas, dá para alterar essas opções, aprovar ferramentas, usar o modo de plano e acompanhar o uso de contexto. A integração retoma a sessão nativa ao reabrir a conversa e mostra o plano, os limites da conta, o catálogo de modelos e as opções de atualização do CLI.
+- Aplicativo desktop com Tauri 2 para Linux e macOS. O pacote traz a interface Vue e o backend Python, usa janela e diálogos nativos, autentica a API local e os WebSockets com token por execução e oferece atualização por pacotes assinados. O modo web continua disponível e usa os mesmos dados.
+- Ações para abrir um terminal nativo na pasta da sessão e abrir arquivos do chat ou dos leitores no aplicativo padrão do sistema. Links HTTP/HTTPS do chat abrem no navegador externo no desktop.
+- Monitor opcional de FPS e tempo de quadro em Preferências → Aparência → Desempenho, com atraso de entrada e animações ativas para ajudar a diagnosticar lentidão na WebView.
 - Kimi Code como provedor de agente, junto do Claude Code. Em Preferências → Conversas → Agentes, ligue o Kimi Code (precisa do comando `kimi` instalado e logado); a janela de nova conversa passa a mostrar a escolha do agente, e cada conversa nova pode rodar com um deles. Nas conversas do Kimi, modelo, raciocínio e permissões valem como no Claude (os modos viram default, plan, auto e yolo do Kimi), as permissões de ferramentas aparecem nos cartões de sempre e a conversa é retomada pelo próprio Kimi depois de fechada ou de um reinício do app. Remote Control, resumo de contexto e os resumos do agente de resumos continuam só no Claude Code.
 
 ### Alterado
 
 - O menu lateral reúne os atalhos num trilho e mostra as conversas abertas logo abaixo de Nova e Busca. Cada conversa ocupa uma linha, com o estado ou horário no canto direito. Os nomes das etiquetas aparecem na dica do ícone, e os limites de uso ficam recolhidos no rodapé.
+- Uma segunda instância do backend é recusada antes de migrar o banco ou disparar agendadores quando a mesma pasta de dados já está em uso.
 - Conversas novas do Codex sem título recebem um nome gerado a partir do primeiro pedido. A primeira mensagem serve de título provisório e os nomes escolhidos manualmente são preservados.
 - O agentd mantém o turno do Codex rodando quando o backend do Maestro reinicia e restaura as aprovações pendentes. A mudança exige atualizar o daemon uma vez.
 - O painel Alterações das conversas do Codex mostra os arquivos de cada edição concluída durante o turno, com as contagens de linhas que o Codex informou.
@@ -24,6 +28,9 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
+- Expansões usam `opacity` e `transform` em vez de animar `grid-template-rows`, evitando recalcular layout a cada quadro no WebKitGTK. Abrir um cartão de subagente também não espera mais 220 ms pela antiga animação de altura.
+- Turnos fora da tela preservam seu espaço e só montam o conteúdo quando se aproximam da rolagem, reduzindo o trabalho ao abrir conversas longas e trocar de sessão.
+- A janela desktop usa o ícone do Cláudio Maestro na barra de tarefas, inclusive no modo de desenvolvimento e nos leitores abertos em outra janela.
 - Links de arquivos gerados diretamente em `sandbox:/mnt/data/` abrem no Maestro. Imagens aparecem na conversa, HTML e imagens têm prévia em outra aba e o arquivo original fica disponível para baixar.
 - Referências de visualizações do Codex aparecem com o título e abrem o HTML no leitor, inclusive quando o arquivo está em uma subpasta de artefatos.
 - Caminhos de arquivos nas respostas do Claude e do Codex abrem no Maestro, inclusive arquivos do projeto e do scratchpad da própria conversa do Claude. O leitor mostra imagens, HTML e texto mesmo com extensões incomuns. O arquivo original fica disponível para baixar.

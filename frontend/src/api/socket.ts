@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import { desktopWebSocketProtocols, getRuntime, wsUrl } from '../runtime'
 import type { ConnectionStatus, WsEvent } from '../types/events'
 
 /** The subset of the browser WebSocket this client uses; tests pass a fake. */
@@ -12,7 +13,7 @@ export interface SocketLike {
 
 export interface EventSocketOptions {
   url: string
-  createSocket?: (url: string) => SocketLike
+  createSocket?: (url: string, protocols?: string[]) => SocketLike
   /** First wait before reconnecting, in ms. Doubles on each failure. */
   initialDelay?: number
   /** Upper bound for the wait, in ms. */
@@ -50,7 +51,7 @@ export class EventSocket {
   readonly status: Ref<ConnectionStatus> = ref('idle')
 
   private readonly url: string
-  private readonly createSocket: (url: string) => SocketLike
+  private readonly createSocket: (url: string, protocols?: string[]) => SocketLike
   private readonly initialDelay: number
   private readonly maxDelay: number
 
@@ -68,7 +69,7 @@ export class EventSocket {
 
   constructor(options: EventSocketOptions) {
     this.url = options.url
-    this.createSocket = options.createSocket ?? ((url) => new WebSocket(url) as unknown as SocketLike)
+    this.createSocket = options.createSocket ?? ((url, protocols) => new WebSocket(url, protocols) as unknown as SocketLike)
     this.initialDelay = options.initialDelay ?? 500
     this.maxDelay = options.maxDelay ?? 5000
     this.delay = this.initialDelay
@@ -122,7 +123,7 @@ export class EventSocket {
 
   private open(): void {
     this.status.value = this.wasDropped ? 'reconnecting' : 'connecting'
-    const socket = this.createSocket(this.url)
+    const socket = this.createSocket(this.url, desktopWebSocketProtocols())
     this.socket = socket
 
     socket.onopen = () => {
@@ -173,11 +174,16 @@ export class EventSocket {
 
 let shared: EventSocket | null = null
 
-/** The app-wide socket, pointed at /ws on the page's own host. */
+/** The app-wide socket, pointed at /ws on the active web or desktop runtime. */
 export function useEventSocket(): EventSocket {
   if (!shared) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    shared = new EventSocket({ url: `${protocol}//${window.location.host}/ws` })
+    const url = getRuntimeSocketUrl(`${protocol}//${window.location.host}`)
+    shared = new EventSocket({ url: `${url}/ws` })
   }
   return shared
+}
+
+function getRuntimeSocketUrl(fallback: string): string {
+  return getRuntime().mode === 'desktop' ? wsUrl('/ws').slice(0, -3) : fallback
 }

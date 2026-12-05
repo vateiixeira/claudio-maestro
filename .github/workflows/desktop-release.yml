@@ -1,0 +1,133 @@
+name: Desktop Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Desktop (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - os: macos-13
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Dependências do Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Instalar dependências
+        run: |
+          uv sync --locked
+          pnpm --dir frontend install --frozen-lockfile
+      - name: Configurar updater
+        env:
+          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+        run: |
+          uv run python scripts/desktop_release.py configure \
+            --template packaging/tauri.updater.conf.json \
+            --public-key "$TAURI_UPDATER_PUBLIC_KEY" \
+            --output build/desktop-updater.json
+      - name: Preparar assinatura do macOS
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          echo "$APPLE_CERTIFICATE" | base64 --decode > build/developer-id.p12
+          security create-keychain -p temporary-password build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p temporary-password build.keychain
+          security import build/developer-id.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple: -s -k temporary-password build.keychain
+      - name: Construir sidecar
+        run: uv run python scripts/build_sidecar.py --target "${{ matrix.target }}"
+      - name: Construir aplicativo
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm --dir frontend exec tauri build --config ../build/desktop-updater.json --bundles "${{ matrix.bundles }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.target }}
+          path: frontend/src-tauri/target/release/bundle/**
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    name: Publicar instaladores e updater
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/download-artifact@v6
+        with:
+          path: build/desktop-artifacts
+      - name: Montar manifesto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="${TAG#v}"
+          python3 scripts/release.py notes "$VERSION" --out build/desktop-notes.md
+          PUBLISHED_AT=$(gh release view "$TAG" --json publishedAt --jq .publishedAt)
+          python3 scripts/desktop_release.py manifest \
+            --artifacts build/desktop-artifacts \
+            --output build/desktop-release \
+            --tag "$TAG" \
+            --version "$VERSION" \
+            --notes build/desktop-notes.md \
+            --published-at "$PUBLISHED_AT"
+          mv build/desktop-release/latest.json build/latest.json
+      - name: Enviar pacotes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" build/desktop-release/* --clobber
+      - name: Ativar o updater por último
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" build/latest.json --clobber

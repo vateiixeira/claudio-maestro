@@ -14,8 +14,8 @@ export default defineConfig({
     port: devPort,
     strictPort: true,
     proxy: {
-      '/api': { target: backend },
-      '/ws': { target: backend, ws: true },
+      '/api': { target: backend, changeOrigin: true },
+      '/ws': { target: backend, ws: true, changeOrigin: true },
     },
   },
   test: {

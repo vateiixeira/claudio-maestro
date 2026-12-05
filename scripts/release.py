@@ -232,6 +232,7 @@ def describe_counts(counts: dict[str, int]) -> str:
 
 def check(repo: Path, kind: str) -> tuple[str, list[str]]:
     current, tag = current_state(repo)
+    validate_desktop_versions(repo, fmt(current))
     version = compute_version(kind, current, tag)
     ensure_clean_tree(repo)
     ensure_head_is_origin_develop(repo)
@@ -297,6 +298,44 @@ def bump_pyproject(text: str, version: str) -> str:
     raise ReleaseError("não achei `version = \"...\"` na seção `[project]` do pyproject.toml.")
 
 
+TAURI_VERSION = re.compile(r'("version"\s*:\s*")([^"]+)(")')
+CARGO_VERSION = re.compile(r'(?m)^(version\s*=\s*")([^"]+)(")')
+LOCK_VERSION = re.compile(
+    r'(\[\[package\]\]\s*\nname = "claudio-maestro-desktop"\s*\nversion = ")([^"]+)(")'
+)
+
+
+def _replace_version(text: str, pattern: re.Pattern, version: str, source: Path) -> str:
+    updated, count = pattern.subn(lambda match: match.group(1) + version + match.group(3), text, count=1)
+    if count != 1:
+        raise ReleaseError(f"não achei a versão do pacote desktop em {source}.")
+    return updated
+
+
+def desktop_version_changes(repo: Path, version: str) -> list[tuple[Path, str]]:
+    specs = (
+        (repo / "frontend/src-tauri/tauri.conf.json", TAURI_VERSION),
+        (repo / "frontend/src-tauri/Cargo.toml", CARGO_VERSION),
+        (repo / "frontend/src-tauri/Cargo.lock", LOCK_VERSION),
+    )
+    present = [(path, pattern) for path, pattern in specs if path.exists()]
+    if not present:
+        return []
+    if len(present) != len(specs):
+        raise ReleaseError("os arquivos de versão do desktop estão incompletos.")
+    changes = []
+    for path, pattern in present:
+        raw = path.read_text(encoding="utf-8")
+        changes.append((path, _replace_version(raw, pattern, version, path)))
+    return changes
+
+
+def validate_desktop_versions(repo: Path, version: str) -> None:
+    for path, updated in desktop_version_changes(repo, version):
+        if updated != path.read_text(encoding="utf-8"):
+            raise ReleaseError(f"a versão em {path.relative_to(repo)} não é {version}.")
+
+
 def stamp_changelog(text: str, version: str, date: str, summary: str) -> tuple[str, str]:
     """Return (new changelog, release notes)."""
     before, body, after = split_unreleased(text)
@@ -323,12 +362,15 @@ def prepare(repo: Path, version: str, date: str, summary: str, notes_out: Path) 
     new_changelog, notes = stamp_changelog(
         changelog.read_text(encoding="utf-8"), version, date, summary.strip()
     )
+    desktop_changes = desktop_version_changes(repo, version)
     # Everything is computed above; write the notes first, since that is the write
     # most likely to fail (a bad path), and leave the repository files for last.
     try:
         notes_out.write_text(notes, encoding="utf-8")
         changelog.write_text(new_changelog, encoding="utf-8")
         pyproject.write_text(new_pyproject, encoding="utf-8")
+        for path, text in desktop_changes:
+            path.write_text(text, encoding="utf-8")
     except OSError as error:
         raise ReleaseError(f"não consegui gravar os arquivos do lançamento: {error}.") from error
 

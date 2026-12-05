@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import NotificationPreferences from '../NotificationPreferences.vue'
 import { FakeNotification, installFakeNotification, type FakePermission } from '../../../test/fakeNotification'
 import { DEFAULT_NOTIFICATION_PREFS, notificationPrefs } from '../../../notificationPrefs'
+import { configureRuntime } from '../../../runtime'
 
 enableAutoUnmount(afterEach)
 
@@ -10,7 +11,10 @@ beforeEach(() => {
   localStorage.clear()
   notificationPrefs.value = { ...DEFAULT_NOTIFICATION_PREFS }
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  configureRuntime({ mode: 'web', httpBase: '', wsBase: '', token: null })
+})
 
 function mountWith(permission: FakePermission) {
   installFakeNotification(permission)
@@ -82,6 +86,15 @@ describe('preferências de notificações', () => {
     expect(w.find('[data-test="notif-test"]').attributes('disabled')).toBeDefined()
     expect(w.text()).not.toContain('O teste fica disponível depois de ativar.')
     expect(w.text()).toContain('Estas escolhas valem só neste navegador.')
+  })
+
+  it('usa a linguagem do aplicativo e do sistema no desktop', () => {
+    configureRuntime({ mode: 'desktop', httpBase: '', wsBase: '', token: null })
+    const w = mountWith('default')
+    expect(w.text()).toContain('Ainda não ativadas neste aplicativo.')
+    expect(w.text()).toContain('o sistema vai pedir a sua confirmação')
+    expect(w.text()).toContain('Estas escolhas valem só neste aplicativo.')
+    expect(w.text()).not.toContain('neste navegador')
   })
 
   it('três grupos: precisa de você, para acompanhar e como', () => {

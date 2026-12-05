@@ -13,7 +13,7 @@ SCRIPT = ROOT / "scripts" / "check.sh"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
 # CI steps that prepare the runner instead of checking the code.
-SETUP = ("uv sync", "pnpm --dir frontend install")
+SETUP = ("uv sync", "pnpm --dir frontend install", "sudo apt-get")
 
 
 def ci_checks() -> list[str]:
@@ -45,6 +45,14 @@ def test_script_is_executable():
 BACKEND = ["uv run ruff check", "uv run pytest -q -n auto"]
 FRONTEND = ["pnpm --dir frontend test", "pnpm --dir frontend build"]
 E2E = ["pnpm --dir frontend e2e"]
+DESKTOP = [
+    "cargo fmt --manifest-path frontend/src-tauri/Cargo.toml -- --check",
+    "cargo clippy --manifest-path frontend/src-tauri/Cargo.toml -- -D warnings",
+    "cargo test --manifest-path frontend/src-tauri/Cargo.toml",
+    "uv run python scripts/build_sidecar.py",
+    "pnpm --dir frontend exec tauri build --debug --no-bundle",
+]
+ALL = BACKEND + FRONTEND + DESKTOP
 
 
 @pytest.fixture(autouse=True)
@@ -127,6 +135,16 @@ def test_both_areas_run_both_groups(project):
     assert dry(project) == BACKEND + FRONTEND
 
 
+def test_desktop_change_runs_frontend_and_desktop_checks(project):
+    write(project, "frontend/src-tauri/src/lib.rs", "fn main() {}\n")
+    assert dry(project) == FRONTEND + DESKTOP
+
+
+def test_packaging_change_runs_desktop_checks(project):
+    write(project, "packaging/maestro_backend.spec", "# spec\n")
+    assert dry(project) == FRONTEND + DESKTOP
+
+
 def test_uncommitted_change_counts(project):
     write(project, "backend/a.py", "a = 2\n")
     assert dry(project) == BACKEND
@@ -153,13 +171,13 @@ def test_pyproject_and_scripts_count_as_backend(project):
 def test_ci_or_check_script_change_runs_all_but_e2e(project):
     write(project, ".github/workflows/ci.yml", "name: ci2\n")
     commit_all(project, "ci")
-    assert dry(project) == BACKEND + FRONTEND
+    assert dry(project) == ALL
 
 
 def test_check_script_change_runs_all_but_e2e(project):
     with (project / "scripts" / "check.sh").open("a") as f:
         f.write("# tweak\n")
-    assert dry(project) == BACKEND + FRONTEND
+    assert dry(project) == ALL
 
 
 def test_docs_only_runs_nothing(project):
@@ -180,7 +198,7 @@ def test_e2e_flag_adds_e2e(project):
 def test_all_flag(project):
     write(project, "README.md", "# changed\n")
     commit_all(project, "docs")
-    assert dry(project, "--all") == BACKEND + FRONTEND
+    assert dry(project, "--all") == ALL
 
 
 def test_full_flag_matches_ci(project):
@@ -193,7 +211,7 @@ def test_without_develop_falls_back_to_all(project):
     result = run_check(project, "--dry-run")
     assert result.returncode == 0
     commands = [ln[4:] for ln in result.stdout.splitlines() if ln.startswith("==> ")]
-    assert commands == BACKEND + FRONTEND
+    assert commands == ALL
     assert "sem develop" in result.stdout
 
 

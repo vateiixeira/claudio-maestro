@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import GroupHeader from '../ui/GroupHeader.vue'
+import { getRuntime } from '../../runtime'
 import { setNotificationPref, notificationPrefs, type NotificationPrefs } from '../../notificationPrefs'
 import {
   notificationPermission,
@@ -44,6 +45,7 @@ const GROUPS: Group[] = [
 ]
 
 const noticeClass = 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-secondary/50 bg-secondary-tint py-2.5 pr-2.5 pl-3.5 text-sm text-fg'
+const desktop = getRuntime().mode === 'desktop'
 
 // The permission can change in the browser's own settings while this screen stays closed.
 refreshNotificationPermission()
@@ -56,7 +58,7 @@ function ask() {
 <template>
   <div class="flex flex-col gap-5 px-7 py-6" aria-label="Preferências de notificações" role="group">
     <p v-if="notificationPermission === 'unsupported'" data-test="notif-unsupported" class="m-0 text-sm text-fg-muted">
-      Este navegador não oferece notificações do sistema.
+      Este {{ desktop ? 'aplicativo' : 'navegador' }} não oferece notificações do sistema.
     </p>
 
     <div v-else-if="notificationPermission === 'default'" data-test="notif-notice" :class="noticeClass">
@@ -64,8 +66,8 @@ function ask() {
         <path d="M12 3 22 20H2L12 3Z" />
       </svg>
       <p class="m-0 min-w-0 flex-1">
-        <strong class="font-semibold text-secondary-soft">Ainda não ativadas neste navegador.</strong>
-        As escolhas abaixo só passam a valer depois de ativar; o navegador vai pedir a sua confirmação.
+        <strong class="font-semibold text-secondary-soft">Ainda não ativadas neste {{ desktop ? 'aplicativo' : 'navegador' }}.</strong>
+        As escolhas abaixo só passam a valer depois de ativar; {{ desktop ? 'o sistema vai pedir a sua confirmação' : 'o navegador vai pedir a sua confirmação' }}.
       </p>
       <button
         type="button"
@@ -80,8 +82,8 @@ function ask() {
         <path d="M12 3 22 20H2L12 3Z" />
       </svg>
       <p class="m-0 min-w-0 flex-1">
-        As notificações deste site estão bloqueadas no navegador. Para liberar, abra as configurações do site
-        (o ícone ao lado do endereço), permita as notificações e volte aqui.
+        <template v-if="desktop">As notificações estão bloqueadas nas configurações do sistema. Libere o Cláudio Maestro e volte aqui.</template>
+        <template v-else>As notificações deste site estão bloqueadas no navegador. Para liberar, abra as configurações do site (o ícone ao lado do endereço), permita as notificações e volte aqui.</template>
       </p>
     </div>
 
@@ -89,7 +91,7 @@ function ask() {
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12l5 5 9-10" />
       </svg>
-      Notificações ativas neste navegador
+      Notificações ativas neste {{ desktop ? 'aplicativo' : 'navegador' }}
     </p>
 
     <div class="grid items-start gap-x-8 gap-y-6 md:grid-cols-[minmax(0,1fr)_17.5rem]">
@@ -158,7 +160,7 @@ function ask() {
           @click="sendTestNotification"
         >Enviar um teste</button>
         <p id="notif-test-hint" class="m-0 text-xs leading-normal text-fg-subtle">
-          <template v-if="notificationPermission === 'default' || notificationPermission === 'denied'">O teste fica disponível depois de ativar. </template>Estas escolhas valem só neste navegador.
+          <template v-if="notificationPermission === 'default' || notificationPermission === 'denied'">O teste fica disponível depois de ativar. </template>Estas escolhas valem só neste {{ desktop ? 'aplicativo' : 'navegador' }}.
         </p>
       </div>
     </div>

@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as api from '../api/http'
 import type { UpdateJob, UpdateState } from '../types/api'
+import { getRuntime } from '../runtime'
+import { checkDesktopUpdate, hasDesktopUpdate, installDesktopUpdate } from '../services/desktopUpdater'
 
 const DISMISSED_KEY = 'maestro:update-dismissed'
 
@@ -93,9 +95,37 @@ export const useUpdatesStore = defineStore('updates', () => {
   }
 
   async function load(): Promise<void> {
+    if (applying.value) return
     const before = applied
     const progressBefore = progressSeen
-    const result = await api.getUpdates()
+    let result = await api.getUpdates()
+    if (getRuntime().mode === 'desktop') {
+      try {
+        const desktop = await checkDesktopUpdate()
+        result = {
+          ...result,
+          ...desktop,
+          enabled: true,
+          available: desktop.latest !== null,
+          self_update: {
+            can: desktop.latest !== null,
+            reason: desktop.latest ? null : 'não há uma versão nova disponível',
+            mode: null,
+          },
+        }
+      } catch (error) {
+        result = {
+          ...result,
+          available: false,
+          latest: null,
+          self_update: {
+            can: false,
+            reason: error instanceof Error ? error.message : 'não foi possível consultar o updater',
+            mode: null,
+          },
+        }
+      }
+    }
     if (applied !== before) return
     if (progressSeen === progressBefore) {
       receive(result)
@@ -119,7 +149,41 @@ export const useUpdatesStore = defineStore('updates', () => {
     watchRestart()
   }
 
+  async function startDesktopUpdate(): Promise<void> {
+    if (!hasDesktopUpdate() || applying.value) return
+    applying.value = true
+    applyError.value = null
+    const lines: string[] = []
+    const job: UpdateJob = {
+      state: 'running', step: 'fetch', failed_step: null, rolling_back: false,
+      lines, error: null, log_path: '',
+    }
+    state.value = { ...(state.value ?? {}), job } as UpdateState
+    try {
+      await installDesktopUpdate((event) => {
+        if (event.event === 'Started') {
+          lines.push('Baixando o pacote assinado…')
+        } else if (event.event === 'Finished') {
+          lines.push('Download concluído; instalando…')
+        }
+        applyProgress({ ...job, lines: [...lines] })
+      }, () => {
+        applyProgress({ ...job, state: 'restarting', step: 'restart', lines: [...lines] })
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Não foi possível atualizar o aplicativo.'
+      applyError.value = message
+      applyProgress({ ...job, state: 'failed', failed_step: job.step, error: message, lines: [...lines] })
+    } finally {
+      applying.value = false
+    }
+  }
+
   async function startUpdate(confirmSessionsDrop = false): Promise<void> {
+    if (getRuntime().mode === 'desktop') {
+      await startDesktopUpdate()
+      return
+    }
     const version = state.value?.latest?.version
     if (!version || applying.value) return
     applying.value = true

@@ -31,6 +31,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal
 
+from claudio_maestro.runtime import is_frozen
 from claudio_maestro.termformat import RUN_OUTPUT_LIMIT, EndedBy, format_run_message
 from claudio_maestro.termmarks import (
     MarkEvent,
@@ -76,6 +77,21 @@ _TAKE_TTY = (
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
     "os.execv(sys.argv[1], sys.argv[1:])\n"
 )
+
+def terminal_helper_command(shell_args: list[str]) -> list[str]:
+    if is_frozen():
+        return [sys.executable, "terminal-helper", *shell_args]
+    return [sys.executable, "-I", "-S", "-c", _TAKE_TTY, *shell_args]
+
+
+def run_terminal_helper(shell_args: list[str]) -> None:
+    if not shell_args:
+        raise ValueError("O shell do terminal não foi informado.")
+    if is_frozen():
+        os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    os.execv(shell_args[0], shell_args)
+
 
 DEFAULT_COLS = 120
 DEFAULT_ROWS = 30
@@ -391,7 +407,7 @@ class Terminal:
             rcfile = self._tmpdir / "bashrc"
             rcfile.write_text(bash_rcfile())
             shell_args = [exe, "--rcfile", str(rcfile), "-i"]
-        args = [sys.executable, "-I", "-S", "-c", _TAKE_TTY, *shell_args]
+        args = terminal_helper_command(shell_args)
         master, slave = os.openpty()
         self._master_fd = master
         try:

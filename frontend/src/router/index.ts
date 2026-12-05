@@ -1,5 +1,6 @@
 import {
   createRouter,
+  createWebHashHistory,
   createWebHistory,
   type RouteRecordRaw,
   type RouterHistory,
@@ -14,6 +15,7 @@ import DashboardView from '../views/DashboardView.vue'
 import DeliveriesView from '../views/DeliveriesView.vue'
 import InboxView from '../views/InboxView.vue'
 import ArtifactView from '../views/ArtifactView.vue'
+import { getRuntime } from '../runtime'
 import MarkdownView from '../views/MarkdownView.vue'
 import NewProjectView from '../views/NewProjectView.vue'
 import PreferencesView from '../views/PreferencesView.vue'
@@ -58,6 +60,9 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
-export function createAppRouter(history: RouterHistory = createWebHistory()) {
-  return createRouter({ history, routes })
+export function createAppRouter(history?: RouterHistory) {
+  const selected = history ?? (
+    getRuntime().mode === 'desktop' ? createWebHashHistory() : createWebHistory()
+  )
+  return createRouter({ history: selected, routes })
 }

@@ -13,6 +13,7 @@ from claudio_maestro import projects
 from claudio_maestro.api.deps import DbDep
 from claudio_maestro.projectpath import resolve_project_path
 from claudio_maestro.security import PathNotAllowedError
+from claudio_maestro.systemopen import SystemOpenUnavailable, opener_command
 
 logger = logging.getLogger(__name__)
 
@@ -107,5 +108,30 @@ async def open_in_editor(body: OpenIn, conn: DbDep, request: Request) -> Respons
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Não foi possível abrir o editor: {exc.strerror or exc}",
+        ) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/open-in-system", status_code=status.HTTP_204_NO_CONTENT)
+async def open_in_system(body: OpenIn, conn: DbDep, request: Request) -> Response:
+    roots = projects.project_roots(conn)
+    try:
+        target = await resolve_project_path(body.path, roots)
+    except PathNotAllowedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="O caminho precisa estar dentro de um projeto.",
+        ) from exc
+    if not target.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Caminho não encontrado.")
+    try:
+        command = opener_command(target)
+        await request.app.state.spawn_editor(command)
+    except SystemOpenUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Não foi possível abrir o arquivo no sistema: {exc.strerror or exc}",
         ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

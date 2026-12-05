@@ -1,6 +1,6 @@
 # Cláudio Maestro
 
-App web local que reúne numa tela só as sessões do Claude em vários projetos. Roda na máquina de quem usa, abre no navegador e controla as sessões pelo Claude Agent SDK em Python. Uma pessoa por instalação, sem acesso pela rede.
+App local para desktop e navegador que reúne numa tela só as sessões do Claude em vários projetos. Roda na máquina de quem usa e controla as sessões pelo Claude Agent SDK em Python. O desktop usa Tauri 2/Rust e supervisiona o mesmo backend como sidecar. Uma pessoa por instalação, sem acesso pela rede.
 
 Resolve dois problemas: a extensão do VSCode é pesada e ruim para multiprojeto, e o terminal dificulta ler diffs, saídas e estados. Na dúvida entre duas soluções, prefira a que mantém o app leve e a leitura clara. O app não deve virar um IDE.
 
@@ -17,9 +17,10 @@ Resolve dois problemas: a extensão do VSCode é pesada e ruim para multiprojeto
 
 ## Stack
 
-- Monolito: `backend/` e `frontend/` no mesmo repositório, `pyproject.toml` na raiz.
+- Monolito: `backend/`, `frontend/` e `frontend/src-tauri/` no mesmo repositório, `pyproject.toml` na raiz.
 - Backend: Python 3.13, FastAPI, uv, SQLite, `claude-agent-sdk` 0.2.161 ou superior, pytest, ruff. Código em `backend/claudio_maestro/`.
 - Frontend: Vue 3, Vite, TypeScript, Pinia, Vue Router, Tailwind CSS, Vitest, pnpm.
+- Desktop: Tauri 2, Rust, PyInstaller, plugins nativos e updater assinado. Shell em `frontend/src-tauri/`; packaging em `packaging/`.
 
 ## Execução
 
@@ -28,6 +29,7 @@ Resolve dois problemas: a extensão do VSCode é pesada e ruim para multiprojeto
 | Uso | `uv run claudio-maestro` (compila o frontend quando preciso e serve tudo) | `http://localhost:6660` |
 | Desenvolvimento, backend | uvicorn com `--reload` | `127.0.0.1:6660` |
 | Desenvolvimento, frontend | Vite, com proxy de `/api` e `/ws` para o backend | `http://localhost:6600` |
+| Desenvolvimento, desktop | Tauri com Vite e sidecar Python congelado | janela nativa |
 
 Portas: `MAESTRO_PORT` (backend e modo de uso), `MAESTRO_DEV_PORT` (Vite) e `MAESTRO_PREVIEW_PORT` (Vite de uma worktree, desligada por padrão; veja o `CONTRIBUTING.md`). Ficam entre 1024 e 65535; não use 6665 a 6669, que os navegadores bloqueiam.
 
@@ -44,9 +46,23 @@ uv run ruff check                                                               
 pnpm --dir frontend test                                                                            # testes do frontend
 pnpm --dir frontend build                                                                           # compilação do frontend
 pnpm --dir frontend e2e                                                                             # testes E2E no navegador (Playwright, Chrome do sistema, backend isolado na porta 6620 a 6659, uma por worktree; `MAESTRO_E2E_PORT` força)
+pnpm --dir frontend desktop:dev                                                                     # desktop Tauri com sidecar
+pnpm --dir frontend desktop:build                                                                   # instaladores desktop
+cargo test --manifest-path frontend/src-tauri/Cargo.toml                                             # testes Rust
+uv run python scripts/build_sidecar.py                                                               # backend congelado
 scripts/check.sh                                                                                    # verificações que a mudança pede (--e2e inclui o E2E, --full roda o mesmo que a CI)
 uv run python scripts/sdk_smoke.py                                                                  # teste manual contra o SDK real (consome assinatura ou créditos)
 ```
+
+## Desktop e desempenho
+
+- `frontend/src-tauri/src/backend.rs` supervisiona o sidecar, descobre a porta dinâmica, faz health check com token e reinicia com backoff. `lib.rs` cuida das janelas e comandos nativos; `frontend/src/runtime.ts` centraliza as bases HTTP/WebSocket e a autenticação. Não fixe portas nem tokens no frontend.
+- Para reutilizar um ambiente Vite/backend já aberto, use `MAESTRO_DESKTOP_DEV_URL=http://localhost:6600` e aponte `build.devUrl` para a mesma origem. Esse modo não inicia o sidecar e aceita somente HTTP loopback. Ao servir o frontend em outra porta, o proxy do Vite usa `changeOrigin` para apresentar o `Host` do backend.
+- O backend congelado inclui os helpers necessários para `agentd`, PTY e autenticação. `scripts/build_sidecar.py` gera o sidecar; `scripts/desktop_release.py` e `scripts/release.py` cuidam dos artefatos desktop.
+- Links HTTP/HTTPS e arquivos externos usam as ações nativas; o terminal nativo abre na pasta validada da sessão. Não contorne essas validações usando o shell da WebView.
+- Os ícones ficam em `frontend/src-tauri/icons/`. Além da configuração do bundle, `app_icon`/`install_window_icon` aplicam o PNG à janela principal e aos leitores; a feature oficial `image-png` do Tauri habilita a decodificação.
+- O monitor opcional de FPS fica em Preferências → Aparência → Desempenho. `MAESTRO_DESKTOP_PERF=1` ativa o estado inicial de diagnóstico. `performance.rs` mede `requestAnimationFrame`, Event Timing, alvo da entrada, DOM e turnos; o WebKitGTK pode não oferecer `longtask`. Descarte amostras em segundo plano ao comparar resultados.
+- Prefira animações de `transform` e `opacity`. `DeferredTurn.vue` adia a montagem de turnos fora da rolagem e `content-visibility` evita desenhar o que está fora da tela; buscas e saltos para subagentes revelam o conteúdo necessário. Ao mudar essa lógica, rode os E2E de conversa, busca, rolagem e turnos antes de considerar virtualização mais complexa ou `KeepAlive`.
 
 ## Regras
 
@@ -66,8 +82,8 @@ O app executa comandos na máquina, então qualquer site aberto no navegador é 
 - Escute só em 127.0.0.1.
 - Recuse requisições cujo `Host` não seja `localhost` ou `127.0.0.1` nas portas do app.
 - Recuse WebSockets e requisições que alteram estado cuja origem não seja a do próprio app.
-- Não libere CORS.
-- Toda requisição a `/api/` precisa do cabeçalho `X-Maestro: 1`, que o cliente do frontend envia. Isso impede outros sites de dispararem leituras por `<img>`, formulário ou `fetch`.
+- No modo web, não libere CORS. No desktop, libere somente as origens exatas da WebView e do Vite de desenvolvimento, com porta loopback dinâmica e token aleatório por execução.
+- Toda requisição a `/api/` precisa do cabeçalho `X-Maestro: 1`; no desktop também exige `Authorization: Bearer`. Os WebSockets desktop autenticam o token por subprotocolo, nunca pela URL.
 - Todo `git` passa por `run_git` em `backend/claudio_maestro/gitinfo.py`, que neutraliza fsmonitor, pager, hooks, diff externo, textconv, filtros e submódulos. Não chame `git` por outro caminho.
 - Todo caminho recebido precisa estar, depois de resolvido, dentro da pasta de um projeto registrado. A única exceção é uma worktree git ligada a um repositório que está dentro de um projeto, comprovada pelo ponteiro `.git` de ida e volta (com `realpath`) e pela saída de `git worktree list` desse repositório.
 - Execute git, o `claude`, o editor e o seletor de pastas com argumentos em lista, sem shell. A única exceção é o terminal da sessão (`terminal.py`), que é um shell interativo por definição: abre só na pasta validada da sessão, por WebSocket com `Origin` do app, e só roda comando digitado ou com o clique no play.
@@ -89,8 +105,9 @@ Testes manuais contra o SDK real consomem a assinatura ou os créditos de quem r
 
 Os revisores não alteram o repositório: não têm `Edit`, e o `Write` fica para reproduções no scratchpad. O `reviewer` roda em Sonnet; quando a tarefa toca uma área crítica, chame-o com `model: "opus"`. Áreas críticas:
 
-- `security.py` (Host, Origin, validação de caminhos) e todo código que recebe caminhos ou chama `resolve_within`/`is_within` (hoje `fs.py`, `filesearch.py`, `history.py`, `projects.py`, `api/fs.py`, `api/git.py`, `api/gitops.py`, `api/plans.py`, `api/editor.py`, `api/org.py`, `api/projects.py`, `org/service.py`, `org/ci.py`, `org/worktrees.py` e `org/files.py`).
-- Todo código que inicia processos: `gitinfo.py` (o `run_git`), `gitops.py`, `gitfetch.py`, `worktree.py`, `picker.py`, `claudecli.py`, `api/claude_cli.py`, `api/editor.py`, `terminal.py`, `termmarks.py`, `api/terminal.py`, `cli.py`, `scripts/e2e_server.py` (garante que o E2E não toque nos dados reais), `agent/` e `agentd/` (inclusive o socket e o ciclo de vida das sessões).
+- `security.py` (Host, Origin, token desktop, validação de caminhos) e todo código que recebe caminhos ou chama `resolve_within`/`is_within` (hoje `fs.py`, `filesearch.py`, `history.py`, `projects.py`, `api/fs.py`, `api/git.py`, `api/gitops.py`, `api/plans.py`, `api/editor.py`, `api/org.py`, `api/projects.py`, `org/service.py`, `org/ci.py`, `org/worktrees.py` e `org/files.py`).
+- `desktop_server.py`, `instance.py`, `runtime.py` e `frontend/src-tauri/` controlam autenticação, trava de instância, subprocessos e o ciclo de vida do sidecar; mudanças ali são críticas.
+- Todo código que inicia processos: `gitinfo.py` (o `run_git`), `gitops.py`, `gitfetch.py`, `worktree.py`, `picker.py`, `systemopen.py`, `claudecli.py`, `api/claude_cli.py`, `api/editor.py`, `terminal.py`, `termmarks.py`, `api/terminal.py`, `cli.py`, `scripts/e2e_server.py` (garante que o E2E não toque nos dados reais), `agent/` e `agentd/` (inclusive o socket e o ciclo de vida das sessões).
 - `org/` (o pacote todo): guarda os segredos dos agentes em `agents/<slug>/secrets.env` (600), cria worktrees por tarefa dentro do projeto, inicia processos (`gh` em `org/gh_comments.py`, `run_git` em `org/ci.py` e `org/worktrees.py`), controla a fila de despertar e o ciclo de vida das execuções, e migra os dados antigos.
 - `usage.py` e qualquer código que leia credenciais do CLI.
 - Migrações em `db.py` e tudo que escreve em `~/.claude/projects`.
