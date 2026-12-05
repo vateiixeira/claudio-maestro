@@ -311,6 +311,7 @@ async def test_client_refuses_an_agentd_of_another_user(tmp_path, monkeypatch):
         assert received in ([], [b""])
     finally:
         server.close()
+        await server.wait_closed()
         await client.aclose()
 
 
@@ -320,7 +321,11 @@ async def test_client_gives_up_when_the_agentd_owner_is_unknown(tmp_path, monkey
 
     path = socket_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    server = await asyncio.start_unix_server(lambda _r, w: w.close(), str(path))
+    async def accept(_reader, writer):
+        writer.close()
+        await writer.wait_closed()
+
+    server = await asyncio.start_unix_server(accept, str(path))
 
     def broken(_sock):
         raise OSError("getsockopt falhou")
@@ -332,6 +337,7 @@ async def test_client_gives_up_when_the_agentd_owner_is_unknown(tmp_path, monkey
         assert not client.connected
     finally:
         server.close()
+        await server.wait_closed()
         await client.aclose()
 
 

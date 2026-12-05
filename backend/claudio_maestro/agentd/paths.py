@@ -23,15 +23,21 @@ def socket_path(data_dir: Path) -> Path:
         fallback = Path(runtime) / "claudio-maestro" / name
         if len(str(fallback).encode()) <= MAX_SOCKET_PATH:
             return fallback
-    return Path(f"/tmp/claudio-maestro-{os.getuid()}") / "claudio-maestro" / name
+    return _tmp_base() / "claudio-maestro" / name
 
 
 def socket_dirs(data_dir: Path) -> list[Path]:
     """Folders to make private before listening, outermost first: the socket's folder and,
-    in a fallback outside `data_dir`, the app's folder above it (in /tmp another user may
-    have created it first)."""
+    in the /tmp fallback, the app's folder above it (another user may have created it
+    first). The user's XDG_RUNTIME_DIR is left as it is."""
     folder = socket_path(data_dir).parent
-    return [folder] if folder == data_dir else [folder.parent, folder]
+    if folder.parent == _tmp_base():
+        return [folder.parent, folder]
+    return [folder]
+
+
+def _tmp_base() -> Path:
+    return Path(f"/tmp/claudio-maestro-{os.getuid()}")
 
 
 def lock_path(data_dir: Path) -> Path:

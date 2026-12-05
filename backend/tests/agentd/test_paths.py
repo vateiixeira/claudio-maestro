@@ -96,4 +96,4 @@ def test_socket_dirs_of_the_runtime_fallback(monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
     long = Path("/home") / ("x" * 120)
 
-    assert socket_dirs(long) == [runtime, runtime / "claudio-maestro"]
+    assert socket_dirs(long) == [runtime / "claudio-maestro"]

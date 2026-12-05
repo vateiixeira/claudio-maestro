@@ -129,12 +129,12 @@ class AgentdClient:
             owner = peer.peer_uid(writer.get_extra_info("socket"))
         except OSError as error:
             logger.error("Não deu para saber o dono do agentd: %s", error)
-            writer.close()
+            await _close_quietly(writer)
             return False
         if owner not in (os.getuid(), None):
             logger.error("O agentd em %s é de outro usuário (uid %s); conexão recusada",
                          socket_path(self.data_dir), owner)
-            writer.close()
+            await _close_quietly(writer)
             return False
         self._reader, self._writer = reader, writer
         self._read_task = asyncio.create_task(self._read_loop(reader, writer))
@@ -341,3 +341,10 @@ class AgentdClient:
     async def aclose(self) -> None:
         await self._close_connection()
         self._reap_launchers()
+
+
+async def _close_quietly(writer: asyncio.StreamWriter) -> None:
+    """Close a connection that will not be used, waiting for it so nothing leaks."""
+    writer.close()
+    with contextlib.suppress(OSError):
+        await writer.wait_closed()
