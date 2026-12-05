@@ -315,6 +315,27 @@ async def test_client_refuses_an_agentd_of_another_user(tmp_path, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_client_gives_up_when_the_agentd_owner_is_unknown(tmp_path, monkeypatch):
+    from claudio_maestro.agentd import peer
+
+    path = socket_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    server = await asyncio.start_unix_server(lambda _r, w: w.close(), str(path))
+
+    def broken(_sock):
+        raise OSError("getsockopt falhou")
+
+    monkeypatch.setattr(peer, "peer_uid", broken)
+    client = AgentdClient(tmp_path, spawn_allowed=False)
+    try:
+        assert await client._try_connect() is False
+        assert not client.connected
+    finally:
+        server.close()
+        await client.aclose()
+
+
+@pytest.mark.anyio
 async def test_failed_subscribe_leaves_no_queue(agentd, tmp_path):
     with pytest.raises(AgentdUnavailable):
         await agentd.subscribe("nope", 0)

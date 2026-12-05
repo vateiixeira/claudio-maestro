@@ -26,6 +26,14 @@ def socket_path(data_dir: Path) -> Path:
     return Path(f"/tmp/claudio-maestro-{os.getuid()}") / "claudio-maestro" / name
 
 
+def socket_dirs(data_dir: Path) -> list[Path]:
+    """Folders to make private before listening, outermost first: the socket's folder and,
+    in a fallback outside `data_dir`, the app's folder above it (in /tmp another user may
+    have created it first)."""
+    folder = socket_path(data_dir).parent
+    return [folder] if folder == data_dir else [folder.parent, folder]
+
+
 def lock_path(data_dir: Path) -> Path:
     return data_dir / LOCK_NAME
 

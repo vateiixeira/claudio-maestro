@@ -20,7 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro.agentd import PROTOCOL, peer
-from claudio_maestro.agentd.paths import lock_path, private_dir, socket_path
+from claudio_maestro.agentd.paths import (
+    lock_path,
+    private_dir,
+    socket_dirs,
+    socket_path,
+)
 
 logger = logging.getLogger("claudio_maestro.agentd")
 
@@ -150,7 +155,8 @@ class Agentd:
     async def serve(self) -> None:
         self._acquire_lock()
         path = socket_path(self.data_dir)
-        private_dir(path.parent)
+        for folder in socket_dirs(self.data_dir):
+            private_dir(folder)
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
         server = await asyncio.start_unix_server(self._handle, str(path), limit=STREAM_LIMIT)

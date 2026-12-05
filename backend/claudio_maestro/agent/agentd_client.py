@@ -125,7 +125,12 @@ class AgentdClient:
                 str(socket_path(self.data_dir)), limit=STREAM_LIMIT)
         except (FileNotFoundError, ConnectionRefusedError, OSError):
             return False
-        owner = peer.peer_uid(writer.get_extra_info("socket"))
+        try:
+            owner = peer.peer_uid(writer.get_extra_info("socket"))
+        except OSError as error:
+            logger.error("Não deu para saber o dono do agentd: %s", error)
+            writer.close()
+            return False
         if owner not in (os.getuid(), None):
             logger.error("O agentd em %s é de outro usuário (uid %s); conexão recusada",
                          socket_path(self.data_dir), owner)

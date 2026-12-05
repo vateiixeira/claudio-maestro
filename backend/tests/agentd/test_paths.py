@@ -2,10 +2,11 @@
 
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
-from claudio_maestro.agentd.paths import private_dir
+from claudio_maestro.agentd.paths import private_dir, socket_dirs, socket_path
 
 
 def mode(path) -> int:
@@ -73,3 +74,26 @@ def test_private_dir_refuses_a_symlink_to_a_file(tmp_path):
 
     with pytest.raises(PermissionError):
         private_dir(link)
+
+
+def test_socket_dirs_is_the_data_dir_when_the_path_is_short(tmp_path):
+    assert socket_dirs(tmp_path) == [tmp_path]
+
+
+def test_socket_dirs_include_the_app_folder_of_the_tmp_fallback(monkeypatch):
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    long = Path("/home") / ("x" * 120)
+
+    folders = socket_dirs(long)
+
+    base = Path(f"/tmp/claudio-maestro-{os.getuid()}")
+    assert folders == [base, base / "claudio-maestro"]
+    assert socket_path(long).parent == folders[-1]
+
+
+def test_socket_dirs_of_the_runtime_fallback(monkeypatch):
+    runtime = Path("/run/user/1000")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    long = Path("/home") / ("x" * 120)
+
+    assert socket_dirs(long) == [runtime, runtime / "claudio-maestro"]
