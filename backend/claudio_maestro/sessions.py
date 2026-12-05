@@ -85,6 +85,7 @@ from claudio_maestro.projects import project_roots as registered_project_roots
 from claudio_maestro.termformat import SNIPPET_TITLE, terminal_title_text
 from claudio_maestro.textindex import Match
 from claudio_maestro.textsafety import safe_display
+from claudio_maestro.transcript_end import transcript_turn_ended
 from claudio_maestro.worktree import linked_worktree
 
 logger = logging.getLogger(__name__)
@@ -681,6 +682,15 @@ def parse_crons(raw: str | None) -> list[dict[str, Any]] | None:
         return cron_summaries(json.loads(raw))
     except ValueError:
         return None
+
+
+def transcript_path(record: SessionRecord) -> Path:
+    """The CLI's JSONL of a Claude session."""
+    # cliwatch imports this module, so the import cannot be at the top.
+    from claudio_maestro.cliwatch import history_folder_name
+
+    folder = claude_projects_dir() / history_folder_name(record.history_directory)
+    return folder / f"{record.session_id}.jsonl"
 
 
 def describe(
@@ -1759,7 +1769,10 @@ class ActiveSession:
                 subagent_models=subagent_models, process_started_at=process_started_at,
                 background_entries=background_entries, background_launches=background_launches,
             )
-            if self.record.turn_open and not self.active and not live:
+            if (
+                self.record.turn_open and not self.active and not live
+                and not await asyncio.to_thread(self._settle_ended_turn)
+            ):
                 self.builder.add_notice("warning", INTERRUPTED_TEXT)
                 if self._exit_note:
                     self.builder.add_notice("warning", self._exit_note)
@@ -3760,9 +3773,28 @@ class ActiveSession:
             self._schedule_effort()
 
     def _mark_interrupted(self, was_open: bool) -> None:
-        """The turn that was open when the backend went away has no process to finish it."""
-        if was_open:
+        """The turn that was open when the backend went away has no process to finish it,
+        unless the transcript shows that the CLI ended it before that."""
+        if was_open and not self._settle_ended_turn():
             self._emit_events(self.builder.add_notice("warning", INTERRUPTED_TEXT))
+
+    def _settle_ended_turn(self) -> bool:
+        """True when the transcript shows the open turn of a Claude session over: the
+        record then stops saying so (nothing is announced). Blocking: reads the file."""
+        if self.record.provider != providers_module.CLAUDE:
+            return False
+        if transcript_turn_ended(self.transcript_path()) is not True:
+            return False
+        try:
+            self.save(turn_open=False)
+        except Exception:
+            logger.exception("Falha ao gravar o turno da sessão %s", self.session_id)
+            self.record.turn_open = False
+        return True
+
+    def transcript_path(self) -> Path:
+        """The CLI's JSONL of this session."""
+        return transcript_path(self.record)
 
     async def wait_settled(self) -> None:
         """Wait for a send or connect still holding the lock and for any disposal."""
@@ -5864,6 +5896,39 @@ class SessionManager:
                     logger.exception("Falha ao religar o Remote Control da sessão %s", session_id)
 
         await asyncio.gather(*(one(row["session_id"]) for row in rows))
+
+    async def settle_ended_turns(self, held: set[str] | None) -> None:
+        """Startup, after `reattach_all`: a Claude session left with its turn open and no
+        process (none attached, none `held` by the agentd) stops showing as interrupted
+        when its transcript shows the turn over. With `held` None (the agentd could not
+        be asked) nothing changes."""
+        if held is None:
+            return
+        with closing(db.connect(self._db_path)) as conn:
+            rows = conn.execute(
+                f"SELECT {_COLUMNS} FROM sessions WHERE turn_open = 1 AND provider = ?",
+                (providers_module.CLAUDE,),
+            ).fetchall()
+        for row in rows:
+            session_id = row["session_id"]
+            active = self._sessions.get(session_id)
+            if session_id in held or (active is not None and active.client is not None):
+                continue
+            record = _record(row)
+            try:
+                ended = await asyncio.to_thread(transcript_turn_ended, transcript_path(record))
+                if ended is not True:
+                    continue
+                with closing(db.connect(self._db_path)) as conn:
+                    conn.execute(
+                        "UPDATE sessions SET turn_open = 0 WHERE session_id = ? AND turn_open = 1",
+                        (session_id,),
+                    )
+            except Exception:
+                logger.exception("Falha ao conferir o fim do turno da sessão %s", session_id)
+                continue
+            if active is not None:
+                active.record.turn_open = False
 
     async def reattach_all(self) -> set[str] | None:
         """Startup: attach to every session the agentd kept running. Never raises: a

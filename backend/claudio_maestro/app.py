@@ -416,6 +416,11 @@ def create_app(
             # Sessions that could not be reattached show as interrupted; the app must start.
             logger.exception("Falha ao religar as sessões do agentd")
         try:
+            # Turns the CLI ended before the app went away do not show as interrupted.
+            await app.state.sessions.settle_ended_turns(agentd_held)
+        except Exception:
+            logger.exception("Falha ao conferir os turnos interrompidos")
+        try:
             # Agents' sessions whose finish was lost when the backend went down; after the
             # reattach, so a session kept by the agentd is only finished when its turn ends.
             await app.state.org.recover()
