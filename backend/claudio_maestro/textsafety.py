@@ -1,0 +1,36 @@
+"""Text from commands and tools made safe to show: no invisible characters, no tokens."""
+
+import re
+
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
+# C0 controls but tab and newline, DEL, C1 controls, and the marks that reorder text (bidi).
+_INVISIBLE = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]"
+)
+_REMOVED = "[token removido]"
+_TOKENS = re.compile(
+    r"github_pat_[A-Za-z0-9_]{20,}"
+    r"|gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|sk-[A-Za-z0-9_-]{20,}"
+    r"|xox[abposr]-[A-Za-z0-9-]{10,}"
+)
+_BEARER = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}")
+
+
+def strip_invisible(text: str) -> str:
+    """Without terminal escapes, control characters and bidi marks. A line redrawn with
+    `\\r` (a progress bar) keeps only its last non-empty drawing."""
+    lines = []
+    for line in ANSI.sub("", text).replace("\r\n", "\n").split("\n"):
+        drawings = [part for part in line.split("\r") if part.strip()]
+        lines.append(drawings[-1] if drawings else "")
+    return _INVISIBLE.sub("", "\n".join(lines))
+
+
+def redact_tokens(text: str) -> str:
+    """Known token shapes (GitHub, Anthropic/OpenAI, Slack, Bearer) replaced by a marker."""
+    return _BEARER.sub(lambda match: match.group(1) + _REMOVED, _TOKENS.sub(_REMOVED, text))
+
+
+def safe_display(text: str) -> str:
+    return redact_tokens(strip_invisible(text))

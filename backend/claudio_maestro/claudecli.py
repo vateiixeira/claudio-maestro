@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from claudio_maestro.config import read_user_claude_settings
+from claudio_maestro.textsafety import ANSI
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,6 @@ MISSING_TEXT = "Não há Claude instalado no sistema para atualizar."
 FORCED_TEXT = "O app está usando o Claude embutido (MAESTRO_CLAUDE_CLI)."
 
 _VERSION = re.compile(r"\s*(\d+)\.(\d+)\.(\d+)(?!\.)\b")
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 
 Source = Literal["system", "bundled"]
 Which = Callable[[str], str | None]
@@ -143,7 +143,7 @@ def _text(version: tuple[int, int, int]) -> str:
 def clean_output(text: str) -> str:
     """The last lines of a command's output, as a terminal would show them."""
     lines = []
-    for raw in _ANSI.sub("", text).split("\n"):
+    for raw in ANSI.sub("", text).split("\n"):
         # A progress bar redraws with \r: keep the last non-empty drawing.
         parts = [part.rstrip() for part in raw.split("\r") if part.strip()]
         if parts:
