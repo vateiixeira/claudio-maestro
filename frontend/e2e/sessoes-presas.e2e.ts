@@ -50,6 +50,11 @@ async function patchSessions(page: Page) {
   })
 }
 
+// A list request may still be in the handler when the page closes; that must not fail the test.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 const rows = (page: Page) => page.getByTestId('conversation-row')
 const row = (page: Page, title: string) => rows(page).filter({ hasText: title })
 
