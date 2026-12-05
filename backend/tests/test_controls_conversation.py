@@ -287,6 +287,30 @@ def test_empty_background_list_ends_a_subagent_sent_to_background():
     assert status_of(builder) == "completed"
 
 
+def test_end_of_turn_stops_a_foreground_subagent_left_without_result():
+    """A foreground subagent lives inside the turn: when the turn ends (interrupted) and
+    neither its result nor a notification came, it is not left running for hours."""
+    builder = ConversationBuilder()
+    feed(builder, agent_call())
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False)])
+
+    feed(builder, [result_message(SID, terminal_reason="aborted_tools")])
+
+    assert status_of(builder) == "stopped"
+    assert not builder.subagents_running
+
+
+def test_end_of_turn_keeps_a_subagent_sent_to_background():
+    builder = ConversationBuilder()
+    feed(builder, agent_call())
+    feed(builder, [task_started_message(SID, "task-1", "toolu_agent", is_backgrounded=False),
+                   tool_result_message("toolu_agent", "launched")])
+
+    feed(builder, [result_message(SID)])
+
+    assert status_of(builder) == "running"
+
+
 def test_empty_background_list_ends_a_subagent_asked_to_run_in_background():
     builder = ConversationBuilder()
     feed(builder, response_messages(

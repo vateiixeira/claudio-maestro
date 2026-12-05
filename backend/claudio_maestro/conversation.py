@@ -1294,15 +1294,19 @@ class ConversationBuilder:
     def _on_result(self, message: ResultMessage) -> list[Event]:
         events = self.close_open_items()
         # A subagent that never got a task_id did not survive the turn (a background
-        # Bash/Monitor only exists once it has one).
+        # Bash/Monitor only exists once it has one), nor did a foreground one still
+        # without its result: it lives inside the turn.
         events.extend(self._end_subagents(
-            lambda tool_use_id, _tool: (
+            lambda tool_use_id, tool: (
                 "stopped"
                 if tool_use_id in self._subagents
-                and self._subagents[tool_use_id]["task_id"] is None
+                and (self._subagents[tool_use_id]["task_id"] is None
+                     or (tool_use_id in self._foreground_subagents
+                         and tool is not None and tool.result is None))
                 else None
             )
         ))
+        self._foreground_subagents.clear()
 
         if message.terminal_reason in INTERRUPTED_REASONS:
             events.append(self._notice("info", "Interrompido."))
