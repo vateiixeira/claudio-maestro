@@ -73,7 +73,7 @@ def transcript_turn_ended(path: Path, *, tail_bytes: int = TRANSCRIPT_TAIL_BYTES
     """True when the last decisive main-chain entry in the last `tail_bytes` of the file
     ends a turn: a final text reply (`end_turn` or `stop_sequence`, no tool call, not an
     API error) or a turn-duration entry. False when it shows the turn going on (a prompt,
-    a tool result, a tool call, an API error). None when the file is missing, unreadable
+    a queued message, a tool result, a tool call, an API error). None when the file is missing, unreadable
     or has nothing decisive."""
     try:
         with open(path, "rb") as file:
@@ -86,12 +86,25 @@ def transcript_turn_ended(path: Path, *, tail_bytes: int = TRANSCRIPT_TAIL_BYTES
     lines = data.split(b"\n")
     if start > 0:
         lines = lines[1:]  # cut in the middle
+    removed = 0  # queued messages taken back (seen before their `enqueue`, going back)
     for raw in reversed(lines):
         if not raw.strip():
             continue
         try:
             entry = json.loads(raw)
         except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("type") == "queue-operation":
+            # The CLI writes `enqueue` as soon as a message arrives and `dequeue` when a
+            # turn takes it, both before the user entry: either one last means a message
+            # nothing answered. A `remove` cancels the `enqueue` before it.
+            operation = entry.get("operation")
+            if operation == "remove":
+                removed += 1
+            elif operation == "enqueue" and removed:
+                removed -= 1
+            elif operation in ("enqueue", "dequeue"):
+                return False
             continue
         decision = _decision(entry)
         if decision is not None:

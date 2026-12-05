@@ -97,3 +97,23 @@ def test_reads_only_the_tail(tmp_path):
     assert path.stat().st_size > 1024 * 1024
     assert transcript_turn_ended(path, tail_bytes=64 * 1024) is True
     assert transcript_turn_ended(path, tail_bytes=10) is None
+
+
+def queue(operation, **extra):
+    return {"type": "queue-operation", "operation": operation, "sessionId": "s", **extra}
+
+
+def test_message_queued_after_the_reply_is_not_ended(tmp_path):
+    # The CLI writes `enqueue` as soon as it gets the message, before the user entry:
+    # a process that died there left that message unanswered.
+    assert transcript_turn_ended(write(tmp_path, user(), assistant(), queue("enqueue"))) is False
+    path = write(tmp_path, user(), assistant(), queue("enqueue"), queue("dequeue"))
+    assert transcript_turn_ended(path) is False
+
+
+def test_answered_or_removed_queue_entries_do_not_decide(tmp_path):
+    path = write(tmp_path, queue("enqueue"), queue("dequeue"), user(), assistant())
+    assert transcript_turn_ended(path) is True
+    path = write(tmp_path, user(), assistant(), queue("enqueue"),
+                 queue("remove", reason="absorbed_mid_turn"))
+    assert transcript_turn_ended(path) is True
