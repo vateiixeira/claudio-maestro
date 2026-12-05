@@ -90,6 +90,11 @@ class PlanOut(BaseModel):
     current: PlanCurrentOut | None = None
 
 
+class LongToolOut(BaseModel):
+    label: str
+    since: int
+
+
 class BackgroundItemOut(BaseModel):
     kind: Literal["command", "monitor", "subagent"]
     label: str
@@ -188,6 +193,11 @@ class SessionOut(BaseModel):
     last_turn_failed: bool = False
     # What still runs after the main turn (with `subagents_running`), oldest first, up to 5.
     background_items: list[BackgroundItemOut] = []
+    # A foreground tool without a result for 10 min or more in the open turn.
+    long_tool: LongToolOut | None = None
+    # Epoch seconds of the last message, when the model has been quiet for 5 min after its
+    # tools answered (Claude only).
+    stalled_since: int | None = None
 
 
 class MatchPartOut(BaseModel):

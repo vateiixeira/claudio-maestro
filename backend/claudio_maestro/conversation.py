@@ -266,6 +266,8 @@ class ConversationBuilder:
         # The last turn ended with an error or an interruption: what still runs after it
         # is no longer the agent working, the person decides what comes next.
         self.last_turn_failed = False
+        # Items before this index belong to turns that already ended.
+        self._turn_floor = 0
         self.rate_limit: RateLimit | None = None
 
     # Public API ------------------------------------------------------------
@@ -1282,6 +1284,42 @@ class ConversationBuilder:
         items.sort(key=lambda item: item["since"])
         return items[:limit]
 
+    def oldest_foreground_tool(self) -> tuple[str, int] | None:
+        """(label, start in epoch seconds) of the oldest tool of the main agent in the
+        current turn still without a result. Subagents, background commands and calls
+        loaded from history without a result are left out."""
+        for item in self.items[self._turn_floor:]:
+            if (
+                not isinstance(item, ToolItem)
+                or item.parent_tool_use_id is not None
+                or item.result is not None
+                or item.result_missing
+                or item.name in SUBAGENT_TOOLS
+                or item.tool_use_id in self._subagents
+                or item.tool_use_id in self._backgrounds
+                or item.input.get("run_in_background") is True
+            ):
+                continue
+            command = item.input.get("command") if item.name == "Bash" else None
+            label = command if isinstance(command, str) and command.strip() else item.name
+            since = item.at if item.at is not None else int(self._wall_clock())
+            return " ".join(safe_display(label).split())[:BACKGROUND_LABEL_MAX], since
+        return None
+
+    def last_tools_answered(self) -> bool:
+        """The main agent's latest step in the current turn was tool calls, and every
+        one of them has its result: the model is the one expected to speak next."""
+        answered = False
+        for item in reversed(self.items[self._turn_floor:]):
+            if isinstance(item, (ThinkingItem, NoticeItem)) or getattr(item, "parent_tool_use_id", None):
+                continue
+            if not isinstance(item, ToolItem):
+                break
+            if item.result is None:
+                return False
+            answered = True
+        return answered
+
     def running_task_ids(self) -> list[str]:
         """Task ids still running (those the CLI already announced)."""
         return [
@@ -1350,6 +1388,7 @@ class ConversationBuilder:
         self.last_turn_failed = bool(
             message.is_error or message.terminal_reason in INTERRUPTED_REASONS
         )
+        self._turn_floor = len(self.items)
         self.last_result = TurnResult(
             subtype=message.subtype,
             is_error=message.is_error,

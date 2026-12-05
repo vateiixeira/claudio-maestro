@@ -642,6 +642,10 @@ def context_from_sdk(usage: Any) -> dict[str, Any] | None:
 
 
 CRON_PROMPT_MAX = 200
+# A foreground tool without a result for this long shows in the lists ("Comando há 17 min").
+LONG_TOOL_SECONDS = 10 * 60
+# Tools answered and nothing from the model for this long: the session looks stalled.
+STALLED_SECONDS = 5 * 60
 # Tools that schedule a cron of the session.
 CRON_TOOLS = frozenset({"CronCreate", "ScheduleWakeup"})
 
@@ -706,6 +710,8 @@ def describe(
     cron_hint: bool = False,
     last_turn_failed: bool = False,
     background_items: list[dict[str, Any]] | None = None,
+    long_tool: dict[str, Any] | None = None,
+    stalled_since: int | None = None,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
@@ -767,6 +773,10 @@ def describe(
         "last_turn_failed": last_turn_failed,
         # What still runs after the main turn ended (shown while in the background).
         "background_items": list(background_items or []) if subagents_running else [],
+        # A foreground tool running for long, and a turn whose model went quiet after its
+        # tools answered (both only with a client and an open turn).
+        "long_tool": long_tool,
+        "stalled_since": stalled_since,
     }
 
 
@@ -1284,6 +1294,10 @@ class ActiveSession:
         # A CronCreate or ScheduleWakeup came on the live stream after the last Stop hook
         # (which lists the crons and clears this).
         self.cron_hint = False
+        # Wall clock of the last message the current client delivered, and what the clients
+        # last heard about `long_tool` and `stalled_since` (set or not).
+        self._last_message_at: float | None = None
+        self._attention_announced = (False, False)
         self.prompts: dict[str, PendingPrompt] = {}
         self.client: AgentClient | None = None
         self.process_closed = False
@@ -1467,6 +1481,42 @@ class ActiveSession:
                 logger.exception("Falha ao gravar os agendamentos da sessão %s", self.session_id)
                 self.record.crons = raw
         if changed:
+            self.emit_updated()
+
+    def long_tool(self, now: float | None = None) -> dict[str, Any] | None:
+        """{label, since} of a foreground tool running for LONG_TOOL_SECONDS or more in
+        the open turn; None otherwise."""
+        if self.state != "running" or self.prompts:
+            return None
+        found = self.builder.oldest_foreground_tool()
+        if found is None:
+            return None
+        label, since = found
+        now = time.time() if now is None else now
+        return {"label": label, "since": since} if now - since >= LONG_TOOL_SECONDS else None
+
+    def stalled_since(self, now: float | None = None) -> int | None:
+        """Epoch seconds of the last message when the open turn of a Claude session got
+        every tool result and nothing came for STALLED_SECONDS (no pending prompt, no
+        subagent running); None otherwise. Only what the stream proves."""
+        if (
+            self.record.provider != providers_module.CLAUDE
+            or self.state != "running"
+            or self.prompts
+            or self.subagents_running
+            or self._last_message_at is None
+            or not self.builder.last_tools_answered()
+        ):
+            return None
+        now = time.time() if now is None else now
+        if now - self._last_message_at < STALLED_SECONDS:
+            return None
+        return int(self._last_message_at)
+
+    def sync_attention(self) -> None:
+        """Announce the session when `long_tool` or `stalled_since` appeared or went
+        away since the clients last heard (time alone moves them)."""
+        if (self.long_tool() is not None, self.stalled_since() is not None) != self._attention_announced:
             self.emit_updated()
 
     def _note_live_crons(self, message: Any) -> None:
@@ -1880,12 +1930,17 @@ class ActiveSession:
             cron_hint=self.cron_hint,
             last_turn_failed=self.builder.last_turn_failed,
             background_items=self.builder.background_items(),
+            long_tool=self.long_tool(),
+            stalled_since=self.stalled_since(),
         )
 
     def emit_updated(self) -> None:
         data = self.summary()
         data["seq"] = self.seq + 1  # the seq of this very event
         self._subagents_announced = bool(data.get("subagents_running"))
+        self._attention_announced = (
+            data.get("long_tool") is not None, data.get("stalled_since") is not None,
+        )
         self._emit("session.updated", data)
 
     def sync_subagents(self) -> None:
@@ -2426,8 +2481,11 @@ class ActiveSession:
                     # exists right after an autonomous result, so this init is that turn's.
                     self._clear_followup()
                 had_subagents = self.builder.subagents_running
+                self._last_message_at = time.time()
                 self._emit_events(self.builder.handle(message))
                 self._note_live_crons(message)
+                if any(self._attention_announced):
+                    self.sync_attention()
                 if (
                     had_subagents
                     and self._announces_task_end(message)
@@ -4966,6 +5024,8 @@ class SessionManager:
             "cron_hint": active.cron_hint,
             "last_turn_failed": active.builder.last_turn_failed,
             "background_items": active.builder.background_items(),
+            "long_tool": active.long_tool(),
+            "stalled_since": active.stalled_since(),
         }
 
     def _load_digest_briefs(self) -> None:
@@ -5455,6 +5515,7 @@ class SessionManager:
             # A subagent that outlived its limit has its card stopped and stops counting:
             # tell the clients, so the session stops showing as running.
             session.sync_subagents()
+            session.sync_attention()
             if session.foreign_pending and session.idle_client_only:
                 await session.release_for_external()
                 continue
