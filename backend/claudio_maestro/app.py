@@ -421,6 +421,11 @@ def create_app(
         except Exception:
             logger.exception("Falha ao conferir os turnos interrompidos")
         try:
+            # Crons die with their process: a session no process kept has none left.
+            await app.state.sessions.forget_dead_crons(agentd_held)
+        except Exception:
+            logger.exception("Falha ao apagar os agendamentos de sessões sem processo")
+        try:
             # Agents' sessions whose finish was lost when the backend went down; after the
             # reattach, so a session kept by the agentd is only finished when its turn ends.
             await app.state.org.recover()

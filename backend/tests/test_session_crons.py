@@ -154,15 +154,65 @@ async def test_close_idle_closes_after_stop_with_no_crons(make_env, env_cleanup)
 
 
 @pytest.mark.anyio
-async def test_crons_survive_a_backend_restart(make_env, env_cleanup):
+async def test_crons_survive_a_restart_while_the_agentd_holds_the_process(make_env, env_cleanup):
     env, session = await connected(make_env, env_cleanup)
     await fire_stop(env, {"session_crons": [CRON]})
     sid = session.session_id
 
     again = restarted(env, env_cleanup)
+    await again.forget_dead_crons({sid})
     restored = again.get(sid)
     assert restored.has_crons
     assert again.summary(sid)["crons"][0]["id"] == CRON["id"]
+
+
+@pytest.mark.anyio
+async def test_restart_forgets_crons_of_a_process_nobody_holds(make_env, env_cleanup):
+    env, session = await connected(make_env, env_cleanup)
+    await fire_stop(env, {"session_crons": [CRON]})
+    sid = session.session_id
+
+    again = restarted(env, env_cleanup)
+    await again.forget_dead_crons(set())
+    assert session_row(env.db_path, sid)["crons"] is None
+    assert again.summary(sid)["crons"] is None
+    assert not again.get(sid).has_crons
+
+
+@pytest.mark.anyio
+async def test_restart_keeps_crons_when_the_agentd_was_not_asked(make_env, env_cleanup):
+    env, session = await connected(make_env, env_cleanup)
+    await fire_stop(env, {"session_crons": [CRON]})
+    again = restarted(env, env_cleanup)
+    await again.forget_dead_crons(None)
+    assert session_row(env.db_path, session.session_id)["crons"] is not None
+
+
+@pytest.mark.anyio
+async def test_closing_the_process_forgets_crons_and_hint(make_env, env_cleanup):
+    env, session = await connected(make_env, env_cleanup, cron_turn("CronCreate"))
+    await fire_stop(env, {"session_crons": [CRON]})
+    await session.send("agende")
+    await wait_until(lambda: session.state == "idle" and session.cron_hint)
+    sid = session.session_id
+
+    await session.close()
+
+    assert not session.has_crons
+    assert session.cron_hint is False
+    assert session_row(env.db_path, sid)["crons"] is None
+    summary = env.manager.summary(sid)
+    assert summary["crons"] is None and summary["cron_hint"] is False
+    assert env.recorder.of(sid, "session.updated")[-1]["data"]["crons"] is None
+
+
+@pytest.mark.anyio
+async def test_failed_process_forgets_crons(make_env, env_cleanup):
+    env, session = await connected(make_env, env_cleanup)
+    await fire_stop(env, {"session_crons": [CRON]})
+    await session._fail("o processo caiu")
+    assert not session.has_crons
+    assert session_row(env.db_path, session.session_id)["crons"] is None
 
 
 @pytest.mark.anyio

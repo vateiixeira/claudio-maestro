@@ -1493,6 +1493,20 @@ class ActiveSession:
         if changed:
             self.emit_updated()
 
+    def _forget_crons(self) -> None:
+        """The process ended, and its crons with it (the CLI keeps them in memory; a
+        resumed process starts without them)."""
+        if self.record.crons is None and not self.cron_hint:
+            return
+        self.cron_hint = False
+        try:
+            self.save(crons=None)
+        except Exception:
+            logger.exception("Falha ao apagar os agendamentos da sessão %s", self.session_id)
+            self.record.crons = None
+        if not self._final:
+            self.emit_updated()
+
     def long_tool(self, now: float | None = None) -> dict[str, Any] | None:
         """{label, since} of a foreground tool running for LONG_TOOL_SECONDS or more in
         the open turn; None otherwise."""
@@ -3351,6 +3365,7 @@ class ActiveSession:
         self._release_subagent_hold(announce=False)
         self._emit_events(self.builder.stop_running_subagents())
         self.sync_subagents()
+        self._forget_crons()
         await self._dispose(client, reader)
         if self._final or generation != self._generation:
             # close() ran meanwhile: no new client.
@@ -3558,6 +3573,7 @@ class ActiveSession:
         self._refresh_state()
         self.sync_subagents()
         self._report_turn_error(message)
+        self._forget_crons()
         await self._dispose(client, reader)
         if client is not None:
             await self._record_app_mtime()
@@ -3610,6 +3626,7 @@ class ActiveSession:
         self._cancel_prompts()
         self._refresh_state()
         self.sync_subagents()
+        self._forget_crons()
         await self._dispose(client, reader)
         if client is not None and record_mtime:
             await self._record_app_mtime()
@@ -5896,6 +5913,34 @@ class SessionManager:
                     logger.exception("Falha ao religar o Remote Control da sessão %s", session_id)
 
         await asyncio.gather(*(one(row["session_id"]) for row in rows))
+
+    async def forget_dead_crons(self, held: set[str] | None) -> None:
+        """Startup, after `reattach_all`: crons live in the CLI process, so a session
+        whose process is gone (none attached, none `held` by the agentd) has none left.
+        With `held` None (the agentd could not be asked) nothing changes."""
+        if held is None:
+            return
+        with closing(db.connect(self._db_path)) as conn:
+            rows = conn.execute(
+                "SELECT session_id FROM sessions WHERE crons IS NOT NULL"
+            ).fetchall()
+        dead = []
+        for row in rows:
+            session_id = row["session_id"]
+            active = self._sessions.get(session_id)
+            if session_id in held or (active is not None and active.client is not None):
+                continue
+            dead.append(session_id)
+            if active is not None:
+                active.record.crons = None
+                active.cron_hint = False
+        if not dead:
+            return
+        with closing(db.connect(self._db_path)) as conn:
+            conn.executemany(
+                "UPDATE sessions SET crons = NULL WHERE session_id = ?",
+                [(session_id,) for session_id in dead],
+            )
 
     async def settle_ended_turns(self, held: set[str] | None) -> None:
         """Startup, after `reattach_all`: a Claude session left with its turn open and no
