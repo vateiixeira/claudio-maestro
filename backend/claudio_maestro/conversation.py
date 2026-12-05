@@ -395,6 +395,10 @@ class ConversationBuilder:
             if entry.type == "user" and getattr(entry, "uuid", None) in compact_uuids:
                 self.add_notice("info", COMPACTED_TEXT)
             elif entry.type == "user":
+                if _is_user_prompt(content):
+                    # The open turn (live load) starts at the last prompt: a tool left
+                    # without a result before it is no longer running.
+                    self._turn_floor = len(self.items)
                 self._load_user(content, getattr(entry, "uuid", None))
             elif entry.type == "assistant" and isinstance(content, list):
                 blocks = [b for b in (_block_from_dict(raw) for raw in content) if b is not None]
