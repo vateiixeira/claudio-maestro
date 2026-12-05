@@ -64,6 +64,7 @@ class Child:
     stderr: deque[str] = field(default_factory=lambda: deque(maxlen=STDERR_LINES))
     exit_code: int | None = None
     terminating: bool = False
+    reaper: asyncio.Task[None] | None = None  # the `_reap` that ends it and its leftovers
     subscribers: set["Client"] = field(default_factory=set)
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -211,14 +212,17 @@ class Agentd:
                 return
 
     async def _kill_all(self) -> None:
-        for child in list(self.children.values()):
+        children = list(self.children.values())
+        for child in children:
             self._terminate(child)
-        waits = [c.done.wait() for c in self.children.values()]
+        # The reapers, not only the exits: each ends what its process left running after
+        # the exit, and once `serve` returns `asyncio.run` cancels whatever is pending.
+        waits = [child.reaper for child in children if child.reaper is not None]
         if waits:
-            try:
-                await asyncio.wait_for(asyncio.gather(*waits),
-                                       KILL_GRACE * 2 + KILL_FORCE_WAIT + DRAIN_GRACE)
-            except TimeoutError:
+            _done, pending = await asyncio.wait(
+                waits, timeout=KILL_GRACE * 2 + KILL_FORCE_WAIT + descendants.DESCENDANT_KILL_GRACE
+                + DRAIN_GRACE * 3 + 1.0)
+            if pending:
                 logger.warning("Alguns processos não encerraram a tempo")
 
     # Connections -----------------------------------------------------------
@@ -501,7 +505,7 @@ class Agentd:
         if child.terminating:
             return
         child.terminating = True
-        self._background(self._reap(child))
+        child.reaper = self._background(self._reap(child))
 
     async def _wait_exit(self, child: Child, timeout: float) -> bool:
         try:
