@@ -571,3 +571,36 @@ async def test_a_relative_nice_path_is_made_absolute(tmp_path, monkeypatch):
         await server._spawn("s1", FAKE_CLI, str(tmp_path), dict(os.environ))
     assert os.path.isabs(started[0][0])
     assert started[0][:3] == (os.path.abspath("bin/nice"), "-n", "7")
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lê /proc")
+async def test_kill_ends_what_the_cli_left_running(agentd, tmp_path, monkeypatch):
+    monkeypatch.setattr("claudio_maestro.agentd.server.KILL_GRACE", 0.3)
+    pidfile = tmp_path / "grandchild.pid"
+    conn = await Conn.open(socket_path(tmp_path))
+    try:
+        child = await spawn_cmd(conn, tmp_path, [
+            "sh", "-c", f"sleep 30 & echo $! > {pidfile}; exec sleep 30"])
+        await conn.call("subscribe", id=child, **{"from": 0})
+        for _ in range(100):
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
+            await asyncio.sleep(0.02)
+        grandchild = int(pidfile.read_text())
+        await conn.call("kill", id=child)
+        await wait_for_exit(conn)
+        for _ in range(100):
+            try:
+                os.kill(grandchild, 0)
+            except ProcessLookupError:
+                break
+            if Path(f"/proc/{grandchild}/stat").read_text().split(") ")[1].startswith("Z"):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("o neto continuou vivo")
+    finally:
+        with contextlib.suppress(Exception):
+            os.kill(int(pidfile.read_text()), signal.SIGKILL)
+        await conn.close()

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from claudio_maestro.agentd import PROTOCOL, peer
+from claudio_maestro.agentd import PROTOCOL, descendants, peer
 from claudio_maestro.agentd.paths import (
     lock_path,
     private_dir,
@@ -511,6 +511,16 @@ class Agentd:
         return True
 
     async def _reap(self, child: Child) -> None:
+        # What the CLI started (dev servers, watchers, a stuck test run) would outlive it:
+        # take the picture while it still runs, end the survivors once it exited. Codex
+        # runs in its own process group, which the signals already reach.
+        taken: dict[int, descendants.ProcId] = {}
+        if child.wire == "claude" and child.exit_code is None and child.proc.returncode is None:
+            try:
+                taken = await asyncio.to_thread(descendants.snapshot, child.proc.pid)
+            except Exception:
+                logger.exception("Sessão %s: falha ao listar os processos do agente",
+                                 child.session_id)
         if child.exit_code is None and child.proc.returncode is None:
             stdin = child.proc.stdin
             if stdin is not None:
@@ -525,6 +535,12 @@ class Agentd:
                     if not await self._wait_exit(child, KILL_FORCE_WAIT):
                         logger.warning("Sessão %s: processo %s não saiu nem com SIGKILL",
                                        child.session_id, child.proc.pid)
+        if taken and child.proc.returncode is not None:
+            try:
+                await descendants.kill_survivors(taken)
+            except Exception:
+                logger.exception("Sessão %s: falha ao encerrar os processos que sobraram",
+                                 child.session_id)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(child.done.wait(), DRAIN_GRACE * 3)
         if child.proc.returncode is not None or child.exit_code is not None:
