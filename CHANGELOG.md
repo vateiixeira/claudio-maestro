@@ -8,6 +8,9 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 - Codex CLI como provedor de conversas. Preferências → Conversas permite ativar a integração e escolher modelo, raciocínio e modo de permissão padrão. Nas conversas, dá para alterar essas opções, aprovar ferramentas, usar o modo de plano e acompanhar o uso de contexto. A integração retoma a sessão nativa ao reabrir a conversa e mostra o plano, os limites da conta, o catálogo de modelos e as opções de atualização do CLI.
 - Kimi Code como provedor de agente, junto do Claude Code. Em Preferências → Conversas → Agentes, ligue o Kimi Code (precisa do comando `kimi` instalado e logado); a janela de nova conversa passa a mostrar a escolha do agente, e cada conversa nova pode rodar com um deles. Nas conversas do Kimi, modelo, raciocínio e permissões valem como no Claude (os modos viram default, plan, auto e yolo do Kimi), as permissões de ferramentas aparecem nos cartões de sempre e a conversa é retomada pelo próprio Kimi depois de fechada ou de um reinício do app. Remote Control, resumo de contexto e os resumos do agente de resumos continuam só no Claude Code.
+- Estado "Em segundo plano" para a conversa que terminou o turno mas ainda tem comando, Monitor ou subagente rodando. A linha mostra o que roda ("2 comandos · 1 subagente · desde 14:05") e a conversa entra em "Em execução", não em "Sua vez".
+- Conversas com agendamento (CronCreate, ScheduleWakeup, `/loop`) ganham um selo com a quantidade e, na dica, o horário e o pedido de cada um.
+- Avisos de conversa que pode estar travada: "Comando há N min" quando um comando em primeiro plano passa de 10 minutos, e "Parece parada" quando o Claude fica 5 minutos sem responder depois do resultado das ferramentas, com um botão Interromper acima do campo de mensagem. Na faixa de subagentes, um subagente sem atividade há 10 minutos mostra "Sem sinal há N min".
 
 ### Alterado
 
@@ -30,6 +33,9 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Um subagente rodando em primeiro plano não aparece mais como interrompido quando um comando em segundo plano da mesma conversa termina.
 - A pasta de dados e o banco passam a ser só seus (`700` e `600`; antes o `maestro.db` ficava legível por outros usuários), e o app recusa uma pasta de dados ou um agentd de outro usuário.
 - "Ver saída do git" esconde tokens (GitHub, Anthropic, Slack, `Bearer`) e caracteres invisíveis, e mostra só a última versão das linhas de progresso.
+- Uma conversa com agendamento não é mais encerrada por inatividade, o que cancelava os agendamentos.
+- Uma conversa cujo turno já tinha terminado no arquivo da conversa não aparece mais como "Interrompida" depois de um reinício.
+- Ao terminar uma sessão, os processos que o Claude deixou rodando (servidores, watchers) também são encerrados. Vale depois de o agentd reiniciar.
 
 ## [0.13.0] - 2026-11-18
 
