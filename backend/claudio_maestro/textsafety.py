@@ -5,16 +5,19 @@ import re
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 # C0 controls but tab and newline, DEL, C1 controls, and the marks that reorder text (bidi).
 _INVISIBLE = re.compile(
-    "[\x00-\x08\x0b-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]"
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
 )
 _REMOVED = "[token removido]"
+# A token starts at a word boundary: `sk-` inside `fix/risk-assessment` is a branch name.
 _TOKENS = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:"
     r"github_pat_[A-Za-z0-9_]{20,}"
     r"|gh[pousr]_[A-Za-z0-9]{20,}"
     r"|sk-[A-Za-z0-9_-]{20,}"
     r"|xox[abposr]-[A-Za-z0-9-]{10,}"
+    r")"
 )
-_BEARER = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}")
+_BEARER = re.compile(r"\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}")
 
 
 def strip_invisible(text: str) -> str:

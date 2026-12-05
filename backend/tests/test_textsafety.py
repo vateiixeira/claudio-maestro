@@ -11,7 +11,7 @@ def test_strip_invisible_removes_ansi_sequences():
 
 
 def test_strip_invisible_removes_control_and_bidi_characters():
-    assert strip_invisible("a‮b⁦c‏d\x07e\x7ff\x85g؜h") == "abcdefgh"
+    assert strip_invisible("a\u202eb\u2066c\u200fd\x07e\x7ff\x85g\u061ch") == "abcdefgh"
 
 
 def test_strip_invisible_keeps_tabs_newlines_and_accents():
@@ -43,6 +43,21 @@ def test_redact_tokens_keeps_the_bearer_word():
 def test_redact_tokens_leaves_ordinary_words():
     text = "sk-learn, task-runner, xox e ghp_curto; Bearer curto"
     assert redact_tokens(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "To github.com:x/y.git\n * [new branch] fix/risk-assessment-for-new-module -> fix/risk-assessment-for-new-module",
+    "Switched to branch task-runner-refactor-cleanup",
+    "feat/desk-ghp_style-migration-of-the-old-module e mask-xoxb-renderer-component",
+    "PreBearer abcdefghijklmnopqrstuvwxyz",
+])
+def test_redact_tokens_leaves_branch_names_with_token_like_pieces(text):
+    assert redact_tokens(text) == text
+
+
+def test_redact_tokens_finds_a_token_after_punctuation():
+    token = "ghp_" + "a1" * 18
+    assert redact_tokens(f"token={token}, ({token})") == "token=[token removido], ([token removido])"
 
 
 def test_safe_display_does_both():
