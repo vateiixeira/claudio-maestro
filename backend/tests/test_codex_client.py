@@ -115,7 +115,8 @@ for line in sys.stdin:
             "path": os.environ.get("FAKE_CODEX_ROLLOUT")}})
     elif method == "thread/start" and params.get("ephemeral"):
         thread = "temporary-title"
-        assert params["cwd"] == os.getcwd()
+        # The title folder comes from $TMPDIR, a symlink on macOS (/var -> /private/var).
+        assert os.path.realpath(params["cwd"]) == os.getcwd()
         assert params["modelProvider"] == "fake-provider"
         assert params["permissions"] == ":read-only"
         assert params["approvalPolicy"] == "never"
