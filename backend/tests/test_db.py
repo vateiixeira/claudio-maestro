@@ -1395,3 +1395,13 @@ def test_projects_kind_defaults_to_regular_and_allows_one_scratch(tmp_path: Path
                 "INSERT INTO projects (name, path, color, position, created_at, kind)"
                 " VALUES ('s2', '/s2', '#fff', 0, 0, 'scratch')"
             )
+
+
+def test_migration_adds_session_crons(tmp_path: Path):
+    path = tmp_path / "maestro.db"
+    db.init_db(path)
+    with closing(db.connect(path)) as conn:
+        cols = {row["name"]: row for row in conn.execute("PRAGMA table_info(sessions)")}
+    assert "crons" in cols
+    assert cols["crons"]["dflt_value"] is None
+    assert cols["crons"]["notnull"] == 0

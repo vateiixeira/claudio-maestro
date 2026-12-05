@@ -84,6 +84,7 @@ from claudio_maestro.projects import SCRATCH_KIND, Project
 from claudio_maestro.projects import project_roots as registered_project_roots
 from claudio_maestro.termformat import SNIPPET_TITLE, terminal_title_text
 from claudio_maestro.textindex import Match
+from claudio_maestro.textsafety import safe_display
 from claudio_maestro.worktree import linked_worktree
 
 logger = logging.getLogger(__name__)
@@ -443,6 +444,8 @@ class SessionRecord:
     provider: str = "claude"
     # The id the provider's CLI gave the conversation, to resume it.
     provider_session_id: str | None = None
+    # JSON list of the session's crons from the last Stop hook; None: not known.
+    crons: str | None = None
 
     @property
     def history_directory(self) -> str:
@@ -486,13 +489,13 @@ _COLUMNS = (
     + ", history_dir, worktree_name, worktree_path, git_branch, turn_open"
     + ", mark, mark_note, mark_until, priority, detached_at"
     + ", remote_control, remote_control_bridge, spawn_version, agent_id"
-    + ", provider, provider_session_id"
+    + ", provider, provider_session_id, crons"
 )
 # Record fields kept out of what the frontend receives.
 _INTERNAL_FIELDS = (
     "title_custom", "rename_pending", "file_modified_at", "app_modified_at",
     "plan_path", "plan_link", "history_dir", "turn_open", "detached_at",
-    "remote_control_bridge", "spawn_version", "provider_session_id",
+    "remote_control_bridge", "spawn_version", "provider_session_id", "crons",
 )
 _BOOL_FIELDS = (
     "finished", "title_custom", "rename_pending", "turn_open", "priority", "remote_control"
@@ -636,6 +639,44 @@ def context_from_sdk(usage: Any) -> dict[str, Any] | None:
     return {"used_tokens": used, "max_tokens": limit, "percent": _percent(used, limit)}
 
 
+CRON_PROMPT_MAX = 200
+# Tools that schedule a cron of the session.
+CRON_TOOLS = frozenset({"CronCreate", "ScheduleWakeup"})
+
+
+def cron_summaries(value: Any) -> list[dict[str, Any]] | None:
+    """The `session_crons` of a Stop hook as the app keeps them: id, schedule,
+    recurring and the start of the prompt, made safe to show. None when not a list;
+    entries without a string id and schedule are left out."""
+    if not isinstance(value, list):
+        return None
+    crons = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        cron_id, schedule = entry.get("id"), entry.get("schedule")
+        if not isinstance(cron_id, str) or not isinstance(schedule, str):
+            continue
+        prompt = entry.get("prompt")
+        crons.append({
+            "id": safe_display(cron_id)[:64],
+            "schedule": safe_display(schedule)[:64],
+            "recurring": entry.get("recurring") is True,
+            "prompt": safe_display(prompt)[:CRON_PROMPT_MAX] if isinstance(prompt, str) else "",
+        })
+    return crons
+
+
+def parse_crons(raw: str | None) -> list[dict[str, Any]] | None:
+    """Crons saved in the record; None when not known or unreadable."""
+    if raw is None:
+        return None
+    try:
+        return cron_summaries(json.loads(raw))
+    except ValueError:
+        return None
+
+
 def describe(
     record: SessionRecord,
     state: SessionState,
@@ -660,6 +701,7 @@ def describe(
     remote_state: RemoteState = "off",
     remote_url: str | None = None,
     remote_error: str | None = None,
+    cron_hint: bool = False,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
@@ -713,6 +755,10 @@ def describe(
         "remote_control_state": remote_state,
         "remote_control_url": remote_url,
         "remote_control_error": remote_error,
+        # Crons of the session as the last Stop hook listed them (None: not known), and
+        # whether one was created live since then.
+        "crons": parse_crons(record.crons),
+        "cron_hint": cron_hint,
     }
 
 
@@ -1227,6 +1273,9 @@ class ActiveSession:
         self._followup_task: asyncio.Task[None] | None = None
         self.builder = ConversationBuilder()
         self.pending_turns = 0
+        # A CronCreate or ScheduleWakeup came on the live stream after the last Stop hook
+        # (which lists the crons and clears this).
+        self.cron_hint = False
         self.prompts: dict[str, PendingPrompt] = {}
         self.client: AgentClient | None = None
         self.process_closed = False
@@ -1383,6 +1432,44 @@ class ActiveSession:
             hold.cancel()
         if announce:
             self.sync_subagents()
+
+    @property
+    def crons(self) -> list[dict[str, Any]] | None:
+        """Crons of the session from the last Stop hook (kept in the record); None:
+        not known."""
+        return parse_crons(self.record.crons)
+
+    @property
+    def has_crons(self) -> bool:
+        """A cron would wake the session: closing its client would lose it."""
+        return bool(self.crons) or self.cron_hint
+
+    async def _on_stop_hook(self, data: dict[str, Any]) -> None:
+        """The CLI's Stop hook: its `session_crons` replace what the session knew."""
+        crons = cron_summaries(data.get("session_crons"))
+        if crons is None:
+            return
+        raw = json.dumps(crons, ensure_ascii=False)
+        changed = raw != self.record.crons or self.cron_hint
+        self.cron_hint = False
+        if raw != self.record.crons:
+            try:
+                self.save(crons=raw)
+            except Exception:
+                logger.exception("Falha ao gravar os agendamentos da sessão %s", self.session_id)
+                self.record.crons = raw
+        if changed:
+            self.emit_updated()
+
+    def _note_live_crons(self, message: Any) -> None:
+        """A cron tool called on the live stream: the session has one until the next
+        Stop hook says otherwise. History loads never come through here."""
+        if self.cron_hint or not isinstance(message, AssistantMessage):
+            return
+        if any(isinstance(block, ToolUseBlock) and block.name in CRON_TOOLS
+               for block in message.content):
+            self.cron_hint = True
+            self.emit_updated()
 
     @property
     def busy(self) -> bool:
@@ -1782,6 +1869,7 @@ class ActiveSession:
             remote_state=self.remote_state,
             remote_url=self.remote_url,
             remote_error=self.remote_error,
+            cron_hint=self.cron_hint,
         )
 
     def emit_updated(self) -> None:
@@ -2258,6 +2346,11 @@ class ActiveSession:
                 # attaching always uses it (MAESTRO_AGENTD=0 still reattaches).
                 agentd=self._agentd if attach is None else self._agentd_any,
                 attach=attach,
+                on_stop=(
+                    self._on_stop_hook
+                    if self.record.provider == providers_module.CLAUDE
+                    else None
+                ),
                 system_prompt_append=(
                     extras.system_prompt_append if extras is not None else scratch_prompt
                 ),
@@ -2324,6 +2417,7 @@ class ActiveSession:
                     self._clear_followup()
                 had_subagents = self.builder.subagents_running
                 self._emit_events(self.builder.handle(message))
+                self._note_live_crons(message)
                 if (
                     had_subagents
                     and self._announces_task_end(message)
@@ -4859,6 +4953,7 @@ class SessionManager:
             "remote_state": active.remote_state,
             "remote_url": active.remote_url,
             "remote_error": active.remote_error,
+            "cron_hint": active.cron_hint,
         }
 
     def _load_digest_briefs(self) -> None:
@@ -5355,6 +5450,8 @@ class SessionManager:
                 session.state == "idle"
                 and not session.busy
                 and not session.subagents_running
+                # A cron (CronCreate, ScheduleWakeup, /loop) dies with the process.
+                and not session.has_crons
                 and session.idle_since is not None
                 and now - session.idle_since >= self._idle_timeout
                 # Closing would end the access from the phone while the user is away.

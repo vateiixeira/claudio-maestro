@@ -1442,6 +1442,12 @@ MIGRATIONS.append([
     "ALTER TABLE sessions ADD COLUMN provider_session_id TEXT",
 ])
 
+# Crons of the session (CronCreate, ScheduleWakeup, /loop) as the CLI's last Stop hook listed
+# them, in JSON. NULL: not known (no Stop seen since the column exists).
+MIGRATIONS.append([
+    "ALTER TABLE sessions ADD COLUMN crons TEXT",
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

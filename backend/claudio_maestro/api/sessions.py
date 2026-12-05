@@ -90,6 +90,13 @@ class PlanOut(BaseModel):
     current: PlanCurrentOut | None = None
 
 
+class CronOut(BaseModel):
+    id: str
+    schedule: str
+    recurring: bool
+    prompt: str
+
+
 class SessionOut(BaseModel):
     session_id: str
     project_id: int
@@ -167,6 +174,10 @@ class SessionOut(BaseModel):
     label_ids: list[int] = []
     # The agent (`GET /api/agents`) that started the session; None for an ordinary one.
     agent_id: int | None = None
+    # Crons of the session (CronCreate, ScheduleWakeup, /loop) from the CLI's last Stop
+    # hook; None when not known. `cron_hint`: one was created after that hook.
+    crons: list[CronOut] | None = None
+    cron_hint: bool = False
 
 
 class MatchPartOut(BaseModel):

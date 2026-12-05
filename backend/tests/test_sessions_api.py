@@ -431,3 +431,20 @@ def test_continued_elsewhere_error_is_a_conflict_with_its_text(api, home, monkey
 
     assert response.status_code == 409
     assert response.json()["detail"] == CONTINUED_ELSEWHERE_TEXT
+
+
+def test_list_sessions_carries_crons(api, home, factory):
+    factory.script = lambda content: text_turn("x", "ok")
+    project = make_project(api, home)
+    session = api.post(f"/api/projects/{project['id']}/sessions").json()
+    sid = session["session_id"]
+    api.post(f"/api/sessions/{sid}/messages", json={"text": "oi"})
+    wait_state(api, sid, "idle")
+    cron = {"id": "c1", "schedule": "7 * * * *", "recurring": True, "prompt": "diga oi"}
+    api.portal.call(factory.clients[-1].fire_stop, {"session_crons": [cron]})
+
+    [listed] = api.get(f"/api/projects/{project['id']}/sessions").json()
+
+    assert listed["crons"] == [cron]
+    assert listed["cron_hint"] is False
+    assert "crons" in api.get(f"/api/sessions/{sid}").json()
