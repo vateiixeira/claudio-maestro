@@ -25,6 +25,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Nas conversas do Codex, os eventos reais de subagentes agora aparecem como cartões com estado, modelo e atividade, e as chamadas repetidas de espera deixam de parecer execuções de agentes.
 - Conversas do Codex fechadas abrem com o histórico completo de uma vez, lido do arquivo que o Codex guarda em `~/.codex/sessions`, sem redesenhar mensagem por mensagem nem ligar um processo só para isso. O uso de contexto também aparece na hora. Se o arquivo não for encontrado ou não puder ser lido, o Maestro volta a recuperar a conversa pelo Codex, como antes.
 - Uma sessão descartada agora é encerrada de fato uma hora depois do descarte: o turno em andamento, os subagentes, o que roda em segundo plano e o terminal dela. Antes o processo podia ficar aberto indefinidamente. Nessa hora dá para voltar atrás tirando a marca ou mandando mensagem. Numa sessão de agente, descartar cancela na hora a execução aberta, como o botão Cancelar: o turno é interrompido e o agente fica livre. Só o processo espera a hora.
+- Finalizar uma conversa fecha o processo imediatamente, sem esperar a limpeza por inatividade. Reabrir e enviar uma mensagem retoma o histórico normalmente. No fechamento, só os diretórios temporários do pytest no scratchpad são apagados; os demais artefatos ficam preservados.
 
 ### Corrigido
 

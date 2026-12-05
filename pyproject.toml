@@ -49,6 +49,8 @@ packages = ["backend/claudio_maestro"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]
+addopts = "-p pytest_temp_plugin"
+pythonpath = "."
 
 [tool.ruff]
 target-version = "py313"

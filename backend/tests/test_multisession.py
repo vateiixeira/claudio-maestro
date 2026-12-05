@@ -2,6 +2,7 @@
 display state, finishing, renaming and seen marks. Fake agent only."""
 
 import asyncio
+import threading
 import time
 from pathlib import Path
 
@@ -10,11 +11,13 @@ from test_sessions import (
     Env,
     env_cleanup,  # noqa: F401  (fixture)
     fake_history,
+    make_env,  # noqa: F401  (fixture)
     make_project,
     session_row,
     wait_until,
 )
 
+from claudio_maestro import sessions as sessions_module
 from claudio_maestro.agent.fake import (
     FailStep,
     FakeAgentFactory,
@@ -368,6 +371,93 @@ async def test_finish_and_reopen(env):
     reopened = await env.manager.update(session.session_id, finished=False)
     assert reopened["display_state"] == "waiting"
     assert len(env.recorder.of(session.session_id, "session.updated")) == 2
+
+
+@pytest.mark.anyio
+async def test_finish_closes_cleans_temp_and_reopen_resumes(make_env, env_cleanup, monkeypatch):
+    env = make_env(script=lambda content: text_turn("x", "ok"))
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    await session.send("oi")
+    await wait_until(lambda: session.state == "idle")
+    client = env.factory.clients[0]
+    cleaned = []
+    monkeypatch.setattr(
+        sessions_module.sessiontemp,
+        "delete_pytest_temp",
+        lambda record: cleaned.append(record.session_id),
+    )
+
+    await env.manager.update(session.session_id, finished=True)
+
+    assert session.state == "closed"
+    assert client.closed is True
+    assert cleaned == [session.session_id]
+
+    await env.manager.update(session.session_id, finished=False)
+    await session.send("de novo")
+    await wait_until(lambda: session.state == "idle")
+
+    assert len(env.factory.clients) == 2
+    assert env.factory.clients[1].options.resume is True
+
+
+@pytest.mark.anyio
+async def test_failed_process_close_preserves_temp(make_env, env_cleanup, monkeypatch):
+    env = make_env(script=lambda content: text_turn("x", "ok"))
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    await session.send("oi")
+    await wait_until(lambda: session.state == "idle")
+    client = env.factory.clients[0]
+    original_close = client.close
+    cleaned = []
+    monkeypatch.setattr(
+        sessions_module.sessiontemp,
+        "delete_pytest_temp",
+        lambda record: cleaned.append(record.session_id),
+    )
+
+    async def fail_once():
+        monkeypatch.setattr(client, "close", original_close)
+        raise RuntimeError("falha ao fechar")
+
+    monkeypatch.setattr(client, "close", fail_once)
+    await session.close()
+
+    assert session.process_close_failed is True
+    assert cleaned == []
+
+
+@pytest.mark.anyio
+async def test_reopen_waits_for_temp_cleanup(make_env, env_cleanup, monkeypatch):
+    env = make_env(script=lambda content: text_turn("x", "ok"))
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    await session.send("oi")
+    await wait_until(lambda: session.state == "idle")
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_cleanup(record):
+        started.set()
+        release.wait(1)
+
+    monkeypatch.setattr(sessions_module.sessiontemp, "delete_pytest_temp", slow_cleanup)
+    closing = asyncio.create_task(session.close())
+    assert await asyncio.to_thread(started.wait, 1)
+    sending = asyncio.create_task(session.send("de novo"))
+    await asyncio.sleep(0.05)
+
+    try:
+        assert len(env.factory.clients) == 1
+    finally:
+        release.set()
+    await closing
+    await sending
+    await wait_until(lambda: session.state == "idle")
+
+    assert len(env.factory.clients) == 2
 
 
 @pytest.mark.anyio

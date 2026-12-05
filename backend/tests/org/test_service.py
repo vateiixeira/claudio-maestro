@@ -768,7 +768,7 @@ async def test_conclude_in_the_middle_of_the_turn_does_not_wait_for_it(world):
     assert not world.record(run.session_id).finished  # waits for the turn to end
     pause.release.set()
     await wait_until(lambda: world.record(run.session_id).finished)
-    assert session.state == "idle"
+    assert session.state == "closed"
 
 
 async def test_closure_after_the_turn_that_concluded_ends_changes_nothing(world):
@@ -777,7 +777,7 @@ async def test_closure_after_the_turn_that_concluded_ends_changes_nothing(world)
     await world.service.conclude(run.session_id, "Pronto.")
     pause.release.set()
     session = world.manager.get(run.session_id)
-    await wait_until(lambda: session.state == "idle" and world.record(run.session_id).finished)
+    await wait_until(lambda: session.state == "closed" and world.record(run.session_id).finished)
 
     await world.service.on_closure(fresh(run.session_id, verdict="can_close", evidence="ok"))
     await asyncio.sleep(0.05)
@@ -872,7 +872,7 @@ async def test_finish_waits_while_the_turn_asks_for_a_decision(world):
     [prompt] = session.prompts.values()
     session.resolve_prompt(prompt.prompt_id, "allow_once")
     await wait_until(lambda: world.record(run.session_id).finished)
-    assert session.state == "idle"
+    assert session.state == "closed"
 
 
 async def test_finish_is_dropped_when_the_person_writes_before_it(world):
@@ -898,7 +898,7 @@ async def test_finish_is_dropped_when_the_person_finishes_and_reopens(world):
     await world.manager.update(run.session_id, finished=True)
     await world.manager.update(run.session_id, finished=False)
     pause.release.set()
-    await wait_until(lambda: session.state == "idle")
+    await wait_until(lambda: session.state == "closed")
     await wait_until(lambda: not world.service._finish_tasks)
 
     assert not world.record(run.session_id).finished

@@ -41,7 +41,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from claudio_maestro import db, groups, labels
+from claudio_maestro import db, groups, labels, sessiontemp
 from claudio_maestro import history as history_module
 from claudio_maestro import providers as providers_module
 from claudio_maestro import scratch as scratch_module
@@ -3592,6 +3592,8 @@ class ActiveSession:
         An in-flight send or connect notices it through `_generation` and stops
         without touching the discarded client. With `final`, later sends are refused.
         With `record_mtime` false the file's mtime is not saved as the app's own.
+        Once an owned client closes successfully, only its pytest temp roots are removed;
+        the transcript and every other scratchpad artifact stay in place.
         """
         if final:
             self._final = True
@@ -3627,7 +3629,7 @@ class ActiveSession:
         self._refresh_state()
         self.sync_subagents()
         self._forget_crons()
-        await self._dispose(client, reader)
+        await self._dispose(client, reader, cleanup_temp=True)
         if client is not None and record_mtime:
             await self._record_app_mtime()
 
@@ -3849,13 +3851,14 @@ class ActiveSession:
             await asyncio.wait([disposal])
 
     async def _dispose(
-        self, client: AgentClient | None, reader: asyncio.Task[None] | None
+        self, client: AgentClient | None, reader: asyncio.Task[None] | None,
+        cleanup_temp: bool = False,
     ) -> None:
         if reader is asyncio.current_task():
             reader = None  # the reader is failing itself: it must not be cancelled
         self._cancel_context_read()
         self._cancel_plan_tasks()
-        task = asyncio.create_task(self._do_dispose(client, reader))
+        task = asyncio.create_task(self._do_dispose(client, reader, cleanup_temp))
         self._disposal = task
         try:
             await asyncio.shield(task)
@@ -3864,7 +3867,8 @@ class ActiveSession:
                 self._disposal = None
 
     async def _do_dispose(
-        self, client: AgentClient | None, reader: asyncio.Task[None] | None
+        self, client: AgentClient | None, reader: asyncio.Task[None] | None,
+        cleanup_temp: bool = False,
     ) -> None:
         await self._cancel_title()
         if client is not None:
@@ -3872,6 +3876,8 @@ class ActiveSession:
         if reader is not None and not reader.done():
             reader.cancel()
             await asyncio.wait([reader])
+        if cleanup_temp and client is not None and self.process_closed:
+            await asyncio.to_thread(sessiontemp.delete_pytest_temp, self.record)
 
     # Permissions -----------------------------------------------------------
 
@@ -5296,7 +5302,8 @@ class SessionManager:
         """Finish, reopen, rename or change options (model, effort, permission mode).
 
         `group_id` moves the session to a group (of any project); `None` takes it out,
-        `...` keeps it. `bypassPermissions` needs `confirm_bypass`. Emits `session.updated` when
+        `...` keeps it. Finishing closes the client immediately; a later send resumes it.
+        `bypassPermissions` needs `confirm_bypass`. Emits `session.updated` when
         something changed, and `session.options` when an option changed. `mark`,
         `mark_note` and `mark_until` follow `resolve_mark`; finishing drops them and the
         priority, and marking a finished session reopens it. `remote_control` turns Remote
@@ -5431,6 +5438,8 @@ class SessionManager:
                         logger.exception("Falha ao tratar o descarte da sessão %s", session_id)
             else:
                 self._discarded_at.pop(session_id, None)
+        if finished is True:
+            await session.close()
         session.emit_updated()
         return session.summary()
 
