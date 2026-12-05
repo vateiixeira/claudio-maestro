@@ -350,24 +350,16 @@ async def test_continuous_writing_updates_during_and_after_the_burst(env):
     starts: list[float] = []
     interval = 0.1
     mtime = 1_700_000_000
-    target_passes = 4
 
-    def write_batch():
+    def write_change():
         nonlocal mtime
-        for _ in range(3):
-            mtime += 1
-            env.mtimes[sid] = float(mtime)
-            env.watch.push((Change.modified, env.touch(sid, mtime)))
-
-    def on_processed(session_id):
-        env.processed.append(session_id)
-        # Add more writes during the same burst, regardless of how long a pass takes.
-        if len(env.processed) < target_passes:
-            write_batch()
+        mtime += 1
+        env.mtimes[sid] = float(mtime)
+        env.watch.push((Change.modified, env.touch(sid, mtime)))
 
     env.watcher = CliWatcher(
         env.root, env.index, env.manager, first_delay=0.03, interval=interval,
-        watch=env.watch, on_processed=on_processed,
+        watch=env.watch, on_processed=env.processed.append,
     )
     # The throttle spaces the *starts* of the passes by `interval`. A pass takes a
     # variable time (more under load), so the gap between two finishes can be shorter
@@ -380,12 +372,19 @@ async def test_continuous_writing_updates_during_and_after_the_burst(env):
 
     env.watcher._process = recording_process
     env.start()
-    write_batch()
 
-    await wait_until(lambda: len(env.processed) >= target_passes and env.watcher.pending == 0)
-    assert env.processed == [sid] * target_passes
+    # Keep writing at a fixed cadence until the watcher has made progress. Slow passes
+    # under load cannot shorten the burst and leave too few passes to check the throttle.
+    async with asyncio.timeout(WAIT):
+        while len(env.processed) < 3:
+            write_change()
+            await asyncio.sleep(0.02)
+
+    # Stop writing immediately after one more change. The watcher must still catch it.
+    during = len(env.processed)
+    write_change()
+    await wait_until(lambda: len(env.processed) > during and env.watcher.pending == 0)
     gaps = [b - a for a, b in zip(starts, starts[1:])]
-    assert len(gaps) == target_passes - 1
     assert min(gaps) >= interval - 0.002  # Allow for timer resolution.
     assert row(env.db_path, sid)["file_modified_at"] == mtime
 
