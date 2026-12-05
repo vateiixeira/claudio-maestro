@@ -14,6 +14,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Alterado
 
+- Os limites de uso voltam a ficar sempre visíveis no rodapé do menu lateral, sem precisar abrir o bloco "Limites de uso".
 - O menu lateral reúne os atalhos num trilho e mostra as conversas abertas logo abaixo de Nova e Busca. Cada conversa ocupa uma linha, com o estado ou horário no canto direito. Os nomes das etiquetas aparecem na dica do ícone, e os limites de uso ficam recolhidos no rodapé.
 - Conversas novas do Codex sem título recebem um nome gerado a partir do primeiro pedido. A primeira mensagem serve de título provisório e os nomes escolhidos manualmente são preservados.
 - O agentd mantém o turno do Codex rodando quando o backend do Maestro reinicia e restaura as aprovações pendentes. A mudança exige atualizar o daemon uma vez.

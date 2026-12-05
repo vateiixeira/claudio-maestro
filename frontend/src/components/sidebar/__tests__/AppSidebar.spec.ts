@@ -344,7 +344,7 @@ describe('menu lateral', () => {
     expect(useNewConversationStore(pinia).presetGroupId).toBeUndefined()
   })
 
-  it('deixa o consumo em um bloco recolhido quando há dados', async () => {
+  it('mostra o consumo sempre visível, sem bloco recolhido, quando há dados', async () => {
     const wrapper = mountSidebar()
     expect(wrapper.find('[data-test="usage-meter"]').exists()).toBe(false)
     useUsageStore().apply({
@@ -354,7 +354,8 @@ describe('menu lateral', () => {
     })
     await nextTick()
     const limits = wrapper.get('[data-test="sidebar-usage"]')
-    expect(limits.attributes('open')).toBeUndefined()
+    expect(limits.element.tagName).not.toBe('DETAILS')
+    expect(limits.find('details').exists()).toBe(false)
     expect(limits.get('[data-test="usage-meter"]').text()).toContain('14%')
   })
 

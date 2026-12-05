@@ -435,19 +435,14 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
         <SidebarLane lane="later" title="Depois" start-collapsed />
       </div>
 
-      <div class="relative flex min-h-8 shrink-0 items-center justify-between gap-1 border-t border-line px-1.5">
-        <span v-if="socket.status.value === 'connected'" data-test="connection-ok" class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[0.6875rem] text-fg-subtle">
+      <div data-test="sidebar-usage" class="flex shrink-0 flex-col" aria-label="Limites de uso" role="group">
+        <UsageMeter />
+        <UsageMeter v-if="layout.codexEnabled" provider="codex" />
+      </div>
+      <div v-if="socket.status.value === 'connected'" class="flex min-h-8 shrink-0 items-center gap-1 border-t border-line px-1.5">
+        <span data-test="connection-ok" class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[0.6875rem] text-fg-subtle">
           <span class="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />Conectado
         </span>
-        <details data-test="sidebar-usage" class="usage-disclosure ml-auto">
-          <summary class="flex h-7 cursor-pointer list-none items-center gap-1 rounded px-1 text-[0.6875rem] whitespace-nowrap text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-            Limites de uso <IconChevron :size="10" open />
-          </summary>
-          <div class="absolute right-0 bottom-full z-20 mb-1 max-h-[min(14rem,40vh)] w-full min-w-56 overflow-y-auto rounded-lg border border-line-strong bg-panel shadow-lg">
-            <UsageMeter />
-            <UsageMeter v-if="layout.codexEnabled" provider="codex" />
-          </div>
-        </details>
       </div>
       <UpdatedNotice />
       <AgentdNotice />
@@ -476,7 +471,3 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
     </div>
   </nav>
 </template>
-
-<style scoped>
-.usage-disclosure:not(:has(.usage-meter)) { display: none; }
-</style>
