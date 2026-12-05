@@ -20,6 +20,7 @@ from claudio_maestro import sessions
 from claudio_maestro.api.sessions import ManagerDep
 from claudio_maestro.projectpath import resolve_project_path
 from claudio_maestro.security import PathNotAllowedError
+from claudio_maestro.systemopen import SystemOpenUnavailable, terminal_command
 from claudio_maestro.terminal import (
     Terminal,
     TerminalBusyError,
@@ -183,6 +184,27 @@ async def terminal_socket(websocket: WebSocket, session_id: str) -> None:
 
 
 # HTTP ------------------------------------------------------------------------
+
+
+@router.post("/api/sessions/{session_id}/system-terminal", status_code=status.HTTP_204_NO_CONTENT)
+async def open_system_terminal(request: Request, session_id: str) -> Response:
+    try:
+        folder = await session_terminal_dir(request.app.state.sessions, session_id)
+    except sessions.SessionNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sessão não encontrada") from None
+    except SessionFolderError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    try:
+        command = terminal_command(folder)
+        await request.app.state.spawn_editor(command)
+    except SystemOpenUnavailable as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Não foi possível abrir o terminal do sistema: {exc.strerror or exc}",
+        ) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 class RunIn(BaseModel):

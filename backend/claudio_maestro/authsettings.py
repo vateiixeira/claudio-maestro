@@ -15,6 +15,7 @@ from typing import Any
 from claudio_maestro import claudeprofile
 from claudio_maestro.auth_key_helper import ERROR, read_source
 from claudio_maestro.config import claude_config_dir
+from claudio_maestro.runtime import is_frozen
 
 MAX_SETTINGS_BYTES = 1024 * 1024
 # Explicit names only: never copy process controls such as PATH/NODE_OPTIONS,
@@ -57,6 +58,12 @@ def _read_settings() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def auth_helper_command(folder: Path) -> list[str]:
+    if is_frozen():
+        return [sys.executable, "auth-key-helper", str(folder)]
+    return [sys.executable, "-I", str(Path(__file__).with_name("auth_key_helper.py")), str(folder)]
+
+
 def selected_auth_settings(existing: str | None = None) -> AuxiliaryAuth | None:
     """Overlay only API authentication, leaving history and ordinary settings alone.
 
@@ -92,9 +99,7 @@ def selected_auth_settings(existing: str | None = None) -> AuxiliaryAuth | None:
     cleared["ANTHROPIC_BASE_URL"] = "https://api.anthropic.com"
     old_env = settings.get("env")
     settings["env"] = {**(old_env if isinstance(old_env, dict) else {}), **cleared}
-    settings["apiKeyHelper"] = shlex.join([
-        sys.executable, "-I", str(Path(__file__).with_name("auth_key_helper.py")), str(folder),
-    ])
+    settings["apiKeyHelper"] = shlex.join(auth_helper_command(folder))
     return AuxiliaryAuth(env=cleared, settings=json.dumps(settings))
 
 

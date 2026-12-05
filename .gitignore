@@ -11,6 +11,12 @@ frontend/test-results/
 frontend/playwright-report/
 .playwright-cli/
 
+# Build desktop
+/build/
+frontend/src-tauri/target/
+frontend/src-tauri/gen/schemas/
+frontend/src-tauri/binaries/maestro-backend*
+
 # Dados locais
 *.sqlite3
 *.db

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { renderMarkdown } from '../../conversation/markdown'
 import { useUpdatesStore } from '../../stores/updates'
 import type { UpdateStep } from '../../types/api'
+import { getRuntime } from '../../runtime'
 import IconCheck from '../icons/IconCheck.vue'
 import IconCircle from '../icons/IconCircle.vue'
 import IconCircleDot from '../icons/IconCircleDot.vue'
@@ -24,6 +25,8 @@ const STATUS_ICON = { pending: IconCircle, running: IconCircleDot, done: IconChe
 const STATUS_TEXT = { pending: 'pendente', running: 'em andamento', done: 'concluído', failed: 'falhou' } as const
 
 const updates = useUpdatesStore()
+const desktop = getRuntime().mode === 'desktop'
+const steps = computed(() => desktop ? STEPS.filter((step) => ['check', 'fetch', 'restart'].includes(step.id)) : STEPS)
 const latest = computed(() => updates.state?.latest ?? null)
 // Safe: markdown-it runs with `html: false`, so raw HTML in the notes is escaped.
 const notesHtml = computed(() => renderMarkdown(latest.value?.notes || 'Sem notas para esta versão.'))
@@ -39,7 +42,7 @@ const failed = computed(() => job.value?.state === 'failed' || job.value?.state 
 const upToDate = computed(() => job.value?.state === 'up-to-date')
 const showSteps = computed(() => running.value || failed.value)
 // Without a job (or after a failure) the manual commands stay available; only a working self-update folds them away.
-const showManual = computed(() => !job.value || failed.value)
+const showManual = computed(() => !desktop && (!job.value || failed.value))
 const foldManual = computed(() => !job.value && !!selfUpdate.value?.can)
 const canApply = computed(() => !!selfUpdate.value?.can && (!job.value || failed.value || upToDate.value))
 const commands = computed(() =>
@@ -59,8 +62,8 @@ function stepStatus(id: UpdateStep): 'pending' | 'running' | 'done' | 'failed' {
   const broken = job.value?.failed_step ?? null
   const current = broken ?? job.value?.step
   if (!job.value || !current) return 'pending'
-  const at = STEPS.findIndex((s) => s.id === current)
-  const index = STEPS.findIndex((s) => s.id === id)
+  const at = steps.value.findIndex((s) => s.id === current)
+  const index = steps.value.findIndex((s) => s.id === id)
   if (index < at) return 'done'
   if (index > at) return 'pending'
   if (broken || failed.value) return 'failed'
@@ -176,7 +179,7 @@ function onKeydown(event: KeyboardEvent): void {
           </h3>
           <ol data-test="update-steps" class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
             <li
-              v-for="s in STEPS"
+              v-for="s in steps"
               :key="s.id"
               :data-test="`update-step-${s.id}`"
               :data-status="stepStatus(s.id)"
@@ -198,9 +201,10 @@ function onKeydown(event: KeyboardEvent): void {
           <p v-if="job?.error" class="m-0 font-medium">{{ job.error }}</p>
           <p class="m-0">
             <template v-if="job?.state === 'rolled-back-failed'">Não foi possível desfazer. Rode os comandos abaixo.</template>
+            <template v-else-if="desktop">A instalação foi interrompida; o app continua na versão {{ updates.state?.current }}.</template>
             <template v-else>A atualização foi desfeita; o app continua na versão {{ updates.state?.current }}.</template>
           </p>
-          <p class="m-0 text-xs text-fg-muted">Log completo: {{ job?.log_path }}</p>
+          <p v-if="job?.log_path" class="m-0 text-xs text-fg-muted">Log completo: {{ job?.log_path }}</p>
         </div>
 
         <template v-if="job?.state === 'restarting'">

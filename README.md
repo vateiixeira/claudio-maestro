@@ -6,7 +6,7 @@
 
 **Um só regendo todos os seus projetos.**
 
-O Cláudio Maestro é um app web local para organizar agentes por projeto, acompanhar tarefas e conduzir várias sessões do Claude numa tela só. Ele roda na sua máquina, abre no navegador e conversa com o Claude pelo [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) em Python.
+O Cláudio Maestro é um app local para desktop e navegador que organiza agentes por projeto, acompanha tarefas e conduz várias sessões do Claude numa tela só. Ele roda na sua máquina e conversa com o Claude pelo [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) em Python. No desktop, uma janela Tauri em Rust embute a interface e supervisiona o backend local.
 
 Nasceu de dois incômodos: a extensão do VSCode é pesada e presa a um projeto por vez, e no terminal fica difícil ler diffs, saídas de comando e saber qual sessão está esperando por você.
 
@@ -26,9 +26,10 @@ Se você não lê português, o tradutor do navegador dá conta, e o próprio Cl
 - **Leitura confortável.** Respostas em markdown, o diff de cada edição, comandos com a saída, tabelas e blocos de código legíveis.
 - **Você decide pela interface.** Permissões (permitir uma vez, sempre ou negar), perguntas do Claude e aprovação de planos. O pedido para editar mostra o diff, e "Permitir sempre" diz a regra que vai ser gravada.
 - **Triagem pelo teclado.** Na Inbox, `j`/`k` movem, `Enter` abre, `a` permite e `d` nega, sem abrir cada conversa.
-- **Notificações do sistema.** O navegador avisa quando uma conversa pede permissão, faz uma pergunta ou traz um plano (ligue em Preferências → Notificações).
+- **Notificações do sistema.** O Maestro avisa quando uma conversa pede permissão, faz uma pergunta ou traz um plano (ligue em Preferências → Notificações).
 - **Git sem sair do app.** Na tela do projeto, o painel de controle de versão do VS Code para todos os repositórios de uma vez: preparar, commitar, descartar, trocar e criar branch, mesclar (com o conflito à vista e o Claude para resolver), baixar, enviar e publicar. Ao lado, o histórico de commits no estilo do GitLens. A branch de cada repositório, inclusive worktrees, aparece no menu lateral, e o app busca a branch remota a cada 5 minutos.
-- **Terminal da sessão.** Uma aba Terminal no painel da conversa abre um shell na pasta da sessão. O play nos comandos sugeridos roda o comando ali e manda a saída ao Claude, e dá para anexar trechos do terminal à mensagem.
+- **Terminal da sessão.** Uma aba Terminal no painel da conversa abre um shell na pasta da sessão. O play nos comandos sugeridos roda o comando ali e manda a saída ao Claude, e dá para anexar trechos do terminal à mensagem. **Terminal do sistema** abre um aplicativo nativo, como o Ptyxis, na mesma pasta validada.
+- **Arquivos no aplicativo do sistema.** Nos links de arquivos do chat e nos leitores, **Abrir no sistema** usa o aplicativo padrão do arquivo; **Abrir no editor** continua usando o editor configurado. Links HTTP/HTTPS do chat abrem no navegador externo no desktop.
 - **Continuidade com o CLI.** As conversas ficam em `~/.claude/projects`, como no CLI e na extensão. Dá para retomar no Maestro uma conversa começada no terminal, e vice-versa.
 - **Controles por conversa.** Modelo, nível de raciocínio, modo de permissão, imagens coladas, comandos `/` e menções `@`.
 - **Kimi Code como alternativa.** Ligue o Kimi Code em Preferências → Conversas → Agentes e a janela de nova conversa passa a oferecer a escolha do agente: Claude Code ou Kimi Code (precisa do `kimi` instalado e logado). Modelo, raciocínio e permissões valem nas duas; Remote Control e os resumos automáticos continuam só no Claude Code.
@@ -36,6 +37,7 @@ Se você não lê português, o tradutor do navegador dá conta, e o próprio Cl
 - **Resumo das conversas.** Um agente do próprio app pode resumir em fases o que cada conversa em andamento já fez.
 - **Resumo ao voltar.** Ao reabrir uma conversa depois de um tempo, um card mostra o que aconteceu enquanto você estava fora e o que falta.
 - **Temas.** Maestro (o padrão), Dracula e os filtros do Monokai, escolhidos em Preferências → Geral → Tema, com uma prévia de uma sessão aberta. Veja os [Créditos](#créditos).
+- **Monitor de desempenho.** No desktop, Preferências → Aparência → Desempenho liga um overlay com FPS, tempo de quadro, atraso de interação e animações ativas. A escolha fica salva e pode ser alterada sem reiniciar.
 
 O que ele não é, de propósito: IDE, editor de código, terminal geral ou árvore de arquivos.
 
@@ -90,16 +92,26 @@ Cada projeto tem a sua organização: agentes que você descreve uma vez e que t
 
 ## Requisitos
 
+No pacote desktop, o frontend já vem compilado e o Python vem congelado no sidecar; não é preciso instalar Python, `uv`, Node ou `pnpm`. Continuam necessários o git, um shell compatível e os CLIs dos provedores que você quiser usar. O desktop é publicado para Linux e macOS.
+
+Para rodar o modo web a partir do clone ou desenvolver:
+
 - Linux ou macOS (no Windows não foi testado)
 - [Python 3.13](https://www.python.org/) e [uv](https://docs.astral.sh/uv/)
 - [Node 22.12 ou mais novo](https://nodejs.org/) e [pnpm](https://pnpm.io/installation)
 - git
 - O `gh` autenticado é opcional para comentários de PR e verificação oficial de CI do GitHub Actions
 - Para o terminal da sessão, bash 4.4 ou mais novo, ou zsh. No macOS o bash da Apple é o 3.2, então o app usa o zsh (ou um bash mais novo do Homebrew, se houver)
-- No Linux, o `zenity` (opcional) abre o seletor de pastas nativo. Sem ele, o app usa o navegador de pastas próprio
+- No Linux, o `zenity` (opcional) abre o seletor de pastas nativo no modo web. Sem ele, o app usa o navegador de pastas próprio; o desktop usa o diálogo do Tauri.
 - [Claude Code](https://code.claude.com/docs) instalado e autenticado na máquina
 
-## Instalação e uso
+## Aplicativo desktop
+
+Baixe o instalador da [release mais recente](https://github.com/vateiixeira/claudio-maestro/releases/latest): AppImage ou `.deb` no Linux, e `.dmg`/`.app` no macOS, conforme a arquitetura da máquina. Os pacotes trazem o frontend e o backend Python; não é preciso clonar este repositório.
+
+O desktop usa os mesmos dados do modo web: `~/.local/share/claudio-maestro` e `~/.claude/projects`. Não rode as duas interfaces ao mesmo tempo sobre a mesma pasta de dados: a segunda instância é recusada antes das migrações e dos agendadores. Fechar a janela encerra o backend, mas não mata deliberadamente o `agentd`; a continuidade segue os mesmos limites de tempo descritos abaixo.
+
+## Instalação e uso no navegador
 
 ```bash
 git clone https://github.com/vateiixeira/claudio-maestro.git
@@ -142,11 +154,11 @@ Antes de instalar, feche o Maestro que estiver rodando no terminal: a porta prec
 
 ## Atualizar
 
-O rodapé do menu lateral mostra a versão instalada e avisa quando sai uma versão nova. No aviso, **Atualizar agora** baixa a versão, instala as dependências, compila o frontend e reinicia o app. A página recarrega sozinha, e as sessões continuam rodando enquanto o agentd estiver ligado (o padrão). Com `MAESTRO_AGENTD=0`, o app pede confirmação antes de reiniciar e as sessões caem.
+O rodapé do menu lateral mostra a versão instalada e avisa quando sai uma versão nova. No desktop, **Atualizar agora** baixa um pacote com assinatura verificada pelo updater do Tauri e reinicia o aplicativo. No modo web, o botão baixa a versão, instala as dependências, compila o frontend e reinicia o app. A página recarrega sozinha, e as sessões continuam rodando enquanto o agentd estiver ligado (o padrão). Com `MAESTRO_AGENTD=0`, o app pede confirmação antes de reiniciar e as sessões caem.
 
 Antes de migrar o banco para uma versão nova, o app guarda uma cópia em `<pasta de dados>/backups/antes-migracao-<de>-para-<para>-<data>.db` e mantém as cinco mais recentes. Se a cópia falhar, o app não sobe e diz o motivo.
 
-O botão funciona quando:
+O botão do modo web funciona quando:
 
 - o app foi iniciado com `uv run claudio-maestro` (no terminal ou pelo serviço);
 - o clone está na `main` (o app faz `git pull`) ou numa tag de release (o app troca para a tag nova);
@@ -260,7 +272,7 @@ O receptor aceita só `POST /github` com assinatura HMAC válida. A API e a inte
 
 ## Segurança
 
-O app executa comandos na sua máquina pelo Claude, então qualquer site aberto no seu navegador é uma ameaça a ele. Por isso ele escuta só em `127.0.0.1`, recusa `Host` e `Origin` de fora, não libera CORS, exige um cabeçalho próprio em toda chamada à API e só aceita caminhos dentro dos projetos cadastrados.
+O app executa comandos na sua máquina pelo Claude, então qualquer site aberto no seu navegador é uma ameaça a ele. Por isso o backend escuta só em `127.0.0.1`, recusa `Host` e `Origin` de fora, não libera CORS no modo web e exige um cabeçalho próprio em toda chamada à API. O desktop usa uma porta dinâmica, um token aleatório por execução também nos WebSockets, CORS limitado às origens exatas do Tauri e uma política de segurança de conteúdo restritiva. Só aceita caminhos dentro dos projetos cadastrados.
 
 Não exponha o app na rede. Detalhes e como relatar uma falha em [SECURITY.md](SECURITY.md).
 

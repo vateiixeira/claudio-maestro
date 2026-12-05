@@ -109,7 +109,9 @@ def serve_app(dist: Path, port: int, ports: tuple[int, ...]) -> bool:
 
     flag = RestartFlag()
     config = uvicorn.Config(
-        create_app(frontend_dir=dist, ports=ports, restart=flag.request), host=HOST, port=port,
+        create_app(
+            frontend_dir=dist, ports=ports, restart=flag.request, lock_instance=True
+        ), host=HOST, port=port,
         # Keep subprocess-heavy Git queries on the loop measured for this app,
         # regardless of whether the optional uvloop dependency is installed.
         loop="asyncio",

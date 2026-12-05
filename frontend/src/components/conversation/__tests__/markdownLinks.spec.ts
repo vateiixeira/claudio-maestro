@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { computed } from 'vue'
@@ -36,6 +36,16 @@ describe('links de leitura no chat', () => {
   it('o texto do Claude liga caminhos .md à página de leitura da conversa', () => {
     const wrapper = mount(TextBlock, { props: { item: text('Escrevi em `docs/plano.md`.') }, global: withSession('s1') })
     expect(wrapper.find('a[data-md-view]').attributes('href')).toBe('/sessions/s1/ver?caminho=docs%2Fplano.md')
+  })
+
+  it('um caminho absoluto pode abrir diretamente no aplicativo do sistema', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(ReadTool, { props: tool('Read', '/p/docs/plano.md'), global: withSession('s1') })
+    await wrapper.find('[data-test="md-open-system"]').trigger('click')
+    expect(fetchMock).toHaveBeenCalledWith('/api/open-in-system', expect.objectContaining({ method: 'POST' }))
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({ path: '/p/docs/plano.md' })
+    vi.unstubAllGlobals()
   })
 
   it('sem conversa não há link', () => {

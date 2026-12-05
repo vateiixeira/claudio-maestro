@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import { inject } from 'vue'
-import { COLLAPSE_OPENING_KEY } from '../conversation/collapseActivity'
-// Opens and closes a block of content without a jump: a grid that goes from 0fr to 1fr, with the content clipped
-// while it moves. Closed content is not mounted (v-if), so Tab never reaches it and it costs nothing; on close it
-// stays until the transition ends, and goes inert meanwhile.
 defineProps<{ open: boolean }>()
-// Whoever provides this hears each time a Collapse begins to open (not at mount, not on close).
-const opening = inject(COLLAPSE_OPENING_KEY, null)
 
 function lock(el: Element) {
   ;(el as HTMLElement).inert = true
@@ -15,7 +8,7 @@ function lock(el: Element) {
 </script>
 
 <template>
-  <Transition name="collapse" @before-enter="opening?.()" @before-leave="lock">
+  <Transition name="collapse" @before-leave="lock">
     <div v-if="open" class="collapse-grid">
       <div class="collapse-inner"><slot /></div>
     </div>
@@ -35,15 +28,13 @@ function lock(el: Element) {
 }
 .collapse-enter-active,
 .collapse-leave-active {
-  transition: grid-template-rows var(--motion-enter) var(--ease-maestro);
-}
-/* Clip only while it moves, so focus rings and shadows of the content are not cut when it rests. */
-.collapse-enter-active > .collapse-inner,
-.collapse-leave-active > .collapse-inner {
-  overflow: hidden;
+  transition:
+    opacity var(--motion-enter) var(--ease-maestro),
+    transform var(--motion-enter) var(--ease-maestro);
 }
 .collapse-enter-from,
 .collapse-leave-to {
-  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
 }
 </style>

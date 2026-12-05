@@ -272,6 +272,20 @@ def test_open_in_editor(api, home, spawn):
     assert spawn.calls[-1] == ["zed", "--new", str(root)]
 
 
+def test_open_in_system_uses_default_application(api, home, spawn, monkeypatch):
+    root = home / "proj"
+    add_project(api, root)
+    target = root / "a.txt"
+    target.write_text("a")
+    monkeypatch.setattr("claudio_maestro.systemopen.shutil.which", lambda _: "/usr/bin/xdg-open")
+    monkeypatch.setattr("claudio_maestro.systemopen.sys.platform", "linux")
+    response = api.post("/api/open-in-system", json={"path": str(target)})
+    assert response.status_code == 204
+    assert spawn.calls == [["/usr/bin/xdg-open", str(target)]]
+    assert api.post("/api/open-in-system", json={"path": "/etc"}).status_code == 403
+    assert len(spawn.calls) == 1
+
+
 def test_open_in_editor_outside_rejected(api, home, spawn, tmp_path):
     add_project(api, home / "proj")
     (home / "outro").mkdir()

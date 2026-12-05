@@ -191,7 +191,7 @@ describe('faixa de subagentes na conversa', () => {
     expect(w.find('[data-subagent-id="inner"]').attributes('data-highlighted')).toBe('true')
   })
 
-  describe('espera a linha abrir antes de rolar', () => {
+  describe('rolagem ao abrir a linha', () => {
     const items = () => [user('u1'), agent('a', 'completed'), child('r', 'tu-a'), agent('b', 'running')]
     beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
     afterEach(() => vi.useRealTimers())
@@ -200,22 +200,20 @@ describe('faixa de subagentes na conversa', () => {
       await vi.advanceTimersByTimeAsync(0)
     }
 
-    it('quando o atalho abriu algo, rola e foca só depois da transição; o destaque já vale', async () => {
+    it('rola e foca assim que a linha abre, com o destaque ativo', async () => {
       const w = await mountWith({ state: 'running', items: items() })
       await click(w)
       const card = w.find('[data-subagent-id="a"]')
       expect(card.attributes('data-highlighted')).toBe('true')
-      expect(scrollIntoView).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(150)
-      expect(scrollIntoView).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(100)
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
       expect(scrollIntoView.mock.contexts[0]).toBe(card.element)
       expect(scrollIntoView.mock.calls[0]![0]).toMatchObject({ behavior: 'smooth' })
       expect(document.activeElement).toBe(card.element)
+      await vi.advanceTimersByTimeAsync(300)
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
     })
 
-    it('quando nada abriu (já estava aberto), rola na hora', async () => {
+    it('quando nada abriu (já estava aberto), também rola na hora', async () => {
       const w = await mountWith({ state: 'running', items: items() })
       await click(w)
       await vi.advanceTimersByTimeAsync(300)
@@ -224,7 +222,7 @@ describe('faixa de subagentes na conversa', () => {
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
     })
 
-    it('com movimento reduzido não espera', async () => {
+    it('com movimento reduzido usa rolagem automática', async () => {
       vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {} }))
       const w = await mountWith({ state: 'running', items: items() })
       await click(w)
@@ -232,13 +230,13 @@ describe('faixa de subagentes na conversa', () => {
       expect(scrollIntoView.mock.calls[0]![0]).toMatchObject({ behavior: 'auto' })
     })
 
-    it('um segundo atalho durante a espera cancela a rolagem do primeiro', async () => {
+    it('um segundo atalho rola também para o novo cartão', async () => {
       const w = await mountWith({ state: 'running', items: items() })
       await click(w)
       await w.findAll('[data-test="subagent-row"]')[1]!.trigger('click')
-      await vi.advanceTimersByTimeAsync(300)
+      await vi.advanceTimersByTimeAsync(0)
       const targets = scrollIntoView.mock.contexts.map((el) => (el as HTMLElement).dataset.subagentId)
-      expect(targets).not.toContain('a')
+      expect(targets).toEqual(['a', 'b'])
     })
   })
 })

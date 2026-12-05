@@ -630,7 +630,7 @@ export interface ReleaseInfo {
   published_at: number | null
 }
 
-export type RunModeKind = 'service-systemd' | 'service-launchd' | 'terminal' | 'systemd' | 'launchd' | 'unknown'
+export type RunModeKind = 'desktop' | 'service-systemd' | 'service-launchd' | 'terminal' | 'systemd' | 'launchd' | 'unknown'
 
 export interface RunModeInfo {
   kind: RunModeKind

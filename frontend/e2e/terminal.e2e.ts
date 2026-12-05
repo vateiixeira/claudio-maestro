@@ -318,3 +318,17 @@ test('409 com a pasta ausente mostra o motivo, não "ocupado"', async ({ page, c
   expect(consoleErrors.filter((m) => !m.includes('409'))).toEqual([])
   consoleErrors.length = 0
 })
+
+
+test('o botão Terminal do sistema chama a abertura nativa da sessão', async ({ page }) => {
+  const t = await stageTerminal(page)
+  let calls = 0
+  await page.route(`**/api/sessions/${t.sessionId}/system-terminal`, async (route) => {
+    calls += 1
+    await route.fulfill({ status: 204 })
+  })
+  await page.getByTestId('terminal-button').click()
+  await expect(page.getByTestId('terminal-pane')).toBeVisible()
+  await page.getByTestId('terminal-open-system').click()
+  await expect.poll(() => calls).toBe(1)
+})

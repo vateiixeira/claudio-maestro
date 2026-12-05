@@ -38,6 +38,7 @@ from claudio_maestro.events import EventHub
 from claudio_maestro.filesearch import FileIndex
 from claudio_maestro.frontend_static import mount_frontend
 from claudio_maestro.gitmonitor import GitMonitor
+from claudio_maestro.instance import InstanceLock
 from claudio_maestro.org import store as org_store
 from claudio_maestro.org.ci import CiService
 from claudio_maestro.org.comments import CommentDispatcher, run_poll
@@ -177,6 +178,9 @@ def create_app(
     terminal_env_overrides: dict[str, str] | None = None,
     gh_runner: GhRunner | None = None,
     fetch_codex_version: Callable[[], str | None] | None = None,
+    desktop_token: str | None = None,
+    desktop_origin: str | None = None,
+    lock_instance: bool = False,
 ) -> FastAPI:
     """Build the app. Without `settings`, they are read from the environment at startup.
 
@@ -209,9 +213,16 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         clean_inherited_env()
         app.state.settings = settings or load_settings()
-        with profile_environment(app.state.settings):
-            async with initialized_lifespan(app):
-                yield
+        instance_lock = InstanceLock(app.state.settings.data_dir) if lock_instance else None
+        if instance_lock is not None:
+            instance_lock.acquire()
+        try:
+            with profile_environment(app.state.settings):
+                async with initialized_lifespan(app):
+                    yield
+        finally:
+            if instance_lock is not None:
+                instance_lock.release()
 
     @asynccontextmanager
     async def initialized_lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -618,8 +629,23 @@ def create_app(
     app.add_middleware(
         HostOriginMiddleware,
         allowed_hosts=allowed_hosts(ports),
-        allowed_origins=allowed_origins(ports),
+        allowed_origins=allowed_origins(ports) | (
+            {desktop_origin, "tauri://localhost"} if desktop_origin else set()
+        ),
+        desktop_token=desktop_token,
     )
+    if desktop_token is not None:
+        if desktop_origin is None:
+            raise ValueError("A origem da WebView é obrigatória no modo desktop.")
+        from starlette.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[desktop_origin, "tauri://localhost"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Maestro"],
+            allow_credentials=False,
+        )
     app.include_router(router)
     if frontend_dir is not None:
         # Registered after the API so its routes win.

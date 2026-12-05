@@ -54,6 +54,7 @@ import type {
   UsageSnapshot,
 } from '../types/api'
 import type { PromptDecision, PromptExtra, SessionSnapshot } from '../types/conversation'
+import { apiUrl, desktopAuthorization, getRuntime } from '../runtime'
 import type {
   Agent,
   AgentCreate,
@@ -162,6 +163,8 @@ async function readDetail(
 async function checkedFetch(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   // Custom header required by the backend on every /api request (blocks cross-site reads).
   const headers: Record<string, string> = { 'X-Maestro': '1' }
+  const authorization = desktopAuthorization()
+  if (authorization) headers.Authorization = authorization
   const init: RequestInit = { method, headers }
   if (signal) init.signal = signal
   if (body !== undefined) {
@@ -171,7 +174,7 @@ async function checkedFetch(method: Method, url: string, body?: unknown, signal?
 
   let response: Response
   try {
-    response = await fetch(url, init)
+    response = await fetch(apiUrl(url), init)
   } catch {
     throw new ApiError(0, null, 'Não foi possível falar com o servidor.')
   }
@@ -291,7 +294,12 @@ export function listDirs(path?: string): Promise<DirListing> {
 }
 
 /** Opens the system folder picker; `path` is null when the user cancels. */
-export function pickFolder(): Promise<{ path: string | null }> {
+export async function pickFolder(): Promise<{ path: string | null }> {
+  if (getRuntime().mode === 'desktop') {
+    const { open } = await import('@tauri-apps/plugin-dialog')
+    const path = await open({ directory: true, multiple: false })
+    return { path: typeof path === 'string' ? path : null }
+  }
   return request('POST', '/api/fs/pick')
 }
 
@@ -559,6 +567,10 @@ export function openInEditor(path: string): Promise<void> {
   return request('POST', '/api/open-in-editor', { path })
 }
 
+export function openInSystem(path: string): Promise<void> {
+  return request('POST', '/api/open-in-system', { path })
+}
+
 // Plans
 
 export function getSessionMarkdown(id: string, path: string): Promise<MarkdownFile> {
@@ -631,6 +643,10 @@ export function summarizeDelivery(id: number): Promise<Delivery> {
 }
 
 // Terminal
+
+export function openSystemTerminal(sessionId: string): Promise<void> {
+  return request('POST', `/api/sessions/${encodeURIComponent(sessionId)}/system-terminal`)
+}
 
 /** Types a command into the session's terminal. Only a click of the user may call this. */
 export function runInTerminal(sessionId: string, command: string): Promise<{ run_id: string }> {

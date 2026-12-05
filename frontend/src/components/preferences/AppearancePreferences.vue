@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import GroupHeader from '../ui/GroupHeader.vue'
+import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import ThemePicker from './ThemePicker.vue'
 import { UI_SCALES, setUiScale, uiScale } from '../../uiScale'
+import {
+  performanceMonitorEnabled,
+  performanceMonitorError,
+  performanceMonitorSaving,
+  performanceMonitorSupported,
+  setPerformanceMonitor,
+} from '../../performanceMonitor'
 
 const scaleLabel = (scale: number) => `${Math.floor(scale)}%`
 </script>
@@ -38,6 +46,25 @@ const scaleLabel = (scale: number) => `${Math.floor(scale)}%`
       <p id="pref-ui-scale-help" class="m-0 text-xs text-fg-muted">
         Útil em telas 4K. A escolha fica guardada neste navegador.
       </p>
+    </section>
+    <section v-if="performanceMonitorSupported()" aria-describedby="pref-performance-help" class="flex flex-col gap-2">
+      <GroupHeader title="Desempenho" />
+      <div class="flex min-h-13 items-center gap-4 border-b border-line py-2">
+        <div class="min-w-0 flex-1">
+          <div class="text-sm text-fg">Monitor de FPS</div>
+          <p id="pref-performance-help" class="m-0 text-xs leading-relaxed text-fg-muted">
+            Mostra FPS, tempo de quadro e atraso de interação no canto inferior esquerdo. O monitor também consome recursos enquanto está ativo.
+          </p>
+        </div>
+        <ToggleSwitch
+          data-test="performance-monitor-toggle"
+          :model-value="performanceMonitorEnabled"
+          :disabled="performanceMonitorSaving"
+          label="Mostrar monitor de FPS"
+          @update:model-value="setPerformanceMonitor"
+        />
+      </div>
+      <p v-if="performanceMonitorError" role="alert" class="m-0 text-xs text-diff-del-fg">{{ performanceMonitorError }}</p>
     </section>
   </div>
 </template>

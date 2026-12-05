@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { errorMessage } from '../../api/http'
+import { errorMessage, openSystemTerminal } from '../../api/http'
 import { NO_TERMINAL_CODE, useTerminalStore } from '../../stores/terminal'
 
 const props = defineProps<{ sessionId: string }>()
@@ -21,6 +21,7 @@ const endedText = computed(() => (state.value?.closeCode === 4409 ? 'A pasta da 
 
 const screen = ref<HTMLElement | null>(null)
 const error = ref<string | null>(null)
+const openingSystem = ref(false)
 const selectionAnchor = ref<{ left: number; top: number } | null>(null)
 
 let term: Terminal | null = null
@@ -152,6 +153,18 @@ function attachSelection(): void {
   selectionAnchor.value = null
 }
 
+async function openNativeTerminal(): Promise<void> {
+  error.value = null
+  openingSystem.value = true
+  try {
+    await openSystemTerminal(props.sessionId)
+  } catch (e) {
+    error.value = errorMessage(e)
+  } finally {
+    openingSystem.value = false
+  }
+}
+
 async function closeTerminal(): Promise<void> {
   error.value = null
   try {
@@ -193,6 +206,14 @@ watch(
         class="h-7 rounded-md border border-line-strong px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
         @click="attachScreen"
       >Anexar tela</button>
+      <button
+        type="button"
+        data-test="terminal-open-system"
+        :disabled="openingSystem"
+        title="Abrir o aplicativo de terminal do sistema na pasta desta sessão"
+        class="h-7 rounded-md border border-line-strong px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
+        @click="openNativeTerminal"
+      >{{ openingSystem ? 'Abrindo…' : 'Terminal do sistema' }}</button>
       <span class="grow" />
       <button
         type="button"

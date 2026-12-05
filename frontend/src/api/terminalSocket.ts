@@ -1,4 +1,5 @@
 import type { SocketLike } from './socket'
+import { desktopWebSocketProtocols, getRuntime, wsUrl } from '../runtime'
 
 /** One play-button run as the replay reports it: the current one and the last finished ones, oldest first. */
 export interface ReplayRun {
@@ -39,10 +40,15 @@ export class TerminalSocket {
   private queued: string[] = []
   private closed = false
 
-  constructor(sessionId: string, open = false, createSocket?: (url: string) => TerminalSocketLike) {
+  constructor(sessionId: string, open = false, createSocket?: (url: string, protocols?: string[]) => TerminalSocketLike) {
+    const path = `/ws/terminal/${encodeURIComponent(sessionId)}${open ? '?open=1' : ''}`
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const url = `${protocol}://${window.location.host}/ws/terminal/${encodeURIComponent(sessionId)}${open ? '?open=1' : ''}`
-    const socket = (createSocket ?? ((u: string) => new WebSocket(u) as unknown as TerminalSocketLike))(url)
+    const url = getRuntime().mode === 'desktop'
+      ? wsUrl(path)
+      : `${protocol}://${window.location.host}${path}`
+    const socket = (createSocket ?? ((u, protocols) => new WebSocket(u, protocols) as unknown as TerminalSocketLike))(
+      url, desktopWebSocketProtocols(),
+    )
     this.socket = socket
 
     socket.onopen = () => {

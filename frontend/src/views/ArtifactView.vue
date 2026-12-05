@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
-import { errorMessage, fetchArtifact, fetchSessionFile } from '../api/http'
+import { errorMessage, fetchArtifact, fetchSessionFile, openInSystem } from '../api/http'
 import { artifactImageType, validArtifactPath } from '../conversation/artifacts'
 
 const props = defineProps<{ id?: string }>()
@@ -15,6 +15,8 @@ const previewUrl = ref('')
 const previewHtml = ref('')
 const previewText = ref<string | null>(null)
 const error = ref('')
+const actionError = ref('')
+const canOpenSystem = computed(() => !!props.id && !scratchpad.value && path.value.startsWith('/'))
 const mark = ref<HTMLElement | null>(null)
 const highlighted = computed(() => {
   const line = Number(route.query.linha)
@@ -45,6 +47,16 @@ async function textPreview(blob: Blob): Promise<string | null> {
 }
 
 watchEffect(() => { document.title = `${name.value || 'Arquivo'} · Cláudio Maestro` })
+
+async function openSystem(): Promise<void> {
+  if (!canOpenSystem.value) return
+  actionError.value = ''
+  try {
+    await openInSystem(path.value)
+  } catch (e) {
+    actionError.value = errorMessage(e)
+  }
+}
 
 watch([path, scratchpad, artifact, () => props.id], async ([requested, scratch, artifactPath, sessionId], _previous, onCleanup) => {
   const filename = name.value
@@ -88,13 +100,23 @@ watch([path, scratchpad, artifact, () => props.id], async ([requested, scratch, 
   <div class="flex h-full flex-col">
     <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
       <h1 class="truncate text-sm font-semibold" :title="path || artifact">{{ name || 'Arquivo' }}</h1>
-      <a
-        v-if="downloadUrl"
-        class="shrink-0 rounded-md border border-line-strong px-2.5 py-1 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
-        :href="downloadUrl"
-        :download="name"
-      >Baixar arquivo</a>
+      <div class="flex shrink-0 items-center gap-2">
+        <button
+          v-if="downloadUrl && canOpenSystem"
+          type="button"
+          data-test="artifact-open-system"
+          class="rounded-md border border-line-strong px-2.5 py-1 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          @click="openSystem"
+        >Abrir no sistema</button>
+        <a
+          v-if="downloadUrl"
+          class="rounded-md border border-line-strong px-2.5 py-1 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          :href="downloadUrl"
+          :download="name"
+        >Baixar arquivo</a>
+      </div>
     </header>
+    <p v-if="actionError" role="alert" class="m-0 border-b border-line px-4 py-2 text-xs text-diff-del-fg">{{ actionError }}</p>
     <iframe v-if="previewHtml" class="min-h-0 w-full grow border-0" :title="name" sandbox="" referrerpolicy="no-referrer" :srcdoc="previewHtml" />
     <div v-else-if="previewUrl" class="min-h-0 grow overflow-auto">
       <img class="mx-auto max-w-none" :src="previewUrl" :alt="name" />

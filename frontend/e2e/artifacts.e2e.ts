@@ -112,3 +112,32 @@ test('abre uma prévia HTML da conversa em uma aba isolada do Maestro', async ({
   await expect(fallback.locator('p')).toBeVisible()
   await expect(preview.getByRole('link', { name: 'Baixar arquivo' })).toHaveAttribute('download', name)
 })
+
+
+test('um arquivo do projeto pode abrir no aplicativo padrão pelo leitor do chat', async ({ page, context }) => {
+  const path = '/home/vi/dev/loja/docs/plano.md'
+  let opened = ''
+  await page.route(/\/api\/sessions\/[0-9a-f-]+$/, async (route) => {
+    const response = await route.fetch()
+    const snapshot = await response.json()
+    snapshot.items.push({
+      type: 'text', id: 'project-file-reply', parent_tool_use_id: null,
+      text: `\`${path}\``, streaming: false,
+    })
+    await route.fulfill({ response, json: snapshot })
+  })
+  await context.route('**/api/sessions/*/markdown?*', (route) => route.fulfill({
+    json: { path, content: '# Plano\n', mtime: 1 },
+  }))
+  await context.route('**/api/open-in-system', async (route) => {
+    opened = route.request().postDataJSON().path
+    await route.fulfill({ status: 204 })
+  })
+  await openSeededSession(page)
+  const popup = page.waitForEvent('popup')
+  await page.getByRole('link').filter({ hasText: path }).click()
+  const reader = await popup
+  await reader.getByTestId('md-open-system').click()
+  await expect.poll(() => opened).toBe(path)
+  await reader.close()
+})

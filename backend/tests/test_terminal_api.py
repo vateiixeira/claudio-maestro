@@ -31,7 +31,7 @@ def ws_url(session_id: str) -> str:
 
 
 def make_app(
-    factory: FakeAgentFactory, home: Path, ports: tuple[int, ...] | None = None
+    factory: FakeAgentFactory, home: Path, ports: tuple[int, ...] | None = None, spawn=None
 ) -> Any:
     home.mkdir(exist_ok=True)
 
@@ -44,6 +44,7 @@ def make_app(
         history_exists=history_exists,
         terminal_env_overrides={"HOME": str(home)},
         ports=ports,
+        spawn_editor=spawn,
     )
 
 
@@ -624,3 +625,24 @@ def test_refusals_reach_the_browser_as_close_codes_under_uvicorn(factory, home, 
     finally:
         server.should_exit = True
         thread.join(timeout=SLOW)
+
+
+def test_open_system_terminal_uses_native_application(factory, tmp_path, monkeypatch):
+    calls = []
+
+    async def spawn(argv):
+        calls.append(argv)
+
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setattr("claudio_maestro.systemopen.shutil.which", lambda _: "/usr/bin/ptyxis")
+    monkeypatch.setattr("claudio_maestro.systemopen.sys.platform", "linux")
+    app = make_app(factory, tmp_path / "shellhome", spawn=spawn)
+    with TestClient(app, base_url=BACKEND_URL, headers={"origin": APP_ORIGIN, "x-maestro": "1"}) as client:
+        session = new_session(client, home)
+        response = client.post(f"/api/sessions/{session['session_id']}/system-terminal")
+        assert response.status_code == 204, response.text
+        assert calls == [[
+            "/usr/bin/ptyxis", "--new-window", f"--working-directory={home / 'app'}",
+        ]]
+        assert client.post(f"/api/sessions/{MISSING}/system-terminal").status_code == 404

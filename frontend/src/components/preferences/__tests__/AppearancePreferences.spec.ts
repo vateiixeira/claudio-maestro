@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import AppearancePreferences from '../AppearancePreferences.vue'
 import { setUiScale, uiScale } from '../../../uiScale'
+import { configureRuntime } from '../../../runtime'
+import { performanceMonitorEnabled } from '../../../performanceMonitor'
 
 enableAutoUnmount(afterEach)
 
@@ -14,6 +19,8 @@ beforeEach(() => {
   setUiScale(100)
   localStorage.clear()
   document.documentElement.style.fontSize = ''
+  performanceMonitorEnabled.value = false
+  configureRuntime({ mode: 'web', httpBase: '', wsBase: '', token: null })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -66,5 +73,25 @@ describe('preferências de aparência: tamanho do texto', () => {
     await input.setValue(true)
     expect(document.documentElement.style.fontSize).toBe('150%')
     expect(localStorage.getItem('maestro:ui-scale')).toBe('150')
+  })
+})
+
+
+describe('preferências de aparência: monitor de FPS', () => {
+  it('só aparece no desktop e salva a alteração na hora', async () => {
+    const web = await mountTab()
+    expect(web.find('[data-test="performance-monitor-toggle"]').exists()).toBe(false)
+    web.unmount()
+
+    configureRuntime({ mode: 'desktop', httpBase: '', wsBase: '', token: null })
+    vi.mocked(invoke).mockResolvedValue(undefined)
+    const desktop = await mountTab()
+    const toggle = desktop.find('[data-test="performance-monitor-toggle"]')
+    expect(desktop.text()).toContain('Monitor de FPS')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(invoke).toHaveBeenCalledWith('desktop_performance_set_enabled', { enabled: true })
+    expect(localStorage.getItem('maestro:performance-monitor')).toBe('true')
+    expect(toggle.attributes('aria-checked')).toBe('true')
   })
 })

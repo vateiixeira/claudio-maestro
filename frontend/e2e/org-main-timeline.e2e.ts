@@ -118,8 +118,9 @@ test('a execução concluída vira uma entrada do chat com o resumo, sem a lista
   await expect(entry.getByTestId('run-entry-result')).toContainText(SUMMARY)
   await expect(page.getByTestId('main-runs')).toHaveCount(0)
   await expect(page.getByTestId('announcement-card')).toHaveCount(0)
-  // The funnel conversation is still there, around the entry.
-  await expect(page.getByText('Na jornada do funil você monta uma regra assim').first()).toBeAttached()
+  // Every turn is still in the history; only the content near the end is mounted.
+  await expect(page.getByTestId('turn')).toHaveCount(21)
+  await expect(page.getByText('Resposta de enchimento 20.').first()).toBeAttached()
 })
 
 test('"Ver passo a passo" abre a conversa da execução ali mesmo, sem trocar de URL', async ({ page }) => {

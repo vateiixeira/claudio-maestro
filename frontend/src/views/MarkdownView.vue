@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { errorMessage, getSessionMarkdown, openInEditor } from '../api/http'
+import { errorMessage, getSessionMarkdown, openInEditor, openInSystem } from '../api/http'
 import { onCodeCopyClick } from '../conversation/codeCopy'
 import { dirname, HEADING_ID_PREFIX, renderMarkdown, slugify } from '../conversation/markdown'
 import { formatActivity } from '../format'
@@ -131,6 +131,16 @@ async function openEditor() {
   }
 }
 
+async function openSystem() {
+  if (!file.value) return
+  try {
+    await openInSystem(file.value.path)
+    notice.value = null
+  } catch (e) {
+    notice.value = errorMessage(e)
+  }
+}
+
 async function copyPath() {
   try {
     await navigator.clipboard.writeText(shownPath.value)
@@ -156,6 +166,13 @@ async function copyPath() {
           class="h-7 shrink-0 rounded-md border border-line-strong px-2.5 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
           @click="copyPath"
         >Copiar caminho</button>
+        <button
+          v-if="file"
+          type="button"
+          data-test="md-open-system"
+          class="h-7 shrink-0 rounded-md border border-line-strong px-2.5 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          @click="openSystem"
+        >Abrir no sistema</button>
         <button
           v-if="file"
           type="button"
