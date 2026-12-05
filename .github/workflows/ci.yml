@@ -104,11 +104,12 @@ jobs:
         run: pnpm --dir frontend install --frozen-lockfile
       - name: Formato Rust
         run: cargo fmt --manifest-path frontend/src-tauri/Cargo.toml -- --check
+      # O build.rs do Tauri exige o sidecar (externalBin) antes de compilar.
+      - name: Sidecar
+        run: uv run python scripts/build_sidecar.py
       - name: Lint Rust
         run: cargo clippy --manifest-path frontend/src-tauri/Cargo.toml -- -D warnings
       - name: Testes Rust
         run: cargo test --manifest-path frontend/src-tauri/Cargo.toml
-      - name: Sidecar
-        run: uv run python scripts/build_sidecar.py
       - name: Build Tauri
         run: pnpm --dir frontend exec tauri build --debug --no-bundle

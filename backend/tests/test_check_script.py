@@ -38,6 +38,14 @@ def test_script_runs_exactly_the_ci_checks():
     assert sorted(script_checks()) == sorted(ci_checks())
 
 
+@pytest.mark.parametrize("checks", [ci_checks, script_checks], ids=["ci", "script"])
+def test_sidecar_is_built_before_cargo_compiles(checks):
+    # tauri-build fails when an externalBin is missing, so clippy and cargo test need it first.
+    order = checks()
+    sidecar = order.index("uv run python scripts/build_sidecar.py")
+    assert all(sidecar < i for i, c in enumerate(order) if c.startswith(("cargo clippy", "cargo test")))
+
+
 def test_script_is_executable():
     assert os.access(SCRIPT, os.X_OK)
 
@@ -47,9 +55,10 @@ FRONTEND = ["pnpm --dir frontend test", "pnpm --dir frontend build"]
 E2E = ["pnpm --dir frontend e2e"]
 DESKTOP = [
     "cargo fmt --manifest-path frontend/src-tauri/Cargo.toml -- --check",
+    # O build.rs do Tauri exige o sidecar (externalBin) já gerado antes do clippy e dos testes.
+    "uv run python scripts/build_sidecar.py",
     "cargo clippy --manifest-path frontend/src-tauri/Cargo.toml -- -D warnings",
     "cargo test --manifest-path frontend/src-tauri/Cargo.toml",
-    "uv run python scripts/build_sidecar.py",
     "pnpm --dir frontend exec tauri build --debug --no-bundle",
 ]
 ALL = BACKEND + FRONTEND + DESKTOP

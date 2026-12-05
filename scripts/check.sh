@@ -16,7 +16,8 @@
 set -u
 cd "$(dirname "$0")/.."
 
-# Ordem: backend 0-1, frontend 2-3, E2E 4, Rust 5-7, sidecar 8 e build Tauri 9.
+# Ordem: backend 0-1, frontend 2-3, E2E 4, desktop 5-9 (formato Rust, sidecar, clippy,
+# testes Rust e build Tauri). O sidecar vem antes do clippy porque o build.rs do Tauri o exige.
 checks=(
   "uv run ruff check"
   "uv run pytest -q -n auto"
@@ -24,9 +25,9 @@ checks=(
   "pnpm --dir frontend build"
   "pnpm --dir frontend e2e"
   "cargo fmt --manifest-path frontend/src-tauri/Cargo.toml -- --check"
+  "uv run python scripts/build_sidecar.py"
   "cargo clippy --manifest-path frontend/src-tauri/Cargo.toml -- -D warnings"
   "cargo test --manifest-path frontend/src-tauri/Cargo.toml"
-  "uv run python scripts/build_sidecar.py"
   "pnpm --dir frontend exec tauri build --debug --no-bundle"
 )
 
