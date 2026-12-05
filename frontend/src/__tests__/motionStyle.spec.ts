@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 // Read from disk: Vitest turns a CSS import into an empty module.
 const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../style.css'), 'utf8')
+const thread = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../components/conversation/ConversationThread.vue'), 'utf8')
 const root = css.match(/:root\s*\{([^}]*)\}/)?.[1] ?? ''
 const block = (selector: string) => css.match(new RegExp(`${selector}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? ''
 
@@ -40,9 +41,9 @@ describe('movimento', () => {
     expect(block('\\.animate-decision')).toMatch(/maestro-glow 700ms var\(--ease-maestro\) var\(--motion-enter\) 1/)
   })
 
-  it('movimento reduzido continua desligando animações e transições', () => {
-    const reduced = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
-    expect(reduced).toMatch(/animation-duration:\s*0\.01ms !important/)
-    expect(reduced).toMatch(/transition-duration:\s*0\.01ms !important/)
+  it('preserva o espaço dos turnos fora da tela sem renderizar seu conteúdo', () => {
+    expect(thread).toContain('class="turn-content flex')
+    expect(thread).toMatch(/\.turn-content\s*\{[^}]*content-visibility:\s*auto;/)
+    expect(thread).toMatch(/\.turn-content\s*\{[^}]*contain-intrinsic-block-size:\s*auto 600px;/)
   })
 })

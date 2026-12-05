@@ -5,6 +5,7 @@ import { SESSION_ID_KEY, useChangesPanelStore } from '../../stores/changesPanel'
 import { ApiError, errorMessage, markSessionSeen } from '../../api/http'
 import { useEventSocket } from '../../api/socket'
 import MessageComposer from './MessageComposer.vue'
+import DeferredTurn from './DeferredTurn.vue'
 import PromptCards from './PromptCards.vue'
 import TurnEntries from './TurnEntries.vue'
 import SubagentStrip from './SubagentStrip.vue'
@@ -22,7 +23,6 @@ import { buildTurns, summaryText, turnSummary, type Turn } from '../../conversat
 import { waitingIdsOf } from '../../conversation/waiting'
 import { hasUnrecoveredFailure } from '../../conversation/work'
 import { liveActivity, liveDetail, showTurnTasks, turnTaskStates } from '../../conversation/liveTurn'
-import { COLLAPSE_OPENING_KEY } from '../../conversation/collapseActivity'
 import { isNearEnd, turnKeys } from '../../conversation/liveItems'
 import SessionControls from '../session/SessionControls.vue'
 import { useConversationStore } from '../../stores/conversation'
@@ -319,16 +319,15 @@ const waitingIds = computed(() => waitingIdsOf(conv.value?.items ?? [], conv.val
 const subagentEntries = computed(() => stripSubagents(deriveSubagents(conv.value?.items ?? [], sessionActive.value)))
 // The card the user picked in the strip: opened, marked for a moment and scrolled to.
 const HIGHLIGHT_MS = 2000
-// A bit more than the opening transition (--motion-enter, 200ms).
-const OPEN_WAIT_MS = 220
-let focusRun = 0
-// Counts the Collapse transitions that began; it only ever goes up, so an opening is seen even when another block closes at the same time.
-let collapseOpenings = 0
-provide(COLLAPSE_OPENING_KEY, () => { collapseOpenings++ })
 const subagentFocus = ref<SubagentFocus | null>(null)
 provide(SUBAGENT_FOCUS_KEY, subagentFocus)
 let focusTimer: ReturnType<typeof setTimeout> | null = null
 onBeforeUnmount(() => { if (focusTimer) clearTimeout(focusTimer) })
+const showAllTurns = ref(false)
+async function revealAllTurns() {
+  showAllTurns.value = true
+  await nextTick()
+}
 async function goToSubagent(id: string) {
   const items = conv.value?.items ?? []
   // The subagent cards it sits inside must open too.
@@ -341,19 +340,11 @@ async function goToSubagent(id: string) {
     cur = parent
   }
   if (focusTimer) clearTimeout(focusTimer)
-  const run = ++focusRun
   subagentFocus.value = null
   await nextTick()
-  // Blocks and rows open by growing (see Collapse): know whether this shortcut started any opening.
-  const before = collapseOpenings
   subagentFocus.value = { id, path }
-  await nextTick()
+  await revealAllTurns()
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  // The card has no height until the transition ends: scrolling now would aim at an empty spot.
-  if (collapseOpenings > before && !reduce) {
-    await new Promise<void>((resolve) => setTimeout(resolve, OPEN_WAIT_MS))
-    if (unmounted || run !== focusRun) return
-  }
   const card = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-subagent-id]') ?? []).find((el) => el.dataset.subagentId === id)
   if (card) {
     card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
@@ -387,15 +378,15 @@ async function applyFind() {
   const id = findLastMessage(conv.value?.items ?? [], term)
   emit('find-done')
   if (id === null) { findMissed.value = true; return }
-  await nextTick()
-  if (unmounted) return
-  const target = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-item-id]') ?? []).find((el) => el.dataset.itemId === id)
-  if (!target) { findMissed.value = true; return }
   // The thread stays where the message is: the follow-the-end rules must not pull it back.
   atBottom.value = false
   unseen.value = null
   findUntil = Date.now() + FIND_WINDOW_MS
   smoothUntil = 0
+  await revealAllTurns()
+  if (unmounted) return
+  const target = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-item-id]') ?? []).find((el) => el.dataset.itemId === id)
+  if (!target) { findMissed.value = true; return }
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   target.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
   target.focus({ preventScroll: true })
@@ -645,11 +636,13 @@ function resolvePrompt(promptId: string) {
               <span aria-hidden="true" class="h-px grow bg-line" />
               <span v-if="stats" data-test="turn-stats" class="shrink-0 font-mono text-xs text-fg-subtle">{{ stats }}</span>
             </div>
-            <div
+            <DeferredTurn
               data-test="turn"
               :data-turn-anchor="turn.user ? undefined : ''"
               :tabindex="turn.user ? undefined : -1"
-              class="flex scroll-mt-9 flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
+              :eager="last || showAllTurns"
+              class="turn-content flex scroll-mt-9 flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
+              @shown="onReveal"
             >
               <UserMessage v-if="turn.user" :item="turn.user" :class="{ 'animate-enter': isLive(turn.user.id) }" />
               <TurnEntries
@@ -692,7 +685,7 @@ function resolvePrompt(promptId: string) {
                   </template>
                 </template>
               </div>
-            </div>
+            </DeferredTurn>
           </template>
           <RunEntry v-for="run in runSlots.get(turns.length)" :key="`run-${run.id}`" :run="run" :routine-name="routineName(run)" />
           <p v-if="runsError" data-test="runs-error" role="alert" class="m-0 text-xs text-diff-del-fg">Não foi possível carregar as execuções. {{ runsError }} <button type="button" class="cursor-pointer underline focus-visible:outline-2 focus-visible:outline-primary" @click="loadRuns">Tentar de novo</button></p>
@@ -771,3 +764,10 @@ function resolvePrompt(promptId: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.turn-content {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 600px;
+}
+</style>

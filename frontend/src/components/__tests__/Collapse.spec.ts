@@ -1,10 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import Collapse from '../Collapse.vue'
-import { COLLAPSE_OPENING_KEY } from '../../conversation/collapseActivity'
 
 const mountCollapse = (open: boolean, stubTransition = true) =>
   mount(Collapse, {
@@ -19,7 +18,7 @@ describe('Collapse', () => {
     expect(w.find('[data-test="inside"]').exists()).toBe(false)
   })
 
-  it('aberto monta o conteúdo num wrapper de grid com o filho que corta', () => {
+  it('aberto monta o conteúdo num wrapper de grid', () => {
     const w = mountCollapse(true)
     expect(w.find('[data-test="inside"]').exists()).toBe(true)
     const grid = w.find('.collapse-grid')
@@ -44,30 +43,13 @@ describe('Collapse', () => {
   })
 })
 
-describe('Collapse avisa quando começa a abrir', () => {
-  const mountWithListener = (open: boolean) => {
-    const opening = vi.fn()
-    const w = mount(Collapse, {
-      props: { open },
-      slots: { default: '<p>dentro</p>' },
-      global: { stubs: { transition: false }, provide: { [COLLAPSE_OPENING_KEY as symbol]: opening } },
-    })
-    return { w, opening }
-  }
+describe('Collapse: animação', () => {
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../Collapse.vue'), 'utf8')
 
-  it('avisa a cada abertura, e não ao montar aberto nem ao fechar', async () => {
-    const { w, opening } = mountWithListener(true)
-    expect(opening).not.toHaveBeenCalled()
-    await w.setProps({ open: false })
-    expect(opening).not.toHaveBeenCalled()
-    await w.setProps({ open: true })
-    expect(opening).toHaveBeenCalledTimes(1)
-  })
-
-  it('sem quem escute, funciona do mesmo jeito', async () => {
-    const w = mountCollapse(false, false)
-    await w.setProps({ open: true })
-    expect(w.find('[data-test="inside"]').exists()).toBe(true)
+  it('usa opacity e transform, sem animar a grade e recalcular layout a cada quadro', () => {
+    expect(source).toMatch(/transition:\s*opacity var\(--motion-enter\)[\s\S]*transform var\(--motion-enter\)/)
+    expect(source).toMatch(/\.collapse-enter-from,[\s\S]*opacity:\s*0;\s*transform:\s*translateY\(-4px\)/)
+    expect(source).not.toMatch(/transition:\s*grid-template-rows/)
   })
 })
 
