@@ -40,7 +40,9 @@ from claudio_maestro.gitmonitor import GitMonitor
 from claudio_maestro.picker import PickFolder
 from claudio_maestro.picker import pick_folder as system_pick_folder
 from claudio_maestro.runmode import RunMode
-from claudio_maestro.runtime_rpc import identity
+from claudio_maestro.runtime_rpc import BIN_DIRNAME, SOCKET_FILENAME, identity
+from claudio_maestro.runtime_rpc.launcher import write_launcher
+from claudio_maestro.runtime_rpc.server import RuntimeServer
 from claudio_maestro.security import (
     BodySizeLimitMiddleware,
     HostOriginMiddleware,
@@ -286,6 +288,17 @@ def create_app(
         except Exception:
             logger.exception("Falha ao apagar os agendamentos de sessões sem processo")
         app.state.commands = CommandCatalog(app.state.sessions.agent_factory)
+        # The socket and the `maestro` command; the app starts even when they cannot.
+        try:
+            write_launcher(app.state.settings.data_dir / BIN_DIRNAME)
+        except Exception:
+            logger.exception("Falha ao gravar o comando maestro")
+        app.state.runtime = RuntimeServer(
+            app.state.settings.data_dir / SOCKET_FILENAME,
+            app.state.settings.db_path,
+            app.state,
+        )
+        await app.state.runtime.start()
 
         async def send_terminal_message(session_id: str, text: str) -> bool:
             """The output of a play button run goes to the session as a user message."""
@@ -432,6 +445,7 @@ def create_app(
             for task in list(app.state.background):
                 with suppress(asyncio.CancelledError):
                     await task
+            await app.state.runtime.stop()
             await app.state.commands.aclose()
             await app.state.terminals.aclose()
             await app.state.sessions.shutdown()
