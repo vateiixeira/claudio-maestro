@@ -58,28 +58,39 @@ async def wait_until(predicate) -> None:
 
 
 @pytest.mark.anyio
-async def test_old_session_with_an_agent_id_behaves_as_an_ordinary_one(tmp_path: Path):
+async def test_old_session_with_an_agent_id_behaves_as_an_ordinary_one(tmp_path: Path, monkeypatch):
     db_path = tmp_path / "data" / "maestro.db"
-    db.init_db(db_path)
+    db_path.parent.mkdir(parents=True)
     folder = tmp_path / "home" / "app"
     folder.mkdir(parents=True)
+    # A database as the last version with the agents organization left it (version 38).
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:38])
+        patch.setattr(db, "SCHEMA_VERSION", 38)
+        db.init_db(db_path)
+        with closing(db.connect(db_path)) as conn:
+            project_id = conn.execute(
+                "INSERT INTO projects (name, path, color, position, created_at)"
+                " VALUES ('app', ?, '#ff8800', 0, 0)",
+                (str(folder),),
+            ).lastrowid
+            agent_id = conn.execute(
+                "INSERT INTO agents (slug, name, project_id, created_at, updated_at)"
+                " VALUES ('antigo', 'Antigo', ?, 1, 1)",
+                (project_id,),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO sessions (session_id, project_id, cwd, title, created_at,"
+                " last_activity_at, last_seen_at, finished, agent_id)"
+                " VALUES ('old-agent', ?, ?, 'Antiga', 1, 2, 2, 0, ?)",
+                (project_id, str(folder), agent_id),
+            )
+    # The next start migrates it: the column and the agents are gone, the session stays.
+    db.init_db(db_path)
     with closing(db.connect(db_path)) as conn:
-        project_id = conn.execute(
-            "INSERT INTO projects (name, path, color, position, created_at)"
-            " VALUES ('app', ?, '#ff8800', 0, 0)",
-            (str(folder),),
-        ).lastrowid
-        agent_id = conn.execute(
-            "INSERT INTO agents (slug, name, project_id, created_at, updated_at)"
-            " VALUES ('antigo', 'Antigo', ?, 1, 1)",
-            (project_id,),
-        ).lastrowid
-        conn.execute(
-            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at,"
-            " last_activity_at, last_seen_at, finished, agent_id)"
-            " VALUES ('old-agent', ?, ?, 'Antiga', 1, 2, 2, 0, ?)",
-            (project_id, str(folder), agent_id),
-        )
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+        assert "agent_id" not in columns
+        assert conn.execute("SELECT title FROM sessions WHERE session_id = 'old-agent'").fetchone()[0] == "Antiga"
     factory = FakeAgentFactory(script=lambda content: text_turn("s", "ok"))
     manager = SessionManager(
         db_path, lambda event: None, agent_factory=factory, history_exists=lambda sid, cwd: False

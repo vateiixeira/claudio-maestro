@@ -399,9 +399,9 @@ def test_specialists_migration_keeps_existing_sessions(tmp_path: Path):
         )
         assert "specialist_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 38
         row = conn.execute("SELECT * FROM sessions WHERE session_id = 'old'").fetchone()
     assert row["title"] == "t" and row["agent_id"] is None
 
@@ -520,7 +520,7 @@ def test_migration_30_renames_specialist_id(tmp_path: Path):
         conn.execute("INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at, specialist_id) VALUES ('s', 1, '/p', 't', 0, 0, 7)")
         assert len(db.MIGRATIONS) >= 30
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
         assert "agent_id" in columns and "specialist_id" not in columns
@@ -716,9 +716,9 @@ def test_migration_32_drops_specialist_tables(tmp_path: Path):
         ]
         assert len(db.MIGRATIONS) >= 32
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
-        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        assert db.schema_version(conn) == 38
         assert not set(SPECIALIST_TABLES) & table_names(conn)
         leftovers = [
             row[0] for row in conn.execute(
@@ -748,7 +748,7 @@ def test_migration_32_drops_specialist_tables(tmp_path: Path):
 def test_migration_32_can_run_twice(tmp_path: Path):
     with open_db(tmp_path / "old.db") as conn:
         _build_v30_with_specialist(conn)
-        db.migrate(conn)
+        migrate_to(conn, 38)
         # A crash between the statements and the version stamp must not make a rerun fail.
         with db.transaction(conn):
             for statement in db.MIGRATIONS[31]:
@@ -770,7 +770,7 @@ def test_migration_31_keeps_autoincrement_watermark(tmp_path: Path):
         conn.execute("INSERT INTO specialist_runs (id, specialist_id, trigger, started_at, outcome) VALUES (90, 7, 'manual', 1, 'skipped')")
         conn.execute("DELETE FROM specialist_runs WHERE id = 90")
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         cursor = conn.execute(
             "INSERT INTO runs (agent_id, source, started_at, outcome) VALUES (7, 'manual', 1, 'skipped')"
@@ -783,7 +783,7 @@ def test_migration_31_clamps_text_to_the_new_checks(tmp_path: Path):
         _build_v30_with_specialist(conn)
         conn.execute("UPDATE specialists SET run_text = '  ', name = ?", ("n" * 120,))
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         row = conn.execute("SELECT name, instruction FROM routines").fetchone()
         assert (len(row["name"]), row["instruction"]) == (80, "Execute a rotina agendada.")
@@ -796,7 +796,7 @@ def test_migration_31_runs_on_a_database_without_specialists(tmp_path: Path):
                 statement(conn) if callable(statement) else conn.execute(statement)
         conn.execute("PRAGMA user_version = 30")
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         for table in ("agents", "routines", "runs", "notices", "registry"):
             assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
@@ -806,13 +806,13 @@ def test_migration_is_idempotent_on_rows(tmp_path: Path):
     with open_db(tmp_path / "old.db") as conn:
         _build_v30_with_specialist(conn)
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
         before = {
             table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in ("agents", "routines", "routine_schedules", "runs", "registry",
                           "notices", "announcements", "agent_chats", "agent_prs", "agent_pr_comments")
         }
-        db.migrate(conn)
+        migrate_to(conn, 38)
         after = {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in before}
 
         assert before == after
@@ -821,7 +821,7 @@ def test_migration_is_idempotent_on_rows(tmp_path: Path):
 
 def test_agent_tables_cascade_from_project(tmp_path: Path):
     with open_db(tmp_path / "t.db") as conn:
-        db.migrate(conn)
+        migrate_to(conn, 38)
         conn.execute("INSERT INTO projects (id, name, path, color, position, created_at) VALUES (1, 'p', '/p', '#fff', 0, 0)")
         conn.execute("INSERT INTO agents (id, slug, name, project_id, created_at, updated_at) VALUES (1, 'a', 'A', 1, 0, 0)")
         conn.execute("INSERT INTO routines (project_id, agent_id, name, instruction, created_at, updated_at) VALUES (1, 1, 'r', 'i', 0, 0)")
@@ -993,9 +993,9 @@ def test_migration_33_copies_work_items_into_tasks(tmp_path: Path):
     with open_db(tmp_path / "old.db") as conn:
         _build_v32_with_work(conn)
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
-        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        assert db.schema_version(conn) == 38
         tasks = {row["id"]: row for row in conn.execute("SELECT * FROM tasks")}
         assert sorted(tasks) == [1, 2]
         assert (tasks[1]["status"], tasks[1]["priority"], tasks[1]["parent_task_id"]) == ("in_review", "high", None)
@@ -1048,7 +1048,7 @@ def test_migration_33_maps_every_work_status(tmp_path: Path):
                 (index, f"x{index}", status),
             )
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         rows = {
             row["id"]: (row["status"], row["blocked_reason"], row["closed_at"])
@@ -1070,7 +1070,7 @@ def test_migration_33_keeps_legacy_work_for_the_file_migration(tmp_path: Path):
     with open_db(tmp_path / "old.db") as conn:
         _build_v32_with_work(conn)
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         rows = [
             (row["kind"], row["project_id"], row["task_id"], json.loads(row["data"]))
@@ -1092,7 +1092,7 @@ def test_migration_33_keeps_legacy_work_for_the_file_migration(tmp_path: Path):
 
 def test_migration_33_creates_the_new_tables_and_columns(tmp_path: Path):
     with open_db(tmp_path / "t.db") as conn:
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         assert {"tasks", "task_comments", "task_sessions", "decisions", "ci_receipts",
                 "org_legacy_work"} <= table_names(conn)
@@ -1175,9 +1175,9 @@ def test_migration_34_drops_work_tables(tmp_path: Path):
         # The list the migration drops is the real one, not a guess.
         assert set(db.LEGACY_WORK_TABLES) == work_tables
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
-        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        assert db.schema_version(conn) == 38
         assert not [name for name in table_names(conn) if name.startswith("work_")]
         leftovers = [
             tuple(row) for row in conn.execute(
@@ -1230,7 +1230,7 @@ def test_runs_summary_is_backfilled_from_the_announcement(tmp_path: Path):
                 (run_id, text),
             )
 
-        db.migrate(conn)
+        migrate_to(conn, 38)
 
         rows = {r["id"]: r["summary"] for r in conn.execute("SELECT id, summary FROM runs")}
         assert rows == {1: "Tratei 3 erros.", 2: "texto sem rótulo", 3: None, 4: None}
@@ -1239,7 +1239,7 @@ def test_runs_summary_is_backfilled_from_the_announcement(tmp_path: Path):
 def test_migration_34_can_run_twice(tmp_path: Path):
     with open_db(tmp_path / "old.db") as conn:
         _build_v32_with_work(conn)
-        db.migrate(conn)
+        migrate_to(conn, 38)
         # A crash between the statements and the version stamp must not make a rerun fail.
         with db.transaction(conn):
             for statement in db.MIGRATIONS[33]:
@@ -1250,8 +1250,8 @@ def test_migration_34_can_run_twice(tmp_path: Path):
 
 def test_migration_34_on_a_new_database_ends_without_work_tables(tmp_path: Path):
     with open_db(tmp_path / "t.db") as conn:
-        db.migrate(conn)
-        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        migrate_to(conn, 38)
+        assert db.schema_version(conn) == 38
         assert not [name for name in table_names(conn) if name.startswith("work_")]
         assert "org_legacy_work" in table_names(conn)
 
@@ -1406,3 +1406,117 @@ def test_migration_adds_session_crons(tmp_path: Path):
     assert "crons" in cols
     assert cols["crons"]["dflt_value"] is None
     assert cols["crons"]["notnull"] == 0
+
+
+ORG_TABLES_DROPPED_BY_39 = (
+    "agents", "routines", "routine_schedules", "runs", "wakeups", "registry", "notices",
+    "announcements", "agent_chats", "agent_prs", "agent_pr_comments", "tasks", "task_comments",
+    "task_sessions", "decisions", "ci_receipts", "org_legacy_work",
+)
+
+
+def test_fresh_db_has_no_org_tables(tmp_path: Path):
+    with open_db(tmp_path / "fresh.db") as conn:
+        db.migrate(conn)
+        assert table_names(conn) == {
+            "app_state", "deliveries", "digest_runs", "labels", "projects", "session_closure",
+            "session_digests", "session_groups", "session_labels", "sessions", "sqlite_sequence",
+        }
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+        assert "agent_id" not in columns
+        assert not [
+            row for row in conn.execute("SELECT name FROM sqlite_master WHERE name LIKE '%agent%'")
+        ]
+
+
+def _fill_org_db(conn) -> None:
+    """A version 38 database with a project, an agent, a task, a decision and two sessions."""
+    migrate_to(conn, 38)
+    conn.execute(
+        "INSERT INTO projects (id, name, path, color, position, created_at)"
+        " VALUES (1, 'app', '/app', '#fff', 0, 0)"
+    )
+    conn.execute(
+        "INSERT INTO agents (id, slug, name, project_id, created_at, updated_at)"
+        " VALUES (7, 'ana', 'Ana', 1, 1, 1)"
+    )
+    conn.execute(
+        "INSERT INTO tasks (id, project_id, title, created_at, updated_at)"
+        " VALUES (1, 1, 'tarefa', 1, 1)"
+    )
+    conn.execute(
+        "INSERT INTO decisions (project_id, task_id, agent_id, question, created_at)"
+        " VALUES (1, 1, 7, 'q', 1)"
+    )
+    for sid, agent in (("with-agent", 7), ("without-agent", None)):
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at,"
+            " last_activity_at, last_seen_at, finished, agent_id, model, mark_note)"
+            " VALUES (?, 1, '/app', ?, 1, 2, 3, 0, ?, 'haiku', 'nota')",
+            (sid, sid.upper(), agent),
+        )
+    conn.execute("INSERT INTO agent_chats (session_id, agent_id) VALUES ('with-agent', 7)")
+
+
+def _sessions_without_agent_id(conn) -> list[tuple]:
+    columns = [
+        row["name"] for row in conn.execute("PRAGMA table_info(sessions)")
+        if row["name"] != "agent_id"
+    ]
+    rows = conn.execute(f"SELECT {', '.join(columns)} FROM sessions ORDER BY session_id")
+    return [tuple(row) for row in rows]
+
+
+def test_migrates_db_with_org_data(tmp_path: Path):
+    path = tmp_path / "org.db"
+    with open_db(path) as conn:
+        _fill_org_db(conn)
+        assert "tasks" in table_names(conn)
+        before = _sessions_without_agent_id(conn)
+        assert len(before) == 2
+    with open_db(path) as conn:
+        db.migrate(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        assert not set(ORG_TABLES_DROPPED_BY_39) & table_names(conn)
+        assert not {name for name in table_names(conn) if name.startswith(("specialist_", "work_"))}
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
+        assert "agent_id" not in columns
+        assert _sessions_without_agent_id(conn) == before
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        assert not {name for name in indexes if "agent" in name}
+        # Sessions stay writable and the tables that point at them keep working.
+        conn.execute("UPDATE sessions SET title = 'novo' WHERE session_id = 'with-agent'")
+        conn.execute("DELETE FROM sessions WHERE session_id = 'without-agent'")
+        assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
+
+
+def test_sessions_without_agent_id_are_seen_by_other_connections(tmp_path: Path):
+    path = tmp_path / "org.db"
+    with open_db(path) as conn:
+        _fill_org_db(conn)
+    with open_db(path) as other:
+        other.execute("SELECT agent_id FROM sessions").fetchall()  # parses the old schema
+        with open_db(path) as conn:
+            db.migrate(conn)
+        with pytest.raises(sqlite3.OperationalError):
+            other.execute("SELECT agent_id FROM sessions").fetchall()
+        assert other.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 2
+
+
+def test_drop_sessions_agent_id_refuses_an_unknown_schema(tmp_path: Path):
+    with open_db(tmp_path / "odd.db") as conn:
+        migrate_to(conn, 38)
+        conn.execute("PRAGMA writable_schema = ON")
+        conn.execute(
+            "UPDATE sqlite_schema SET sql = replace(sql, 'ON DELETE SET NULL', 'ON DELETE CASCADE')"
+            " WHERE name = 'sessions'"
+        )
+        conn.execute("PRAGMA writable_schema = OFF")
+        sql_before = conn.execute("SELECT sql FROM sqlite_schema WHERE name = 'sessions'").fetchone()[0]
+        with pytest.raises(RuntimeError, match="agent_id"):
+            with db.transaction(conn):
+                db.drop_sessions_agent_id(conn)
+        sql_after = conn.execute("SELECT sql FROM sqlite_schema WHERE name = 'sessions'").fetchone()[0]
+        assert sql_after == sql_before

@@ -429,9 +429,6 @@ class SessionRecord:
     remote_control_bridge: str | None = None
     # Version of the code that spawned the process (what its arguments contain).
     spawn_version: int = 0
-    # Column left over from the old agents organization; nothing reads or writes it any more
-    # (the column goes in the next database migration).
-    agent_id: int | None = None
     # Agent provider: "claude", "kimi" or "codex".
     provider: str = "claude"
     # The id the provider's CLI gave the conversation, to resume it.
@@ -480,7 +477,7 @@ _COLUMNS = (
     + ", model, effort, permission_mode, finished_at, plan_path, plan_link, group_id"
     + ", history_dir, worktree_name, worktree_path, git_branch, turn_open"
     + ", mark, mark_note, mark_until, priority, detached_at"
-    + ", remote_control, remote_control_bridge, spawn_version, agent_id"
+    + ", remote_control, remote_control_bridge, spawn_version"
     + ", provider, provider_session_id, crons"
 )
 # Record fields kept out of what the frontend receives.
@@ -488,7 +485,6 @@ _INTERNAL_FIELDS = (
     "title_custom", "rename_pending", "file_modified_at", "app_modified_at",
     "plan_path", "plan_link", "history_dir", "turn_open", "detached_at",
     "remote_control_bridge", "spawn_version", "provider_session_id", "crons",
-    "agent_id",
 )
 _BOOL_FIELDS = (
     "finished", "title_custom", "rename_pending", "turn_open", "priority", "remote_control"

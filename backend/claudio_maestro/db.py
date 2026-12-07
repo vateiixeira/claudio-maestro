@@ -1448,6 +1448,63 @@ MIGRATIONS.append([
     "ALTER TABLE sessions ADD COLUMN crons TEXT",
 ])
 
+
+# The organization of agents is gone: its tables and `sessions.agent_id` leave the database.
+# The old `specialist_*` and `work_*` tables are listed with IF EXISTS because a database that
+# stopped before the migrations that dropped them may still have them (they go in order).
+ORG_TABLES = (
+    "ci_receipts", "decisions", "task_sessions", "task_comments", "tasks", "agent_pr_comments",
+    "agent_prs", "agent_chats", "announcements", "notices", "wakeups", "registry",
+    "routine_schedules", "routines", "runs", "org_legacy_work", "agents",
+)
+
+
+def drop_sessions_agent_id(conn: sqlite3.Connection) -> None:
+    """Remove `sessions.agent_id`, which has a foreign key to `agents`.
+
+    SQLite refuses `DROP COLUMN` on a column with a foreign key, so, as in
+    `rebind_sessions_agent_fk`, the table text in `sqlite_schema` is edited first (the
+    "Making Other Kinds Of Table Schema Changes" procedure of the SQLite docs): the column
+    keeps its type and loses the REFERENCES clause, which is safe because no row or index
+    changes. Runs inside the transaction of `migrate`, before the parent tables are dropped.
+    """
+    row = conn.execute("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'sessions'")
+    sql = row.fetchone()[0]
+    if sql.count(_SESSIONS_AGENT_FK_NEW) != 1:
+        raise RuntimeError(
+            "Não foi possível migrar a tabela de sessões: a coluna agent_id não tem a forma"
+            " esperada. Nada foi alterado."
+        )
+    version = conn.execute("PRAGMA schema_version").fetchone()[0]
+    conn.execute("PRAGMA writable_schema = ON")
+    try:
+        conn.execute(
+            "UPDATE sqlite_schema SET sql = replace(sql, ?, ?)"
+            " WHERE type = 'table' AND name = 'sessions'",
+            (_SESSIONS_AGENT_FK_NEW, "agent_id INTEGER"),
+        )
+        conn.execute(f"PRAGMA schema_version = {version + 1}")
+    finally:
+        conn.execute("PRAGMA writable_schema = OFF")
+    # A column cannot be dropped while an index uses it.
+    conn.execute("DROP INDEX IF EXISTS sessions_agent")
+    conn.execute("DROP INDEX IF EXISTS sessions_specialist")
+    conn.execute("ALTER TABLE sessions DROP COLUMN agent_id")
+    if conn.execute("PRAGMA foreign_key_check(sessions)").fetchall():
+        raise sqlite3.IntegrityError("A tabela de sessões ficou inconsistente depois da migração.")
+
+
+MIGRATIONS.append([
+    drop_sessions_agent_id,
+    *[f"DROP TABLE IF EXISTS {table}" for table in ORG_TABLES],
+    *[f"DROP TABLE IF EXISTS {table}" for table in (
+        "specialist_pr_comments", "specialist_prs", "specialist_chats", "specialist_announcements",
+        "specialist_notices", "specialist_items", "specialist_runs", "specialist_schedules",
+        "specialists",
+    )],
+    *[f"DROP TABLE IF EXISTS {table}" for table in LEGACY_WORK_TABLES],
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
