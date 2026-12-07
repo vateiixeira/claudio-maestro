@@ -1505,6 +1505,17 @@ MIGRATIONS.append([
     *[f"DROP TABLE IF EXISTS {table}" for table in LEGACY_WORK_TABLES],
 ])
 
+# Token of the process of each session (see `runtime_rpc/identity.py`): only its SHA-256 is kept.
+MIGRATIONS.append([
+    """
+    CREATE TABLE session_tokens (
+      session_id  TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
+      token_hash  TEXT NOT NULL UNIQUE,
+      created_at  INTEGER NOT NULL
+    )
+    """,
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

@@ -34,6 +34,11 @@ from claudio_maestro.agent.codex_transport import (
     codex_pages,
     list_codex_models,
 )
+from claudio_maestro.runtime_rpc import (
+    ENV_RUNTIME_SOCKET,
+    ENV_SESSION_ID,
+    ENV_SESSION_TOKEN,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +56,9 @@ _PERMISSION_TOOLS = {
     "item/fileChange/requestApproval": ("Edit", ("grantRoot",)),
     "item/permissions/requestApproval": ("Permissões do Codex", ("permissions", "cwd")),
 }
+
+
+_IDENTITY_KEYS = frozenset({ENV_SESSION_ID, ENV_SESSION_TOKEN, ENV_RUNTIME_SOCKET})
 
 
 class CodexAgentClient:
@@ -128,7 +136,9 @@ class CodexAgentClient:
     async def generate_title(self, text: str) -> str | None:
         return await generate_codex_title(
             text, model=self._model, model_provider=self._model_provider,
-            command=self._transport.command, env=self._transport.env,
+            command=self._transport.command,
+            # The helper process is not the session: it gets no token to call the app with.
+            env={k: v for k, v in self._transport.env.items() if k not in _IDENTITY_KEYS},
         )
 
     async def _open_thread(self) -> dict[str, Any]:

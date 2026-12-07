@@ -31,6 +31,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal
 
+from claudio_maestro.envpath import without_venv_bin
 from claudio_maestro.termformat import RUN_OUTPUT_LIMIT, EndedBy, format_run_message
 from claudio_maestro.termmarks import (
     MarkEvent,
@@ -315,12 +316,7 @@ def _shell_env(nonce: str, overrides: dict[str, str] | None) -> dict[str, str]:
     # The venv of the Maestro is not the one of the project the user works on.
     venv = env.pop("VIRTUAL_ENV", None)
     if venv:
-        venv_bin = os.path.join(venv, "bin")
-        env["PATH"] = os.pathsep.join(
-            entry
-            for entry in env.get("PATH", "").split(os.pathsep)
-            if os.path.normpath(entry) != os.path.normpath(venv_bin)
-        )
+        env["PATH"] = without_venv_bin(env.get("PATH", ""), venv)
     return env
 
 

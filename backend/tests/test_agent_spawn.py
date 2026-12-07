@@ -136,3 +136,40 @@ async def test_matches_sdk_with_active_trace_context(
     ours = build_cli_spawn(options)
     assert ours.env["TRACEPARENT"].startswith("00-0af7")
     assert (ours.cmd, ours.cwd, ours.env) == (sdk["cmd"], sdk["cwd"], sdk["env"])
+
+
+IDENTITY_ENV = {
+    "MAESTRO_SESSION_ID": "44444444-4444-4444-4444-444444444444",
+    "MAESTRO_SESSION_TOKEN": "token",
+    "MAESTRO_RUNTIME_SOCKET": "/data/runtime.sock",
+    "PATH": "/data/bin:/usr/bin",
+}
+
+
+def test_session_identity_env_reaches_the_claude_spawn(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("PATH", "/inherited/bin")
+    ours = build_cli_spawn(_options(tmp_path, env=dict(IDENTITY_ENV)))
+    for key, value in IDENTITY_ENV.items():
+        assert ours.env[key] == value  # the PATH of the options wins over the inherited one
+
+
+@pytest.mark.anyio
+async def test_session_identity_env_reaches_the_codex_process(tmp_path: Path, monkeypatch):
+    import asyncio
+
+    from claudio_maestro.agent import codex_transport
+    from claudio_maestro.agent.base import AgentError
+
+    seen: dict = {}
+
+    async def fake_exec(*command, **kwargs):
+        seen.update(kwargs)
+        raise FileNotFoundError
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setenv("PATH", "/inherited/bin")
+    transport = codex_transport.CodexTransport(tmp_path, command=["codex"], env=dict(IDENTITY_ENV))
+    with pytest.raises(AgentError):
+        await transport.connect()
+    for key, value in IDENTITY_ENV.items():
+        assert seen["env"][key] == value

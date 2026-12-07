@@ -40,6 +40,7 @@ from claudio_maestro.gitmonitor import GitMonitor
 from claudio_maestro.picker import PickFolder
 from claudio_maestro.picker import pick_folder as system_pick_folder
 from claudio_maestro.runmode import RunMode
+from claudio_maestro.runtime_rpc import identity
 from claudio_maestro.security import (
     BodySizeLimitMiddleware,
     HostOriginMiddleware,
@@ -255,6 +256,12 @@ def create_app(
             text_index=app.state.textindex,
             claude_projects=app.state.settings.claude_projects_dir,
             scratch_root=projects.scratch_root(app.state.settings.data_dir),
+            session_env=lambda session_id: identity.session_env(
+                app.state.settings.db_path,
+                app.state.settings.data_dir,
+                session_id,
+                os.environ.get("PATH", ""),
+            ),
             remote_reconnect_allowed=remote_reconnect_allowed,
             close_terminal=lambda session_id: app.state.terminals.kill(
                 session_id, interrupted=True

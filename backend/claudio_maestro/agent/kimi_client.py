@@ -200,7 +200,7 @@ class KimiAgentClient:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 cwd=str(self.options.cwd),
-                env=dict(os.environ),
+                env=os.environ | self.options.env,
                 limit=STREAM_LIMIT,
             )
         except FileNotFoundError as error:

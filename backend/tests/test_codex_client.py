@@ -905,3 +905,22 @@ async def test_resume_preserves_image_only_turn_without_source_urls(tmp_path, co
         }
     finally:
         await client.close()
+
+
+@pytest.mark.anyio
+async def test_title_process_gets_no_session_identity(tmp_path, command, monkeypatch):
+    seen: dict = {}
+
+    async def fake_title(text, *, model, model_provider, command, env):
+        seen["env"] = env
+        return "Título"
+
+    monkeypatch.setattr("claudio_maestro.agent.codex_client.generate_codex_title", fake_title)
+    env = {
+        "MAESTRO_SESSION_ID": "sid", "MAESTRO_SESSION_TOKEN": "tok",
+        "MAESTRO_RUNTIME_SOCKET": "/data/runtime.sock", "PATH": "/data/bin:/usr/bin",
+    }
+    client = create_client(tmp_path, command, env=env)
+    assert await client.generate_title("oi") == "Título"
+    assert seen["env"] == {"PATH": "/data/bin:/usr/bin"}
+    assert client.options.env == env  # the session's own process keeps its identity

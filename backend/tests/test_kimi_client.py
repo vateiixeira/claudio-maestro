@@ -485,3 +485,23 @@ async def test_finishing_a_kimi_session_works(tmp_path: Path, monkeypatch: pytes
             await manager.update(record.session_id, finished=False, remote_control=True)
     finally:
         await manager.shutdown()
+
+
+@pytest.mark.anyio
+async def test_the_kimi_process_gets_the_session_identity_env(monkeypatch: pytest.MonkeyPatch):
+    seen: dict = {}
+
+    async def fake_exec(*command, **kwargs):
+        seen.update(kwargs)
+        raise FileNotFoundError
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setenv("PATH", "/inherited/bin")
+    monkeypatch.setenv("KEEP_ME", "1")
+    env = {"MAESTRO_SESSION_ID": "sid", "MAESTRO_SESSION_TOKEN": "t", "PATH": "/data/bin:/usr/bin"}
+    client = KimiAgentClient(make_options(env=env), command=["kimi", "acp"])
+    with pytest.raises(AgentError):
+        await client.connect()
+    assert seen["env"]["MAESTRO_SESSION_ID"] == "sid"
+    assert seen["env"]["PATH"] == "/data/bin:/usr/bin"
+    assert seen["env"]["KEEP_ME"] == "1"

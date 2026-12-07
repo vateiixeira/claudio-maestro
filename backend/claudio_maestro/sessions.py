@@ -1207,8 +1207,11 @@ class ActiveSession:
         agentd_held: set[str] | None = None,
         remote_reconnect_allowed: Callable[[SessionRecord], bool] | None = None,
         scratch_root: Path | None = None,
+        session_env: Callable[[str], dict[str, str]] | None = None,
     ) -> None:
         self.record = record
+        # Environment of a process this session starts (its identity); None: none is added.
+        self._session_env = session_env
         # Root of the folders of conversations without a project (see `scratch`).
         self._scratch_root = scratch_root
         self._remote_reconnect_allowed = remote_reconnect_allowed
@@ -2373,6 +2376,9 @@ class ActiveSession:
         scratch_prompt = (
             scratch_module.SCRATCH_PROMPT if self._in_scratch_folder() else None
         )
+        # Only a new process gets an identity (and a new token): one the agentd kept keeps
+        # the environment, and so the token, it was started with.
+        env = self._session_env(self.session_id) if attach is None and self._session_env else {}
         return self._agent_factory(
             AgentOptions(
                 cwd=Path(self.record.work_dir()),
@@ -2396,6 +2402,7 @@ class ActiveSession:
                     else None
                 ),
                 system_prompt_append=scratch_prompt,
+                env=env,
             )
         )
 
@@ -3888,9 +3895,12 @@ class SessionManager:
         remote_reconnect_allowed: Callable[[SessionRecord], bool] | None = None,
         claude_projects: Path | None = None,
         scratch_root: Path | None = None,
+        session_env: Callable[[str], dict[str, str]] | None = None,
     ) -> None:
         # Root of the folders of conversations without a project (None: none are special).
         self._scratch_root = scratch_root
+        # Identity environment of a new session process, with a fresh token (None: none).
+        self._session_env = session_env
         # The CLI's projects folder (None: `claude_projects_dir()` when needed).
         self._claude_projects = claude_projects
         # Ids of the temporary copies context measurements open, oldest first. Kept after
@@ -4319,6 +4329,7 @@ class SessionManager:
             agentd_held=self._agentd_held,
             remote_reconnect_allowed=self._remote_reconnect_allowed,
             scratch_root=self._scratch_root,
+            session_env=self._session_env,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:

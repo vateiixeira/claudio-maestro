@@ -1420,7 +1420,8 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
         db.migrate(conn)
         assert table_names(conn) == {
             "app_state", "deliveries", "digest_runs", "labels", "projects", "session_closure",
-            "session_digests", "session_groups", "session_labels", "sessions", "sqlite_sequence",
+            "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
+            "sqlite_sequence",
         }
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)")}
         assert "agent_id" not in columns
@@ -1520,3 +1521,13 @@ def test_drop_sessions_agent_id_refuses_an_unknown_schema(tmp_path: Path):
                 db.drop_sessions_agent_id(conn)
         sql_after = conn.execute("SELECT sql FROM sqlite_schema WHERE name = 'sessions'").fetchone()[0]
         assert sql_after == sql_before
+
+
+def test_migration_40_creates_session_tokens(tmp_path: Path):
+    with open_db(tmp_path / "tokens.db") as conn:
+        migrate_to(conn, 39)
+        assert "session_tokens" not in table_names(conn)
+        db.migrate(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(session_tokens)")}
+        assert columns == {"session_id", "token_hash", "created_at"}
