@@ -746,3 +746,24 @@ async def test_every_shell_starts_through_the_tty_trampoline(
     for args, shell in zip(spawned, shells, strict=True):
         assert args[0] == sys.executable and args[1:4] == ["-I", "-S", "-c"]
         assert args[5] == shell
+
+
+async def test_shell_env_drops_the_released_venv_bin(
+    tmp_path: Path, sent: Sent, workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After the app took `VIRTUAL_ENV` out of the environment, its `bin` is still dropped."""
+    from claudio_maestro import envpath
+
+    venv = tmp_path / "venv"
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    monkeypatch.setattr(envpath, "_released_venv", str(venv))
+    monkeypatch.setenv("PATH", f"{venv}/bin:{os.environ['PATH']}")
+    manager = TerminalManager(
+        send_message=sent, env_overrides={"HOME": str(tmp_path / "home")}
+    )
+    try:
+        await manager.run("s1", workdir, 'echo "$PATH"')
+        await until(lambda: sent.calls)
+        assert str(venv) not in sent.runs()[0]["output"]
+    finally:
+        await manager.aclose()

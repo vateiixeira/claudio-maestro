@@ -6,6 +6,7 @@ import re
 import time
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,8 +24,36 @@ ROUTE_PREFIXES = (
 )
 
 
+def org_package_is_gone(spec, org_dir: Path) -> bool:
+    """No module of the old package.
+
+    A folder with only `__pycache__` (git does not delete it in a checkout that had the
+    package) imports as an empty namespace package: that still counts as gone.
+    """
+    if spec is None:
+        return True
+    return spec.origin is None and not (org_dir.exists() and any(org_dir.rglob("*.py")))
+
+
 def test_org_package_is_gone():
-    assert importlib.util.find_spec("claudio_maestro.org") is None
+    root = Path(claudio_maestro.__file__).parent
+    spec = importlib.util.find_spec("claudio_maestro.org")
+    assert org_package_is_gone(spec, root / "org")
+
+
+def test_org_package_check_accepts_a_leftover_pycache(tmp_path: Path):
+    namespace = SimpleNamespace(origin=None)
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "x.cpython-313.pyc").write_bytes(b"")
+    assert org_package_is_gone(None, tmp_path)
+    assert org_package_is_gone(namespace, tmp_path)
+    assert org_package_is_gone(namespace, tmp_path / "missing")
+
+
+def test_org_package_check_rejects_python_files(tmp_path: Path):
+    (tmp_path / "service.py").write_text("")
+    assert not org_package_is_gone(SimpleNamespace(origin=None), tmp_path)
+    assert not org_package_is_gone(SimpleNamespace(origin=str(tmp_path / "__init__.py")), tmp_path)
 
 
 def test_nothing_imports_org():

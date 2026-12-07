@@ -1493,6 +1493,31 @@ def test_migrates_db_with_org_data(tmp_path: Path):
         assert conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
 
 
+def test_migration_39_takes_former_agent_sessions_out_of_bypass(tmp_path: Path):
+    """Only agent sessions in bypass lose it: an ordinary session keeps what the user chose."""
+    path = tmp_path / "org.db"
+    with open_db(path) as conn:
+        _fill_org_db(conn)
+        conn.execute(
+            "UPDATE sessions SET permission_mode = 'bypassPermissions' WHERE session_id = 'with-agent'"
+        )
+        conn.execute(
+            "UPDATE sessions SET permission_mode = 'bypassPermissions' WHERE session_id = 'without-agent'"
+        )
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at,"
+            " agent_id, permission_mode) VALUES ('agent-plan', 1, '/app', 'p', 1, 2, 7, 'plan')"
+        )
+    with open_db(path) as conn:
+        db.migrate(conn)
+        modes = dict(conn.execute("SELECT session_id, permission_mode FROM sessions").fetchall())
+    assert modes == {
+        "with-agent": "default",
+        "without-agent": "bypassPermissions",
+        "agent-plan": "plan",
+    }
+
+
 def test_sessions_without_agent_id_are_seen_by_other_connections(tmp_path: Path):
     path = tmp_path / "org.db"
     with open_db(path) as conn:

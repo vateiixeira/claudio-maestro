@@ -4287,9 +4287,15 @@ class SessionManager:
     def find_record(self, session_id: str) -> SessionRecord:
         """The session's record, from memory or the database, without loading the
         session into memory."""
+        return self.loaded_record(session_id) or self.read_record(session_id)
+
+    def loaded_record(self, session_id: str) -> SessionRecord | None:
+        """The record of a session held in memory, or None. Reads no file: for the event loop."""
         session = self._sessions.get(session_id)
-        if session is not None:
-            return session.record
+        return session.record if session is not None else None
+
+    def read_record(self, session_id: str) -> SessionRecord:
+        """The record from the database (blocking: run it in a thread)."""
         row = self._read_row(session_id)
         if row is None:
             raise SessionNotFoundError("Sessão não encontrada.")

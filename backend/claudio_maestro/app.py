@@ -33,6 +33,7 @@ from claudio_maestro.config import (
 )
 from claudio_maestro.digest.model import DigestModel, SdkDigestModel
 from claudio_maestro.digest.service import AGENT_DIR_NAME, DigestService
+from claudio_maestro.envpath import release_maestro_venv
 from claudio_maestro.events import EventHub
 from claudio_maestro.filesearch import FileIndex
 from claudio_maestro.frontend_static import mount_frontend
@@ -129,6 +130,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         clean_inherited_env()
+        # Sessions must not see the venv of the Maestro (`uv run` exports it).
+        release_maestro_venv()
         app.state.settings = settings or load_settings()
         with profile_environment(app.state.settings):
             async with initialized_lifespan(app):
@@ -289,16 +292,18 @@ def create_app(
             logger.exception("Falha ao apagar os agendamentos de sessões sem processo")
         app.state.commands = CommandCatalog(app.state.sessions.agent_factory)
         # The socket and the `maestro` command; the app starts even when they cannot.
-        try:
-            write_launcher(app.state.settings.data_dir / BIN_DIRNAME)
-        except Exception:
-            logger.exception("Falha ao gravar o comando maestro")
         app.state.runtime = RuntimeServer(
             app.state.settings.data_dir / SOCKET_FILENAME,
             app.state.settings.db_path,
             app.state,
         )
-        await app.state.runtime.start()
+        if await app.state.runtime.start():
+            # Only the backend that owns the socket writes the command: another one on
+            # the same data folder (a worktree) must not point it at its own python.
+            try:
+                write_launcher(app.state.settings.data_dir / BIN_DIRNAME)
+            except Exception:
+                logger.exception("Falha ao gravar o comando maestro")
 
         async def send_terminal_message(session_id: str, text: str) -> bool:
             """The output of a play button run goes to the session as a user message."""

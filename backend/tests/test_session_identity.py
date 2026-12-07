@@ -232,3 +232,15 @@ def test_app_wires_the_identity_into_the_session_manager(tmp_path: Path):
         assert env["MAESTRO_RUNTIME_SOCKET"] == str(settings.data_dir / "runtime.sock")
         assert env["PATH"].startswith(f"{settings.data_dir / 'bin'}:")
         assert identity.session_for_token(settings.db_path, env["MAESTRO_SESSION_TOKEN"]) == "s1"
+
+
+def test_session_env_drops_the_released_venv_bin(
+    tmp_path: Path, db_path: Path, session_id: str, monkeypatch: pytest.MonkeyPatch
+):
+    """After the app took `VIRTUAL_ENV` out of the environment, its `bin` is still dropped."""
+    from claudio_maestro import envpath
+
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    monkeypatch.setattr(envpath, "_released_venv", "/x/venv")
+    env = identity.session_env(db_path, tmp_path, session_id, "/x/venv/bin:/usr/bin:/bin")
+    assert env["PATH"] == f"{tmp_path / 'bin'}:/usr/bin:/bin"

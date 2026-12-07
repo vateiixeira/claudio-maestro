@@ -7,6 +7,7 @@ import shutil
 import socket
 import stat
 import tempfile
+import threading
 from collections.abc import AsyncIterator
 from contextlib import closing
 from pathlib import Path
@@ -37,14 +38,24 @@ def tmp_dir() -> "Path":
 
 
 class FakeSessions:
-    def __init__(self, titles: dict[str, tuple[str, int]]):
+    def __init__(self, titles: dict[str, tuple[str, int]], loaded: set[str] | None = None):
         self.titles = titles
+        self.loaded = loaded or set()
+        self.read_threads: list[int] = []
 
-    def find_record(self, session_id: str):
-        if session_id not in self.titles:
-            raise SessionNotFoundError("Sessão não encontrada.")
+    def _record(self, session_id: str):
         title, project_id = self.titles[session_id]
         return SimpleNamespace(session_id=session_id, title=title, project_id=project_id)
+
+    def loaded_record(self, session_id: str):
+        """In memory: the real one touches no file, and must run in the event loop."""
+        return self._record(session_id) if session_id in self.loaded else None
+
+    def read_record(self, session_id: str):
+        self.read_threads.append(threading.get_ident())
+        if session_id not in self.titles:
+            raise SessionNotFoundError("Sessão não encontrada.")
+        return self._record(session_id)
 
 
 @pytest.fixture
@@ -112,6 +123,21 @@ async def test_status_as_session(server: RuntimeServer, db_path: Path):
         "projectId": 1,
         "projectName": "app",
     }
+
+
+@pytest.mark.anyio
+async def test_status_reads_the_database_in_a_thread_only_when_not_in_memory(
+    server: RuntimeServer, db_path: Path
+):
+    sessions = server.app_state.sessions
+    token = identity.issue_token(db_path, SESSION_ID)
+    await call(server, {"id": "1", "method": "status", "token": token})
+    assert sessions.read_threads and threading.get_ident() not in sessions.read_threads
+    sessions.read_threads.clear()
+    sessions.loaded.add(SESSION_ID)  # now in memory: no file is read
+    [answer] = await call(server, {"id": "2", "method": "status", "token": token})
+    assert answer["result"]["caller"]["title"] == "Fix the bug"
+    assert sessions.read_threads == []
 
 
 @pytest.mark.anyio
@@ -306,3 +332,25 @@ def test_app_lifespan_starts_socket(tmp_dir: Path):
         assert answer["result"]["caller"] == {"kind": "person"}
         assert (data_dir / "bin" / "maestro").exists()
     assert not socket_path.exists()
+
+
+def test_second_backend_on_the_same_data_dir_leaves_the_launcher_alone(
+    tmp_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A backend that cannot take the socket (another one answers) does not rewrite `bin/maestro`."""
+    from claudio_maestro import app as app_module
+
+    data_dir = tmp_dir / "d"
+    settings = Settings(home_dir=tmp_dir / "h", data_dir=data_dir)
+    first = create_app(settings=settings, agent_factory=FakeAgentFactory())
+    calls: list[Path] = []
+    real = app_module.write_launcher
+    monkeypatch.setattr(
+        app_module, "write_launcher", lambda bin_dir: calls.append(bin_dir) or real(bin_dir)
+    )
+    with TestClient(first):
+        assert len(calls) == 1
+        second = create_app(settings=settings, agent_factory=FakeAgentFactory())
+        with TestClient(second):
+            assert len(calls) == 1  # the first one's script stays
+        assert stat.S_ISSOCK(os.stat(data_dir / "runtime.sock").st_mode)

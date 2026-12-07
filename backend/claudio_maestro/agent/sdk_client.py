@@ -46,6 +46,11 @@ INHERITED_ENV_VARS: tuple[str, ...] = (
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
     "CLAUDE_CODE_ENABLE_TASKS",
+    # The identity of a Maestro session: a backend started from inside one must not
+    # pass it on to the processes it starts (digest agent, Codex titles, agentd).
+    "MAESTRO_SESSION_ID",
+    "MAESTRO_SESSION_TOKEN",
+    "MAESTRO_RUNTIME_SOCKET",
 )
 
 CLI_NOT_FOUND_MESSAGE = "O comando `claude` não foi encontrado nesta máquina."

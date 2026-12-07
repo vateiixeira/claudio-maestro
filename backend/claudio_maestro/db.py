@@ -1467,7 +1467,15 @@ def drop_sessions_agent_id(conn: sqlite3.Connection) -> None:
     "Making Other Kinds Of Table Schema Changes" procedure of the SQLite docs): the column
     keeps its type and loses the REFERENCES clause, which is safe because no row or index
     changes. Runs inside the transaction of `migrate`, before the parent tables are dropped.
+
+    A session that belonged to an agent may be in `bypassPermissions` (agents ran without
+    asking). Without its agent it is an ordinary session, so it goes back to `default` instead
+    of staying in a mode the user never chose for it.
     """
+    conn.execute(
+        "UPDATE sessions SET permission_mode = 'default'"
+        " WHERE agent_id IS NOT NULL AND permission_mode = 'bypassPermissions'"
+    )
     row = conn.execute("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'sessions'")
     sql = row.fetchone()[0]
     if sql.count(_SESSIONS_AGENT_FK_NEW) != 1:

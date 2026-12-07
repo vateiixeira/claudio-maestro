@@ -7,7 +7,11 @@ from test_sessions import WAIT, by_session, env_cleanup, make_env  # noqa: F401
 
 from claudio_maestro import db
 from claudio_maestro.agent.fake import PauseStep, text_turn
-from claudio_maestro.sessions import INTERRUPTED_TEXT, transcript_path
+from claudio_maestro.sessions import (
+    INTERRUPTED_TEXT,
+    SessionNotFoundError,
+    transcript_path,
+)
 
 
 def turn_open(env, session_id: str) -> int:
@@ -148,3 +152,16 @@ async def test_startup_settles_nothing_when_the_agentd_was_not_asked(make_env, e
     write_transcript(record, USER, REPLY)
     await env.manager.settle_ended_turns(None)
     assert turn_open(env, record.session_id) == 1
+
+
+@pytest.mark.anyio
+async def test_loaded_record_is_memory_only_and_read_record_is_the_database(
+    make_env, env_cleanup
+):
+    env, session, _pause = await paused_turn(make_env, env_cleanup)
+    sid = session.session_id
+    assert env.manager.loaded_record(sid) is session.record
+    assert env.manager.read_record(sid).session_id == sid
+    assert env.manager.loaded_record("00000000-0000-4000-8000-000000000000") is None
+    with pytest.raises(SessionNotFoundError):
+        env.manager.read_record("00000000-0000-4000-8000-000000000000")

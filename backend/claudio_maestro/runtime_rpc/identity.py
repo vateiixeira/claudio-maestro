@@ -14,7 +14,7 @@ from contextlib import closing
 from pathlib import Path
 
 from claudio_maestro import db
-from claudio_maestro.envpath import without_venv_bin
+from claudio_maestro.envpath import maestro_venv, without_venv_bin
 from claudio_maestro.runtime_rpc import (
     BIN_DIRNAME,
     ENV_RUNTIME_SOCKET,
@@ -59,7 +59,7 @@ def session_env(db_path: Path, data_dir: Path, session_id: str, base_path: str) 
     the rest of `base_path` in order, minus the `bin` of the venv the Maestro runs in
     (`VIRTUAL_ENV`, set by `uv run`): its `python` must not shadow the project's.
     """
-    base_path = without_venv_bin(base_path, os.environ.get("VIRTUAL_ENV"))
+    base_path = without_venv_bin(base_path, maestro_venv())
     bin_dir = str(data_dir / BIN_DIRNAME)
     return {
         ENV_SESSION_ID: session_id,

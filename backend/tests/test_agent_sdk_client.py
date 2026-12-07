@@ -301,8 +301,28 @@ def test_clean_inherited_env_lists_every_required_variable():
         "CLAUDE_CODE_SESSION_ATTENDED",
         "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
         "CLAUDE_CODE_ENABLE_TASKS",
+        "MAESTRO_SESSION_ID",
+        "MAESTRO_SESSION_TOKEN",
+        "MAESTRO_RUNTIME_SOCKET",
     }
     assert required <= set(INHERITED_ENV_VARS)
+
+
+def test_clean_inherited_env_removes_the_session_identity(monkeypatch):
+    """A backend started from inside a Maestro session must not inherit its identity."""
+    from claudio_maestro.runtime_rpc import (
+        ENV_RUNTIME_SOCKET,
+        ENV_SESSION_ID,
+        ENV_SESSION_TOKEN,
+    )
+
+    for name in (ENV_SESSION_ID, ENV_SESSION_TOKEN, ENV_RUNTIME_SOCKET):
+        monkeypatch.setenv(name, "x")
+
+    clean_inherited_env()
+
+    for name in (ENV_SESSION_ID, ENV_SESSION_TOKEN, ENV_RUNTIME_SOCKET):
+        assert name not in os.environ
 
 
 def test_clean_inherited_env_keeps_config_and_token(monkeypatch):

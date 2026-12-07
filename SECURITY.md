@@ -48,7 +48,7 @@ A tela do projeto prepara, commita, descarta, troca de branch, mescla, baixa e e
 
 ### Dados da organização de agentes antiga
 
-A organização de agentes foi removida (uma nova vem em versões futuras), e o app não apaga nada que ela deixou na pasta de dados. As pastas `agents/` e `specialists/` podem conter arquivos `secrets.env` (permissão 600) com tokens que você guardou para os agentes. Se não precisa mais deles, apague essas pastas à mão e revogue os tokens.
+A organização de agentes foi removida (uma nova vem em versões futuras), e o app não apaga nada que ela deixou na pasta de dados. As pastas `agents/` e `specialists/` podem conter arquivos `secrets.env` (permissão 600) com tokens que você guardou para os agentes, o arquivo `github-webhook.secret` guarda o segredo do webhook do GitHub e a pasta `work/` guarda dados do trabalho antigo. Se não precisa mais deles, apague essas pastas e esse arquivo à mão e revogue os tokens.
 
 ## Versões com suporte
 

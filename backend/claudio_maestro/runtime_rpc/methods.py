@@ -39,12 +39,14 @@ async def _caller_info(context: MethodContext) -> dict[str, Any]:
         "projectId": None,
         "projectName": None,
     }
-    try:
-        record = await asyncio.to_thread(
-            context.app_state.sessions.find_record, caller.session_id
-        )
-    except SessionNotFoundError:
-        return info
+    sessions = context.app_state.sessions
+    # The sessions in memory belong to the event loop; only the database read goes to a thread.
+    record = sessions.loaded_record(caller.session_id)
+    if record is None:
+        try:
+            record = await asyncio.to_thread(sessions.read_record, caller.session_id)
+        except SessionNotFoundError:
+            return info
     info["title"] = record.title
     info["projectId"] = record.project_id
     info["projectName"] = await asyncio.to_thread(

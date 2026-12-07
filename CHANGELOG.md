@@ -11,7 +11,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Removido
 
-- Removida a organização de agentes (agentes, tarefas, rotinas, decisões e avisos), e com ela as telas Agentes e Tarefas, o pedido pelo Início ("O que vamos resolver?"), a aba Organização do projeto, a aba GitHub e a preferência "Avisos dos agentes" das Preferências. Uma nova, baseada no Orca, vem nas próximas versões.
+- Removida a organização de agentes (agentes, tarefas, rotinas, decisões e avisos), e com ela as telas Agentes e Tarefas, o pedido pelo Início ("O que vamos resolver?"), a aba Organização do projeto, a aba GitHub e a preferência "Avisos dos agentes" das Preferências. Uma nova, baseada no Orca, vem nas próximas versões. As conversas que eram de agentes e estavam em "Sem perguntas" voltam ao modo padrão.
 - Removidas as variáveis `MAESTRO_ROUTINES_SCHEDULER` e `MAESTRO_HOOKS_PORT`, e com elas o receptor de webhooks do GitHub e a consulta dos comentários de PR.
 
 ### Corrigido
