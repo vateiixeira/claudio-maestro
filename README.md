@@ -6,7 +6,7 @@
 
 **Um só regendo todos os seus projetos.**
 
-O Cláudio Maestro é um app web local para organizar agentes por projeto, acompanhar tarefas e conduzir várias sessões do Claude numa tela só. Ele roda na sua máquina, abre no navegador e conversa com o Claude pelo [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) em Python.
+O Cláudio Maestro é um app web local para conduzir várias sessões do Claude numa tela só. Ele roda na sua máquina, abre no navegador e conversa com o Claude pelo [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) em Python.
 
 Nasceu de dois incômodos: a extensão do VSCode é pesada e presa a um projeto por vez, e no terminal fica difícil ler diffs, saídas de comando e saber qual sessão está esperando por você.
 
@@ -18,8 +18,7 @@ Se você não lê português, o tradutor do navegador dá conta, e o próprio Cl
 
 ## O que ele faz
 
-- **Organização de agentes.** Em cada projeto, um agente no topo e subordinados, cada um definido por um `AGENT.md`. As tarefas ficam num quadro, as rotinas rodam nos horários marcados e as decisões que só você pode tomar chegam ao Início (veja [Organização](#organização)).
-- **Início e Inbox.** O Início reúne o que precisa de você, o que está em andamento e as decisões dos agentes; a Inbox guarda as decisões pendentes e os avisos que eles deixam.
+- **Início e Inbox.** O Início reúne o que precisa de você e o que está em andamento; a Inbox guarda as permissões, perguntas e planos que esperam por você nas conversas.
 - **Todos os projetos numa tela.** Menu lateral com cada projeto, suas branches e suas conversas.
 - **Busca no conteúdo.** A busca (Ctrl K) também procura no texto das conversas e abre na mensagem achada.
 - **Estado de relance.** Cada conversa está rodando, esperando você ou finalizada, com ícone próprio além da cor. O que pede a sua atenção aparece primeiro.
@@ -48,58 +47,12 @@ O que ele não é, de propósito: IDE, editor de código, terminal geral ou árv
   <img src=".github/imagens/visao-geral.png" alt="Visão geral com os projetos e as conversas que esperam por você" width="900">
 </p>
 
-## Organização
-
-Cada projeto tem a sua organização: agentes que você descreve uma vez e que trabalham em tarefas e rotinas, com um agente no topo e os subordinados abaixo dele.
-
-1. Cadastre a pasta do projeto, abra **Agentes** na barra lateral (`/agentes/<projeto>`) e crie o primeiro agente com **Novo agente**. Sem chefe, ele fica no topo; chame-o de CTO se quiser. Os outros entram com um chefe. O painel de cada agente está em [Agentes](#agentes). O modelo inicial só dá um ponto de partida: edite o `AGENT.md` no painel do agente, em **Definição**.
-2. Um agente é um `AGENT.md`: um cabeçalho (frontmatter) e, depois dele, as instruções. É o mesmo formato dos subagentes do Claude. Só `name` é obrigatório no cabeçalho, e o corpo não pode ficar vazio. Os campos:
-
-   | Campo | Para quê | Padrão |
-   |---|---|---|
-   | `name` | Nome do agente | obrigatório |
-   | `description` | Em uma frase, o que ele faz; os outros agentes leem para saber a quem pedir | vazio |
-   | `model` | Modelo das sessões do agente | o do Claude |
-   | `effort` | Nível de raciocínio: `low`, `medium`, `high`, `xhigh` ou `max` | o do Claude |
-   | `permissionMode` | `default`, `acceptEdits`, `plan` ou `bypassPermissions` | `bypassPermissions` |
-   | `disallowedTools` | Ferramentas que o agente não pode usar (`Tool`, `Tool(padrão)` ou `mcp__servidor`) | nenhuma |
-   | `skills` | Skills que o prompt manda o agente carregar quando o trabalho pedir | nenhuma |
-   | `addDirs` | Pastas extras que ele pode ler; precisam estar dentro de um projeto cadastrado | nenhuma |
-   | `worktree` | `true` faz cada tarefa rodar numa worktree git própria | `false` |
-   | `maxRunMinutes` | Tempo máximo de uma execução, em minutos; passou disso, ela termina | `120` |
-
-   O padrão `bypassPermissions` quer dizer que o agente roda sem pedir ok para cada ferramenta. Restrinja o que ele não deve fazer com `disallowedTools` ou escolha outro `permissionMode`.
-3. Onde vive: `<pasta de dados>/agents/<identificador>/`, com `AGENT.md`, `memoria.md` (a memória, até 4.000 caracteres, que o agente reescreve entre as execuções), `secrets.env` (permissão 600) e `skills/` (skills próprias dele, se houver). Nada disso vai para o repositório do projeto.
-4. **Tarefas.** Ficam num quadro por projeto (aba **Tarefas**; cada uma abre em `/tarefas/<número>`). Estados: A fazer (`todo`), Em andamento (`in_progress`), Em revisão (`in_review`), Bloqueada (`blocked`), Concluída (`done`) e Cancelada (`cancelled`). Cada tarefa pode ter um responsável e um revisor: com revisor, marcar a tarefa como concluída a leva para Em revisão, e ela só fecha quando o revisor aprova. Toda execução de tarefa deve terminar com um comentário nela; se o agente não relatar, o Maestro o acorda uma vez com o aviso e, se ainda assim faltar, deixa ele mesmo um comentário com a última fala do agente e um aviso na Inbox. Uma tarefa aceita até 20 execuções; acima disso ela fica Bloqueada. Quando o agente pede `worktree`, a tarefa ganha uma worktree em `<projeto>/.claude/worktrees/tarefa-<número>`, na branch `tarefa/<número>-<título>`; a pasta fica fora da lista de arquivos novos do git do projeto (entra em `.git/info/exclude`, nunca no `.gitignore`).
-5. **Decisões.** Quando falta algo que só você pode decidir, o agente pergunta com a ferramenta `decidir`. Você responde em **Início**, na **Inbox** ou na própria tarefa, e a resposta acorda o agente. Uma decisão sem resposta expira em 7 dias.
-6. **Como o agente acorda.** Pedido seu, mensagem, resposta de decisão, comentário numa tarefa, atribuição de tarefa e rotina entram numa fila, servida nesta ordem de prioridade: `manual > mensagem > decisão > comentário > atribuição > rotina`. Cada agente executa uma coisa por vez; agentes diferentes trabalham em paralelo. A fila guarda até 50 pendências por agente. Com o uso da assinatura em 90% ou mais, só o que você pede (pedido manual e mensagem) continua rodando: uma rotina vira uma execução "pulada", e os despertares de tarefas e os comentários de PR esperam o uso baixar. Desligar um agente (**Desligar**, no painel dele) impede que ele acorde por conta própria; o que você pede a ele fica pendente até você ligá-lo de novo.
-7. **Ferramentas do agente.** Além das do projeto, o agente recebe estas ferramentas do servidor `maestro`:
-
-   | Ferramenta | O que faz |
-   |---|---|
-   | `organizacao` | Lista os agentes do projeto, com chefe e descrição |
-   | `tarefas_listar` | Lista as tarefas (por padrão, as abertas dele) |
-   | `tarefa_ler` | Lê uma tarefa com a descrição e os comentários mais recentes |
-   | `tarefa_criar` | Cria uma tarefa para ele ou para um subordinado, com revisor opcional |
-   | `tarefa_atualizar` | Muda estado, responsável ou prioridade, com um comentário obrigatório |
-   | `tarefa_comentar` | Comenta numa tarefa dele ou de um subordinado |
-   | `decidir` | Faz uma pergunta a você, com opções |
-   | `registro_consultar` | Consulta o registro: o que já foi tratado, para não repetir trabalho |
-   | `registro_gravar` | Grava no registro um item com situação, link e nota |
-   | `avisar` | Deixa um aviso curto na Inbox |
-   | `verificar_ci` | Confere uma execução do GitHub Actions e devolve um recibo |
-   | `concluir` | Dá a execução por terminada, com um resumo (a conversa principal não tem) |
-
-   Um agente só altera tarefas dele ou de um subordinado.
-8. **Rotinas.** Na aba **Rotinas**, cada rotina é uma instrução com dias da semana e hora (a hora da sua máquina), e o agente roda nesses horários. **Rodar agora** dispara na hora. Com a opção "Cada disparo cria uma tarefa", em vez de uma sessão isolada a rotina abre uma tarefa no quadro, atribuída ao agente. Se o app estava desligado ou ocupado e o horário passou de 10 minutos, a execução fica registrada como "perdida" e não roda.
-
 ## Requisitos
 
 - Linux ou macOS (no Windows não foi testado)
 - [Python 3.13](https://www.python.org/) e [uv](https://docs.astral.sh/uv/)
 - [Node 22.12 ou mais novo](https://nodejs.org/) e [pnpm](https://pnpm.io/installation)
 - git
-- O `gh` autenticado é opcional para comentários de PR e verificação oficial de CI do GitHub Actions
 - Para o terminal da sessão, bash 4.4 ou mais novo, ou zsh. No macOS o bash da Apple é o 3.2, então o app usa o zsh (ou um bash mais novo do Homebrew, se houver)
 - No Linux, o `zenity` (opcional) abre o seletor de pastas nativo. Sem ele, o app usa o navegador de pastas próprio
 - [Claude Code](https://code.claude.com/docs) instalado e autenticado na máquina
@@ -206,7 +159,6 @@ A Anthropic orienta que produtos de terceiros feitos com o Agent SDK usem [auten
 | `MAESTRO_UPDATE_CHECK` | Com `0`, o app não consulta o GitHub para saber se há versão nova | ligado |
 | `MAESTRO_USAGE_CHECK` | Com `0`, o app não consulta o consumo da assinatura | ligado |
 | `MAESTRO_CLAUDE_CHECK` | Com `0`, o app não consulta qual é a última versão do Claude (o aviso no menu lateral some) | ligado |
-| `MAESTRO_ROUTINES_SCHEDULER` | Com `0`, as rotinas dos agentes não rodam nos horários marcados e o app também não serve sozinho a fila dos agentes: despertares de tarefas (atribuição, comentário, decisão), de rotinas e de comentários de PR ficam pendentes. Só o que a pessoa pede continua valendo: mensagens, o "Rodar agora" do agente e o das rotinas que não criam tarefa. Use numa instância isolada com cópia do banco, para os agentes não rodarem em dobro. O nome antigo, `MAESTRO_SPECIALISTS_SCHEDULER`, ainda vale por esta versão; se os dois existirem, o novo vence | ligado |
 | `MAESTRO_REMOTE_RECONNECT` | Com `0`, não reinicia automaticamente sessões marcadas para Remote Control no início ou após falhas. Não impede mensagens ou ativação manuais. Use `0` em cópia do banco | ligado |
 | `MAESTRO_CLAUDE_CLI` | `bundled` faz o app usar sempre o Claude embutido no SDK, em vez do instalado no sistema | escolhe sozinho |
 | `MAESTRO_CPU_WEIGHT` | Peso de CPU do serviço systemd, de 1 a 10000: em disputa, o desktop e o navegador passam à frente das sessões. Só vale no serviço, depois de rodar `service install` | `20` |
@@ -218,50 +170,11 @@ As portas precisam estar entre 1024 e 65535, fora de 6665 a 6669 (os navegadores
 
 O comando que abre arquivos no editor (padrão: `code`) fica nas Preferências do app.
 
-Em **Preferências → Geral → Pasta do Claude**, escolha uma pasta como `~/.claude-api` para trocar **somente a autenticação**, mantendo conversas, projetos, agentes, preferências e histórico atuais. Use um caminho absoluto ou `~/...` dentro da sua pasta pessoal (ou `MAESTRO_HOME`). A pasta alternativa deve conter a chave de API em `settings.json`, no campo `env.ANTHROPIC_API_KEY`, ou um `apiKeyHelper` configurado. O app não importa hooks, plugins ou outras configurações dessa pasta e não altera seu login original.
+Em **Preferências → Geral → Pasta do Claude**, escolha uma pasta como `~/.claude-api` para trocar **somente a autenticação**, mantendo conversas, projetos, preferências e histórico atuais. Use um caminho absoluto ou `~/...` dentro da sua pasta pessoal (ou `MAESTRO_HOME`). A pasta alternativa deve conter a chave de API em `settings.json`, no campo `env.ANTHROPIC_API_KEY`, ou um `apiKeyHelper` configurado. O app não importa hooks, plugins ou outras configurações dessa pasta e não altera seu login original.
 
 Clique em **Salvar pasta** e reinicie o Maestro. Os novos processos usam a autenticação escolhida; processos de conversas que sobreviveram ao reinício mantêm a autenticação anterior até serem encerrados e abertos novamente. O indicador de consumo da assinatura fica desligado enquanto uma fonte alternativa estiver selecionada, pois ele não representa a cobrança da API. **Usar pasta padrão** e reiniciar restaura a autenticação original.
 
 A escolha guarda apenas o caminho em `claude-profile.json` na pasta de dados do Maestro. `CLAUDE_CONFIG_DIR`, o banco e o histórico continuam nos caminhos originais: nenhuma conversa é movida ou copiada. Se a pasta escolhida for removida e impedir a inicialização, restaure essa pasta ou remova apenas `claude-profile.json` para voltar ao padrão.
-
-## Agentes
-
-Os agentes, as tarefas e as rotinas estão descritos em [Organização](#organização). Esta seção reúne o que o painel de um agente mostra e faz; o que os agentes podem fazer na sua máquina está em [SECURITY.md](SECURITY.md#agentes-e-tarefas). Abra o agente na árvore de **Agentes** (`/agentes/<projeto>?agente=<id>`).
-
-O painel tem seis abas:
-
-- **Conversa.** A conversa principal do agente, que nunca termina, e outros assuntos (**Nova conversa**): peça algo e acompanhe os anúncios das execuções. Abrir uma conversa não dispara o modelo; ele só roda quando você envia uma mensagem.
-- **Definição.** O `AGENT.md`, com a validação do cabeçalho.
-- **Memória.** O `memoria.md`, que o agente reescreve entre as execuções.
-- **Segredos.** Variáveis de ambiente (um token, por exemplo) que só a sessão do agente enxerga. Elas entram só como variáveis de ambiente, nunca no prompt, e a tela nunca mostra os valores, só os nomes. Nomes que mudariam o funcionamento do processo (`PATH`, `LD_*`, `CLAUDE*`, `ANTHROPIC_*`, `MAESTRO_*` e parecidos) são recusados.
-- **Registro.** O que o agente já tratou, com situação, link e nota, gravado por ele com `registro_gravar`; você pode remover itens. O registro não entra no contexto: o agente o consulta por ferramenta, só quando precisa.
-- **Execuções.** O histórico das execuções dele, com o desfecho de cada uma.
-
-As ações do painel: **Rodar agora** (com uma instrução opcional para essa vez), **Desligar** e **Ligar**, trocar o **Chefe**, **Duplicar para outro projeto** e **Excluir**.
-
-### Comentários no PR
-
-Comentários seus nos PRs abertos por um agente voltam à sessão que abriu o PR (numa tarefa, é a sessão dela). Se ela não existir mais, vão à conversa principal do agente. O Maestro consulta os comentários ao iniciar e a cada hora, usando o `gh` já autenticado, e só aceita os do login do GitHub que você salvou.
-
-Salve o seu login do GitHub e o segredo do webhook em **Preferências → GitHub**. O login tem até 39 letras, números ou hífens; o segredo, de 16 a 256 caracteres. A tela mostra se o segredo está definido, a porta do receptor e quantos comentários estão na fila; o segredo nunca volta.
-
-Para receber os comentários sem esperar a consulta:
-
-1. Defina `MAESTRO_HOOKS_PORT` com uma porta livre na máquina do Maestro (por exemplo, `6670`) e reinicie o backend. O receptor escuta só em `127.0.0.1`, separado da API.
-2. Grave o segredo em **Preferências → GitHub**. Ele fica em `github-webhook.secret` na pasta de dados, com permissão `600`.
-3. Se usar um servidor público com Caddy e um túnel SSH até ele, encaminhe apenas o receptor. Exemplo no bloco do domínio no Caddy:
-
-   ```caddyfile
-   handle /maestro-hooks/github {
-       uri strip_prefix /maestro-hooks
-       reverse_proxy 127.0.0.1:6670
-   }
-   ```
-
-   Na máquina do Maestro, abra o encaminhamento remoto no SSH: `ssh -N -R 127.0.0.1:6670:127.0.0.1:6670 usuario@servidor`. A porta remota precisa coincidir com a do proxy; o último endereço é o receptor local.
-4. No repositório do GitHub, crie um webhook com a URL `https://seu-dominio/maestro-hooks/github`, conteúdo `application/json`, o mesmo segredo e os eventos **Issue comments**, **Pull request review comments** e **Pull request reviews**.
-
-O receptor aceita só `POST /github` com assinatura HMAC válida. A API e a interface continuam locais. O Maestro agrupa os comentários do mesmo PR e só os entrega depois de 60 segundos sem comentário novo; uso da assinatura a partir de 90% mantém os comentários na fila. O limite é de dez turnos por PR por dia. Comentários repetidos são ignorados, e a fila sobrevive ao reinício. Se um envio for interrompido sem confirmação, o Maestro avisa na Inbox para conferir a conversa e não repete o pedido automaticamente.
 
 ## Segurança
 
@@ -274,7 +187,6 @@ Não exponha o app na rede. Detalhes e como relatar uma falha em [SECURITY.md](S
 - Interface só em português.
 - Windows não testado.
 - Acesso só local, por uma pessoa.
-- A comprovação oficial de CI cobre GitHub.com Actions para um commit exato e limpo; outros provedores não recebem automaticamente esse selo. Avaliar se os testes cobrem o que foi pedido fica com o revisor da tarefa.
 - O painel de git não roda hooks do repositório nem assina commits, e fica só para leitura em repositórios com Git LFS ou outro filtro. Rebase, stash e envio forçado ficam com o terminal.
 
 ## Contribuindo

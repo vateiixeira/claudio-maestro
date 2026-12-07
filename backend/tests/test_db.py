@@ -840,22 +840,23 @@ def _agent_sessions_db(conn) -> None:
 
 
 def test_sessions_agent_fk_points_at_agents_after_migration_31(tmp_path: Path):
-    from claudio_maestro.org import store
-
     with open_db(tmp_path / "old.db") as conn:
         _agent_sessions_db(conn)
         sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'sessions'").fetchone()[0]
         assert "agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL" in sql
         assert "REFERENCES specialists" not in sql
         # (a) an agent created now (no specialist with that id) can own a session.
-        fresh = store.create_agent(conn, slug="novo", name="Novo", project_id=1, reports_to=None, now=1)
-        assert fresh.id not in {row[0] for row in conn.execute("SELECT id FROM specialists")}
-        conn.execute("UPDATE sessions SET agent_id = ? WHERE session_id = 's-run'", (fresh.id,))
+        fresh_id = conn.execute(
+            "INSERT INTO agents (slug, name, project_id, created_at, updated_at)"
+            " VALUES ('novo', 'Novo', 1, 1, 1)"
+        ).lastrowid
+        assert fresh_id not in {row[0] for row in conn.execute("SELECT id FROM specialists")}
+        conn.execute("UPDATE sessions SET agent_id = ? WHERE session_id = 's-run'", (fresh_id,))
         # a made-up id is still refused.
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("UPDATE sessions SET agent_id = 999 WHERE session_id = 's-run'")
         # (b) deleting the agent leaves the session without owner, through the FK.
-        store.delete_agent(conn, fresh.id)
+        conn.execute("DELETE FROM agents WHERE id = ?", (fresh_id,))
         assert conn.execute("SELECT agent_id FROM sessions WHERE session_id = 's-run'").fetchone()[0] is None
         # (c) the old table no longer matters to sessions: dropping it (what the end of the
         # milestone does) leaves `sessions.agent_id` and the agents alone.

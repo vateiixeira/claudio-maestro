@@ -41,7 +41,6 @@ def main() -> None:
             "MAESTRO_UPDATE_CHECK": "0",
             "MAESTRO_CLAUDE_CHECK": "0",
             "MAESTRO_USAGE_CHECK": "0",
-            "MAESTRO_ROUTINES_SCHEDULER": "0",
         })
         with TestClient(create_app(), base_url="http://127.0.0.1:6660", headers=HEADERS) as api:
             project = api.post(

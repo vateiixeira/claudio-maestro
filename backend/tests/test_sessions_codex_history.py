@@ -49,7 +49,6 @@ class Env:
 
     def add_codex_session(
         self, session_id: str = "cx-1", thread: str | None = THREAD, turn_open: int = 0,
-        agent_id: int | None = None,
     ) -> str:
         with closing(db.connect(self.db_path)) as conn:
             conn.execute(

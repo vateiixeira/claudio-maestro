@@ -66,27 +66,6 @@ def preview_port() -> int | None:
     return validate_port(raw, "MAESTRO_PREVIEW_PORT") if raw else None
 
 
-def hooks_port() -> int | None:
-    """Port of the GitHub webhook listener: `MAESTRO_HOOKS_PORT`.
-
-    Off unless set. It must be a port of its own: the listener is reached from outside
-    (public proxy and SSH tunnel) and must never share a socket with the app.
-    """
-    raw = os.environ.get("MAESTRO_HOOKS_PORT")
-    if not raw:
-        return None
-    port = validate_port(raw, "MAESTRO_HOOKS_PORT")
-    taken = {
-        "MAESTRO_PORT": backend_port(),
-        "MAESTRO_DEV_PORT": dev_port(),
-        "MAESTRO_PREVIEW_PORT": preview_port(),
-    }
-    for name, other in taken.items():
-        if other == port:
-            raise PortError(f"MAESTRO_HOOKS_PORT não pode ser igual a {name} ({port}).")
-    return port
-
-
 def app_ports(backend: int) -> tuple[int, ...]:
     """Ports whose pages are the app's own: Vite, the backend and, if set, the preview."""
     preview = preview_port()
@@ -131,14 +110,8 @@ class Settings:
     usage_check: bool = True
     usage_check_delay_seconds: float = 5
     usage_check_interval_seconds: float = 180
-    # Start the agents at the times of their routines (`MAESTRO_ROUTINES_SCHEDULER=0` turns it
-    # off; "Rodar agora" still works). Off in an isolated instance on a copy of the database.
-    routines_scheduler: bool = True
     # Startup/retry of marked Remote Control sessions; explicit sends still work.
     remote_reconnect: bool = True
-    # Port of the listener that receives signed GitHub webhooks (`MAESTRO_HOOKS_PORT`).
-    # None: no listener.
-    hooks_port: int | None = None
     # Folder where the CLI saves conversations, watched for real-time updates.
     # None: `$CLAUDE_CONFIG_DIR/projects` or `~/.claude/projects`, resolved at startup.
     claude_projects_dir: Path | None = None
@@ -245,9 +218,6 @@ def load_settings() -> Settings:
     `MAESTRO_UPDATE_CHECK=0` turns off the daily check for a newer release.
     `MAESTRO_USAGE_CHECK=0` turns off the read of the subscription usage.
     `MAESTRO_CLAUDE_CHECK=0` turns off the daily read of the newest `claude` version.
-    `MAESTRO_ROUTINES_SCHEDULER=0` keeps the agents from starting at the times of their routines
-    (`MAESTRO_SPECIALISTS_SCHEDULER` is read as its old name; the new one wins when both exist).
-    `MAESTRO_HOOKS_PORT` turns on the GitHub webhook listener on that port.
     """
     home_env = os.environ.get("MAESTRO_HOME")
     home = Path(home_env) if home_env else Path.home()
@@ -270,19 +240,8 @@ def load_settings() -> Settings:
         update_check=os.environ.get("MAESTRO_UPDATE_CHECK", "1") != "0",
         usage_check=os.environ.get("MAESTRO_USAGE_CHECK", "1") != "0",
         claude_check=os.environ.get("MAESTRO_CLAUDE_CHECK", "1") != "0",
-        routines_scheduler=routines_scheduler_enabled(),
         remote_reconnect=os.environ.get('MAESTRO_REMOTE_RECONNECT', '1') != '0',
-        hooks_port=hooks_port(),
     )
-
-
-def routines_scheduler_enabled() -> bool:
-    """`MAESTRO_ROUTINES_SCHEDULER`, or its old name `MAESTRO_SPECIALISTS_SCHEDULER` (kept as an
-    alias for one release); on unless set to `0`. The new name wins when both are set."""
-    for name in ("MAESTRO_ROUTINES_SCHEDULER", "MAESTRO_SPECIALISTS_SCHEDULER"):
-        if name in os.environ:
-            return os.environ[name] != "0"
-    return True
 
 
 def claude_config_dir() -> Path:

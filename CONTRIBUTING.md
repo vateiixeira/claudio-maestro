@@ -33,9 +33,9 @@ MAESTRO_PREVIEW_PORT=6610 uv run uvicorn claudio_maestro.app:app --loop asyncio 
 MAESTRO_DEV_PORT=6610 pnpm --dir <worktree>/frontend dev                                        # preview da worktree
 ```
 
-Acesse **http://localhost:6610**. O preview usa os dados reais do backend: o que você fizer nele vale de verdade. Mudanças de backend da worktree não aparecem aqui; para elas, suba outra instância com `MAESTRO_DATA_DIR` próprio. Na instância isolada com cópia do banco, use `MAESTRO_ROUTINES_SCHEDULER=0` e `MAESTRO_REMOTE_RECONNECT=0`, para não disparar horários nem reconexões automáticas de conversas marcadas na cópia. Mensagens manuais continuam sendo ações explícitas: não as envie a sessões reais na cópia. O E2E só responde pelos agentes com `MAESTRO_E2E_CHAT=1`, usando exclusivamente o cliente falso.
+Acesse **http://localhost:6610**. O preview usa os dados reais do backend: o que você fizer nele vale de verdade. Mudanças de backend da worktree não aparecem aqui; para elas, suba outra instância com `MAESTRO_DATA_DIR` próprio. Na instância isolada com cópia do banco, use `MAESTRO_REMOTE_RECONNECT=0`, para não disparar reconexões automáticas de conversas marcadas na cópia. Mensagens manuais continuam sendo ações explícitas: não as envie a sessões reais na cópia. O E2E só responde às conversas com `MAESTRO_E2E_CHAT=1`, usando exclusivamente o cliente falso.
 
-### Conferir o fluxo de tarefas sem dados reais
+### Conferir o fluxo sem dados reais
 
 Para alterações no backend, prefira o servidor descartável do E2E a um Vite ligado ao app em uso. Na raiz da worktree, depois de compilar seu frontend, uma exploração com cliente falso pode usar:
 
@@ -43,11 +43,9 @@ Para alterações no backend, prefira o servidor descartável do E2E a um Vite l
 MAESTRO_E2E_CHAT=1 MAESTRO_E2E_PORT=6648 uv run python scripts/e2e_server.py
 ```
 
-Abra `http://127.0.0.1:6648/inicio`. O servidor monta seus próprios dados temporários e o cliente falso; o comando recusa portas dos serviços. Pare essa exploração antes do E2E automatizado. Não aponte o navegador para o backend de produção para testar objetivos, decisões ou comentários de PR. O cliente falso demonstra o fluxo, sem comprovar uma execução real do SDK, uma fonte externa ou CI.
+Abra `http://127.0.0.1:6648`. O servidor monta seus próprios dados temporários e o cliente falso; o comando recusa portas dos serviços. Pare essa exploração antes do E2E automatizado. Não aponte o navegador para o backend de produção para testar fluxos que escrevem dados. O cliente falso demonstra o fluxo, sem comprovar uma execução real do SDK, uma fonte externa ou CI.
 
-Se uma reprodução exigir cópia consistente do SQLite, copie também os documentos privados referenciados e use uma pasta de dados própria. Mantenha `MAESTRO_ROUTINES_SCHEDULER=0` e `MAESTRO_REMOTE_RECONNECT=0`; uma nova porta, sozinha, não isola os dados. Para histórico isolado, use também um `CLAUDE_CONFIG_DIR` descartável. Não envie mensagens nem ative manualmente Remote Control de sessões reais na cópia: esses controles continuam explícitos e podem iniciar processos. Não encerre o agentd da instalação em uso.
-
-O cenário do E2E vem de `scripts/e2e_server.py::_seed_agents`: no projeto "Loja Demo", os agentes `maestro` (no topo), `triagem` e `revisor` (subordinados dele), com tarefas em vários estados, uma decisão pendente e uma rotina que abre tarefas. Para a organização, nada precisa de uma cópia do banco real; se uma reprodução exigir uma, ligue `MAESTRO_ROUTINES_SCHEDULER=0`, `MAESTRO_REMOTE_RECONNECT=0` e `MAESTRO_AGENTD=0` e desligue o agente de resumos na cópia (`UPDATE app_state SET value = json_set(value, '$.enabled', json('false')) WHERE key = 'digest_agent'`), senão a cópia acorda agentes e conversas em dobro. Não use a cópia para simular um downgrade nem para apagar linhas: excluir um agente passa pela API, que a recusa enquanto ele trabalha; remover uma linha do banco não é procedimento de recuperação.
+Se uma reprodução exigir cópia consistente do SQLite, copie também os documentos privados referenciados e use uma pasta de dados própria. Mantenha `MAESTRO_REMOTE_RECONNECT=0`; uma nova porta, sozinha, não isola os dados. Para histórico isolado, use também um `CLAUDE_CONFIG_DIR` descartável. Não envie mensagens nem ative manualmente Remote Control de sessões reais na cópia: esses controles continuam explícitos e podem iniciar processos. Não encerre o agentd da instalação em uso.
 
 ## Testes e verificações
 
@@ -70,11 +68,9 @@ A CI roda tudo isso (o mesmo que o `--full`) em cada pull request e em cada push
 
 ### Testes de ponta a ponta (E2E)
 
-Os specs ficam em `frontend/e2e/` e usam o Playwright com o Google Chrome instalado na máquina (não baixam navegador). Sem o Google Chrome, rode `pnpm --dir frontend exec playwright install chrome`. `pnpm --dir frontend e2e` sobe sozinho um backend descartável (`scripts/e2e_server.py`), com projetos e conversas de exemplo num diretório temporário: nada toca em `~/.claude`, no seu banco ou no SDK. A porta vai de 6620 a 6659, uma por worktree (calculada a partir da pasta), então execuções de worktrees diferentes não colidem; `MAESTRO_E2E_PORT` força uma (nunca a dos serviços nem a do preview). Numa mesma worktree, rode uma execução por vez. O Playwright habilita `MAESTRO_E2E_CHAT=1` no servidor descartável: conversas de agentes recebem respostas determinísticas de um cliente falso, sem iniciar processos do SDK. As conversas comuns continuam recusando o agente. O servidor manual mantém a recusa por padrão; a mesma variável habilita o cliente falso para exploração.
+Os specs ficam em `frontend/e2e/` e usam o Playwright com o Google Chrome instalado na máquina (não baixam navegador). Sem o Google Chrome, rode `pnpm --dir frontend exec playwright install chrome`. `pnpm --dir frontend e2e` sobe sozinho um backend descartável (`scripts/e2e_server.py`), com projetos e conversas de exemplo num diretório temporário: nada toca em `~/.claude`, no seu banco ou no SDK. A porta vai de 6620 a 6659, uma por worktree (calculada a partir da pasta), então execuções de worktrees diferentes não colidem; `MAESTRO_E2E_PORT` força uma (nunca a dos serviços nem a do preview). Numa mesma worktree, rode uma execução por vez. O Playwright habilita `MAESTRO_E2E_CHAT=1` no servidor descartável: as conversas sem projeto e as consultas de comandos recebem respostas determinísticas de um cliente falso, sem iniciar processos do SDK. As conversas de projeto continuam recusando o agente. O servidor manual mantém a recusa por padrão; a mesma variável habilita o cliente falso para exploração.
 
 Para explorar uma tela à mão, rode `uv run python scripts/e2e_server.py` de dentro da worktree (ele recusa se o `uv run` servir outro checkout) e abra `http://127.0.0.1:6620`, a porta padrão do servidor manual; pare-o antes de rodar o `pnpm --dir frontend e2e`. Com o Claude Code, o agente `e2e-tester` faz isso e escreve os specs (o [Playwright CLI](https://github.com/microsoft/playwright-cli) ajuda a descobrir seletores).
-
-O receptor opcional de comentários do GitHub usa `MAESTRO_HOOKS_PORT`, em uma porta de loopback própria. Use outra porta que a dos serviços, do preview e do E2E. Os testes substituem o `gh` e não acessam o GitHub real.
 
 ## agentd
 

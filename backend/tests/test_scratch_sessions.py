@@ -13,8 +13,7 @@ from test_sessions import fake_history, make_project
 from claudio_maestro import db, projects, scratch
 from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.app import create_app
-from claudio_maestro.org import store
-from claudio_maestro.sessions import InvalidDecisionError, SessionExtras, SessionManager
+from claudio_maestro.sessions import InvalidDecisionError, SessionManager
 
 APP_ORIGIN = "http://localhost:6600"
 BACKEND_URL = "http://127.0.0.1:6660"
@@ -172,39 +171,3 @@ def test_is_scratch_cwd(tmp_path: Path):
     assert not scratch.is_scratch_cwd(str(tmp_path / "other"), root)
 
 
-@pytest.mark.anyio
-async def test_agent_session_keeps_the_extras_prompt(tmp_path: Path, env_cleanup):
-    """An agent session takes the prompt of its definition, never the scratch one."""
-    env = Env(tmp_path)
-
-    def setup(record) -> SessionExtras:
-        async def decide(tool_name, tool_input):
-            return "allow"
-
-        return SessionExtras(
-            system_prompt_append="Você é o revisor.",
-            add_dirs=[],
-            env={},
-            mcp_servers={},
-            decide=decide,
-        )
-
-    env.manager = SessionManager(
-        env.db_path,
-        lambda event: None,
-        agent_factory=env.factory,
-        history_exists=fake_history(env.factory),
-        scratch_root=env.root,
-        session_setup=setup,
-    )
-    env_cleanup.append(env.manager)
-    with closing(db.connect(env.db_path)) as conn, db.transaction(conn):
-        agent_id = store.create_agent(
-            conn, slug="revisor", name="Revisor", project_id=env.regular.id,
-            reports_to=None, now=1,
-        ).id
-    record = env.manager.create_session(env.regular, agent_id=agent_id)
-
-    await env.manager.get(record.session_id).send("oi")
-
-    assert env.factory.clients[-1].options.system_prompt_append == "Você é o revisor."

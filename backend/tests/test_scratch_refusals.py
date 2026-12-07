@@ -1,4 +1,4 @@
-"""The built-in "Sem projeto" has no git, plans, agents or tasks, and no file suggestions."""
+"""The built-in "Sem projeto" has no git, plans or file suggestions."""
 
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from claudio_maestro.config import Settings
 
 APP_ORIGIN = "http://localhost:6600"
 BACKEND_URL = "http://127.0.0.1:6660"
-REFUSAL = "Conversas sem projeto não têm git, agentes nem tarefas."
+REFUSAL = "Conversas sem projeto não têm git."
 
 
 @pytest.fixture
@@ -89,28 +89,6 @@ def test_plans_refuse_scratch(api, scratch):
     response = api.get(f"/api/projects/{scratch['id']}/plans")
     assert response.status_code == 403
     assert response.json()["detail"] == REFUSAL
-
-
-def test_org_refuses_scratch(api, scratch):
-    agent = api.post(
-        "/api/agents", json={"name": "X", "slug": "x", "project_id": scratch["id"]}
-    )
-    assert agent.status_code == 403
-    assert agent.json()["detail"] == REFUSAL
-    assert api.get("/api/agents").json() == []
-    task = api.post("/api/tasks", json={"project_id": scratch["id"], "title": "Tarefa"})
-    assert task.status_code == 403
-    assert task.json()["detail"] == REFUSAL
-
-
-def test_org_still_works_for_regular_project(api, home):
-    folder = home / "app"
-    folder.mkdir()
-    project = api.post(
-        "/api/projects", json={"name": "app", "path": str(folder), "color": "#ff8800"}
-    ).json()
-    response = api.post("/api/tasks", json={"project_id": project["id"], "title": "Tarefa"})
-    assert response.status_code == 201
 
 
 def test_suggestion_files_empty_for_scratch(api, scratch, data_dir):

@@ -20,7 +20,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import ExitStack, closing, suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import EllipsisType
 from typing import Any, Literal, Protocol
@@ -60,12 +60,10 @@ from claudio_maestro.config import claude_projects_dir, read_user_claude_setting
 from claudio_maestro.contextprobe import delete_fork_files, probe_context
 from claudio_maestro.contextusage import context_breakdown
 from claudio_maestro.conversation import (
-    INTERRUPTED_REASONS,
     ConversationBuilder,
     Event,
     cap_items,
     rate_limit_text,
-    result_error_text,
 )
 from claudio_maestro.digest import store as digest_store
 from claudio_maestro.digest.closure_store import closure_briefs
@@ -124,7 +122,6 @@ def last_action_text(name: str, tool_input: dict[str, Any]) -> str:
         text = text[: LAST_ACTION_MAX - 1] + "…"
     return text
 DENY_MESSAGE = "O usuário recusou."
-BLOCKED_TOOL_MESSAGE = "Esta ferramenta está bloqueada para este agente e não pode ser usada."
 CANCELLED_MESSAGE = "O pedido foi cancelado."
 
 SessionState = Literal["closed", "connecting", "running", "awaiting_decision", "idle", "error"]
@@ -170,12 +167,6 @@ PERMISSION_MODES: tuple[str, ...] = (
 )
 # Model ids and aliases, e.g. "opus", "claude-opus-5-5", "opus[1m]", "kimi-code/k3".
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._/\[\]-]{1,100}$")
-# How long an agent's policy may take to decide a tool call before the user is asked.
-POLICY_TIMEOUT = 10.0
-AGENT_SETUP_FAILED_TEXT = "Não foi possível preparar a sessão do agente."
-AGENT_MODE_TEXT = "O modo de permissões de uma sessão de agente vem do AGENT.md do agente e não muda na conversa."
-# Modes the CLI may report for a session of an agent (it enters plan mode by itself).
-AGENT_CLI_MODES = ("default", "plan")
 DEFAULT_MODEL_VALUE = "default"
 # Entrypoint written to the transcripts of the app's sessions. The editor extension
 # hides `sdk-cli`, `sdk-ts` and `sdk-py`, and the CLI turns `cli` into `sdk-cli`
@@ -279,8 +270,6 @@ CONTEXT_CACHE_SIZE = 512
 KEPT_BREAKDOWN_LIMIT = 200
 PERMISSION_SUMMARY_MAX = 200  # characters
 PLAN_EDITS_MAX = 64  # edit calls on plans waiting for their result, per session
-PR_CREATES_MAX = 16  # `gh pr create` calls waiting for their result, per session
-PR_URL_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+")
 # A CLI turn signal older than this (since the last write of the session file or of a
 # subagent file) is dropped: the CLI probably died in the middle of the turn.
 CLI_TURN_STALE_SECONDS = 20 * 60
@@ -440,8 +429,8 @@ class SessionRecord:
     remote_control_bridge: str | None = None
     # Version of the code that spawned the process (what its arguments contain).
     spawn_version: int = 0
-    # Agente that started this session; None for a regular one or when the
-    # agent was removed.
+    # Column left over from the old agents organization; nothing reads or writes it any more
+    # (the column goes in the next database migration).
     agent_id: int | None = None
     # Agent provider: "claude", "kimi" or "codex".
     provider: str = "claude"
@@ -499,6 +488,7 @@ _INTERNAL_FIELDS = (
     "title_custom", "rename_pending", "file_modified_at", "app_modified_at",
     "plan_path", "plan_link", "history_dir", "turn_open", "detached_at",
     "remote_control_bridge", "spawn_version", "provider_session_id", "crons",
+    "agent_id",
 )
 _BOOL_FIELDS = (
     "finished", "title_custom", "rename_pending", "turn_open", "priority", "remote_control"
@@ -991,9 +981,7 @@ def _session_folder(project: Project, cwd: str | None) -> tuple[str, str | None,
     process: `linked_worktree`) and whose main repository is inside the project. The session
     then records that worktree the way `history` records one it finds in a transcript: the
     resolved folder as `cwd` and as `worktree_path`, with no `history_dir` (the CLI keeps the
-    transcript where `cwd` says). This is the cheap half of `gitinfo.project_worktree`; callers
-    that create the worktree (`org.worktrees.ensure_task_worktree`) have already proven it with
-    `git worktree list` too.
+    transcript where `cwd` says). This is the cheap half of `gitinfo.project_worktree`.
     """
     if project.kind == SCRATCH_KIND:
         # Every conversation without a project gets a folder of its own, never one the
@@ -1193,40 +1181,6 @@ class _CliTurn:
     announced: bool
 
 
-# What the agents feature adds to a session --------------------
-
-
-@dataclass
-class SessionExtras:
-    """What a session of an agent adds to the options of its client: the agent's prompt
-    (appended to the system prompt), extra folders, environment, in-process MCP servers,
-    the permission mode and the tools the definition blocks, and `decide`, the agent's
-    policy that answers `allow` (no prompt), `ask` (a pending prompt in the Inbox) or `deny`
-    (the tool is refused, no prompt, reported as blocked) per tool call."""
-
-    system_prompt_append: str
-    add_dirs: list[Path]
-    env: dict[str, str]
-    mcp_servers: dict[str, Any]
-    decide: Callable[[str, dict[str, Any]], Awaitable[Literal["allow", "ask", "deny"]]]
-    permission_mode: str = "default"
-    disallowed_tools: list[str] = field(default_factory=list)
-
-
-# Called by every new client of a session with a `agent_id`; None: no extras.
-SessionSetup = Callable[[SessionRecord], SessionExtras | None]
-
-
-# What the manager asks of the agents feature before a message is recorded: the text that
-# really goes in (the main conversation of an agent gets its announcements in front), and
-# a `commit` to call once that text is recorded.
-PrepareMessage = Callable[[SessionRecord, str], tuple[str, Callable[[], None]]]
-
-
-def _no_commit() -> None:
-    return None
-
-
 # Active session ------------------------------------------------------------
 
 
@@ -1255,31 +1209,13 @@ class ActiveSession:
         agentd_any: Any | None = None,
         cli_running: Callable[[str], bool] | None = None,
         agentd_held: set[str] | None = None,
-        session_setup: SessionSetup | None = None,
         remote_reconnect_allowed: Callable[[SessionRecord], bool] | None = None,
-        on_turn_error: Callable[[str, str], None] | None = None,
-        on_init: Callable[[str, list[dict[str, str]]], None] | None = None,
-        on_pr_created: Callable[[str, str], None] | None = None,
-        prepare_message: PrepareMessage | None = None,
         scratch_root: Path | None = None,
     ) -> None:
         self.record = record
         # Root of the folders of conversations without a project (see `scratch`).
         self._scratch_root = scratch_root
-        # Hooks of the agents feature, called only for the sessions of an agent: a turn
-        # or the session ended in error (session id, text), and an init arrived (session
-        # id, the MCP servers it reports), and a PR that its `gh pr create` opened (session
-        # id, URL).
-        self._on_turn_error = on_turn_error
-        self._on_init = on_init
-        self._on_pr_created = on_pr_created
-        # Rewrites the text of a message before it is recorded (agents only).
-        self._prepare_message = prepare_message
-        # Extras of the agent this session belongs to, rebuilt with every client (attached
-        # ones too, since the MCP server lives in this process); None for ordinary sessions.
-        self._session_setup = session_setup
         self._remote_reconnect_allowed = remote_reconnect_allowed
-        self._extras: SessionExtras | None = None
         # The manager's signals for the automatic Remote Control reconnect: a terminal
         # `claude` is running in this conversation, and the sessions whose process the
         # agentd may still hold after the last startup (shared set; connecting removes us).
@@ -1297,8 +1233,6 @@ class ActiveSession:
         self._plan_tasks: set[asyncio.Task[bool]] = set()
         # Edit-like plan-tool calls waiting for their result: tool_use_id -> file_path.
         self._plan_edits: dict[str, str] = {}
-        # Bash calls of `gh pr create` waiting for their result (agent sessions only).
-        self._pr_creates: set[str] = set()
         # The last load failed: the next open tries again.
         self._history_failed = False
         # Why the process kept by the agentd died while the app was down (its last stderr
@@ -1386,8 +1320,6 @@ class ActiveSession:
         self._message_lock = asyncio.Lock()
         self._sent_messages = 0
         self._title_task: asyncio.Task[None] | None = None
-        # How many times `finished` changed in this instance (finish, reopen).
-        self._finish_changes = 0
         # True once a client connected: the conversation then exists on disk.
         self._has_connected = False
         # A client connected in an earlier instance of this session (forgotten from
@@ -1453,11 +1385,6 @@ class ActiveSession:
         return self.record.session_id
 
     # State -----------------------------------------------------------------
-
-    @property
-    def extra_dirs(self) -> list[Path]:
-        """The extra folders the live process was opened with (empty without a process)."""
-        return list(self._extras.add_dirs) if self._extras is not None else []
 
     @property
     def state(self) -> SessionState:
@@ -1887,8 +1814,6 @@ class ActiveSession:
             thread_id = self.record.provider_session_id
             if (
                 self._has_connected or self.builder.items or self.active
-                # An agent's session may run Codex with its own CODEX_HOME.
-                or self.record.agent_id is not None
                 or not thread_id
             ):
                 self._history_loaded = True
@@ -2060,8 +1985,6 @@ class ActiveSession:
 
     def save(self, **changes: Any) -> None:
         """Write record fields to the database and memory."""
-        if "finished" in changes and changes["finished"] != self.record.finished:
-            self._finish_changes += 1
         assignments = ", ".join(f"{column} = ?" for column in changes)
         with closing(db.connect(self._db_path)) as conn:
             conn.execute(
@@ -2070,12 +1993,6 @@ class ActiveSession:
             )
         for key, value in changes.items():
             setattr(self.record, key, value)
-
-    @property
-    def activity_marker(self) -> tuple[int, int]:
-        """Changes when the person writes (a message sent) or finishes/reopens the
-        session. The agents feature compares it before finishing a concluded session."""
-        return (self._sent_messages, self._finish_changes)
 
     async def has_history(self) -> bool:
         return self._has_connected or await self._check_history()
@@ -2117,7 +2034,7 @@ class ActiveSession:
         # The user's message is recorded first so it is never lost.
         if dispatch_id is None and self.record.provider == providers_module.CODEX:
             dispatch_id = str(uuid.uuid4())
-        sent_text, commit = self._prepare(text)
+        sent_text = text
         self._emit_events(self.builder.add_user_message(sent_text, markers, message_id=dispatch_id))
         self._touch()
         self._reopen_if_finished()
@@ -2173,10 +2090,6 @@ class ActiveSession:
                     self._title_task = asyncio.create_task(
                         self._generate_title(generate_title, title_source, self.record.title)
                     )
-                try:
-                    commit()
-                except Exception:
-                    logger.exception("Falha ao confirmar os anúncios da sessão %s", self.session_id)
             except AgentError as error:
                 # If close() discarded this client meanwhile, the error is expected.
                 if self.client is client:
@@ -2184,17 +2097,6 @@ class ActiveSession:
             # True means client.send was entered. An error there may have happened
             # after delivery; callers must not blindly retry that uncertain send.
             return True
-
-    def _prepare(self, text: str) -> tuple[str, Callable[[], None]]:
-        """The text to record and send, and what to call once its send is acknowledged. Whatever
-        goes wrong here, the person's own message goes through as written."""
-        if self._prepare_message is None or self.record.agent_id is None:
-            return text, _no_commit
-        try:
-            return self._prepare_message(self.record, text)
-        except Exception:
-            logger.exception("Falha ao preparar a mensagem da sessão %s", self.session_id)
-            return text, _no_commit
 
     def _reopen_if_finished(self) -> bool:
         """Writing to a session (here, or from the phone) means working on it again:
@@ -2472,22 +2374,8 @@ class ActiveSession:
         if attach is None and self.record.spawn_version != SPAWN_VERSION:
             # A process started now has what Remote Control needs from this version on.
             self.save(spawn_version=SPAWN_VERSION)
-        extras = None
-        agent_session = self.record.agent_id is not None
-        if self._session_setup is not None and agent_session:
-            try:
-                extras = self._session_setup(self.record)
-            except Exception as error:
-                # The error may quote the agent's secrets: the log gets it, the screen not.
-                logger.exception(
-                    "Falha ao preparar a sessão de agente %s: %s", self.session_id, error
-                )
-                raise AgentError(AGENT_SETUP_FAILED_TEXT) from None
-        self._extras = extras
         scratch_prompt = (
-            scratch_module.SCRATCH_PROMPT
-            if not agent_session and self._in_scratch_folder()
-            else None
+            scratch_module.SCRATCH_PROMPT if self._in_scratch_folder() else None
         )
         return self._agent_factory(
             AgentOptions(
@@ -2500,19 +2388,7 @@ class ActiveSession:
                 replay_history=not (self._has_connected or self._history_from_disk),
                 model=None if model == DEFAULT_MODEL_VALUE else model,
                 effort=self.record.effort,
-                # A session of an agent runs in the mode its definition says, whatever the
-                # record says (without extras, in the default mode). The process is able to
-                # switch to bypassPermissions only when the definition asked for that mode.
-                permission_mode=(
-                    (extras.permission_mode if extras is not None else "default")
-                    if agent_session
-                    else self.record.permission_mode
-                ),
-                allow_bypass=(
-                    extras.permission_mode == "bypassPermissions"
-                    if agent_session and extras is not None
-                    else not agent_session
-                ),
+                permission_mode=self.record.permission_mode,
                 entrypoint=SESSION_ENTRYPOINT,
                 # New processes go through the agentd only when the manager allows it;
                 # attaching always uses it (MAESTRO_AGENTD=0 still reattaches).
@@ -2523,15 +2399,7 @@ class ActiveSession:
                     if self.record.provider == providers_module.CLAUDE
                     else None
                 ),
-                system_prompt_append=(
-                    extras.system_prompt_append if extras is not None else scratch_prompt
-                ),
-                **({} if extras is None else {
-                    "add_dirs": extras.add_dirs,
-                    "env": extras.env,
-                    "mcp_servers": extras.mcp_servers,
-                    "disallowed_tools": list(extras.disallowed_tools),
-                }),
+                system_prompt_append=scratch_prompt,
             )
         )
 
@@ -2612,10 +2480,8 @@ class ActiveSession:
                     if message.parent_tool_use_id is None:
                         self._note_tool_use(message)
                     self._note_plan_use(message)
-                    self._note_pr_use(message)
                 elif isinstance(message, UserMessage):
                     self._note_plan_result(message)
-                    self._note_pr_result(message)
                     if (
                         message.parent_tool_use_id is None
                         and (message.origin or {}).get("kind") == "human"
@@ -2641,8 +2507,6 @@ class ActiveSession:
                 elif isinstance(message, SystemMessage) and message.subtype == "bridge_state":
                     self._on_bridge_state(message.data)
                 if isinstance(message, ResultMessage):
-                    if message.is_error and message.terminal_reason not in INTERRUPTED_REASONS:
-                        self._report_turn_error(result_error_text(message))
                     # Read in the background: the turn does not wait for it.
                     self._request_context(client)
                     self._schedule_plan_refresh()
@@ -2917,7 +2781,6 @@ class ActiveSession:
         """True for a conversation without a project (its folder is inside the scratch root)."""
         return (
             self._scratch_root is not None
-            and self.record.agent_id is None
             and scratch_module.is_scratch_cwd(self.record.work_dir(), self._scratch_root)
         )
 
@@ -3331,26 +3194,12 @@ class ActiveSession:
             # The resolved id; `model` keeps the alias the user chose.
             self.model_resolved = init.model
             emit = True
-        if (
-            init.permission_mode
-            and init.permission_mode != self.record.permission_mode
-            and (
-                self.record.agent_id is None
-                or init.permission_mode in AGENT_CLI_MODES
-                # The mode the definition asked for (e.g. bypassPermissions).
-                or (self._extras is not None and init.permission_mode == self._extras.permission_mode)
-            )
-        ):
+        if init.permission_mode and init.permission_mode != self.record.permission_mode:
             changes["permission_mode"] = init.permission_mode
         if changes:
             self.save(**changes)
         if changes or emit:
             self._emit_options()
-        if self._on_init is not None and self.record.agent_id is not None:
-            try:
-                self._on_init(self.session_id, list(init.mcp_servers))
-            except Exception:
-                logger.exception("Falha ao registrar os MCPs da sessão de agente %s", self.session_id)
 
     async def set_options(
         self,
@@ -3362,12 +3211,6 @@ class ActiveSession:
         """Save new options and apply them to the client, if any. Returns True when
         something changed. Model, mode and effort change live; only when the CLI
         refuses the effort change does it wait for a reconnect between turns."""
-        if (
-            permission_mode is not None
-            and permission_mode != "default"
-            and self.record.agent_id is not None
-        ):
-            raise InvalidDecisionError(AGENT_MODE_TEXT)
         changes: dict[str, Any] = {}
         if model is not None and model != self.record.model:
             changes["model"] = model
@@ -3531,41 +3374,6 @@ class ActiveSession:
                 if self._on_linked_plan(file_path):
                     self._schedule_plan_refresh()
 
-    # PR opened by an agent ----------------------------------------------
-
-    def _note_pr_use(self, message: AssistantMessage) -> None:
-        """Keep the Bash calls that run `gh pr create` until their result arrives."""
-        if self._on_pr_created is None or self.record.agent_id is None:
-            return
-        for block in message.content:
-            if not isinstance(block, ToolUseBlock) or block.name != "Bash":
-                continue
-            command = (block.input or {}).get("command")
-            if not isinstance(command, str) or "gh pr create" not in command:
-                continue
-            if len(self._pr_creates) >= PR_CREATES_MAX:
-                self._pr_creates.clear()
-            self._pr_creates.add(block.id)
-
-    def _note_pr_result(self, message: UserMessage) -> None:
-        """The result of a `gh pr create`: the first PR URL in it is the PR just opened."""
-        if not self._pr_creates or isinstance(message.content, str):
-            return
-        for block in message.content:
-            if not isinstance(block, ToolResultBlock) or block.tool_use_id not in self._pr_creates:
-                continue
-            self._pr_creates.discard(block.tool_use_id)
-            if block.is_error:
-                continue
-            found = PR_URL_RE.search(_tool_result_text(block.content))
-            if found is None:
-                continue
-            if self._on_pr_created is not None and self.record.agent_id is not None:
-                try:
-                    self._on_pr_created(self.session_id, found.group(0))
-                except Exception:
-                    logger.exception("Falha ao registrar o PR da sessão de agente %s", self.session_id)
-
     def _schedule_plan_refresh(self) -> None:
         if self._refresh_plan is None or not self.record.plan_path:
             return
@@ -3585,7 +3393,6 @@ class ActiveSession:
         for task in list(self._plan_tasks):
             task.cancel()
         self._plan_edits.clear()
-        self._pr_creates.clear()
 
     def _touch(self) -> None:
         self._app_activity_at = time.time()
@@ -3652,19 +3459,10 @@ class ActiveSession:
         self._cancel_prompts()
         self._refresh_state()
         self.sync_subagents()
-        self._report_turn_error(message)
         self._forget_crons()
         await self._dispose(client, reader)
         if client is not None:
             await self._record_app_mtime()
-
-    def _report_turn_error(self, text: str) -> None:
-        """Tell the agents feature that this agent's turn or session ended in error."""
-        if self._on_turn_error is not None and self.record.agent_id is not None:
-            try:
-                self._on_turn_error(self.session_id, text)
-            except Exception:
-                logger.exception("Falha ao registrar o erro da sessão de agente %s", self.session_id)
 
     async def close(self, *, final: bool = False, record_mtime: bool = True) -> None:
         """Close the client, if any. The session goes back to `closed`.
@@ -3806,7 +3604,6 @@ class ActiveSession:
                     was_open or child.turn_status == "inProgress"
                 ):
                     start = child.turn_pos
-                # Inside the try: the setup of an agent session can fail here too.
                 client = self._new_client(
                     resume=True,
                     attach=AttachInfo(
@@ -3964,13 +3761,6 @@ class ActiveSession:
     async def _can_use_tool(
         self, tool_name: str, tool_input: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
-        extras = self._extras
-        if extras is not None:
-            decision = await self._policy_decision(extras, tool_name, tool_input)
-            if decision == "allow":
-                return PermissionResultAllow()
-            if decision == "deny":
-                return PermissionResultDeny(message=BLOCKED_TOOL_MESSAGE)
         prompt = PendingPrompt(
             prompt_id=uuid.uuid4().hex,
             future=asyncio.get_running_loop().create_future(),
@@ -3997,26 +3787,6 @@ class ActiveSession:
                 self._refresh_state()
                 self._emit_pending_change(before)
             raise
-
-    async def _policy_decision(
-        self, extras: SessionExtras, tool_name: str, tool_input: dict[str, Any]
-    ) -> Literal["allow", "ask", "deny"]:
-        """What the agent's policy says about this tool call. Anything but `allow` or
-        `deny`, and any failure of the policy, means "ask": the user decides."""
-        try:
-            decision = await asyncio.wait_for(
-                extras.decide(tool_name, tool_input), POLICY_TIMEOUT
-            )
-            return decision if decision in ("allow", "deny") else "ask"
-        except TimeoutError:
-            logger.warning(
-                "A política do agente da sessão %s demorou mais de %s s em %s; perguntando",
-                self.session_id, POLICY_TIMEOUT, tool_name,
-            )
-            return "ask"
-        except Exception:
-            logger.exception("Falha na política do agente da sessão %s", self.session_id)
-            return "ask"
 
     def _emit_pending_change(self, before: tuple[dict[str, Any] | None, str | None]) -> None:
         """Update the summary when the pending permission or prompt kind it shows changed."""
@@ -4108,7 +3878,6 @@ class SessionManager:
         session_file: Callable[[str, str], Path | None] | None = None,
         on_turn_end: Callable[[int], None] | None = None,
         on_finished: Callable[[str, int], None] | None = None,
-        on_discarded: Callable[[str], Awaitable[None]] | None = None,
         close_terminal: Callable[[str], Awaitable[None]] | None = None,
         discard_grace: float = DEFAULT_DISCARD_GRACE,
         default_permission_mode: Callable[[], str | None] | None = None,
@@ -4120,12 +3889,7 @@ class SessionManager:
         agentd_new_sessions: bool = True,
         cli_identity: Callable[[], dict[str, Any]] | None = None,
         text_index: TextSearch | None = None,
-        session_setup: SessionSetup | None = None,
         remote_reconnect_allowed: Callable[[SessionRecord], bool] | None = None,
-        on_turn_error: Callable[[str, str], None] | None = None,
-        on_init: Callable[[str, list[dict[str, str]]], None] | None = None,
-        on_pr_created: Callable[[str, str], None] | None = None,
-        prepare_message: PrepareMessage | None = None,
         claude_projects: Path | None = None,
         scratch_root: Path | None = None,
     ) -> None:
@@ -4136,14 +3900,7 @@ class SessionManager:
         # Ids of the temporary copies context measurements open, oldest first. Kept after
         # the measurement too (bounded), so a file the CLI writes late is still ignored.
         self._throwaway_ids: OrderedDict[str, None] = OrderedDict()
-        # Gives the sessions of an agent their skill, folders, MCP server and policy.
-        self._session_setup = session_setup
         self._remote_reconnect_allowed = remote_reconnect_allowed
-        # Errors and inits of the sessions of an agent (see `ActiveSession`).
-        self._on_turn_error = on_turn_error
-        self._on_init = on_init
-        self._on_pr_created = on_pr_created
-        self._prepare_message = prepare_message
         # `{"path", "version"}` of the `claude` in use now. The models list is saved with
         # the one it came from and is stale when they differ (None: not checked).
         self._cli_identity = cli_identity
@@ -4168,9 +3925,6 @@ class SessionManager:
         self._on_turn_end = on_turn_end
         # Called with (session_id, finished_at) when a session goes from open to finished.
         self._on_finished = on_finished
-        # Awaited with the session id when a session is discarded (the agents feature cancels
-        # its open run and interrupts the turn at once; the process waits for the grace).
-        self._on_discarded = on_discarded
         # Closes the terminal of a session (the terminals live in the app, not here).
         self._close_terminal = close_terminal
         self._discard_grace = discard_grace
@@ -4415,19 +4169,16 @@ class SessionManager:
         project: Project,
         group_id: int | None = None,
         *,
-        agent_id: int | None = None,
         model: str | None = None,
         effort: str | None = None,
         cwd: str | None = None,
         provider: str = providers_module.CLAUDE,
     ) -> SessionRecord:
-        """A new session. For an agent (`agent_id`) it always starts in the default
-        permission mode, whatever the saved preference: its policy needs the CLI to ask.
-        `cwd` is the folder it works in: the project folder (default) or a linked worktree of
+        """A new session. `cwd` is the folder it works in: the project folder (default) or a linked worktree of
         the project (see `_session_folder`). Optional providers must be enabled."""
         with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
             return self.create_session_in_transaction(conn, project, group_id,
-                agent_id=agent_id, model=model, effort=effort, cwd=cwd, provider=provider)
+                model=model, effort=effort, cwd=cwd, provider=provider)
 
     def create_session_in_transaction(
         self,
@@ -4435,15 +4186,12 @@ class SessionManager:
         project: Project,
         group_id: int | None = None,
         *,
-        agent_id: int | None = None,
         model: str | None = None,
         effort: str | None = None,
         cwd: str | None = None,
         provider: str = providers_module.CLAUDE,
     ) -> SessionRecord:
-        """A new session. For an agent (`agent_id`) it always starts in the default
-        permission mode, whatever the saved preference: its policy needs the CLI to ask.
-        `cwd` is the folder it works in: the project folder (default) or a linked worktree of
+        """A new session. `cwd` is the folder it works in: the project folder (default) or a linked worktree of
         the project (see `_session_folder`)."""
         if not conn.in_transaction:
             raise RuntimeError('Criar sessão exige uma transação ativa.')
@@ -4481,9 +4229,7 @@ class SessionManager:
         if provider == providers_module.CLAUDE:
             default_model, default_effort, mode = new_session_defaults(conn)
             # Saved preference, then the user's CLI `defaultMode`, then None.
-            default_mode = "default" if agent_id is not None else (
-                mode or self._default_permission_mode()
-            )
+            default_mode = mode or self._default_permission_mode()
         else:
             default_model, default_effort, default_mode = provider_new_session_defaults(conn, provider)
         record = SessionRecord(
@@ -4501,13 +4247,12 @@ class SessionManager:
             effort=effort or default_effort,
             permission_mode=default_mode,
             group_id=group_id,
-            agent_id=agent_id,
             provider=provider,
         )
         conn.execute(
             f"INSERT INTO sessions ({_INSERT_COLUMNS}, model, effort, permission_mode, group_id,"
-            " agent_id, worktree_name, worktree_path, provider)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " worktree_name, worktree_path, provider)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.session_id,
                 record.project_id,
@@ -4521,7 +4266,6 @@ class SessionManager:
                 record.effort,
                 record.permission_mode,
                 record.group_id,
-                record.agent_id,
                 record.worktree_name,
                 record.worktree_path,
                 record.provider,
@@ -4577,12 +4321,7 @@ class SessionManager:
             agentd_any=self._agentd,
             cli_running=self._cli_running,
             agentd_held=self._agentd_held,
-            session_setup=self._session_setup,
             remote_reconnect_allowed=self._remote_reconnect_allowed,
-            on_turn_error=self._on_turn_error,
-            on_init=self._on_init,
-            on_pr_created=self._on_pr_created,
-            prepare_message=self._prepare_message,
             scratch_root=self._scratch_root,
         )
         forgotten = self._forgotten.pop(session_id, None)
@@ -5408,12 +5147,6 @@ class SessionManager:
         if permission_mode is not None and permission_mode not in PERMISSION_MODES:
             raise InvalidDecisionError("Modo de permissão inválido.")
         if (
-            permission_mode is not None
-            and permission_mode != "default"
-            and session.record.agent_id is not None
-        ):
-            raise InvalidDecisionError(AGENT_MODE_TEXT)
-        if (
             permission_mode == "bypassPermissions"
             and not confirm_bypass
             and session.record.permission_mode != "bypassPermissions"
@@ -5514,11 +5247,6 @@ class SessionManager:
             # A discarded session is closed for real once the grace is over (close_discarded).
             if changes["mark"] == "discarded":
                 self._discarded_at[session_id] = time.monotonic()
-                if self._on_discarded is not None:
-                    try:
-                        await self._on_discarded(session_id)
-                    except Exception:
-                        logger.exception("Falha ao tratar o descarte da sessão %s", session_id)
             else:
                 self._discarded_at.pop(session_id, None)
         if finished is True:
@@ -5680,7 +5408,7 @@ class SessionManager:
         and background work with it) and the terminal. Unlike the idle sweep it does not
         wait for the session to stop. One still discarded is checked first (a message takes
         the mark off); one busy with a message, send or connect is tried again at the next
-        sweep. An open run of an agent was already cancelled at the discard (see `update`)."""
+        sweep."""
         now = time.monotonic()
         for session_id, session in self._sessions.items():
             if (

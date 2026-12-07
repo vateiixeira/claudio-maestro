@@ -150,7 +150,7 @@ def create_project(
 
 
 SCRATCH_IMMUTABLE_MESSAGE = 'O projeto embutido "Sem projeto" não pode ser alterado nem removido.'
-SCRATCH_NO_PROJECT_FEATURES_MESSAGE = "Conversas sem projeto não têm git, agentes nem tarefas."
+SCRATCH_NO_PROJECT_FEATURES_MESSAGE = "Conversas sem projeto não têm git."
 
 
 def refuse_scratch(project: Project, message: str = SCRATCH_IMMUTABLE_MESSAGE) -> None:

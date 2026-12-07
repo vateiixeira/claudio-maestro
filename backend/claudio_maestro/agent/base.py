@@ -91,14 +91,14 @@ class AgentOptions:
     # session list and delete its file; ignored without a fork.
     fork_session_id: str | None = None
     # False: the process is not started with the switch that lets the mode become
-    # bypassPermissions later (sessions of an agent never leave the default mode).
+    # bypassPermissions later.
     allow_bypass: bool = True
-    # Sessions of an agent. Text appended to the Claude Code system prompt
+    # Text appended to the Claude Code system prompt
     # (None: the SDK default prompt, untouched).
     system_prompt_append: str | None = None
-    # Extra folders the agent may read and write (the `--add-dir`s).
+    # Extra folders the process may read and write (the `--add-dir`s).
     add_dirs: list[Path] = field(default_factory=list)
-    # Environment of the agent process, over the inherited one. `entrypoint` wins on its key.
+    # Environment of the process, over the inherited one. `entrypoint` wins on its key.
     env: dict[str, str] = field(default_factory=dict)
     # MCP servers by name; the in-process ones (`create_sdk_mcp_server`) live in the backend.
     mcp_servers: dict[str, Any] | None = None

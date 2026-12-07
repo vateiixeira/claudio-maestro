@@ -122,18 +122,10 @@ def test_isolated_env_keeps_the_git_config_of_whoever_runs_it_out(tmp_path):
     assert Path(env["HOME"]).is_relative_to(tmp_path)
 
 
-def test_isolated_env_keeps_the_routines_scheduler_off_whatever_is_inherited(tmp_path):
-    base = {"MAESTRO_ROUTINES_SCHEDULER": "1", "MAESTRO_SPECIALISTS_SCHEDULER": "1"}
-    env = e2e.isolated_env(base, tmp_path, 6620)
-    assert env["MAESTRO_ROUTINES_SCHEDULER"] == "0"
-    assert "MAESTRO_SPECIALISTS_SCHEDULER" not in env
-
-
 def test_isolated_env_turns_off_outside_work(tmp_path):
     env = e2e.isolated_env({}, tmp_path, 6620)
     assert 'MAESTRO_WORK_DISPATCHER' not in env
     assert env['MAESTRO_REMOTE_RECONNECT'] == '0'
-    assert env['MAESTRO_ROUTINES_SCHEDULER'] == '0'
 
     assert env["MAESTRO_AGENTD"] == "0"
     assert env["MAESTRO_UPDATE_CHECK"] == "0"
@@ -156,134 +148,6 @@ def test_seed_registers_the_scenario_projects(tmp_path, monkeypatch):
     ]
     assert all(Path(p.path).is_dir() for p in registered)
     assert all(Path(p.path).is_relative_to(tmp_path) for p in registered)
-
-
-def test_seed_creates_the_triagem_agent_with_routine_runs_and_notices(tmp_path, monkeypatch):
-    from claudio_maestro.org import store
-    from claudio_maestro.org.files import AgentFiles
-
-    apply_env(monkeypatch, e2e.isolated_env({}, tmp_path, 6620))
-
-    e2e.seed(tmp_path)
-
-    settings = load_settings()
-    with closing(db.connect(settings.db_path)) as conn:
-        project = next(p for p in projects.list_projects(conn) if p.name == "Loja Demo")
-        agents = store.list_agents(conn)
-        assert [(a.slug, a.name, a.project_id) for a in agents] == [
-            ("maestro", "Maestro", project.id),
-            ("triagem", "Triagem", project.id),
-            ("revisor", "Revisor", project.id),
-        ]
-        triagem = agents[1]
-        assert triagem.legacy is None
-        routines = store.list_routines(conn, agent_id=triagem.id)
-        schedules = store.list_schedules(conn, routines[0].id)
-        runs = [r for r in store.list_runs(conn, triagem.id) if r.task_id is None]
-        items = sorted(store.list_items(conn, triagem.id), key=lambda i: i.key)
-        notices = store.list_notices(conn)
-        announcements = store.pending_announcements(conn, triagem.id)
-    assert len(announcements) == 1
-    assert announcements[0].text == e2e.TRIAGEM_SUMMARY_TEXT
-    assert [r.name for r in routines] == ["Triagem"]
-    assert routines[0].create_task is True
-    assert [(s.days, s.time) for s in schedules] == [("12345", "03:00")]
-    assert sorted(r.outcome for r in runs) == ["concluded", "failed", "missed"]
-    assert {r.source for r in runs} == {"routine"}
-    concluded = next(r for r in runs if r.outcome == "concluded")
-    assert concluded.summary == e2e.TRIAGEM_RUN_SUMMARY
-    missed = next(r for r in runs if r.outcome == "missed")
-    assert missed.reason == e2e.TRIAGEM_MISSED_REASON
-    assert missed.routine_id == routines[0].id
-    assert missed.started_at == missed.ended_at
-    assert [(i.key, i.status, i.link, i.note) for i in items] == sorted(e2e.TRIAGEM_REGISTRY)
-    assert len({i.updated_at for i in items}) == 3
-    failed = next(r for r in runs if r.outcome == "failed")
-    assert failed.reason == e2e.TRIAGEM_FAILURE_REASON
-    assert all(r.ended_at is not None for r in runs)
-    by_kind = {n.kind: n for n in notices}
-    assert set(by_kind) == {"alert", "summary"}
-    assert by_kind["alert"].text == e2e.TRIAGEM_ALERT_TEXT
-    assert by_kind["alert"].read_at is None
-    assert by_kind["summary"].text == e2e.TRIAGEM_SUMMARY_TEXT
-    assert by_kind["summary"].read_at is not None
-    files = AgentFiles(settings.data_dir / "agents")
-    definition = files.read_definition("triagem")
-    assert definition.name and definition.description and definition.body.strip()
-    assert (settings.data_dir / "agents" / "triagem" / "AGENT.md").resolve().is_relative_to(
-        tmp_path.resolve()
-    )
-    assert not (settings.data_dir / "specialists").exists()
-
-
-def test_seed_builds_the_organization_tree_with_valid_definitions(tmp_path, monkeypatch):
-    from claudio_maestro.org import store
-    from claudio_maestro.org.definition import definition_hash
-    from claudio_maestro.org.files import AgentFiles
-
-    apply_env(monkeypatch, e2e.isolated_env({}, tmp_path, 6620))
-
-    e2e.seed(tmp_path)
-
-    settings = load_settings()
-    files = AgentFiles(settings.data_dir / "agents")
-    with closing(db.connect(settings.db_path)) as conn:
-        by_slug = {a.slug: a for a in store.list_agents(conn)}
-    maestro, triagem, revisor = by_slug["maestro"], by_slug["triagem"], by_slug["revisor"]
-    assert maestro.reports_to is None
-    assert triagem.reports_to == maestro.id and revisor.reports_to == maestro.id
-    assert all(a.enabled for a in by_slug.values())
-    for agent in by_slug.values():
-        # Every file opens and the hash on the row is the one of the file, as the API leaves it.
-        files.read_definition(agent.slug)
-        assert agent.definition_hash == definition_hash(files.read_definition_text(agent.slug))
-    assert files.read_definition("maestro").name == "Maestro"
-    assert files.read_definition("revisor").name == "Revisor"
-
-
-def test_seed_creates_the_tasks_with_thread_run_and_decision(tmp_path, monkeypatch):
-    from claudio_maestro.org import store
-
-    apply_env(monkeypatch, e2e.isolated_env({}, tmp_path, 6620))
-
-    e2e.seed(tmp_path)
-
-    with closing(db.connect(load_settings().db_path)) as conn:
-        agents = {a.slug: a for a in store.list_agents(conn)}
-        tasks = {t.title: t for t in store.list_tasks(conn, limit=500)}
-        by_title = {title: tasks[title] for title in e2e.TASK_TITLES.values()}
-        first = by_title[e2e.TASK_TITLES["urgent"]]
-        comments = store.list_comments(conn, first.id)
-        runs = store.list_task_runs(conn, first.id)
-        decisions = store.list_decisions(conn)
-        project = projects.list_projects(conn)[0]
-
-    titles = e2e.TASK_TITLES
-    assert {t.project_id for t in tasks.values()} == {project.id}
-    assert first.status == "in_progress"
-    assert first.assignee_agent_id == agents["triagem"].id
-    assert [c.author_kind for c in comments] == ["human", "agent", "app"]
-    assert comments[1].author_agent_id == agents["triagem"].id
-    assert [(r.outcome, r.source) for r in runs] == [("concluded", "assignment")]
-    assert first.run_count == 1
-    review = by_title[titles["review"]]
-    assert review.status == "in_review"
-    assert review.assignee_agent_id == agents["triagem"].id
-    assert review.reviewer_agent_id == agents["revisor"].id
-    blocked = by_title[titles["blocked"]]
-    assert blocked.status == "blocked" and blocked.blocked_reason == e2e.BLOCKED_REASON
-    assert by_title[titles["done"]].status == "done"
-    assert by_title[titles["done"]].closed_at is not None
-    # The tasks that the specs change are theirs alone and nobody works on them: no wake-up.
-    for key in ("loose", "unblock"):
-        assert by_title[titles[key]].assignee_agent_id is None
-    assert by_title[titles["loose"]].status == "todo"
-    assert by_title[titles["unblock"]].status == "blocked"
-    assert [(d.question, d.task_id, d.status) for d in decisions] == [
-        (e2e.DECISION_QUESTION, first.id, "pending")
-    ]
-    assert decisions[0].options == e2e.DECISION_OPTIONS
-    assert decisions[0].agent_id == agents["triagem"].id
 
 
 def _seeded(tmp_path, monkeypatch) -> Path:
@@ -610,30 +474,6 @@ def test_app_never_reaches_the_sdk_or_the_claude_binary(tmp_path, monkeypatch):
     assert attempts == []
 
 
-def test_agents_live_in_the_temporary_root_and_run_without_the_real_agent(tmp_path, monkeypatch):
-    apply_env(monkeypatch, e2e.isolated_env({}, tmp_path, 6620))
-    e2e.seed(tmp_path)
-    attempts = forbid_claude(monkeypatch)
-
-    with TestClient(
-        e2e.build_app(6620),
-        base_url="http://127.0.0.1:6620",
-        headers={"origin": "http://localhost:6620", "x-maestro": "1"},
-    ) as client:
-        project_id = client.get("/api/projects").json()[0]["id"]
-        created = client.post(
-            "/api/agents", json={"name": "Teste", "slug": "teste", "project_id": project_id}
-        )
-        assert created.status_code == 201
-        woke = client.post(f"/api/agents/{created.json()['id']}/wake", json={})
-        assert woke.status_code == 202
-        folder = client.app.state.agent_files.root
-
-    assert folder == tmp_path / "data" / "agents"
-    assert (folder / "teste" / "AGENT.md").is_file()
-    assert attempts == []
-
-
 def test_digest_model_refuses_with_a_clear_message():
     request = DigestRequest(system_prompt="s", prompt="p", model="haiku", effort="low")
 
@@ -805,19 +645,10 @@ def test_chat_e2e_uses_only_the_opt_in_fake_client(tmp_path, monkeypatch):
     assert attempts == []
 
 
-def test_e2e_drops_github_credentials_and_never_selects_real_gh(tmp_path, monkeypatch):
-    from claudio_maestro import app as app_module
-    env = e2e.isolated_env({'MAESTRO_E2E_CHAT': '1', 'GH_TOKEN': 'sentinel', 'GITHUB_TOKEN': 'sentinel',
+def test_e2e_drops_github_credentials(tmp_path):
+    env = e2e.isolated_env({'GH_TOKEN': 'sentinel', 'GITHUB_TOKEN': 'sentinel',
                             'GH_CONFIG_DIR': '/host-gh-config', 'GITHUB_API_URL': 'https://external.invalid'}, tmp_path, 6620)
     assert not any(k.startswith(('GH_', 'GITHUB_')) for k in env)
-    apply_env(monkeypatch, env)
-    e2e.seed(tmp_path)
-    async def external(*args):
-        pytest.fail('o transporte GitHub real nunca deve ser selecionado pelo E2E')
-    monkeypatch.setattr(app_module, 'default_run_gh', external)
-    with TestClient(e2e.build_app(6620), base_url='http://127.0.0.1:6620') as client:
-        assert client.app.state.ci._run_gh is e2e.refuse_gh
-        assert client.portal.call(client.app.state.ci._run_gh, ['api', 'anything']) == (127, '')
 
 
 def test_chat_e2e_has_no_old_work_scenario(tmp_path, monkeypatch):
@@ -829,27 +660,6 @@ def test_chat_e2e_has_no_old_work_scenario(tmp_path, monkeypatch):
         names = [p['name'] for p in client.get('/api/projects').json()]
         assert 'Trabalho Demo' not in names and 'Coleta Demo' not in names
         assert not hasattr(client.app.state, 'work')
-        assert client.app.state.tasks is not None
-        assert client.get('/api/tasks').status_code == 200
-    assert attempts == []
-
-
-def test_seeded_organization_is_served_by_the_api(tmp_path, monkeypatch):
-    apply_env(monkeypatch, e2e.isolated_env({'MAESTRO_E2E_CHAT': '1'}, tmp_path, 6620))
-    e2e.seed(tmp_path)
-    attempts = forbid_claude(monkeypatch)
-    with TestClient(e2e.build_app(6620), base_url='http://127.0.0.1:6620',
-                    headers={'x-maestro': '1', 'origin': 'http://localhost:6620'}) as client:
-        agents = client.get('/api/agents').json()
-        tasks = client.get('/api/tasks', params={'limit': 100}).json()
-        pending = client.get('/api/decisions').json()
-        detail = client.get(f"/api/tasks/{next(t['id'] for t in tasks if t['title'] == e2e.TASK_TITLES['urgent'])}").json()
-    assert [a['name'] for a in agents] == ['Maestro', 'Triagem', 'Revisor']
-    assert all(a['definition_error'] is None for a in agents)
-    assert sorted(t['title'] for t in tasks) == sorted(e2e.TASK_TITLES.values())
-    assert [d['question'] for d in pending] == [e2e.DECISION_QUESTION]
-    assert [c['text'] for c in detail['comments']] == list(e2e.URGENT_COMMENTS.values())
-    assert len(detail['runs']) == 1 and len(detail['decisions']) == 1
     assert attempts == []
 
 

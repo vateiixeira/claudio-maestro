@@ -149,7 +149,7 @@ def test_api_save_is_pending_until_restart_and_can_cancel(home, data_dir):
     folder.mkdir()
     factory = FakeAgentFactory()
     settings = replace(
-        load_settings(), routines_scheduler=False, remote_reconnect=False
+        load_settings(), remote_reconnect=False
     )
     app = create_app(settings=settings, agent_factory=factory)
     with TestClient(app, base_url=BACKEND_URL, headers=HEADERS) as client:
@@ -197,7 +197,7 @@ def test_same_folder_explicit_profile_still_needs_restart(home, data_dir, monkey
     folder.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(folder))
     settings = replace(
-        load_settings(), routines_scheduler=False, remote_reconnect=False
+        load_settings(), remote_reconnect=False
     )
     with TestClient(
         create_app(settings=settings, agent_factory=FakeAgentFactory()),
@@ -212,7 +212,7 @@ def test_same_folder_explicit_profile_still_needs_restart(home, data_dir, monkey
 
 def test_invalid_pending_selection_can_be_reset(home, data_dir):
     settings = replace(
-        load_settings(), routines_scheduler=False, remote_reconnect=False
+        load_settings(), remote_reconnect=False
     )
     with TestClient(
         create_app(settings=settings, agent_factory=FakeAgentFactory()),
@@ -228,7 +228,7 @@ def test_invalid_pending_selection_can_be_reset(home, data_dir):
 
 def test_restart_preserves_existing_data_and_history(home, data_dir):
     original = replace(
-        load_settings(), routines_scheduler=False, remote_reconnect=False
+        load_settings(), remote_reconnect=False
     )
     history = original.claude_projects_dir / "project" / "existing.jsonl"
     history.parent.mkdir(parents=True)
@@ -250,7 +250,6 @@ def test_restart_preserves_existing_data_and_history(home, data_dir):
     save_selection(data_dir, str(folder), home)
     settings = replace(
         load_settings(),
-        routines_scheduler=False,
         remote_reconnect=False,
         usage_check=True,
     )

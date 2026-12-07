@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import os
-import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
@@ -38,22 +37,6 @@ from claudio_maestro.events import EventHub
 from claudio_maestro.filesearch import FileIndex
 from claudio_maestro.frontend_static import mount_frontend
 from claudio_maestro.gitmonitor import GitMonitor
-from claudio_maestro.org import store as org_store
-from claudio_maestro.org.ci import CiService
-from claudio_maestro.org.comments import CommentDispatcher, run_poll
-from claudio_maestro.org.decisions import DecisionService
-from claudio_maestro.org.files import AgentFiles
-from claudio_maestro.org.gh_comments import GhRunner
-from claudio_maestro.org.gh_comments import run_gh as default_run_gh
-from claudio_maestro.org.github_hooks import (
-    build_hooks_app,
-    serve_hooks,
-    stop_hooks,
-)
-from claudio_maestro.org.migration import migrate_files, migrate_work
-from claudio_maestro.org.scheduler import Scheduler
-from claudio_maestro.org.service import OrgService
-from claudio_maestro.org.tasks import TaskService
 from claudio_maestro.picker import PickFolder
 from claudio_maestro.picker import pick_folder as system_pick_folder
 from claudio_maestro.runmode import RunMode
@@ -87,69 +70,6 @@ def publish_synced(publish: Callable[[dict[str, Any]], None], project_ids: set[i
         )
 
 
-def migrate_agent_files(settings: Settings) -> None:
-    """Move the folders of the old agents (`specialists/`) to the new ones (`agents/`). It runs
-    at every start and does nothing once everything moved. A failure is logged and the app
-    starts all the same: the agents that did not move just have no folder yet."""
-    try:
-        with closing(db.connect(settings.db_path)) as conn:
-            report = migrate_files(settings.data_dir, conn)
-    except Exception:
-        logger.exception("Falha ao migrar os arquivos dos agentes")
-        return
-    if report.migrated:
-        logger.info(
-            "Agentes migrados para a nova organização: %s. Relatório em %s.",
-            ", ".join(item.slug for item in report.migrated),
-            report.report_path,
-        )
-    for warning in report.warnings:
-        logger.warning("Migração dos agentes: %s", warning)
-
-
-def migrate_old_work(settings: Settings) -> None:
-    """Turn what the old project work system left (coordinators, tasks, pending decisions, PRs)
-    into agents and tasks of the organization. It runs at every start, after the folders
-    moved, and does nothing once everything moved. A failure is logged and the app starts all
-    the same: what did not move waits for the next start."""
-    try:
-        with closing(db.connect(settings.db_path)) as conn:
-            report = migrate_work(
-                settings.data_dir, conn, files=AgentFiles(settings.data_dir / "agents")
-            )
-    except Exception:
-        logger.exception("Falha ao migrar o trabalho dos projetos")
-        return
-    if report.work is not None and report.work.acted:
-        logger.info("Trabalho dos projetos migrado para a organização. Relatório em %s.",
-                    report.report_path)
-    for warning in report.warnings:
-        logger.warning("Migração do trabalho dos projetos: %s", warning)
-
-
-def start_hooks_listener(app: FastAPI, app_ports_in_use: tuple[int, ...]) -> "asyncio.Task[None] | None":
-    """Start the GitHub webhook listener when `MAESTRO_HOOKS_PORT` is set.
-
-    It has a port of its own, never one of the app's. Returns its task, or None.
-    """
-    settings = app.state.settings
-    port = settings.hooks_port
-    if port is None:
-        return None
-    if port in app_ports_in_use:
-        logger.error(
-            "MAESTRO_HOOKS_PORT (%s) é igual a uma porta do app; o receptor de webhooks não sobe.", port
-        )
-        return None
-    hooks_app = build_hooks_app(
-        db_path=settings.db_path,
-        data_dir=settings.data_dir,
-        is_agent_pr=app.state.org.is_agent_pr,
-        on_queued=app.state.comments.wake,
-    )
-    return serve_hooks(hooks_app, port)
-
-
 def create_app(
     settings: Settings | None = None,
     agent_factory: AgentFactory | None = None,
@@ -175,7 +95,6 @@ def create_app(
     self_updater: Callable[..., Any] | None = None,
     claude_cli: ClaudeCliResolver | None = None,
     terminal_env_overrides: dict[str, str] | None = None,
-    gh_runner: GhRunner | None = None,
     fetch_codex_version: Callable[[], str | None] | None = None,
 ) -> FastAPI:
     """Build the app. Without `settings`, they are read from the environment at startup.
@@ -201,7 +120,6 @@ def create_app(
     machine when running the real agent).
     `terminal_env_overrides`: environment variables set in the shells of the session terminals
     (tests pass a temporary `HOME`, so the user's `~/.bashrc` stays out of them).
-    `gh_runner`: runs `gh` for the sweep of PR comments (tests pass fakes; None runs the real one).
     `fetch_codex_version`: replaces the release lookup for the Codex CLI.
     """
 
@@ -219,9 +137,6 @@ def create_app(
         db.init_db(app.state.settings.db_path)
         with closing(db.connect(app.state.settings.db_path)) as conn:
             projects.ensure_scratch_project(conn, app.state.settings.data_dir)
-        await asyncio.to_thread(migrate_agent_files, app.state.settings)
-        # Before the sessions are loaded: it rebinds the old coordinators' sessions to the CTO.
-        await asyncio.to_thread(migrate_old_work, app.state.settings)
         app.state.hub = EventHub()
         app.state.spawn_editor = spawn_editor or spawn_detached
         app.state.pick_folder = pick_folder or system_pick_folder
@@ -275,18 +190,6 @@ def create_app(
             app.state.background.add(task)
             task.add_done_callback(app.state.background.discard)
 
-        def finish_for_agents(session_id: str, finished_at: int) -> None:
-            # Agentes: a run still open counts as concluded.
-            app.state.org.on_finished(session_id, finished_at)
-
-        def on_finished(session_id: str, finished_at: int) -> None:
-            # Each hook is isolated: one failing never stops the other.
-            for hook in (finish_for_deliveries, finish_for_agents):
-                try:
-                    hook(session_id, finished_at)
-                except Exception:
-                    logger.exception("Falha ao tratar a finalização da sessão %s", session_id)
-
         use_agentd = agentd if agentd is not None else agent_factory is None
         new_through_agentd = os.environ.get("MAESTRO_AGENTD", "1") != "0"
         app.state.agentd = (
@@ -331,11 +234,7 @@ def create_app(
         )
         def remote_reconnect_allowed(record) -> bool:
             # This gates automatic starts only, not project tools or manual sends.
-            if not app.state.settings.remote_reconnect:
-                return False
-            # An isolated instance (copy of the database) must not reopen the processes of
-            # agents by itself.
-            return record.agent_id is None or app.state.settings.routines_scheduler
+            return app.state.settings.remote_reconnect
 
         app.state.sessions = SessionManager(
             app.state.settings.db_path,
@@ -349,7 +248,7 @@ def create_app(
             get_session_messages=get_session_messages,
             read_tool_results=read_tool_results,
             on_turn_end=on_turn_end,
-            on_finished=on_finished,
+            on_finished=finish_for_deliveries,
             agentd=app.state.agentd,
             agentd_new_sessions=new_through_agentd,
             cli_identity=cli_identity,
@@ -357,56 +256,10 @@ def create_app(
             claude_projects=app.state.settings.claude_projects_dir,
             scratch_root=projects.scratch_root(app.state.settings.data_dir),
             remote_reconnect_allowed=remote_reconnect_allowed,
-            # The agents service is built right after the manager (it needs it); the
-            # hooks look it up when called.
-            session_setup=lambda record: app.state.org.session_setup(record),
-            on_turn_error=lambda session_id, error: app.state.org.on_turn_error(session_id, error),
-            on_discarded=lambda session_id: app.state.org.on_discarded(session_id),
             close_terminal=lambda session_id: app.state.terminals.kill(
                 session_id, interrupted=True
             ),
-            on_init=lambda session_id, servers: app.state.org.on_init(session_id, servers),
-            prepare_message=lambda record, text: app.state.org.prepare_message(record, text),
-            on_pr_created=lambda session_id, url: app.state.org.on_pr_created(session_id, url),
         )
-        app.state.agent_files = AgentFiles(app.state.settings.data_dir / "agents")
-
-        def publish_org(kind: str, data: dict[str, Any]) -> None:
-            # The service publishes `(type, data)`; the hub takes the whole envelope.
-            app.state.hub.publish({"session_id": None, "seq": 0, "type": kind, "data": data})
-
-        app.state.org = OrgService(
-            app.state.settings.db_path,
-            sessions=app.state.sessions,
-            files=app.state.agent_files,
-            publish=publish_org,
-        )
-        # An instance that must not act by itself serves only what the person asks for.
-        app.state.org.serve_automatic = app.state.settings.routines_scheduler
-        # The board, the decisions and the CI receipts the agents' tools reach; the service
-        # and the board need each other, so the service gets them after they exist.
-        app.state.tasks = TaskService(
-            app.state.settings.db_path, org=app.state.org, publish=publish_org
-        )
-        app.state.org.tasks = app.state.tasks
-        app.state.decisions = DecisionService(
-            app.state.settings.db_path, org=app.state.org, tasks=app.state.tasks,
-            publish=publish_org,
-        )
-        app.state.org.decisions = app.state.decisions
-        app.state.ci = CiService(
-            app.state.settings.db_path, run_gh=gh_runner or default_run_gh,
-            sessions=app.state.sessions,
-        )
-        app.state.org.ci = app.state.ci
-        app.state.scheduler = Scheduler(
-            app.state.org, app.state.usage, app.state.settings.db_path, time.time,
-            tasks=app.state.tasks, decisions=app.state.decisions,
-        )
-        app.state.comments = CommentDispatcher(
-            app.state.org, app.state.settings.db_path, time.time
-        )
-        app.state.scheduler.enabled = app.state.settings.routines_scheduler
         # What the agentd may still hold, for the Remote Control reconnect below; `None`
         # when it could not be asked (nothing is reconnected then).
         agentd_held: set[str] | None = None
@@ -425,30 +278,13 @@ def create_app(
             await app.state.sessions.forget_dead_crons(agentd_held)
         except Exception:
             logger.exception("Falha ao apagar os agendamentos de sessões sem processo")
-        try:
-            # Agents' sessions whose finish was lost when the backend went down; after the
-            # reattach, so a session kept by the agentd is only finished when its turn ends.
-            await app.state.org.recover()
-        except Exception:
-            logger.exception("Falha ao retomar as execuções e a fila dos agentes")
         app.state.commands = CommandCatalog(app.state.sessions.agent_factory)
 
         async def send_terminal_message(session_id: str, text: str) -> bool:
             """The output of a play button run goes to the session as a user message."""
             try:
-                record = app.state.sessions.find_record(session_id)
-                if record.agent_id is not None:
-                    with closing(db.connect(app.state.settings.db_path)) as conn:
-                        if not org_store.get_agent(conn, record.agent_id).enabled:
-                            # Nothing may be left pending for a message reported as not sent.
-                            return False
-                    await app.state.org.wake(
-                        record.agent_id, source="message", text=text,
-                        payload={"session_id": session_id},
-                    )
-                else:
-                    await app.state.sessions.send(session_id, text)
-            except (SessionError, org_store.OrgError):
+                await app.state.sessions.send(session_id, text)
+            except SessionError:
                 return False
             return True
 
@@ -467,7 +303,6 @@ def create_app(
             app.state.sessions,
             app.state.hub.publish,
             digest_model or SdkDigestModel(agent_dir, cli_path=app.state.claude_cli.cli_path),
-            on_closure=app.state.org.on_closure,
         )
 
         def on_history_change(session_ids: set[str]) -> None:
@@ -524,23 +359,6 @@ def create_app(
             ),
             asyncio.create_task(app.state.digest.run()),
         ]
-        app.state.scheduler_task = None
-        app.state.comments_task = None
-        app.state.comment_poll_task = None
-        if app.state.settings.routines_scheduler:
-            app.state.scheduler_task = asyncio.create_task(app.state.scheduler.run())
-            tasks.append(app.state.scheduler_task)
-            # The owner's PR comments: delivered to the agents (a tick at startup treats what
-            # stayed in the queue) and swept with `gh` at startup and every hour.
-            app.state.comments_task = asyncio.create_task(app.state.comments.run())
-            app.state.comment_poll_task = asyncio.create_task(
-                run_poll(
-                    app.state.settings.db_path,
-                    run_gh=gh_runner or default_run_gh,
-                    on_queued=app.state.comments.wake,
-                )
-            )
-            tasks.extend([app.state.comments_task, app.state.comment_poll_task])
         if refresh_models if refresh_models is not None else agent_factory is None:
             tasks.append(
                 asyncio.create_task(
@@ -580,7 +398,6 @@ def create_app(
                 logger.exception("Falha ao religar o Remote Control das sessões")
 
         tasks.append(asyncio.create_task(reconnect_remote()))
-        app.state.hooks_task = start_hooks_listener(app, ports)
         claude_projects = (
             app.state.settings.claude_projects_dir or claude_projects_dir()
         )
@@ -608,9 +425,6 @@ def create_app(
             for task in list(app.state.background):
                 with suppress(asyncio.CancelledError):
                     await task
-            if app.state.hooks_task is not None:
-                await stop_hooks(app.state.hooks_task)
-            await app.state.org.shutdown()
             await app.state.commands.aclose()
             await app.state.terminals.aclose()
             await app.state.sessions.shutdown()

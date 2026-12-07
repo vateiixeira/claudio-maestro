@@ -25,9 +25,6 @@ router = APIRouter(prefix="/api")
 # How often a route that may wait long looks at whether the client is still there.
 DISCONNECT_POLL_SECONDS = 0.25
 
-# The longest message typed in the conversation of an agent.
-AGENT_MESSAGE_MAX_CHARS = 100_000
-
 # Every route is async: sessions live on the event loop and must not be read
 # or changed from the threadpool.
 
@@ -183,8 +180,6 @@ class SessionOut(BaseModel):
     remote_control_error: str | None = None
     # Labels applied (ids of `GET /api/labels`), ordered by id.
     label_ids: list[int] = []
-    # The agent (`GET /api/agents`) that started the session; None for an ordinary one.
-    agent_id: int | None = None
     # Crons of the session (CronCreate, ScheduleWakeup, /loop) from the CLI's last Stop
     # hook; None when not known. `cron_hint`: one was created after that hook.
     crons: list[CronOut] | None = None
@@ -509,51 +504,9 @@ async def _wait_for_disconnect(request: Request) -> None:
         await asyncio.sleep(DISCONNECT_POLL_SECONDS)
 
 
-async def _send_to_agent(
-    request: Request, session: sessions.ActiveSession, body: MessageIn
-) -> dict[str, Any]:
-    """A message typed in the conversation of an agent is a wakeup of the queue
-    (`source="message"`): the agent's drainer delivers it, one thing at a time. The answer
-    waits for the drainer to serve what can be served now, so the session already shows the
-    message when the screen reloads it."""
-    from claudio_maestro.api.org import AGENT_DISABLED
-    from claudio_maestro.org import store as org_store
-    from claudio_maestro.org.service import AgentDisabledError, QueueFullError
-
-    if len(body.text) > AGENT_MESSAGE_MAX_CHARS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A mensagem pode ter até 100.000 caracteres.",
-        )
-    org = request.app.state.org
-    agent_id = session.record.agent_id
-    try:
-        wakeup = await org.wake(
-            agent_id,
-            source="message",
-            text=body.text,
-            images=[image.model_dump() for image in body.images],
-            payload={"session_id": session.record.session_id},
-        )
-    except AgentDisabledError as exc:
-        # The message stays in the queue and goes out when the agent is turned on.
-        raise HTTPException(status_code=409, detail=AGENT_DISABLED) from exc
-    except QueueFullError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except org_store.NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except org_store.OrgError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    await org.drain(agent_id)
-    return {"state": session.state, "external_activity": False, "queued": True, "wakeup_id": wakeup.id}
-
-
 @router.post("/sessions/{session_id}/messages", status_code=status.HTTP_202_ACCEPTED)
-async def send_message(session_id: str, body: MessageIn, manager: ManagerDep, request: Request) -> dict[str, Any]:
-    session = _get_session(manager, session_id)
+async def send_message(session_id: str, body: MessageIn, manager: ManagerDep) -> dict[str, Any]:
     try:
-        if session.record.agent_id is not None:
-            return await _send_to_agent(request, session, body)
         return await manager.send(
             session_id, body.text, [image.model_dump() for image in body.images]
         )

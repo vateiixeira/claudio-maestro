@@ -181,48 +181,26 @@ async def test_a_discarded_session_resumes_on_the_next_message(make_env, env_cle
 
 
 @pytest.mark.anyio
-async def test_the_agents_hook_runs_at_the_discard_and_the_terminal_at_the_close(
+async def test_the_terminal_closes_at_the_close_of_a_discarded_session(
     make_env, env_cleanup
 ):
     env, session = await connected(make_env, env_cleanup)
     closed_terminals: list[str] = []
-    discarded: list[str] = []
 
     async def close_terminal(session_id: str) -> None:
         closed_terminals.append(session_id)
 
-    async def on_discarded(session_id: str) -> None:
-        discarded.append(session_id)
-
     env.manager._close_terminal = close_terminal
-    env.manager._on_discarded = on_discarded
     await env.manager.update(session.session_id, mark="discarded")
     await env.manager.update(session.session_id, mark="discarded")  # no change: no call
     await env.manager.close_discarded()
-    assert (closed_terminals, discarded) == ([], [session.session_id])
+    assert closed_terminals == []
 
     expire(env)
     await env.manager.close_discarded()
     await env.manager.close_discarded()  # once only
 
     assert closed_terminals == [session.session_id]
-    assert discarded == [session.session_id]
-
-
-@pytest.mark.anyio
-async def test_a_failing_agents_hook_does_not_stop_the_discard(make_env, env_cleanup):
-    env, session = await connected(make_env, env_cleanup)
-
-    async def boom(session_id: str) -> None:
-        raise RuntimeError("falhou")
-
-    env.manager._on_discarded = boom
-    await env.manager.update(session.session_id, mark="discarded")
-
-    assert session.record.mark == "discarded"
-    expire(env)
-    await env.manager.close_discarded()
-    assert session.state == "closed"
 
 
 @pytest.mark.anyio

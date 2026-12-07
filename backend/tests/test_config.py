@@ -101,78 +101,14 @@ def test_claude_check_timing_defaults():
     assert settings.claude_check_interval_seconds == 24 * 3600
 
 
-def test_hooks_port_off_by_default(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("MAESTRO_HOOKS_PORT", raising=False)
-    assert config.hooks_port() is None
-    assert load_settings().hooks_port is None
-    monkeypatch.setenv("MAESTRO_HOOKS_PORT", "")
-    assert config.hooks_port() is None
-
-
-def test_hooks_port_from_environment(monkeypatch: pytest.MonkeyPatch):
+def test_the_removed_agent_settings_are_gone(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("MAESTRO_ROUTINES_SCHEDULER", "1")
     monkeypatch.setenv("MAESTRO_HOOKS_PORT", "6680")
-    assert config.hooks_port() == 6680
-    assert load_settings().hooks_port == 6680
-
-
-@pytest.mark.parametrize("raw", ["6667", "80", "70000", "abc"])
-def test_hooks_port_rejects_blocked_range(monkeypatch: pytest.MonkeyPatch, raw: str):
-    monkeypatch.setenv("MAESTRO_HOOKS_PORT", raw)
-    with pytest.raises(config.PortError, match="MAESTRO_HOOKS_PORT"):
-        config.hooks_port()
-
-
-@pytest.mark.parametrize(
-    "other", ["MAESTRO_PORT", "MAESTRO_DEV_PORT", "MAESTRO_PREVIEW_PORT"]
-)
-def test_hooks_port_must_differ_from_app_ports(monkeypatch: pytest.MonkeyPatch, other: str):
-    monkeypatch.setenv(other, "6680")
-    monkeypatch.setenv("MAESTRO_HOOKS_PORT", "6680")
-    with pytest.raises(config.PortError, match=other):
-        config.hooks_port()
-
-
-def test_hooks_port_must_differ_from_default_ports(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("MAESTRO_PORT", raising=False)
-    monkeypatch.setenv("MAESTRO_HOOKS_PORT", "6660")
-    with pytest.raises(config.PortError, match="MAESTRO_PORT"):
-        config.hooks_port()
-
-
-# Scheduler of the routines ---------------------------------------------------------
-
-
-def test_routines_scheduler_is_on_by_default(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("MAESTRO_ROUTINES_SCHEDULER", raising=False)
-    monkeypatch.delenv("MAESTRO_SPECIALISTS_SCHEDULER", raising=False)
-    assert load_settings().routines_scheduler is True
-
-
-@pytest.mark.parametrize(("raw", "expected"), [("0", False), ("1", True)])
-def test_routines_scheduler_follows_its_variable(
-    monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
-):
-    monkeypatch.delenv("MAESTRO_SPECIALISTS_SCHEDULER", raising=False)
-    monkeypatch.setenv("MAESTRO_ROUTINES_SCHEDULER", raw)
-    assert load_settings().routines_scheduler is expected
-
-
-@pytest.mark.parametrize(("raw", "expected"), [("0", False), ("1", True)])
-def test_old_scheduler_variable_still_counts_as_an_alias(
-    monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
-):
-    monkeypatch.delenv("MAESTRO_ROUTINES_SCHEDULER", raising=False)
-    monkeypatch.setenv("MAESTRO_SPECIALISTS_SCHEDULER", raw)
-    assert load_settings().routines_scheduler is expected
-
-
-@pytest.mark.parametrize(("new", "old", "expected"), [("1", "0", True), ("0", "1", False)])
-def test_new_scheduler_variable_wins_over_the_old_one(
-    monkeypatch: pytest.MonkeyPatch, new: str, old: str, expected: bool
-):
-    monkeypatch.setenv("MAESTRO_ROUTINES_SCHEDULER", new)
-    monkeypatch.setenv("MAESTRO_SPECIALISTS_SCHEDULER", old)
-    assert load_settings().routines_scheduler is expected
+    settings = load_settings()
+    assert not hasattr(settings, "routines_scheduler")
+    assert not hasattr(settings, "hooks_port")
+    assert not hasattr(config, "hooks_port")
+    assert not hasattr(config, "routines_scheduler_enabled")
 
 
 def test_the_old_work_dispatcher_setting_is_gone(monkeypatch: pytest.MonkeyPatch):

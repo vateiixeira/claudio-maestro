@@ -8,6 +8,11 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 
+### Removido
+
+- Removida a organização de agentes (agentes, tarefas, rotinas, decisões e avisos), e com ela as telas Agentes e Tarefas, o pedido pelo Início ("O que vamos resolver?"), a aba Organização do projeto, a aba GitHub e a preferência "Avisos dos agentes" das Preferências. Uma nova, baseada no Orca, vem nas próximas versões.
+- Removidas as variáveis `MAESTRO_ROUTINES_SCHEDULER` e `MAESTRO_HOOKS_PORT`, e com elas o receptor de webhooks do GitHub e a consulta dos comentários de PR.
+
 ### Corrigido
 
 - O menu `/` das conversas do Claude agora sugere `/goal` quando o CLI instalado oferece o comando.
