@@ -127,13 +127,10 @@ describe('tela de preferências', () => {
     expect(w.find('#pref-editor').exists()).toBe(false)
     await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
-    expect(w.find('[data-test="tab-github"]').attributes('aria-selected')).toBe('true')
-    await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
-    await flushPromises()
     expect(w.find('[data-test="tab-general"]').attributes('aria-selected')).toBe('true')
     await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowLeft' })
     await flushPromises()
-    expect(router.currentRoute.value.query.aba).toBe('github')
+    expect(router.currentRoute.value.query.aba).toBe('notificacoes')
   })
 
   it('a aba Etiquetas abre pela URL, mostra o catálogo e entra na navegação por setas', async () => {
@@ -156,19 +153,16 @@ describe('tela de preferências', () => {
     expect(router.currentRoute.value.query.aba).toBe('etiquetas')
   })
 
-  it('a aba GitHub abre pela URL e mostra a configuração', async () => {
-    vi.stubGlobal('fetch', routeFetch({
-      'GET /api/state': () => jsonResponse({ preferences: {} }),
-      'GET /api/agents-github': () => jsonResponse({ login: 'vini', secret_set: true, hooks_port: null, queued: 0 }),
-    }))
+  it('não tem mais a aba GitHub dos agentes: o endereço antigo abre a aba Geral', async () => {
+    const fetchMock = routeFetch({ 'GET /api/state': () => jsonResponse({ preferences: {} }) })
+    vi.stubGlobal('fetch', fetchMock)
     const router = createAppRouter(createMemoryHistory())
     await router.push('/preferencias?aba=github')
     const w = mount(PreferencesView, { global: { plugins: [pinia, router] } })
     await flushPromises()
-    expect(w.find('[data-test="tab-github"]').text()).toBe('GitHub')
-    expect(w.find('[data-test="tab-github"]').attributes('aria-selected')).toBe('true')
-    expect(w.find<HTMLInputElement>('[data-test="github-login"]').element.value).toBe('vini')
-    expect(w.find('#pref-editor').exists()).toBe(false)
+    expect(w.find('[data-test="tab-github"]').exists()).toBe(false)
+    expect(w.find('[data-test="tab-general"]').attributes('aria-selected')).toBe('true')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('agents-github'))).toBe(false)
   })
 
   it('a aba ativa vem da URL e as setas trocam de aba', async () => {

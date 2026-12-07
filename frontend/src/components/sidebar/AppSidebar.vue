@@ -5,7 +5,6 @@ import BrandMark from '../BrandMark.vue'
 import ConnectionIndicator from '../ConnectionIndicator.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import SessionSearch from './SessionSearch.vue'
-import SidebarAgents from './SidebarAgents.vue'
 import SidebarGroups from './SidebarGroups.vue'
 import SidebarLane from './SidebarLane.vue'
 import SidebarSessionRow from './SidebarSessionRow.vue'
@@ -31,12 +30,9 @@ import { useLayoutStore } from '../../stores/layout'
 import { useNewConversationStore } from '../../stores/newConversation'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
-import { useOrgStore } from '../../stores/org'
-import { useTasksStore } from '../../stores/tasks'
 import { useUpdatesStore } from '../../stores/updates'
 import type { GitRepo, Project, Session, SessionGroup } from '../../types/api'
 import { isWorking } from '../../sessionState'
-import IconAgents from '../icons/IconAgents.vue'
 import IconArrowDown from '../icons/IconArrowDown.vue'
 import IconChat from '../icons/IconChat.vue'
 import IconChevron from '../icons/IconChevron.vue'
@@ -49,8 +45,6 @@ import IconSettings from '../icons/IconSettings.vue'
 const projects = useProjectsStore()
 const layout = useLayoutStore()
 const sessions = useSessionsStore()
-const org = useOrgStore()
-const tasks = useTasksStore()
 const git = useGitStore()
 const groups = useGroupsStore()
 const newConversation = useNewConversationStore()
@@ -90,21 +84,19 @@ function resetResize() {
 // Only the waits that need you count; an ordinary wait with nothing new is not a reason to look.
 const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)
 const waitingCount = computed(() => sessions.all.filter(isWaitingOnYou).length)
-// The agents' sessions are listed (and counted) in the "Agentes" section, not under their project.
-const isOrdinary = (s: Session) => s.agent_id == null
 function waitingIn(projectId: number): number {
-  return sessions.forProject(projectId).filter((s) => isOrdinary(s) && isWaitingOnYou(s)).length
+  return sessions.forProject(projectId).filter(isWaitingOnYou).length
 }
 function runningIn(projectId: number): number {
-  return sessions.forProject(projectId).filter((s) => isOrdinary(s) && isWorking(s) && !isDiscarded(s)).length
+  return sessions.forProject(projectId).filter((s) => isWorking(s) && !isDiscarded(s)).length
 }
 
-// The chips above the projects: what the sidebar lists (open, not an agent's, not discarded) that each filter keeps.
+// The chips above the projects: what the sidebar lists (open, not discarded) that each filter keeps.
 const FILTERS: SidebarFilter[] = ['running', 'waiting', 'unread']
 const filterCounts = computed<Record<SidebarFilter, number>>(() => {
   const counts = { running: 0, waiting: 0, unread: 0 }
   for (const s of sessions.all) {
-    if (!isOrdinary(s) || !isActive(s)) continue
+    if (!isActive(s)) continue
     for (const f of FILTERS) if (matchesSidebarFilter(s, f)) counts[f]++
   }
   return counts
@@ -170,9 +162,6 @@ function behindRepo(project: Project): GitRepo | undefined {
 // The project being looked at, directly or through one of its conversations.
 const activeProjectId = computed<number | null>(() => {
   if (route.name === 'project') return Number(route.params.id)
-  if (route.name === 'agents') return Number(route.params.projectId) || null
-  if (route.name === 'tasks') return Number(route.query.project) || null
-  if (route.name === 'task') return tasks.details[Number(route.params.id)]?.task.project_id ?? null
   if (route.name === 'session') return sessions.find(String(route.params.id))?.project_id ?? null
   return null
 })
@@ -237,13 +226,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
         <BrandMark />
       </RouterLink>
       <RouterLink to="/inicio" data-test="nav-start" aria-label="Início" title="Início" :class="railItem(route.name === 'start')" :aria-current="route.name === 'start' ? 'page' : undefined"><IconInbox /></RouterLink>
-      <RouterLink to="/tarefas" data-test="nav-tasks" aria-label="Tarefas" title="Tarefas" :class="railItem(route.name === 'tasks' || route.name === 'task')" :aria-current="route.name === 'tasks' || route.name === 'task' ? 'page' : undefined"><IconDeliveries /></RouterLink>
-      <RouterLink to="/agentes" data-test="nav-agents" title="Agentes" :class="railItem(route.name === 'agents')" :aria-current="route.name === 'agents' ? 'page' : undefined">
-        <IconAgents /><span class="sr-only">Agentes</span>
-        <span v-if="org.unreadCount" data-test="agents-count" class="absolute top-0 -right-0.5 rounded-sm bg-panel px-0.5 font-mono text-[0.625rem] leading-3 font-semibold text-secondary">
-          <span aria-hidden="true">{{ org.unreadCount }}</span><span class="sr-only">{{ org.unreadCount }} {{ org.unreadCount === 1 ? 'aviso não lido' : 'avisos não lidos' }}</span>
-        </span>
-      </RouterLink>
       <RouterLink to="/projects" data-test="nav-projects" aria-label="Projetos" title="Projetos" :class="railItem(route.name === 'projects' || route.name === 'project' || route.name === 'project-new')" :aria-current="route.name === 'projects' ? 'page' : undefined">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
       </RouterLink>
@@ -382,8 +364,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
             </template>
           </template>
         </section>
-
-        <SidebarAgents />
 
         <section v-if="split.others.length" aria-labelledby="sidebar-others-title" class="flex flex-col gap-px">
           <div class="flex h-[30px] items-center pl-2.5">

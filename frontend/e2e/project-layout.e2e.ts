@@ -57,11 +57,7 @@ test('conversas abrem sem detalhes Git; abas permitem teclado e voltar do navega
   await expect(tab(page, 'Git')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('repos')).toContainText('sem repositório git')
   expect(gitReads.filter(path => path.endsWith('/details'))).toHaveLength(1)
-  await tab(page, 'Organização').click()
-  await expect(page.getByTestId('org-tree')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Loja Demo', exact: true, level: 1 })).toHaveCount(1)
-  await page.goBack()
-  await expect(tab(page, 'Git')).toHaveAttribute('aria-selected', 'true')
   await page.goBack()
   await expect(tab(page, 'Conversas')).toHaveAttribute('aria-selected', 'true')
   await expect(conversations(page)).toBeVisible()
@@ -115,20 +111,6 @@ test('busca e agrupador filtram uma lista única; gestão inline preserva conver
   }
 })
 
-test('selecionar agente e seção mantém a organização dentro do projeto', async ({ page, request }) => {
-  const data = await project(request, 'Loja Demo')
-  await page.goto(`/projects/${data.id}?visao=organizacao`)
-  await page.getByTestId('org-node-button').filter({ hasText: 'Triagem' }).first().click()
-  await expect(page.getByTestId('agent-panel').getByRole('heading', { name: 'Triagem', exact: true })).toBeVisible()
-  await page.getByTestId('agent-tab-memoria').click()
-  await expect(tab(page, 'Organização')).toHaveAttribute('aria-selected', 'true')
-  expect(new URL(page.url()).pathname).toBe(`/projects/${data.id}`)
-  expect(new URL(page.url()).searchParams.get('visao')).toBe('organizacao')
-  await page.getByTestId('org-back').click()
-  await expect(page.getByTestId('agent-panel')).toHaveCount(0)
-  await expect(tab(page, 'Organização')).toHaveAttribute('aria-selected', 'true')
-})
-
 const menuItem = (page: Page, id: string) => page.locator(`[data-test="more-menu-item"][data-id="${id}"]`)
 
 test('ações secundárias ficam no menu e cancelar remoção mantém o projeto', async ({ page, request }) => {
@@ -156,7 +138,7 @@ test('layout de abas cabe em 360, 768 e 1440 px e scratch não mostra Git', asyn
   for (const width of [360, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     await expect(tab(page, 'Conversas')).toBeInViewport()
-    await expect(tab(page, 'Organização')).toBeInViewport()
+    await expect(tab(page, 'Git')).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     const bounds = (await conversations(page).boundingBox())!
     expect(bounds.x).toBeGreaterThanOrEqual(0)
@@ -164,9 +146,6 @@ test('layout de abas cabe em 360, 768 e 1440 px e scratch não mostra Git', asyn
     await scrollProjectTop(page)
     await page.screenshot({ path: join(output, `project-conversations-${width}.png`), fullPage: true })
   }
-  await tab(page, 'Organização').click()
-  await expect(page.getByTestId('org-tree')).toBeVisible()
-  await page.screenshot({ path: join(output, 'project-organization-1440.png'), fullPage: true })
   const git = await project(request, 'Histórico Demo')
   await page.goto(`/projects/${git.id}?visao=git`)
   await page.getByTestId('git-view-commits').click()
@@ -184,29 +163,9 @@ test('layout de abas cabe em 360, 768 e 1440 px e scratch não mostra Git', asyn
   const scratch = await project(request, 'Sem projeto')
   await page.goto(`/projects/${scratch.id}`)
   await expect(tab(page, 'Git')).toHaveCount(0)
-  await expect(tab(page, 'Organização')).toHaveCount(0)
   await expect(page.getByTestId('project-actions')).toHaveCount(0)
 })
 
-
-test('organização permanece legível ao lado de uma conversa aberta', async ({ page, request }) => {
-  const data = await project(request, 'Loja Demo')
-  await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(`/projects/${data.id}?visao=conversas`)
-  await conversations(page).getByTestId('row-link').filter({ hasText: 'Explique a estrutura do projeto' }).click()
-  await expect(page).toHaveURL(/sessao=/)
-  await tab(page, 'Organização').click()
-  await page.getByTestId('org-node-button').filter({ hasText: 'Triagem' }).first().click()
-  await expect(page.getByTestId('agent-panel')).toBeVisible()
-  await expect(page.getByTestId('org-tree')).toHaveJSProperty('tagName', 'DETAILS')
-  expect((await page.getByTestId('agent-panel').boundingBox())!.width).toBeGreaterThanOrEqual(400)
-  expect(new URL(page.url()).searchParams.get('sessao')).toBeTruthy()
-  const pane = page.getByTestId('project-pane')
-  expect(await pane.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-  const output = resolve('..', 'docs/design/2026-11-11-project-layout/implemented')
-  mkdirSync(output, { recursive: true })
-  await page.screenshot({ path: join(output, 'project-organization-split-1440.png'), fullPage: true })
-})
 
 test('onze repositórios continuam distintos em temas e larguras diferentes', async ({ page, request }) => {
   const data = await project(request, 'Histórico Demo')

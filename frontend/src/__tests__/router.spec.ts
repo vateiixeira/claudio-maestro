@@ -23,6 +23,15 @@ describe('rotas', () => {
     expect(router.resolve('/projects/3').name).toBe('project')
   })
 
+  it('as rotas das telas de agentes e tarefas saíram e caem no Início', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const path of ['/tarefas', '/tarefas/3', '/agentes', '/agentes/1', '/agentes/1?agente=2&aba=tarefas']) {
+      expect(router.resolve(path).name, path).toBeUndefined()
+      await router.push(path)
+      expect(router.currentRoute.value.path, path).toBe('/inicio')
+    }
+  })
+
   it('a página de leitura é uma rota sem o shell', () => {
     const router = createAppRouter(createMemoryHistory())
     const route = router.resolve('/sessions/abc/ver?caminho=docs%2Fa.md')

@@ -10,10 +10,8 @@ import { useGroupsStore } from './groups'
 import { useLabelsStore } from './labels'
 import { useLayoutStore } from './layout'
 import { useModelsStore } from './models'
-import { useOrgStore } from './org'
 import { useProjectsStore } from './projects'
 import { useSessionsStore } from './sessions'
-import { useTasksStore } from './tasks'
 import { useUpdatesStore } from './updates'
 import { useUsageStore } from './usage'
 
@@ -37,12 +35,6 @@ export async function loadEverything(): Promise<void> {
   void useGroupsStore().load().catch(() => {})
   // A failure leaves the labels out of the badges until the next load.
   void useLabelsStore().load().catch(() => {})
-  // The agents (their names show on notices and session badges), their notices and the decisions waiting for you are
-  // secondary: a failure keeps the last ones (the store keeps the error).
-  const org = useOrgStore()
-  void org.load().catch(() => {})
-  void org.loadNotices().catch(() => {})
-  void org.loadDecisions().catch(() => {})
   await sessions.loadAll(projects.projects.map((p) => p.id))
 }
 
@@ -86,21 +78,7 @@ export function bindRealtime(socket: EventSocket): () => void {
     socket.on('session.closure', (event) => useClosureStore().applyClosure(event.data)),
     // A delivery record was created or changed (global event).
     socket.on('delivery.updated', (event) => useDeliveriesStore().applyEvent(event.data)),
-    // Agents: something changed, a run started or ended, a notice came or was read (global events).
-    socket.on('agent.changed', (event) => useOrgStore().applyEvent('agent.changed', event.data)),
-    socket.on('agent.announcement', (event) => useOrgStore().applyEvent('agent.announcement', event.data)),
-    socket.on('agent.run', (event) => useOrgStore().applyEvent('agent.run', event.data)),
-    socket.on('agent.notice', (event) => useOrgStore().applyEvent('agent.notice', event.data)),
-    // Tasks and decisions (global events).
-    socket.on('task', (event) => useTasksStore().applyEvent(event.data)),
-    socket.on('decision', (event) => {
-      useOrgStore().applyEvent('decision', event.data)
-      useTasksStore().applyDecision(event.data)
-    }),
     socket.onReconnect(() => {
-      // Events sent while the socket was down are lost: the task lists are stale and the opened ones are reread.
-      useTasksStore().invalidateAll()
-      void useOrgStore().reloadOpen()
       useDigestStore().invalidate()
       useClosureStore().invalidate()
       void useDigestStore().refreshStatus()

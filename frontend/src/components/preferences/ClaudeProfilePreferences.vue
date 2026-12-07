@@ -51,7 +51,7 @@ onMounted(load)
     <h2 class="m-0 font-mono text-xs font-normal tracking-[0.08em] text-fg-subtle uppercase">Pasta do Claude</h2>
     <p class="m-0 text-xs text-fg-muted">
       Use outra pasta, como ~/.claude-api, somente para a autenticação de API.
-      Suas conversas, projetos, agentes e preferências continuam os mesmos.
+      Suas conversas, projetos e preferências continuam os mesmos.
       Para retornar à autenticação original, use o botão "Usar pasta padrão".
     </p>
     <p v-if="state" data-test="profile-active" class="m-0 break-all text-xs text-fg-muted">

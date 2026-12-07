@@ -23,15 +23,3 @@ test('busca projetos e abre ações secundárias por teclado', async ({ page }) 
   await search.fill('')
   await expect(page.getByTestId('project-row').first()).toBeVisible()
 })
-
-test('estado vazio de tarefas leva à organização do projeto escolhido', async ({ page }) => {
-  await page.route('**/api/tasks?*', route => route.fulfill({ json: [] }))
-  await page.goto('/tarefas')
-  const empty = page.getByTestId('tasks-empty')
-  await expect(empty).toBeVisible()
-  // "Onde criar" lists the projects that have an organization, each with its link.
-  await expect(empty.getByTestId('tasks-where-project')).toHaveCount(1)
-  await empty.getByTestId('tasks-where-project').filter({ hasText: 'Loja Demo' }).getByTestId('tasks-open-organization').click()
-  await expect(page.getByTestId('project-tab-organizacao')).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByTestId('org-tree')).toBeVisible()
-})

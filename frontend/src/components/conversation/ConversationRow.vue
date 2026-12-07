@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import AgentBadge from '../org/AgentBadge.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import MarkIcon from '../MarkIcon.vue'
 import MarkPopover from '../marks/MarkPopover.vue'
@@ -113,7 +112,6 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
           data-test="row-digest"
           class="min-w-0 basis-full truncate text-fg-muted" :class="projectLayout ? 'text-[0.8125rem]' : 'text-xs'"
         >{{ session.digest_short }}</span>
-        <AgentBadge v-if="session.agent_id != null" :agent-id="session.agent_id" />
         <GroupTag :group-id="session.group_id" />
         <LabelBadges :ids="session.label_ids" />
         <span v-if="projectLayout && worktree" data-test="row-branch" class="flex min-w-0 max-w-full text-fg-subtle">

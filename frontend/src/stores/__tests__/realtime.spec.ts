@@ -13,9 +13,7 @@ import { useDigestStore } from '../digest'
 import { useClosureStore } from '../closure'
 import { useDeliveriesStore } from '../deliveries'
 import { useClaudeCliStore } from '../claudeCli'
-import { useOrgStore } from '../org'
-import { useTasksStore } from '../tasks'
-import { jsonResponse, makeAgent, makeDecision, makeGroup, makeLabel, makeNotice, makeProject, makeRun, makeSession, makeTask, makeTaskDetail } from '../../test/factories'
+import { jsonResponse, makeGroup, makeLabel, makeProject, makeSession } from '../../test/factories'
 
 class FakeSocket implements SocketLike {
   onopen: ((ev: unknown) => void) | null = null
@@ -272,36 +270,7 @@ describe('bindRealtime', () => {
     expect(useLabelsStore().byId(3)).toBeDefined()
   })
 
-  it('loadEverything também carrega os agentes, os avisos e as decisões pendentes', async () => {
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url === '/api/projects') return jsonResponse([makeProject({ id: 1 })])
-      if (url === '/api/agents') return jsonResponse([makeAgent({ id: 1, name: 'Triagem' })])
-      if (url === '/api/agent-notices') return jsonResponse([makeNotice({ id: 5 })])
-      return jsonResponse([])
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    await loadEverything()
-    await flushPromises()
-    expect(fetchMock).toHaveBeenCalledWith('/api/agents', expect.anything())
-    expect(fetchMock).toHaveBeenCalledWith('/api/agent-notices', expect.anything())
-    expect(useOrgStore().byId(1)?.name).toBe('Triagem')
-    expect(useOrgStore().unreadCount).toBe(1)
-    expect(fetchMock).toHaveBeenCalledWith('/api/decisions?pending=true', expect.anything())
-  })
-
-  it('loadEverything segue quando a lista de agentes falha', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url === '/api/projects') return jsonResponse([makeProject({ id: 1 })])
-      if (url === '/api/agents') return jsonResponse({ detail: 'x' }, 500)
-      if (url === '/api/agent-notices') return jsonResponse([makeNotice({ id: 5 })])
-      return jsonResponse([])
-    }))
-    await expect(loadEverything()).resolves.toBeUndefined()
-    await flushPromises()
-    expect(useOrgStore().unreadCount).toBe(1)
-  })
-
-  it('ao reconectar, relê agentes e avisos uma vez só', async () => {
+  it('loadEverything e a reconexão não pedem agentes, avisos nem decisões', async () => {
     const sockets: FakeSocket[] = []
     const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
     const fetchMock = vi.fn(async (url: string) => {
@@ -309,6 +278,7 @@ describe('bindRealtime', () => {
       return jsonResponse([])
     })
     vi.stubGlobal('fetch', fetchMock)
+    await loadEverything()
     bindRealtime(socket)
     socket.connect()
     sockets[0]!.onopen?.({})
@@ -316,9 +286,8 @@ describe('bindRealtime', () => {
     vi.advanceTimersByTime(10)
     sockets[1]!.onopen?.({})
     await flushPromises()
-    const count = (path: string) => fetchMock.mock.calls.filter(([u]) => u === path).length
-    expect(count('/api/agents')).toBe(1)
-    expect(count('/api/agent-notices')).toBe(1)
+    const urls = fetchMock.mock.calls.map(([u]) => String(u))
+    expect(urls.filter((u) => /^\/api\/(agents|agent-notices|decisions|tasks|routines)/.test(u))).toEqual([])
   })
 
   const CLAUDE_STATE = {
@@ -378,67 +347,19 @@ describe('bindRealtime', () => {
     sockets[0]!.onmessage?.({ data: JSON.stringify({ session_id: null, seq: 0, type: 'models.updated', data: { models } }) })
     expect(useModelsStore().models.map((m) => m.value)).toEqual(['x'])
   })
-  it('leva os eventos da organização (agent.*, task, decision) às stores novas', async () => {
+  it('ignora os eventos que eram da organização de agentes (agent.*, task, decision)', async () => {
     const sockets: FakeSocket[] = []
     const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s } })
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url === '/api/agents/1') return jsonResponse(makeAgent({ name: 'Do servidor', unseen: 4 }))
-      if (url === '/api/tasks/3') return jsonResponse(makeTaskDetail({ task: makeTask({ id: 3, revision: 7 }) }))
-      return jsonResponse([])
-    })
+    const fetchMock = vi.fn(async () => jsonResponse([]))
     vi.stubGlobal('fetch', fetchMock)
     bindRealtime(socket)
     socket.connect()
     sockets[0]!.onopen?.({})
     const send = (type: string, data: unknown) => sockets[0]!.onmessage?.({ data: JSON.stringify({ session_id: null, seq: 0, type, data }) })
-    const org = useOrgStore()
-    const tasks = useTasksStore()
-    org.agents = [makeAgent()]
-
-    send('agent.run', makeRun({ id: 4, outcome: 'waiting' }))
-    expect(org.byId(1)?.last_run?.outcome).toBe('waiting')
-    send('agent.notice', makeNotice({ id: 9 }))
-    expect(org.unreadCount).toBe(1)
-    send('agent.notice', { read_ids: [9] })
-    expect(org.unreadCount).toBe(0)
-    send('agent.changed', { id: 1 })
-    await vi.waitFor(() => expect(org.byId(1)?.name).toBe('Do servidor'))
-    org.agents = [makeAgent({ unseen: 0 })]
-    send('agent.announcement', { id: 1, agent_id: 1, run_id: 4, session_id: 's', text: 'ok', created_at: 1, delivered_at: null })
-    await vi.waitFor(() => expect(org.byId(1)?.unseen).toBe(4))
-    send('decision', makeDecision({ id: 6 }))
-    expect(org.decisionsPending.map((d) => d.id)).toEqual([6])
-
-    await tasks.detail(3)
-    const version = tasks.version
-    send('task', { id: 3, project_id: 1, status: 'done', revision: 7, change: 'status' })
-    expect(tasks.version).toBe(version + 1)
-    await vi.waitFor(() => expect(tasks.details[3]?.task.revision).toBe(7))
-    send('decision', makeDecision({ id: 6, task_id: 3, status: 'answered' }))
-    expect(org.decisionsPending).toEqual([])
-  })
-
-  it('ao reconectar, deixa as tarefas velhas e relê decisões pendentes', async () => {
-    const sockets: FakeSocket[] = []
-    const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url === '/api/projects') return jsonResponse([makeProject({ id: 1 })])
-      if (url === '/api/tasks?project_id=1') return jsonResponse([makeTask()])
-      if (url === '/api/decisions?pending=true') return jsonResponse([makeDecision({ id: 3 })])
-      return jsonResponse([])
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const tasks = useTasksStore()
-    await tasks.list({ project_id: 1 })
-    bindRealtime(socket)
-    socket.connect()
-    sockets[0]!.onopen?.({})
-    sockets[0]!.onclose?.({})
-    vi.advanceTimersByTime(10)
-    sockets[1]!.onopen?.({})
+    for (const type of ['agent.run', 'agent.notice', 'agent.changed', 'agent.announcement', 'decision', 'task']) {
+      expect(() => send(type, { id: 1 })).not.toThrow()
+    }
     await flushPromises()
-    expect(useOrgStore().decisionsPending.map((d) => d.id)).toEqual([3])
-    await tasks.list({ project_id: 1 })
-    expect(fetchMock.mock.calls.filter(([u]) => u === '/api/tasks?project_id=1')).toHaveLength(2)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

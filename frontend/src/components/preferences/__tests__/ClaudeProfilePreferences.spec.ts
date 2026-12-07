@@ -19,7 +19,7 @@ it('salva somente a fonte de autenticação e permite cancelar a troca', async (
   }))
   const w = mount(ClaudeProfilePreferences)
   await flushPromises()
-  expect(w.text()).toContain('Suas conversas, projetos, agentes e preferências continuam os mesmos.')
+  expect(w.text()).toContain('Suas conversas, projetos e preferências continuam os mesmos.')
   expect(w.get('[data-test="profile-active"]').text()).toContain(initial.active_folder)
   expect(w.get('input').element.value).toBe('')
   expect(w.get('[data-test="profile-save"]').attributes('disabled')).toBeDefined()

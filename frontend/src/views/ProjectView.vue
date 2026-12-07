@@ -3,7 +3,6 @@ import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import SessionStateIcon from '../components/SessionStateIcon.vue'
 import ProjectConversations from '../components/project/ProjectConversations.vue'
-import OrganizationView from './OrganizationView.vue'
 import SplitDivider from '../components/SplitDivider.vue'
 import ConversationView from './ConversationView.vue'
 import GitPanel from '../components/git/GitPanel.vue'
@@ -18,13 +17,13 @@ import { useSessionsStore } from '../stores/sessions'
 import { isDiscarded } from '../conversation/marks'
 import { shortPath } from '../projectsList'
 import { readSplitPercent, writeSplitPercent } from '../projectSplitPref'
-import { AGENTS_NAVIGATION_KEY } from '../agentsNavigation'
+import { MOBILE_NAVIGATION_KEY } from '../mobileNavigation'
 import { useMediaQuery } from '../useMediaQuery'
 
 // `session` is the conversation open beside the project (`?sessao=`).
 const props = defineProps<{ id: number; session?: string }>()
 
-const navigation = inject(AGENTS_NAVIGATION_KEY, undefined)
+const navigation = inject(MOBILE_NAVIGATION_KEY, undefined)
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const gitDetails = useGitDetailsStore()
@@ -65,7 +64,6 @@ const scratch = computed(() => isScratch(project.value))
 const TABS = [
   { id: 'conversas', label: 'Conversas' },
   { id: 'git', label: 'Git' },
-  { id: 'organizacao', label: 'Organização' },
 ] as const
 type ProjectTab = (typeof TABS)[number]['id']
 const activeTab = computed<ProjectTab>(() => scratch.value ? 'conversas' : TABS.find(tab => tab.id === route.query.visao)?.id ?? 'git')
@@ -90,7 +88,6 @@ const openConversations = computed(() => sessions.all.filter(session => session.
 const pendingRepos = computed(() => git.isLoaded(props.id) ? pendingCount(summaryRepos.value) : 0)
 const tabCount = computed<Record<Exclude<ProjectTab, 'git'>, string | null>>(() => ({
   conversas: `${openConversations.value} em aberto`,
-  organizacao: null,
 }))
 const gitTabCount = computed(() => pendingRepos.value ? `${pendingRepos.value} com pendências` : null)
 watch([() => props.id, project], () => {
@@ -391,7 +388,6 @@ async function remove(): Promise<void> {
         </p>
       </section>
 
-        <OrganizationView v-if="activeTab === 'organizacao'" :project-id="id" embedded :compact="split" />
       </div>
     </div>
     <template v-if="split && session">

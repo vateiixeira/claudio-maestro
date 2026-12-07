@@ -101,19 +101,23 @@ describe('tela do projeto', () => {
   it('as abas respondem a teclado, URL e voltar sem apagar a conversa ao lado', async () => {
     seed()
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/projects/1/sessions': () => jsonResponse([]) }))
-    await router.replace('/projects/1?visao=conversas&sessao=a&aba=rotinas')
+    await router.replace('/projects/1?visao=conversas&sessao=a')
     const wrapper = await mountView()
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.attributes('data-test'))).toEqual(['project-tab-conversas', 'project-tab-git'])
     await wrapper.get('[data-test="project-tab-conversas"]').trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
-    expect(router.currentRoute.value.query).toMatchObject({ visao: 'git', sessao: 'a', aba: 'rotinas' })
-    await wrapper.get('[data-test="project-tab-git"]').trigger('keydown', { key: 'End' })
+    expect(router.currentRoute.value.query).toMatchObject({ visao: 'git', sessao: 'a' })
+    await wrapper.get('[data-test="project-tab-git"]').trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
-    expect(wrapper.get('[data-test="project-tab-organizacao"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-test="project-tab-conversas"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-test="scm-section"]').exists()).toBe(false)
-    router.back()
+    await wrapper.get('[data-test="project-tab-conversas"]').trigger('keydown', { key: 'End' })
     await flushPromises()
     expect(wrapper.get('[data-test="project-tab-git"]').attributes('aria-selected')).toBe('true')
-    await wrapper.get('[data-test="project-tab-git"]').trigger('keydown', { key: 'Home' })
+    router.back()
+    await flushPromises()
+    expect(wrapper.get('[data-test="project-tab-conversas"]').attributes('aria-selected')).toBe('true')
+    await wrapper.get('[data-test="project-tab-conversas"]').trigger('keydown', { key: 'Home' })
     await flushPromises()
     expect(wrapper.get('[data-test="project-tab-conversas"]').attributes('aria-selected')).toBe('true')
   })
@@ -143,7 +147,7 @@ describe('tela do projeto', () => {
     ]) }))
     const wrapper = await mountView()
     expect(wrapper.get('[data-test="project-tab-conversas"] [data-test="project-tab-count"]').text()).toBe('3 em aberto')
-    expect(wrapper.find('[data-test="project-tab-organizacao"] [data-test="project-tab-count"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="project-tab-git"] [data-test="project-tab-count"]').exists()).toBe(false)
   })
 
   it('a aba Git conta os repositórios com pendências, em laranja', async () => {
@@ -277,16 +281,14 @@ describe('tela do projeto', () => {
     expect(rows[0]!.find('[data-test="row-link"]').attributes('href')).toBe('/sessions/a')
   })
 
-  it('abre a organização dentro da aba do projeto', async () => {
+  it('a antiga aba Organização não existe mais: o endereço antigo abre o Git', async () => {
     seed()
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/projects/1/sessions': () => jsonResponse([]) }))
+    await router.replace('/projects/1?visao=organizacao')
     const wrapper = await mountView()
-    await wrapper.get('[data-test="project-tab-organizacao"]').trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/projects/1')
-    expect(router.currentRoute.value.query.visao).toBe('organizacao')
-    expect(wrapper.findAll('h1')).toHaveLength(1)
-    expect(wrapper.find('[data-test="new-agent"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="project-tab-organizacao"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="project-tab-git"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-test="new-agent"]').exists()).toBe(false)
   })
 
   it('não lista as conversas descartadas', async () => {
@@ -663,7 +665,7 @@ describe('tela do projeto embutido "Sem projeto"', () => {
     expect(wrapper.find('h1').text()).toBe('Sem projeto')
     expect(wrapper.find('[data-test="new-session"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-test="conversation-row"]')).toHaveLength(1)
-    for (const t of ['rename', 'remove', 'open-editor', 'open-organization', 'sync', 'repos', 'project-actions', 'project-path', 'project-tab-count', 'project-tab-git-count']) {
+    for (const t of ['rename', 'remove', 'open-editor', 'sync', 'repos', 'project-actions', 'project-path', 'project-tab-count', 'project-tab-git-count']) {
       expect(wrapper.find(`[data-test="${t}"]`).exists(), t).toBe(false)
     }
     expect(wrapper.text()).not.toContain('/home/vi/.local/share/claudio-maestro/scratch')
@@ -677,7 +679,7 @@ describe('tela do projeto embutido "Sem projeto"', () => {
     const wrapper = await mountView()
     await wrapper.get('[data-test="project-actions"]').trigger('click')
     await flushPromises()
-    for (const t of ['open-editor', 'project-tab-organizacao', 'new-session', 'project-actions']) {
+    for (const t of ['open-editor', 'project-tab-git', 'new-session', 'project-actions']) {
       expect(wrapper.find(`[data-test="${t}"]`).exists(), t).toBe(true)
     }
     for (const id of ['rename', 'remove', 'sync']) expect(menuItem(id), id).not.toBeNull()

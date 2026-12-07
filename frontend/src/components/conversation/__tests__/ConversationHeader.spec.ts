@@ -10,9 +10,8 @@ import { useGroupsStore } from '../../../stores/groups'
 import { useLabelsStore } from '../../../stores/labels'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
-import { useOrgStore } from '../../../stores/org'
 import { useTerminalStore } from '../../../stores/terminal'
-import { jsonResponse, makeGitRepo, makeGroup, makeLabel, makeProject, makeAgent, makeRun, makeSession, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeGitRepo, makeGroup, makeLabel, makeProject, makeSession, routeFetch } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -386,89 +385,22 @@ describe('terminal no cabeçalho', () => {
   })
 })
 
-describe('selo de agente no cabeçalho', () => {
-  function mountAgentHeader(agentId: number | null) {
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', agent_id: agentId })])
-    return mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-  }
-
-  it('sessão de agente mostra "Agente · nome"', () => {
-    useOrgStore(pinia).agents = [makeAgent({ id: 4, name: 'Triagem' })]
-    expect(mountAgentHeader(4).get('[data-test="agent-badge"]').text()).toBe('Agente · Triagem')
-  })
-
-  it('sem o agente carregado mostra só "Agente"', () => {
-    expect(mountAgentHeader(9).get('[data-test="agent-badge"]').text()).toBe('Agente')
-  })
-
-  it('sessão comum não tem o selo', () => {
-    expect(mountAgentHeader(null).find('[data-test="agent-badge"]').exists()).toBe(false)
-  })
-})
-
-describe('conversa principal e tarefa no cabeçalho', () => {
-  function mountMain(mainId: string | null, agent_id: number | null = 4) {
-    useOrgStore(pinia).agents = [makeAgent({ id: 4, name: 'Triagem', main_session_id: mainId })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', agent_id })])
-    return mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-  }
-
-  it('mostra conversa principal do agente', () => {
-    const wrapper = mountMain('s1')
-    expect(wrapper.get('[data-test="main-badge"]').text()).toBe('Conversa principal de Triagem')
-    expect(wrapper.find('[data-test="agent-badge"]').exists()).toBe(false)
-  })
-
-  it('uma execução do agente não é a conversa principal', () => {
-    const wrapper = mountMain('outra')
-    expect(wrapper.find('[data-test="main-badge"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="agent-badge"]').text()).toBe('Agente · Triagem')
-  })
-
-  it('execução de tarefa mostra "Tarefa #id" com link, lendo a execução carregada', () => {
-    useOrgStore(pinia).runs = { 4: [makeRun({ id: 7, agent_id: 4, session_id: 's1', task_id: 9 })] }
-    const badge = mountMain('outra').get('[data-test="task-badge"]')
-    expect(badge.text()).toBe('Tarefa #9')
-    expect(badge.attributes('href')).toBe('/tarefas/9')
-  })
-
-  it('execução sem tarefa ou de outra sessão não tem o selo de tarefa', () => {
-    useOrgStore(pinia).runs = { 4: [makeRun({ id: 7, agent_id: 4, session_id: 'x', task_id: 9 }), makeRun({ id: 8, agent_id: 4, session_id: 's1', task_id: null })] }
-    expect(mountMain('outra').find('[data-test="task-badge"]').exists()).toBe(false)
-  })
-
-  it('carrega as execuções do agente quando ainda não estão carregadas', async () => {
-    const fetchMock = routeFetch({
-      'GET /api/agents/4/runs?limit=50': () => jsonResponse([makeRun({ id: 7, agent_id: 4, session_id: 's1', task_id: 9 })]),
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mountMain('outra')
-    await flushPromises()
-    expect(wrapper.get('[data-test="task-badge"]').text()).toBe('Tarefa #9')
-  })
-})
-
-describe('link para configurar o agente', () => {
-  function mountMain(mainId: string | null) {
-    useOrgStore(pinia).agents = [makeAgent({ id: 4, name: 'Triagem', main_session_id: mainId })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', agent_id: 4 })])
-    return mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-  }
-
-  it('header shows configure link only on main session', () => {
-    const link = mountMain('s1').get('[data-test="configure-agent"]')
-    expect(link.text()).toBe('Configurar agente')
-    expect(link.attributes('href')).toBe('/agentes/1?agente=4&aba=definicao')
-  })
-
-  it('uma execução do agente não tem o link', () => {
-    expect(mountMain('outra').find('[data-test="configure-agent"]').exists()).toBe(false)
-  })
-
-  it('uma sessão comum não tem o link', () => {
+describe('sem a organização de agentes', () => {
+  it('o cabeçalho não tem selo de agente, de tarefa nem link para configurar agente', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1' })])
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    expect(wrapper.find('[data-test="configure-agent"]').exists()).toBe(false)
+    for (const id of ['agent-badge', 'main-badge', 'task-badge', 'configure-agent']) {
+      expect(wrapper.find(`[data-test="${id}"]`).exists(), id).toBe(false)
+    }
+  })
+
+  it('não chama a API de execuções de agente', async () => {
+    const fetchMock = routeFetch({})
+    vi.stubGlobal('fetch', fetchMock)
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1' })])
+    mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
+    await flushPromises()
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/agents') || String(url).startsWith('/api/routines'))).toHaveLength(0)
   })
 })
 
@@ -514,17 +446,6 @@ describe('grupo de ações da conversa', () => {
       expect(button.classes()).not.toContain('border')
       expect(button.classes()).toContain('text-fg-muted')
     }
-  })
-
-  it('"Configurar agente" tem ícone de engrenagem e 30px de altura', () => {
-    useOrgStore(pinia).agents = [makeAgent({ id: 4, name: 'Triagem', main_session_id: 's1' })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', agent_id: 4 })])
-    const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    const link = wrapper.get('[data-test="configure-agent"]')
-    expect(link.find('svg[aria-hidden="true"]').exists()).toBe(true)
-    expect(link.classes()).toContain('h-[30px]')
-    expect(link.classes()).toContain('rounded-lg')
-    expect(link.text()).toBe('Configurar agente')
   })
 
   it('"⋯" e terminal são ícones de 30px com raio 8, sem borda', () => {

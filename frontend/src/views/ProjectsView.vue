@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import OrgPage from '../components/org/OrgPage.vue'
+import PageFrame from '../components/ui/PageFrame.vue'
 import DisplayStateIcon from '../components/DisplayStateIcon.vue'
 import GroupHeader from '../components/ui/GroupHeader.vue'
 import MoreMenu, { type MoreMenuItem } from '../components/ui/MoreMenu.vue'
@@ -169,32 +169,32 @@ async function retry() {
 </script>
 
 <template>
-  <OrgPage title="Projetos">
+  <PageFrame title="Projetos">
     <template #actions>
-      <RouterLink to="/projects/new" class="org-button org-primary">Novo projeto</RouterLink>
+      <RouterLink to="/projects/new" class="page-button page-primary">Novo projeto</RouterLink>
     </template>
 
     <p v-if="notice" role="status" class="mb-4 text-sm text-primary">{{ notice }}</p>
-    <p v-if="projects.loadError" role="alert" class="org-error mb-4">
+    <p v-if="projects.loadError" role="alert" class="page-error mb-4">
       Não foi possível carregar os projetos. {{ projects.loadError }}
-      <button type="button" data-test="retry-projects" class="org-button ml-2" :disabled="retrying" @click="retry">{{ retrying ? 'Carregando…' : 'Tentar novamente' }}</button>
+      <button type="button" data-test="retry-projects" class="page-button ml-2" :disabled="retrying" @click="retry">{{ retrying ? 'Carregando…' : 'Tentar novamente' }}</button>
     </p>
-    <div v-if="!projects.loaded && !projects.regular.length" class="org-skeleton" role="status">
+    <div v-if="!projects.loaded && !projects.regular.length" class="page-skeleton" role="status">
       <span class="sr-only">Carregando projetos…</span><span /><span /><span />
     </div>
-    <div v-else-if="projects.loaded && !projects.regular.length && !projects.loadError" class="org-empty">
+    <div v-else-if="projects.loaded && !projects.regular.length && !projects.loadError" class="page-empty">
       <strong>Nenhum projeto cadastrado</strong>
       Adicione uma pasta em Novo projeto para começar.
     </div>
     <template v-if="projects.regular.length">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <label class="org-field min-w-0 grow sm:max-w-sm">
+        <label class="page-field min-w-0 grow sm:max-w-sm">
           <span class="sr-only">Buscar projetos por nome ou caminho</span>
           <input ref="searchInput" v-model="query" data-test="project-search" type="search" placeholder="Buscar por nome ou caminho" autocomplete="off" />
         </label>
-        <p class="org-muted m-0">{{ projects.regular.length }} {{ projects.regular.length === 1 ? 'projeto cadastrado' : 'projetos cadastrados' }}</p>
+        <p class="page-muted m-0">{{ projects.regular.length }} {{ projects.regular.length === 1 ? 'projeto cadastrado' : 'projetos cadastrados' }}</p>
       </div>
-      <p v-if="!visibleProjects.length" role="status" class="org-empty">Nenhum projeto encontrado. Tente outro nome ou caminho.</p>
+      <p v-if="!visibleProjects.length" role="status" class="page-empty">Nenhum projeto encontrado. Tente outro nome ou caminho.</p>
       <div v-else class="overflow-x-auto">
         <div role="table" aria-label="Projetos cadastrados" class="min-w-[940px]">
           <div role="row" :class="[ROW, 'h-7 border-b border-line-strong font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase']">
@@ -217,12 +217,12 @@ async function retry() {
                 </div>
                 <p v-if="!project.available" class="m-0 text-xs text-secondary-soft">Pasta indisponível</p>
                 <form v-if="editing === project.id" class="my-2 flex flex-wrap items-end gap-2" :aria-label="`Renomear ${project.name}`" @submit.prevent="saveRename" @keydown.esc.prevent="cancelRename">
-                  <label class="org-field grow" :for="`project-name-${project.id}`">Nome do projeto
+                  <label class="page-field grow" :for="`project-name-${project.id}`">Nome do projeto
                     <input :id="`project-name-${project.id}`" ref="input" v-model="name" type="text" maxlength="100" autocomplete="off" :disabled="saving" :aria-invalid="error ? true : undefined" :aria-describedby="error ? 'project-rename-error' : undefined" />
                   </label>
-                  <button type="submit" class="org-button org-primary" :disabled="saving">{{ saving ? 'Salvando…' : 'Salvar' }}</button>
-                  <button type="button" class="org-button" :disabled="saving" @click="cancelRename">Cancelar</button>
-                  <p v-if="error" id="project-rename-error" role="alert" class="org-error w-full">{{ error }}</p>
+                  <button type="submit" class="page-button page-primary" :disabled="saving">{{ saving ? 'Salvando…' : 'Salvar' }}</button>
+                  <button type="button" class="page-button" :disabled="saving" @click="cancelRename">Cancelar</button>
+                  <p v-if="error" id="project-rename-error" role="alert" class="page-error w-full">{{ error }}</p>
                 </form>
               </div>
               <span role="cell" data-test="project-branch" class="truncate font-mono text-[0.71875rem]">{{ branchOf(project) }}</span>
@@ -242,5 +242,5 @@ async function retry() {
         </div>
       </div>
     </template>
-  </OrgPage>
+  </PageFrame>
 </template>

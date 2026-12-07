@@ -30,7 +30,6 @@ const GROUPS: Group[] = [
     title: 'Para acompanhar',
     options: [
       { key: 'finished', title: 'Turno concluído', hint: 'A conversa terminou o que estava fazendo.', label: 'Avisar em turno concluído' },
-      { key: 'specialistNotice', title: 'Avisos dos agentes', hint: 'Uma execução de rotina deixou um aviso na Inbox.', label: 'Avisar em avisos dos agentes' },
     ],
   },
   {

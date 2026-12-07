@@ -148,8 +148,6 @@ export interface Session {
   priority?: boolean
   /** Ids of the labels applied (`GET /api/labels`), ordered by id. */
   label_ids?: number[]
-  /** The agent (`/agentes`) that started the session; null (or absent) for an ordinary one. */
-  agent_id?: number | null
   /** Crons of the session (CronCreate, ScheduleWakeup, /loop) from the CLI's last Stop hook; null when not known. */
   crons?: SessionCron[] | null
   /** A cron was created after that hook: there is one, not yet listed. */

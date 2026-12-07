@@ -6,7 +6,6 @@ import ConversationPreferences from '../components/preferences/ConversationPrefe
 import DigestAgentPreferences from '../components/preferences/DigestAgentPreferences.vue'
 import ExecutionPreferences from '../components/preferences/ExecutionPreferences.vue'
 import GeneralPreferences from '../components/preferences/GeneralPreferences.vue'
-import GithubPreferences from '../components/preferences/GithubPreferences.vue'
 import LabelPreferences from '../components/preferences/LabelPreferences.vue'
 import NotificationPreferences from '../components/preferences/NotificationPreferences.vue'
 
@@ -32,12 +31,6 @@ const GROUPS = [
       { id: 'agente', label: 'Agente de resumos', test: 'tab-agent', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z' },
       { id: 'execucao', label: 'Execução', test: 'tab-execution', icon: 'M5 4l14 8-14 8V4Z' },
       { id: 'notificacoes', label: 'Notificações', test: 'tab-notifications', icon: 'M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6Z M10 19a2 2 0 0 0 4 0' },
-    ],
-  },
-  {
-    label: 'Integrações',
-    tabs: [
-      { id: 'github', label: 'GitHub', test: 'tab-github', icon: 'M12 3a9 9 0 0 0-3.2 17.4c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.2-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.5.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A9 9 0 0 0 12 3Z' },
     ],
   },
 ] as const
@@ -122,8 +115,7 @@ function onKey(event: KeyboardEvent) {
           <LabelPreferences v-else-if="tab === 'etiquetas'" />
           <DigestAgentPreferences v-else-if="tab === 'agente'" />
           <ExecutionPreferences v-else-if="tab === 'execucao'" />
-          <NotificationPreferences v-else-if="tab === 'notificacoes'" />
-          <GithubPreferences v-else />
+          <NotificationPreferences v-else />
         </section>
       </div>
     </div>

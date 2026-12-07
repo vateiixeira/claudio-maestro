@@ -9,8 +9,7 @@ import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
 import { useLabelsStore } from '../../../stores/labels'
 import { useProjectsStore } from '../../../stores/projects'
-import { useOrgStore } from '../../../stores/org'
-import { jsonResponse, makeGitRepo, makeGroup, makeLabel, makeProject, makeSession, makeAgent, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeGitRepo, makeGroup, makeLabel, makeProject, makeSession, routeFetch } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -253,16 +252,15 @@ describe('linha de conversa', () => {
       expect(row.get('[data-test="row-situation"]').classes()).toEqual(expect.arrayContaining(['max-xl:row-start-2', 'max-xl:col-start-2']))
     })
 
-    it('row-details vem depois do link e leva resumo, agente, agrupador e etiquetas', () => {
+    it('row-details vem depois do link e leva resumo, agrupador e etiquetas', () => {
       useGroupsStore(pinia).groups = [makeGroup({ id: 2, name: 'Checkout' })]
       useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'et1' })]
-      useOrgStore(pinia).agents = [makeAgent({ id: 4, name: 'Triagem' })]
-      const row = mountRow(makeSession({ digest_short: 'Resumo curto', group_id: 2, label_ids: [1], agent_id: 4 }))
+      const row = mountRow(makeSession({ digest_short: 'Resumo curto', group_id: 2, label_ids: [1] }))
       const html = row.html()
       expect(html.indexOf('data-test="row-link"')).toBeLessThan(html.indexOf('data-test="row-details"'))
       const details = row.get('[data-test="row-details"]')
       expect(details.get('[data-test="row-digest"]').text()).toBe('Resumo curto')
-      for (const id of ['group-tag', 'agent-badge', 'label-badge']) expect(details.find(`[data-test="${id}"]`).exists()).toBe(true)
+      for (const id of ['group-tag', 'label-badge']) expect(details.find(`[data-test="${id}"]`).exists()).toBe(true)
     })
 
     it('situação traz, quando valem, plano, "Plano concluído", entrega incompleta e o motivo, nesta ordem', () => {
@@ -472,23 +470,6 @@ describe('etiquetas na linha de conversa', () => {
   it('sem etiquetas não mostra nada', () => {
     expect(mountRow(makeSession({ label_ids: [] })).find('[data-test="label-badges"]').exists()).toBe(false)
     expect(mountRow(makeSession()).find('[data-test="label-badges"]').exists()).toBe(false)
-  })
-})
-
-describe('selo de agente na linha', () => {
-  it('sessão de agente mostra "Agente · nome"', () => {
-    useOrgStore(pinia).agents = [makeAgent({ id: 4, name: 'Triagem' })]
-    const w = mountRow(makeSession({ agent_id: 4 }))
-    expect(w.get('[data-test="row-title"]').get('[data-test="agent-badge"]').text()).toBe('Agente · Triagem')
-  })
-
-  it('agente que não está carregado mostra só "Agente"', () => {
-    expect(mountRow(makeSession({ agent_id: 9 })).get('[data-test="agent-badge"]').text()).toBe('Agente')
-  })
-
-  it('sessão comum não tem o selo', () => {
-    expect(mountRow(makeSession()).find('[data-test="agent-badge"]').exists()).toBe(false)
-    expect(mountRow(makeSession({ agent_id: null })).find('[data-test="agent-badge"]').exists()).toBe(false)
   })
 })
 

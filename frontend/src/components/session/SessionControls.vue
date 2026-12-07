@@ -99,9 +99,6 @@ const modeOptions = computed<MenuOption[]>(() => (Object.keys(MODE_LABELS) as Pe
   description: modeDescriptions[provider.value][m],
 })))
 
-// An agent session stays in the default mode: the backend refuses every change (422).
-const isAgentSession = computed(() => sessionsStore.find(props.sessionId)?.agent_id != null)
-const AGENT_MODE_HINT = 'Sessões de agente ficam no modo padrão; as ações para fora seguem a autonomia do agente.'
 const context = computed(() => {
   // The list can carry `null` (no connected client); the snapshot then holds the value from the history.
   return sessionsStore.find(props.sessionId)?.context ?? conversations.get(props.sessionId)?.context ?? null
@@ -201,8 +198,7 @@ function confirmBypass() {
       :options="modeOptions"
       :selected="mode"
       :highlight="mode === 'bypassPermissions'"
-      :title="isAgentSession ? AGENT_MODE_HINT : undefined"
-      :disabled="saving || isAgentSession"
+      :disabled="saving"
       @select="selectMode"
     />
     <ContextIndicator v-if="context" :session-id="sessionId" :context="context" :codex="provider === 'codex'" class="ml-auto" />

@@ -13,8 +13,7 @@ import { createAppRouter } from '../router'
 import { useNewConversationStore } from '../stores/newConversation'
 import { useSessionsStore } from '../stores/sessions'
 import { useProjectsStore } from '../stores/projects'
-import { useTasksStore } from '../stores/tasks'
-import { jsonResponse, makeProject, makeSession, makeTask, makeTaskDetail, routeFetch } from '../test/factories'
+import { jsonResponse, makeProject, makeSession, routeFetch } from '../test/factories'
 import { loadEverything } from '../stores/realtime'
 
 enableAutoUnmount(afterEach)
@@ -109,21 +108,6 @@ describe('estrutura do app', () => {
 
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
     expect(useNewConversationStore(pinia).presetGroupId).toBeNull()
-  })
-
-  it('o atalho C numa tarefa abre o modal no projeto dela', async () => {
-    vi.stubGlobal('fetch', routeFetch({
-      'GET /api/layout': () => jsonResponse({}),
-      'GET /api/tasks/7': () => jsonResponse(makeTaskDetail({ task: makeTask({ id: 7, project_id: 3 }) })),
-    }))
-    useTasksStore(pinia).details = { 7: makeTaskDetail({ task: makeTask({ id: 7, project_id: 3 }) }) }
-    const router = createAppRouter(createMemoryHistory())
-    await router.push('/tarefas/7')
-    mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
-    await flushPromises()
-
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
-    expect(useNewConversationStore(pinia).presetProjectId).toBe(3)
   })
 
   it('o atalho C fora de uma conversa não indica agrupador (undefined)', async () => {
@@ -224,21 +208,20 @@ describe('página de leitura', () => {
   })
 })
 
-it('nas novas telas compactas o menu devolve o foco ao fechar com Escape', async () => {
+it('nas telas compactas o menu devolve o foco ao fechar com Escape', async () => {
   const width = window.innerWidth
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
-  // The organization routes answer lists (tasks, agents, decisions).
   vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([])))
-  const router = createAppRouter(createMemoryHistory()); await router.push('/tarefas')
+  const router = createAppRouter(createMemoryHistory()); await router.push('/inicio')
   const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
   await flushPromises()
   const toggle = wrapper.get('[aria-label="Abrir navegação"]')
   await toggle.trigger('click'); await flushPromises()
-  expect(wrapper.get('.agents-mobile-sidebar').attributes('role')).toBe('dialog')
+  expect(wrapper.get('.mobile-sidebar').attributes('role')).toBe('dialog')
   expect(wrapper.get('main').attributes('inert')).toBeDefined()
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
   await flushPromises()
-  expect(wrapper.get('.agents-mobile-sidebar').classes()).not.toContain('is-open')
+  expect(wrapper.get('.mobile-sidebar').classes()).not.toContain('is-open')
   expect(document.activeElement).toBe(toggle.element)
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
 })
@@ -254,12 +237,12 @@ it('no projeto a 360 px mantém navegação recolhida e abre/fecha pelo menu e b
     await router.push('/projects/1')
     const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
     await flushPromises()
-    expect(wrapper.get('.agents-mobile-sidebar').classes()).not.toContain('is-open')
+    expect(wrapper.get('.mobile-sidebar').classes()).not.toContain('is-open')
     const toggle = wrapper.get('[aria-label="Abrir navegação"]')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     await toggle.trigger('click')
     expect(wrapper.get('main').attributes('inert')).toBeDefined()
-    await wrapper.get('.agents-nav-backdrop').trigger('click')
+    await wrapper.get('.mobile-nav-backdrop').trigger('click')
     await flushPromises()
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(toggle.element)

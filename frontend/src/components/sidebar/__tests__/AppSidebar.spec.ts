@@ -17,14 +17,13 @@ import { useGroupsStore } from '../../../stores/groups'
 import { useNewConversationStore } from '../../../stores/newConversation'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
-import { useOrgStore } from '../../../stores/org'
 import { useClaudeCliStore } from '../../../stores/claudeCli'
 import { useUpdatesStore } from '../../../stores/updates'
 import { useUsageStore } from '../../../stores/usage'
 import { setCollapsed, setSectionCollapsed, setSectionOpened } from '../../../sidebarCollapse'
 import { sidebarFilter } from '../../../sidebarFilter'
 import { sidebarWidth } from '../../../sidebarWidthPref'
-import { makeGitRepo, makeAgent, makeGroup, makeNotice, makeProject, makeSession } from '../../../test/factories'
+import { makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -68,7 +67,6 @@ describe('menu lateral', () => {
     expect(wrapper.find('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox')
     expect(wrapper.find('[data-test="nav-conversations"]').attributes('href')).toBe('/sessions')
     expect(wrapper.find('[data-test="nav-deliveries"]').attributes('href')).toBe('/entregas')
-    expect(wrapper.find('[data-test="nav-agents"]').attributes('href')).toBe('/agentes')
     expect(wrapper.find('[data-test="preferences"]').attributes('href')).toBe('/preferencias')
     expect(wrapper.find('[data-test="new-project"]').attributes('href')).toBe('/projects/new')
   })
@@ -76,24 +74,26 @@ describe('menu lateral', () => {
   it('leva as páginas fixas para o trilho, ao lado da lista', () => {
     const wrapper = mountSidebar()
     const rail = wrapper.get('[data-test="navigation-rail"]')
-    for (const id of ['nav-start', 'nav-tasks', 'nav-agents', 'nav-projects', 'preferences']) {
+    for (const id of ['nav-start', 'nav-projects', 'preferences']) {
       expect(rail.get(`[data-test="${id}"]`).attributes('title')).toBeTruthy()
     }
     expect(rail.find('[data-test="project-session"]').exists()).toBe(false)
   })
 
-  it('nav tem Agentes e não tem CTO', () => {
+  it('o menu não tem links para Agentes nem para Tarefas', () => {
     const wrapper = mountSidebar()
     const links = wrapper.findAll('[data-test^="nav-"]').map((l) => l.attributes('data-test'))
-    expect(links.slice(links.indexOf('nav-start'), links.indexOf('nav-start') + 4)).toEqual(['nav-start', 'nav-tasks', 'nav-agents', 'nav-projects'])
-    expect(wrapper.find('[data-test="nav-cto"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Agentes e rotinas anteriores')
-    // Agentes fica na lista principal, fora de "Mais ferramentas".
-    expect(wrapper.get('[data-test="nav-agents"]').element.closest('details')).toBeNull()
+    expect(links.slice(links.indexOf('nav-start'), links.indexOf('nav-start') + 2)).toEqual(['nav-start', 'nav-projects'])
+    for (const id of ['nav-agents', 'nav-tasks', 'nav-cto']) expect(wrapper.find(`[data-test="${id}"]`).exists(), id).toBe(false)
+    expect(wrapper.find('[href="/agentes"]').exists()).toBe(false)
+    expect(wrapper.find('[href="/tarefas"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="agents-count"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="sidebar-agents-toggle"]').exists()).toBe(false)
     for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries']) {
       expect(wrapper.get(`[data-test="${id}"]`).element.closest('details'), id).not.toBeNull()
     }
   })
+
 
   it('conta na Inbox as conversas que aguardam você', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
@@ -258,7 +258,7 @@ describe('menu lateral', () => {
 
   it('Inbox, Dashboard, Conversas, Entregas e Preferências têm ícone', () => {
     const w = mountSidebar()
-    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'nav-agents', 'preferences']) {
+    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'preferences']) {
       expect(w.find(`[data-test="${id}"] svg`).exists(), id).toBe(true)
     }
   })
@@ -619,19 +619,6 @@ describe('menu lateral: Conversas abertas e Outros projetos', () => {
     expect(w.get('[data-test="others-toggle"]').attributes('aria-expanded')).toBe('true')
   })
 
-  it('o link Agentes aponta para a lista mesmo com um projeto na tela e marca a organização', async () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 3 })]
-    const router = createAppRouter(createMemoryHistory())
-    await router.push('/projects/3')
-    const w = mount(AppSidebar, { global: { plugins: [pinia, router] } })
-    await flushPromises()
-    expect(w.get('[data-test="nav-agents"]').attributes('href')).toBe('/agentes')
-    expect(w.get('[data-test="nav-agents"]').attributes('aria-current')).toBeUndefined()
-    await router.push('/agentes/3')
-    await flushPromises()
-    expect(w.get('[data-test="nav-agents"]').attributes('aria-current')).toBe('page')
-  })
-
   it('o projeto com pasta indisponível em Outros projetos continua marcado', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1, name: 'sumiu', available: false })]
     setSectionOpened('others', true)
@@ -812,58 +799,11 @@ describe('aviso de versão nova do Claude no rodapé', () => {
   })
 })
 
-describe('contador de avisos no item Agentes', () => {
-  it('mostra quantos avisos não lidos há', () => {
-    useOrgStore(pinia).notices = [
-      makeNotice({ id: 1 }),
-      makeNotice({ id: 2 }),
-      makeNotice({ id: 3, read_at: 9 }),
-    ]
-    const count = mountSidebar().get('[data-test="agents-count"]')
-    expect(count.text()).toContain('2')
-    expect(count.text()).toContain('não lidos')
-  })
-
-  it('não aparece sem avisos não lidos', () => {
-    useOrgStore(pinia).notices = [makeNotice({ id: 1, read_at: 9 })]
-    expect(mountSidebar().find('[data-test="agents-count"]').exists()).toBe(false)
-  })
-})
-
-describe('seção Agentes', () => {
-  it('fica abaixo de "Conversas abertas" e tira as sessões de agente das listas por projeto', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1, name: 'Loja' })]
-    useProjectsStore(pinia).loaded = true
-    useOrgStore(pinia).agents = [makeAgent({ id: 3, name: 'Triagem', project_id: 1, main_session_id: 'main', unseen: 1 })]
-    useSessionsStore(pinia).setForProject(1, [
-      makeSession({ session_id: 'a', project_id: 1, display_state: 'running' }),
-      makeSession({ session_id: 'main', project_id: 1, display_state: 'running', agent_id: 3 }),
-      makeSession({ session_id: 'run', project_id: 1, display_state: 'waiting', agent_id: 3, pending_kind: 'tool' }),
-    ])
-    const w = mountSidebar()
-    const titles = w.findAll('[data-test="section-title"]').map((t) => t.text())
-    expect(titles.slice(0, 2)).toEqual(['Conversas abertas', 'Agentes'])
-    expect(w.findAll('[data-test="project-session"]').map((r) => r.attributes('href'))).toEqual(['/sessions/a'])
-    expect(w.find('[data-test="project-waiting"]').exists()).toBe(false)
-    // o pedido de ok da execução continua na Inbox e entra no contador do agente
-    expect(w.get('[data-test="inbox-count"]').text()).toBe('1')
-    expect(w.get('[data-test="sidebar-agents-toggle"]').text()).toContain('1 novidade')
-  })
-
-  it('as faixas Para revisar e Depois seguem com as sessões de agente marcadas', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'rev', agent_id: 3, mark: 'review' })])
-    expect(mountSidebar().findAll('[data-test="lane-review-row"]')).toHaveLength(1)
-  })
-})
-
-it('início, tarefas e agentes são entradas principais do menu', () => {
+it('o início é a entrada principal do menu e as conversas aparecem na lista', () => {
   useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
   useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'manual-one' })])
   const wrapper = mountSidebar()
   expect(wrapper.get('[data-test="nav-start"]').attributes('href')).toBe('/inicio')
-  expect(wrapper.get('[data-test="nav-tasks"]').attributes('href')).toBe('/tarefas')
-  expect(wrapper.get('[data-test="nav-agents"]').attributes('href')).toBe('/agentes')
   expect(wrapper.find('[href="/sessions/manual-one"]').exists()).toBe(true)
 })
 
@@ -914,11 +854,10 @@ describe('menu lateral: filtros e contagens', () => {
     })
   })
 
-  it('as contagens deixam de fora sessões de agente, descartadas e terminadas', () => {
+  it('as contagens deixam de fora sessões descartadas e terminadas', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'a', display_state: 'running' }),
-      makeSession({ session_id: 'ag', display_state: 'running', agent_id: 3 }),
       makeSession({ session_id: 'd', display_state: 'running', mark: 'discarded' }),
       makeSession({ session_id: 'f', display_state: 'finished', unread: true }),
     ])

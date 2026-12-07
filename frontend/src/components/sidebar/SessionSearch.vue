@@ -7,7 +7,7 @@ import { needsYou } from '../../conversation/needsYou'
 import { errorMessage, searchSessions } from '../../api/http'
 import { formatActivity } from '../../format'
 import { displayStateLabel } from '../../sessionState'
-import { AGENTS_NAVIGATION_KEY } from '../../agentsNavigation'
+import { MOBILE_NAVIGATION_KEY } from '../../mobileNavigation'
 import { useLabelsStore } from '../../stores/labels'
 import { useProjectsStore } from '../../stores/projects'
 import type { SearchResult } from '../../types/api'
@@ -18,7 +18,7 @@ const projects = useProjectsStore()
 const labels = useLabelsStore()
 const router = useRouter()
 const route = useRoute()
-const compactNavigation = inject(AGENTS_NAVIGATION_KEY, null)
+const compactNavigation = inject(MOBILE_NAVIGATION_KEY, null)
 
 const query = ref('')
 const results = ref<SearchResult[]>([])

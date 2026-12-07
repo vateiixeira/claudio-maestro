@@ -62,7 +62,7 @@ test('conversa sem projeto: criar, achar na barra lateral, tela reduzida e detal
   await expect(pane.getByText(PROMPT)).toBeVisible()
   const newSession = pane.getByTestId('new-session')
   await expect(newSession).toBeEnabled()
-  for (const id of ['open-organization', 'open-editor', 'rename', 'remove', 'sync', 'repos']) {
+  for (const id of ['open-editor', 'rename', 'remove', 'sync', 'repos']) {
     await expect(pane.getByTestId(id), id).toHaveCount(0)
   }
   await expect(pane.getByText(/maestro-e2e/)).toHaveCount(0)
@@ -70,7 +70,5 @@ test('conversa sem projeto: criar, achar na barra lateral, tela reduzida e detal
 
   // It stays out of the lists that are about registered projects.
   await page.goto('/projects')
-  await expect(page.getByRole('main').getByText(SCRATCH, { exact: true })).toHaveCount(0)
-  await page.goto('/agentes')
   await expect(page.getByRole('main').getByText(SCRATCH, { exact: true })).toHaveCount(0)
 })

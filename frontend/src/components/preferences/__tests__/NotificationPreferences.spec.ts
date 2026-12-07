@@ -89,7 +89,7 @@ describe('preferências de notificações', () => {
     const all = groups(w)
     expect(all.map((g) => g.attributes('data-group'))).toEqual(['needs-you', 'follow', 'how'])
     expect(keysOf(all[0]!)).toEqual(['permission', 'question', 'plan'])
-    expect(keysOf(all[1]!)).toEqual(['finished', 'specialistNotice'])
+    expect(keysOf(all[1]!)).toEqual(['finished'])
     expect(keysOf(all[2]!)).toEqual(['onlyWhenHidden', 'sound'])
     expect(all[0]!.text()).toContain('Precisa de você')
     expect(all[1]!.text()).toContain('Para acompanhar')
@@ -102,7 +102,7 @@ describe('preferências de notificações', () => {
   it('cada opção é uma chave com rótulo e explicação, nos valores do plano', () => {
     const w = mountWith('granted')
     const expected: Record<string, boolean> = {
-      permission: true, question: true, plan: true, finished: false, specialistNotice: true, onlyWhenHidden: true, sound: false,
+      permission: true, question: true, plan: true, finished: false, onlyWhenHidden: true, sound: false,
     }
     for (const [key, on] of Object.entries(expected)) {
       const sw = box(w, key)
@@ -112,7 +112,8 @@ describe('preferências de notificações', () => {
     }
     expect(w.text()).toContain('Pedido de permissão')
     expect(w.text()).toContain('O Claude quer rodar um comando ou editar um arquivo.')
-    expect(w.text()).toContain('Avisos dos agentes')
+    expect(w.text()).not.toContain('Avisos dos agentes')
+    expect(box(w, 'specialistNotice').exists()).toBe(false)
     expect(w.text()).toContain('Só quando o Maestro não estiver em foco')
     expect(w.text()).toContain('Bipe curto e baixo, só para permissão, pergunta e plano.')
   })

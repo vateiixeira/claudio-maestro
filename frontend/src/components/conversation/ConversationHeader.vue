@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import BranchLabel from '../git/BranchLabel.vue'
 import WorktreeLabel from '../git/WorktreeLabel.vue'
@@ -14,7 +14,6 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import LabelBadges from '../labels/LabelBadges.vue'
 import NextNeedsYou from './NextNeedsYou.vue'
 import TitleSuggest from './TitleSuggest.vue'
-import { useRunTask } from './useRunTask'
 import { errorMessage, openInEditor } from '../../api/http'
 import { behindCount, behindTitle } from '../../gitSync'
 import { isDiscarded, markChipText } from '../../conversation/marks'
@@ -24,7 +23,6 @@ import { useConversationStore } from '../../stores/conversation'
 import { repoLabel, useGitStore } from '../../stores/git'
 import { useGroupsStore } from '../../stores/groups'
 import { useProjectsStore } from '../../stores/projects'
-import { useOrgStore } from '../../stores/org'
 import { useSessionsStore } from '../../stores/sessions'
 import { useTerminalStore } from '../../stores/terminal'
 import { displayStateLabel } from '../../sessionState'
@@ -35,9 +33,7 @@ import { worktreeLabel } from '../../worktree'
 const props = withDefaults(defineProps<{ id: string; detailsOpen?: boolean; showPath?: boolean }>(), { detailsOpen: false, showPath: true })
 
 const sessions = useSessionsStore()
-const org = useOrgStore()
 const SEG = 'flex items-center gap-1.5 px-[11px] text-[0.78125rem] whitespace-nowrap text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 -outline-offset-2 focus-visible:outline-primary'
-const BADGE = 'max-w-56 shrink-0 truncate rounded-full border border-line-strong px-1.5 font-mono text-[0.6875rem] text-fg-muted'
 const conversations = useConversationStore()
 const projects = useProjectsStore()
 const git = useGitStore()
@@ -46,11 +42,6 @@ const terminal = useTerminalStore()
 const now = useMinuteClock()
 
 const listed = computed(() => sessions.find(props.id))
-// The agent whose main conversation this is: the header links to its settings.
-const mainOf = computed(() => org.isMainSession(props.id))
-// A run of an agent (not its main conversation): the agent and, when the run belongs to a task, the task.
-const { agentId, agent, taskId } = useRunTask(toRef(props, 'id'))
-const agentName = computed(() => agent.value?.name)
 const conv = computed(() => conversations.get(props.id))
 const title = computed(() => conv.value?.title ?? listed.value?.title ?? '')
 const projectId = computed(() => listed.value?.project_id ?? conv.value?.projectId ?? null)
@@ -244,9 +235,6 @@ async function openProject() {
             @click="startRename"
           >{{ title }}</button>
         </h1>
-        <span v-if="mainOf" data-test="main-badge" :title="`Conversa principal de ${mainOf.name}`" :class="BADGE">Conversa principal de {{ mainOf.name }}</span>
-        <span v-else-if="agentId != null" data-test="agent-badge" :title="agentName ? `Agente · ${agentName}` : 'Agente'" :class="BADGE">{{ agentName ? `Agente · ${agentName}` : 'Agente' }}</span>
-        <RouterLink v-if="taskId != null" :to="`/tarefas/${taskId}`" data-test="task-badge" :class="[BADGE, 'text-info-soft no-underline hover:bg-card focus-visible:outline-2 focus-visible:outline-primary']">Tarefa #{{ taskId }}</RouterLink>
         <LabelBadges :ids="listed?.label_ids" class="[&>[data-test=label-badge]]:min-w-0 [&>[data-test=label-badge]]:shrink" />
         <CronBadge v-if="listed" :session="listed" />
       </div>
@@ -257,9 +245,6 @@ async function openProject() {
         </button>
         <span v-if="listed?.priority" data-test="header-priority" role="img" title="Prioridade" aria-label="Prioridade" class="shrink-0 text-fg-muted"><MarkIcon mark="priority" :size="13" /></span>
         <span v-if="copied" role="status" class="shrink-0 text-xs text-primary-soft">ID copiado</span>
-        <RouterLink v-if="mainOf" :to="{ name: 'agents', params: { projectId: mainOf.project_id }, query: { agente: String(mainOf.id), aba: 'definicao' } }" data-test="configure-agent" class="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-[11px] text-[0.78125rem] text-fg-muted no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></svg>Configurar agente
-        </RouterLink>
         <NextNeedsYou v-if="showPath" :current-id="id" />
         <div
           v-if="listed"

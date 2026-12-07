@@ -3,7 +3,7 @@ import { expect, test, openNavigationGroup } from './fixtures'
 test('a raiz leva ao Início e a navegação lateral abre cada tela', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveURL(/\/inicio$/)
-  await expect(page.getByRole('heading', { name: 'O que vamos resolver?', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Início', level: 1 })).toBeVisible()
 
   const nav = page.getByRole('navigation', { name: 'Navegação' })
 
