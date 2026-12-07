@@ -6,6 +6,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Adicionado
 
+- As sessões ganham o comando `maestro`: `maestro status` mostra se o Maestro responde, o runtime, a versão e quem está chamando (a sessão e o projeto, ou você). Fora das sessões, use o caminho completo, `~/.local/share/claudio-maestro/bin/maestro`. Nada novo escuta na rede: o comando fala com um socket local só do seu usuário.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 
 ### Removido

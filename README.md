@@ -176,6 +176,18 @@ Clique em **Salvar pasta** e reinicie o Maestro. Os novos processos usam a auten
 
 A escolha guarda apenas o caminho em `claude-profile.json` na pasta de dados do Maestro. `CLAUDE_CONFIG_DIR`, o banco e o histórico continuam nos caminhos originais: nenhuma conversa é movida ou copiada. Se a pasta escolhida for removida e impedir a inicialização, restaure essa pasta ou remova apenas `claude-profile.json` para voltar ao padrão.
 
+## Comando `maestro`
+
+O processo do agente (Claude, Codex ou Kimi) de uma sessão iniciada a partir desta versão já tem o comando `maestro` no `PATH`; o terminal da sessão e os processos que o agentd manteve de antes da atualização não têm. Ele fala com o Maestro que está rodando por um socket local (sem rede) e, por enquanto, tem um só subcomando:
+
+```bash
+maestro status           # o Maestro responde? qual runtime e versão? quem está chamando?
+maestro status --json    # a resposta inteira numa linha de JSON
+maestro status --full    # o resultado completo, indentado
+```
+
+Dentro de uma sessão, o `status` diz de qual sessão e projeto vem a chamada. Fora delas, o comando fica na pasta de dados e funciona pelo caminho completo: `~/.local/share/claudio-maestro/bin/maestro status` (ou `$MAESTRO_DATA_DIR/bin/maestro`). Com o Maestro desligado, ele avisa e sai com código 3.
+
 ## Segurança
 
 O app executa comandos na sua máquina pelo Claude, então qualquer site aberto no seu navegador é uma ameaça a ele. Por isso ele escuta só em `127.0.0.1`, recusa `Host` e `Origin` de fora, não libera CORS, exige um cabeçalho próprio em toda chamada à API e só aceita caminhos dentro dos projetos cadastrados.
