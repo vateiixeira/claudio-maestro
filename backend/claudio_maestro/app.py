@@ -308,11 +308,15 @@ def create_app(
         except Exception:
             logger.exception("Falha ao apagar os agendamentos de sessões sem processo")
         app.state.commands = CommandCatalog(app.state.sessions.agent_factory)
-        # What the `orchestration.*` methods of the socket run on; its settings screen is later.
+        # What the `orchestration.*` methods of the socket and the person's routes run on. The screens
+        # hear about every change by `orchestration.changed` (no session, no data) and read again.
         app.state.orchestration = OrchestrationService(
             app.state.settings.db_path,
             app.state.sessions,
             lambda: load_orchestration_settings(app.state.settings.db_path),
+            on_changed=lambda: app.state.hub.publish(
+                {"session_id": None, "seq": 0, "type": "orchestration.changed", "data": {}}
+            ),
         )
         try:
             # Mail the queue kept across the restart goes to its conversations now.

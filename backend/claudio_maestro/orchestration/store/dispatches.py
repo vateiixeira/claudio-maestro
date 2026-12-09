@@ -363,7 +363,7 @@ def settle_worker_report(
         move_task(conn, task_id, expected, now=now, result=body)
         promoted = promote_dependents(conn, task_id) if outcome == "succeeded" else []
         if worker is not None:
-            _settle_reporting_worker(conn, dispatch_id, outcome, unproven or reporting_start)
+            _settle_reporting_worker(conn, dispatch_id, outcome, unproven or reporting_start, now)
             conn.execute(
                 "UPDATE orch_workers SET presence = 'resting' WHERE dispatch_id = ?", (dispatch_id,)
             )
@@ -382,12 +382,16 @@ def settle_worker_report(
 
 
 def _settle_reporting_worker(
-    conn: sqlite3.Connection, dispatch_id: str, outcome: Outcome, needs_proof: bool
+    conn: sqlite3.Connection, dispatch_id: str, outcome: Outcome, needs_proof: bool, now: int
 ) -> None:
     if outcome == "succeeded":
         if needs_proof:
             # The report is the proof the start (or stop) never gave.
             set_worker_state(conn, dispatch_id, "ready", last_error=None)
+            conn.execute(
+                "UPDATE orch_workers SET ready_at = COALESCE(ready_at, ?) WHERE dispatch_id = ?",
+                (now, dispatch_id),
+            )
         set_worker_state(conn, dispatch_id, "succeeded", stage="settled")
     else:
         set_worker_state(conn, dispatch_id, "failed", stage="settled")

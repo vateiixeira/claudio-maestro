@@ -1039,11 +1039,19 @@ class WorkerService:
         raise OrchestrationError("forbidden", texts.WORKER_NOT_YOURS)
 
     async def stop(
-        self, caller_session_id: str | None, params: dict[str, Any], *, person: bool = False
+        self, caller_session_id: str | None, params: dict[str, Any], *, person: bool = False,
+        override_kept: bool = False,
     ) -> dict:
+        """`worker-stop`. `override_kept` is the person's own Stop in the Maestro: what the person
+        chose to keep open is stopped when the person says so (the coordinator gets
+        `terminal_kept_open`)."""
         dispatch_id = arguments.required_text(params, "dispatch", "--dispatch")
-        receipt = await self._stop_one(caller_session_id, dispatch_id, person=person)
-        helpers = await self._stop_helpers(caller_session_id, dispatch_id, person=person)
+        receipt = await self._stop_one(
+            caller_session_id, dispatch_id, person=person, override_kept=override_kept
+        )
+        helpers = await self._stop_helpers(
+            caller_session_id, dispatch_id, person=person, override_kept=override_kept
+        )
         if helpers:
             receipt["helpers"] = helpers
             bad = [item for item in helpers if item["state"] == "stop_unknown"]
@@ -1064,7 +1072,8 @@ class WorkerService:
         return await self.service.read(work)
 
     async def _stop_helpers(
-        self, caller: str | None, dispatch_id: str, *, person: bool, seen: set[str] | None = None
+        self, caller: str | None, dispatch_id: str, *, person: bool, override_kept: bool = False,
+        seen: set[str] | None = None,
     ) -> list[dict]:
         seen = seen if seen is not None else {dispatch_id}
         ids = [item for item in await self._helper_ids(dispatch_id) if item not in seen]
@@ -1074,22 +1083,28 @@ class WorkerService:
         async def one(helper_id: str) -> list[dict]:
             async with gate:
                 try:
-                    receipt = await self._stop_one(caller, helper_id, person=True)
+                    receipt = await self._stop_one(
+                        caller, helper_id, person=True, override_kept=override_kept
+                    )
                 except OrchestrationError as error:
                     receipt = {"dispatchId": helper_id, "state": "stop_refused", "reason": error.message}
-            nested = await self._stop_helpers(caller, helper_id, person=True, seen=seen)
+            nested = await self._stop_helpers(
+                caller, helper_id, person=True, override_kept=override_kept, seen=seen
+            )
             return [receipt, *nested]
 
         results = await asyncio.gather(*(one(helper) for helper in ids))
         return [item for group in results for item in group]
 
-    async def _stop_one(self, caller: str | None, dispatch_id: str, *, person: bool) -> dict:
+    async def _stop_one(
+        self, caller: str | None, dispatch_id: str, *, person: bool, override_kept: bool = False
+    ) -> dict:
         def begin(unit: "Unit") -> dict:
             sender = identify(unit.conn, caller)
             dispatch = require_dispatch(unit.conn, dispatch_id)
             self._authority(unit, sender, dispatch, person=person)
             worker = get_worker(unit.conn, dispatch_id)
-            if worker is not None and worker["retained_reason"] == KEPT_BY_PERSON:
+            if worker is not None and worker["retained_reason"] == KEPT_BY_PERSON and not override_kept:
                 raise OrchestrationError(
                     "terminal_kept_open", texts.STOP_KEPT_OPEN.format(dispatch_id=dispatch_id),
                     {"dispatch_id": dispatch_id},

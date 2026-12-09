@@ -141,6 +141,10 @@ def mark_worker_ready(
                 move_task(conn, dispatch["task_id"], "dispatched", now=int(clock()))
         else:
             set_worker_state(conn, dispatch_id, "ready", stage="input_accepted")
+        conn.execute(
+            "UPDATE orch_workers SET ready_at = COALESCE(ready_at, ?) WHERE dispatch_id = ?",
+            (int(clock()), dispatch_id),
+        )
     return get_worker(conn, dispatch_id) or {}
 
 

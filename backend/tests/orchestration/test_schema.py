@@ -177,3 +177,34 @@ def test_deleting_a_run_removes_its_records(conn):
     conn.execute("DELETE FROM orch_runs WHERE id = 'run_a'")
     for table in ("orch_tasks", "orch_dispatches", "orch_workers"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_migration_43_adds_ready_at_and_dates_the_workers_that_got_ready(tmp_path: Path):
+    from orchestration.helpers import (
+        insert_dispatch,
+        insert_run,
+        insert_session,
+        insert_task,
+        insert_worker,
+    )
+
+    with closing(db.connect(tmp_path / "up.db")) as conn:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:42])
+            patch.setattr(db, "SCHEMA_VERSION", 42)
+            db.migrate(conn)
+        assert "ready_at" not in columns(conn, "orch_workers")
+        insert_session(conn, "s1")
+        insert_run(conn, "run_a")
+        for n, status, stamp in ((1, "dispatched", 50), (2, "completed", 60), (3, "pending", 70), (4, "failed", 80)):
+            insert_task(conn, f"task_{n}", "run_a")
+            insert_dispatch(conn, f"ctx_{n}", "run_a", f"task_{n}", status, dispatched_at=stamp)
+            insert_worker(conn, f"ctx_{n}", "ready")
+        conn.commit()
+
+        db.migrate(conn)
+
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
+        assert columns(conn, "orch_workers")["ready_at"]
+        ready = dict(conn.execute("SELECT dispatch_id, ready_at FROM orch_workers").fetchall())
+        assert ready == {"ctx_1": 50, "ctx_2": 60, "ctx_3": None, "ctx_4": None}

@@ -1592,7 +1592,7 @@ def test_migration_42_adds_the_dock_and_card_columns(tmp_path: Path):
             " VALUES ('dispatch:d', 'm', 's', 'op', 'queued')"
         )
         db.migrate(conn)
-        assert db.schema_version(conn) == 42
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
         dispatch = conn.execute("SELECT * FROM orch_dispatches WHERE id = 'd'").fetchone()
         assert dispatch["dock_cleared_at"] is None
         send = conn.execute("SELECT * FROM orch_chat_sends WHERE operation_id = 'op'").fetchone()

@@ -7,6 +7,7 @@ Waking whoever waits for mail happens on the event loop, after the commit.
 """
 
 import asyncio
+import dataclasses
 import json
 import logging
 import sqlite3
@@ -37,7 +38,7 @@ Clock = Callable[[], float]
 
 @dataclass(frozen=True)
 class OrchestrationSettings:
-    """What the person tunes (the screen comes later): how deep workers nest and the rest."""
+    """What the person tunes in the preferences: how deep workers nest and the rest."""
 
     nested_worker_max_depth: int = 4
     worker_auto_release: bool = True
@@ -50,21 +51,66 @@ SETTINGS_KEY = "orchestration_settings"
 def load_settings(db_path: Path) -> OrchestrationSettings:
     """The settings the person saved under `orchestration_settings` in `app_state` (a JSON
     object); anything missing or of the wrong type keeps its default."""
-    defaults = OrchestrationSettings()
     try:
         with closing(db.connect(db_path)) as conn:
             row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
         saved = json.loads(row["value"]) if row else None
     except (sqlite3.Error, OSError, ValueError, TypeError):
-        return defaults
-    if not isinstance(saved, dict):
-        return defaults
+        return OrchestrationSettings()
+    return _settings_from(saved if isinstance(saved, dict) else {})
+
+
+def _settings_from(saved: dict) -> OrchestrationSettings:
+    defaults = OrchestrationSettings()
     values: dict[str, Any] = {}
     for name in ("nested_worker_max_depth", "worker_auto_release", "coordinator_approvals"):
         value, default = saved.get(name), getattr(defaults, name)
         if type(value) is type(default) and (name != "nested_worker_max_depth" or value >= 1):
             values[name] = value
     return OrchestrationSettings(**values)
+
+
+DEPTH_INVALID = "A profundidade precisa ser um número inteiro de 1 a 99."
+OPTION_INVALID = "A opção precisa ser verdadeiro ou falso."
+SETTINGS_UNKNOWN = "Configuração desconhecida: {name}."
+MAX_DEPTH_SETTING = 99
+
+
+def settings_to_dict(settings: OrchestrationSettings) -> dict[str, Any]:
+    return dataclasses.asdict(settings)
+
+
+def validate_settings(changes: dict[str, Any]) -> dict[str, Any]:
+    """What the person asked to change, checked: the depth is an integer from 1 to 99 and the
+    other two are booleans. A name that is not a setting, or a wrong value, is a `ValueError` whose
+    message is for the person (Portuguese)."""
+    for name, value in changes.items():
+        if name == "nested_worker_max_depth":
+            if type(value) is not int or not 1 <= value <= MAX_DEPTH_SETTING:
+                raise ValueError(DEPTH_INVALID)
+        elif name in ("worker_auto_release", "coordinator_approvals"):
+            if type(value) is not bool:
+                raise ValueError(OPTION_INVALID)
+        else:
+            raise ValueError(SETTINGS_UNKNOWN.format(name=name))
+    return changes
+
+
+def save_settings(conn: Connection, changes: dict[str, Any]) -> OrchestrationSettings:
+    """Save `changes` over the settings now in force (the caller commits) and return the result."""
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+    try:
+        saved = json.loads(row["value"]) if row else {}
+    except ValueError:
+        saved = {}
+    current = _settings_from(saved if isinstance(saved, dict) else {})
+    merged = OrchestrationSettings(**{**settings_to_dict(current), **validate_settings(changes)})
+    conn.execute(
+        "INSERT INTO app_state (key, value) VALUES (?, ?)"
+        " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (SETTINGS_KEY, json.dumps(settings_to_dict(merged))),
+    )
+    return merged
 
 
 @dataclass
@@ -121,17 +167,24 @@ class Listener:
 
 
 class OrchestrationService:
+    # A burst of commits is announced once, this long after the first of them.
+    CHANGED_DELAY = 0.3
+
     def __init__(
         self,
         db_path: Path,
         sessions: Any,
         settings: Callable[[], OrchestrationSettings] = OrchestrationSettings,
         clock: Clock = time.time,
+        on_changed: Callable[[], None] | None = None,
     ) -> None:
         self.db_path = db_path
         self.sessions = sessions
         self._settings = settings
         self.clock = clock
+        # Told (at most once every `CHANGED_DELAY`) that the records changed: the screens read again.
+        self.on_changed = on_changed
+        self._changed_timer: asyncio.TimerHandle | None = None
         self._by_mailbox: dict[str, set[Listener]] = {}
         self._by_session: dict[str, set[Listener]] = {}
         # Hands the mail to the conversations; it takes the next card whenever one goes idle.
@@ -192,6 +245,7 @@ class OrchestrationService:
             return result, unit, self.roles.invalidate()
 
         result, unit, changed = await asyncio.to_thread(job)
+        self._announce_changed()
         await self._announce_roles(changed)
         for message in unit.wake:
             self.notify_message(message, unit.cards.get(message["id"]))
@@ -205,6 +259,21 @@ class OrchestrationService:
             except Exception:
                 logger.exception("Falha ao armar o fechamento automático do worker %s", dispatch_id)
         return result
+
+    def _announce_changed(self) -> None:
+        """Something was committed: `on_changed` runs `CHANGED_DELAY` later, once for all that was
+        committed meanwhile."""
+        if self.on_changed is None or self._changed_timer is not None:
+            return
+        self._changed_timer = asyncio.get_running_loop().call_later(self.CHANGED_DELAY, self._fire_changed)
+
+    def _fire_changed(self) -> None:
+        self._changed_timer = None
+        try:
+            if self.on_changed is not None:
+                self.on_changed()
+        except Exception:
+            logger.exception("Falha ao avisar que a orquestração mudou")
 
     async def _announce_roles(self, session_ids: set[str]) -> None:
         """The conversations whose role changed are announced, so the screens show it."""
@@ -238,6 +307,9 @@ class OrchestrationService:
     async def aclose(self) -> None:
         """Stop what the service has in flight (the observation of the workers, the delivery of
         mail, workers still starting)."""
+        if self._changed_timer is not None:
+            self._changed_timer.cancel()
+            self._changed_timer = None
         await self.autorelease.aclose()
         await self.turnstops.aclose()
         await self.delivery.aclose()

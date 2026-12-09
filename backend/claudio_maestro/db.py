@@ -1710,6 +1710,19 @@ MIGRATIONS.append([
     "CREATE INDEX orch_chat_sends_card ON orch_chat_sends(session_id, card_sha256)",
 ])
 
+# When the worker's turn was seen (the worker became `ready`): the "worker started" card of the
+# coordinator's timeline needs it, and a worker stopped or abandoned while starting never has it.
+# Workers that already got there (their Dispatch went past `pending`) take the Dispatch's time.
+MIGRATIONS.append([
+    "ALTER TABLE orch_workers ADD COLUMN ready_at INTEGER",
+    """
+    UPDATE orch_workers SET ready_at = (
+      SELECT COALESCE(d.dispatched_at, d.created_at) FROM orch_dispatches d
+      WHERE d.id = orch_workers.dispatch_id AND d.status IN ('dispatched', 'completed')
+    )
+    """,
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

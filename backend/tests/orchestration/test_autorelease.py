@@ -326,6 +326,15 @@ async def test_the_coordinator_cannot_stop_a_worker_the_person_kept(env):
     assert caught.value.code == "terminal_kept_open"
 
 
+async def test_the_person_stops_a_worker_they_kept_open(env):
+    await env.work("pronto")
+    await env.service.autorelease.keep_open_by_person("ctx_w", True)
+
+    receipt = await env.service.workers.stop(None, {"dispatch": "ctx_w"}, person=True, override_kept=True)
+
+    assert receipt["state"] == "stopped" and receipt["processAction"] == "closed"
+
+
 # --- A restart --------------------------------------------------------------------------------------------
 
 
