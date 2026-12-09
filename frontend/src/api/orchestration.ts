@@ -1,4 +1,4 @@
-import type { CoordinatorDock } from '../types/api'
+import type { CoordinatorDock, WorkerLifetime } from '../types/api'
 import { request } from './http'
 
 const base = '/api/orchestration'
@@ -35,4 +35,23 @@ export interface ApprovalReceipt {
 /** The person answers a permission request of a worker. A 409 means somebody (or the worker's end) answered first. */
 export function answerApproval(approvalId: string, decision: 'allow' | 'deny'): Promise<ApprovalReceipt> {
   return request('POST', `${base}/approvals/${encodeURIComponent(approvalId)}`, { decision })
+}
+
+/** What the conversation of a worker shows about its automatic closing; `null` when the conversation is not a worker. */
+export function getWorkerLifetime(sessionId: string): Promise<WorkerLifetime | null> {
+  return request('GET', `${base}/sessions/${encodeURIComponent(sessionId)}/worker`)
+}
+
+/** What the backend says after "Manter aberta" / "Permitir fechar sozinha". */
+export interface KeepOpenReceipt {
+  dispatchId: string
+  keptOpen: boolean
+  keptOpenBy: 'user_kept' | 'user_requested' | null
+  release: string | null
+  autoReleaseAt: number | null
+}
+
+/** The person keeps a worker open (`keep: true`) or lets it close by itself again (`keep: false`). */
+export function setKeepOpen(dispatchId: string, keep: boolean): Promise<KeepOpenReceipt> {
+  return request('PUT', `${base}/dispatches/${encodeURIComponent(dispatchId)}/keep-open`, { keep })
 }

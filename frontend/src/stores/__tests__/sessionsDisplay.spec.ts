@@ -29,6 +29,15 @@ describe('derivação do estado exibido', () => {
     expect(store.find('a')).toMatchObject({ display_state: 'running', awaiting_decision: false })
   })
 
+  it('session.state de worker não vira "aguardando você" ao ficar parada, e o pedido de ferramenta sim', () => {
+    const store = useSessionsStore()
+    store.setForProject(1, [makeSession({ session_id: 'w', state: 'running', display_state: 'running', orchestration_role: 'worker' })])
+    store.applyEvent({ session_id: 'w', seq: 2, type: 'session.state', data: { state: 'idle', error: null } })
+    expect(store.find('w')).toMatchObject({ display_state: 'background', awaiting_decision: false })
+    store.applyEvent({ session_id: 'w', seq: 3, type: 'session.state', data: { state: 'awaiting_decision', error: null } })
+    expect(store.find('w')).toMatchObject({ display_state: 'waiting', awaiting_decision: true })
+  })
+
   it('session.state ociosa fica em segundo plano enquanto o resumo diz que há subagente rodando', () => {
     const store = useSessionsStore()
     store.setForProject(1, [makeSession({ session_id: 'a', state: 'running', display_state: 'running', subagents_running: true })])

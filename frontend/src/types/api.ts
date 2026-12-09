@@ -841,3 +841,22 @@ export interface CoordinatorDock {
   approvals: DockApproval[]
   timeline: DockTimelineEntry[]
 }
+
+/** Where the automatic closing of a worker stands. `null` is a worker that was not armed yet (or never will be). */
+export type WorkerReleaseState = 'armed' | 'retained' | 'requested' | 'released' | 'release_unknown'
+
+/** What the conversation of a worker shows about its life (`GET /api/orchestration/sessions/{id}/worker`); the answer is `null` for a conversation that is not a worker. */
+export interface WorkerLifetime {
+  dispatchId: string
+  /** Status of the Dispatch, not the state of the worker: whether it works comes from the conversation. */
+  status: DispatchStatus | 'completed'
+  /** `null` when the coordinator conversation was deleted. */
+  coordinatorSessionId: string | null
+  coordinatorTitle: string | null
+  releaseState: WorkerReleaseState | null
+  /** Unix seconds; only while the worker rests and is armed. */
+  autoReleaseAt: number | null
+  /** `user_kept` is the person's choice (the person undoes it); `user_requested` is the coordinator's. */
+  keptOpenBy: 'user_kept' | 'user_requested' | null
+  autoReleaseEnabled: boolean
+}

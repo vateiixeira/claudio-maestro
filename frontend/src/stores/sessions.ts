@@ -211,7 +211,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       session.error = data.error ?? null
       Object.assign(
         session,
-        deriveDisplay(data.state, session.finished, session.display_state, session.cli_running ?? false, session.subagents_running ?? false, session.last_turn_failed ?? false),
+        deriveDisplay(data.state, session.finished, session.display_state, session.cli_running ?? false, session.subagents_running ?? false, session.last_turn_failed ?? false, session.orchestration_role ?? null, session.pending_kind ?? null),
       )
       // The summary with the new pending prompt comes in a `session.updated`; until
       // then an old reason ("Pede permissão") must not stay on screen.

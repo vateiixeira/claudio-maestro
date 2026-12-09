@@ -247,6 +247,35 @@ describe('etiquetas na linha do menu', () => {
   })
 })
 
+describe('marca de worker de orquestração', () => {
+  it('conversa de worker ganha um ícone discreto no grupo de detalhes', async () => {
+    const row = await mountRow({ orchestration_role: 'worker', display_state: 'background', state: 'idle' })
+    const mark = row.get('[data-test="row-worker"]')
+    expect(mark.attributes('title')).toBe('Worker de orquestração')
+    expect(mark.attributes('aria-label')).toBe('Worker de orquestração')
+    expect(mark.classes()).toContain('row-detail')
+    expect(mark.element.parentElement).toBe(row.get('[data-test="row-line"]').element)
+  })
+
+  it('coordenador e conversa comum não têm a marca', async () => {
+    for (const orchestration_role of ['coordinator', null] as const) {
+      const row = await mountRow({ orchestration_role })
+      expect(row.find('[data-test="row-worker"]').exists()).toBe(false)
+    }
+  })
+
+  it('entra no resumo compacto junto das outras marcas', async () => {
+    useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'et1' })]
+    const row = await mountRow({ orchestration_role: 'worker', label_ids: [1], display_state: 'background', state: 'idle' })
+    expect(row.get('[data-test="row-details"]').attributes('title')).toContain('Worker de orquestração')
+  })
+
+  it('worker não lido não aparece como "Não lida"', async () => {
+    const row = await mountRow({ orchestration_role: 'worker', display_state: 'background', state: 'idle', unread: false })
+    expect(row.find('[data-test="row-status"]').text()).toBe('Em segundo plano')
+  })
+})
+
 describe('título e estado da conversa', () => {
   it('conversa que pede um plano mostra Sua vez no canto, com o motivo na dica', async () => {
     const row = await mountRow({ display_state: 'waiting', unread: true, pending_kind: 'plan' })

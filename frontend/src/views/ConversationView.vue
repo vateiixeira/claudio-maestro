@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AwaySummary from '../components/conversation/AwaySummary.vue'
 import ConversationHeader from '../components/conversation/ConversationHeader.vue'
 import ConversationThread from '../components/conversation/ConversationThread.vue'
+import WorkerLifetimeBanner from '../components/orchestration/WorkerLifetimeBanner.vue'
 import DetailsPanel from '../components/details/DetailsPanel.vue'
 import { awayCounts, shouldShowAway } from '../conversation/awayCounts'
 import { readDetailsOpen, writeDetailsOpen } from '../detailsPanelPref'
@@ -42,6 +43,9 @@ const project = computed(() => {
   const id = sessions.find(props.id)?.project_id ?? conversations.get(props.id)?.projectId
   return id != null ? projects.byId(id) : undefined
 })
+
+// The strip of a worker conversation: who it works for and when it closes by itself.
+const isWorker = computed(() => sessions.find(props.id)?.orchestration_role === 'worker')
 
 const missing = ref(false)
 watch(() => props.id, () => { missing.value = false })
@@ -230,6 +234,7 @@ watch(() => changesPanel.sessionId === props.id && changesPanel.edit != null, (o
             </button>
           </template>
         </ConversationHeader>
+        <WorkerLifetimeBanner v-if="isWorker" :key="`worker-${id}`" :session-id="id" />
         <div v-if="awayShown && awayStats" data-test="away-slot" class="max-h-[45vh] shrink-0 overflow-y-auto px-4 pt-3">
           <div class="mx-auto w-full max-w-(--chat-width)">
             <AwaySummary

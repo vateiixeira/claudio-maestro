@@ -81,6 +81,26 @@ describe('bindRealtime', () => {
     expect(fetched).toEqual([])
   })
 
+  it('orchestration.changed relê também a faixa do worker em tela', () => {
+    const sockets: FakeSocket[] = []
+    const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { fetched.push(url); return jsonResponse(null) }))
+    bindRealtime(socket)
+    socket.connect()
+    sockets[0]!.onopen?.({})
+    const store = useOrchestrationStore()
+    const left = store.watchWorker('w-on-screen')
+    fetched.length = 0
+    const event = { data: JSON.stringify({ session_id: null, seq: 0, type: 'orchestration.changed', data: {} }) }
+    sockets[0]!.onmessage?.(event)
+    expect(fetched).toEqual(['/api/orchestration/sessions/w-on-screen/worker'])
+    left()
+    fetched.length = 0
+    sockets[0]!.onmessage?.(event)
+    expect(fetched).toEqual([])
+  })
+
   it('leva session.closure ao store da verificação e o invalida ao reconectar', () => {
     const sockets: FakeSocket[] = []
     const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })

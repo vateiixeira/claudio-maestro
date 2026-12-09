@@ -31,8 +31,29 @@ describe('needsYou', () => {
     expect(needsYou(makeSession({ unread: false, mark: 'review', state: 'awaiting_decision' }))).toBe(true)
   })
 
+  it('worker não é "não lido" nem pede você por erro, pergunta ou plano', () => {
+    const worker = { orchestration_role: 'worker' as const }
+    expect(needsYou(makeSession({ ...worker, display_state: 'background', unread: true, state: 'idle' }))).toBe(false)
+    expect(needsYou(makeSession({ ...worker, state: 'error', unread: false }))).toBe(false)
+    for (const kind of ['question', 'plan'] as const) {
+      expect(needsYou(makeSession({ ...worker, state: 'awaiting_decision', pending_kind: kind }))).toBe(false)
+    }
+  })
+
+  it('worker parado num pedido de ferramenta pede você, mesmo antes de pending_kind chegar', () => {
+    const worker = { orchestration_role: 'worker' as const }
+    expect(needsYou(makeSession({ ...worker, state: 'awaiting_decision', pending_kind: 'tool' }))).toBe(true)
+    expect(needsYou(makeSession({ ...worker, state: 'awaiting_decision', pending_kind: null }))).toBe(true)
+    expect(needsYou(makeSession({ ...worker, state: 'idle', pending_kind: 'tool' }))).toBe(true)
+  })
+
+  it('coordenador e conversa comum seguem a regra de sempre', () => {
+    expect(needsYou(makeSession({ orchestration_role: 'coordinator', unread: true }))).toBe(true)
+    expect(needsYou(makeSession({ orchestration_role: null, state: 'error' }))).toBe(true)
+  })
+
   it('isQuietSession is its negation', () => {
-    for (const s of [makeSession(), makeSession({ unread: true }), makeSession({ state: 'error' }), makeSession({ pending_kind: 'plan' }), makeSession({ unread: true, mark: 'on_hold' })]) {
+    for (const s of [makeSession(), makeSession({ unread: true }), makeSession({ state: 'error' }), makeSession({ pending_kind: 'plan' }), makeSession({ unread: true, mark: 'on_hold' }), makeSession({ orchestration_role: 'worker', unread: true }), makeSession({ orchestration_role: 'worker', pending_kind: 'tool' })]) {
       expect(isQuietSession(s)).toBe(!needsYou(s))
     }
   })

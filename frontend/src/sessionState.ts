@@ -51,6 +51,32 @@ export function deriveDisplay(
   cliRunning = false,
   subagentsRunning = false,
   lastTurnFailed = false,
+  role: Session['orchestration_role'] = null,
+  pendingKind: string | null = null,
+): { display_state: DisplayState; awaiting_decision: boolean } {
+  const derived = deriveShown(state, finished, current, cliRunning, subagentsRunning, lastTurnFailed)
+  return { display_state: workerDisplayState(derived.display_state, role, state, pendingKind), awaiting_decision: derived.awaiting_decision }
+}
+
+/**
+ * Mirrors the backend (`worker_display_state`): the conversation of a worker never waits for the person, it
+ * reports to its coordinator, so "waiting" becomes "background". The exception is a tool permission, which only
+ * the person answers; before `pending_kind` arrives (it comes in the next `session.updated`) a stop on a decision
+ * is taken for one.
+ */
+function workerDisplayState(shown: DisplayState, role: Session['orchestration_role'], state: SessionState, pendingKind: string | null): DisplayState {
+  if (role !== 'worker' || shown !== 'waiting') return shown
+  if (state === 'awaiting_decision' && (pendingKind === null || pendingKind === 'tool')) return shown
+  return 'background'
+}
+
+function deriveShown(
+  state: SessionState,
+  finished: boolean,
+  current: DisplayState | undefined,
+  cliRunning: boolean,
+  subagentsRunning: boolean,
+  lastTurnFailed: boolean,
 ): { display_state: DisplayState; awaiting_decision: boolean } {
   if (state === 'connecting' || state === 'running') return { display_state: 'running', awaiting_decision: false }
   if (state === 'awaiting_decision') return { display_state: 'waiting', awaiting_decision: true }

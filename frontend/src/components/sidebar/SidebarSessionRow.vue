@@ -20,6 +20,7 @@ import { useProjectsStore } from '../../stores/projects'
 import { worktreeLabel } from '../../worktree'
 import type { Session } from '../../types/api'
 
+const WORKER_LABEL = 'Worker de orquestração'
 const props = withDefaults(defineProps<{ session: Session; hideProject?: boolean; nested?: boolean }>(), { hideProject: false, nested: false })
 const route = useRoute()
 const projects = useProjectsStore()
@@ -60,7 +61,7 @@ const compactDetails = computed(() => {
   const details = [
     labelHint.value, markTitle.value, props.session.priority ? 'Prioridade' : null,
     verdict ? CLOSURE_LABELS[verdict] : null, !props.hideProject ? project.value?.name : null,
-    worktree.value,
+    worktree.value, props.session.orchestration_role === 'worker' ? WORKER_LABEL : null,
   ].filter(Boolean)
   return details.length > 1 || until.value ? details.join(' · ') : null
 })
@@ -105,6 +106,11 @@ const titleClass = computed(() => [
       <span v-if="worktree" data-test="row-worktree" :title="worktree" :aria-label="worktree" class="row-detail shrink-0 text-fg-muted">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><path d="M6.5 10v4a3 3 0 0 0 3 3H14" />
+        </svg>
+      </span>
+      <span v-if="session.orchestration_role === 'worker'" data-test="row-worker" role="img" :title="WORKER_LABEL" :aria-label="WORKER_LABEL" class="row-detail shrink-0 text-fg-muted">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="3" width="6" height="6" rx="1" /><rect x="14" y="3" width="6" height="6" rx="1" /><rect x="9" y="15" width="6" height="6" rx="1" /><path d="M7 9v2a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9" /><path d="M12 13v2" />
         </svg>
       </span>
       <span v-if="compactDetails" data-test="row-details" role="img" :title="compactDetails" :aria-label="compactDetails" class="detail-summary hidden shrink-0 text-fg-muted">

@@ -18,6 +18,24 @@ describe('deriveDisplay', () => {
     expect(deriveDisplay('closed', true, 'finished', false, true).display_state).toBe('finished')
   })
 
+  it('worker nunca "espera" a pessoa, salvo num pedido de ferramenta (igual ao backend)', () => {
+    // idle/closed/error: "waiting" vira "background".
+    expect(deriveDisplay('idle', false, 'waiting', false, false, false, 'worker').display_state).toBe('background')
+    expect(deriveDisplay('closed', false, 'waiting', false, false, false, 'worker').display_state).toBe('background')
+    expect(deriveDisplay('error', false, 'waiting', false, false, false, 'worker').display_state).toBe('background')
+    // Pergunta e plano de worker não são da pessoa.
+    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', 'question').display_state).toBe('background')
+    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', 'plan').display_state).toBe('background')
+    // Pedido de ferramenta, ou ainda sem o motivo (`pending_kind` chega depois): só a pessoa responde.
+    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', 'tool').display_state).toBe('waiting')
+    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', null).display_state).toBe('waiting')
+    // O resto não muda.
+    expect(deriveDisplay('running', false, 'waiting', false, false, false, 'worker').display_state).toBe('running')
+    expect(deriveDisplay('idle', true, 'finished', false, false, false, 'worker').display_state).toBe('finished')
+    expect(deriveDisplay('idle', false, 'waiting', false, false, false, 'coordinator').display_state).toBe('waiting')
+    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, null, 'question').display_state).toBe('waiting')
+  })
+
   it('o rótulo falado de uma marcada não lida, sem pedido real, é "Sua vez"', () => {
     expect(displayStateLabel({ display_state: 'waiting', unread: true, state: 'idle', mark: 'blocked' })).toBe('Sua vez')
     expect(displayStateLabel({ display_state: 'waiting', unread: true, state: 'idle' })).toBe('Aguardando você')

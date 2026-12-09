@@ -85,6 +85,33 @@ describe('transição que dispara', () => {
   })
 })
 
+describe('worker de orquestração', () => {
+  const worker = { orchestration_role: 'worker' as const }
+
+  it('só o pedido de permissão avisa', () => {
+    expect(transitionKind(snapshotOf(running(worker)), snapshotOf(asking(worker)))).toBe('permission')
+    // Mesmo sem a transição de "precisa de você": o pedido chega depois do estado.
+    const early = idle({ ...worker, state: 'awaiting_decision', pending_kind: null, unread: false })
+    expect(transitionKind(snapshotOf(early), snapshotOf(asking(worker)))).toBe('permission')
+  })
+
+  it('fim de turno e parada com erro não avisam', () => {
+    expect(transitionKind(snapshotOf(running(worker)), snapshotOf(idle({ ...worker, unread: true })))).toBeNull()
+    expect(transitionKind(snapshotOf(running(worker)), snapshotOf(makeSession({ ...worker, state: 'error', display_state: 'background', error: 'x' })))).toBeNull()
+  })
+
+  it('pergunta e plano de worker não avisam', () => {
+    expect(transitionKind(snapshotOf(running(worker)), snapshotOf(asking({ ...worker, pending_kind: 'question', pending_permission: null })))).toBeNull()
+    expect(transitionKind(snapshotOf(running(worker)), snapshotOf(asking({ ...worker, pending_kind: 'plan', pending_permission: null })))).toBeNull()
+  })
+
+  it('as outras conversas seguem avisando de tudo', () => {
+    const coordinator = { orchestration_role: 'coordinator' as const }
+    expect(transitionKind(snapshotOf(running(coordinator)), snapshotOf(makeSession({ ...coordinator, state: 'error', display_state: 'waiting', error: 'x' })))).toBe('finished')
+    expect(transitionKind(snapshotOf(running(coordinator)), snapshotOf(idle({ ...coordinator, unread: true })))).toBe('finished')
+  })
+})
+
 describe('texto do aviso', () => {
   it('descreve o motivo numa frase', () => {
     expect(reasonOf('permission', asking())).toBe('Pede permissão para rodar `pnpm test`')

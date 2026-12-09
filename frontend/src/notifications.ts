@@ -53,6 +53,8 @@ export interface Snapshot {
   hasRequest: boolean
   needsYou: boolean
   discarded: boolean
+  /** The conversation is a worker of the orchestration: only a tool permission notifies. */
+  worker: boolean
 }
 
 export function snapshotOf(session: Session): Snapshot {
@@ -62,6 +64,7 @@ export function snapshotOf(session: Session): Snapshot {
     hasRequest: hasRequest(session),
     needsYou: needsYou(session),
     discarded: isDiscarded(session),
+    worker: session.orchestration_role === 'worker',
   }
 }
 
@@ -69,6 +72,8 @@ export function snapshotOf(session: Session): Snapshot {
 export function transitionKind(prev: Snapshot | undefined, next: Snapshot): NotifyKind | null {
   // A discarded session is hidden, so it does not notify (restoring it notifies nothing old).
   if (!prev || next.discarded) return null
+  // A worker reports to its coordinator: only what just the person can answer (a tool permission) is worth a notice.
+  if (next.worker) return next.pending && next.pending !== prev.pending && next.pending.startsWith('tool:') ? 'permission' : null
   if (next.pending && next.pending !== prev.pending) return KIND_OF_PENDING[next.pending.split(':', 1)[0]!] ?? null
   if (next.state === 'error' && prev.state !== 'error') return 'finished'
   if (next.needsYou && !prev.needsYou && !next.hasRequest) return 'finished'
