@@ -3,6 +3,7 @@ import { computed, inject, ref } from 'vue'
 import { MESSAGE_FOCUS_KEY } from '../../conversation/find'
 import { localImagesFor } from '../../conversation/localImages'
 import type { Attachment, UserItem } from '../../types/conversation'
+import AgentMailRow from '../orchestration/AgentMailRow.vue'
 import BashPane from './BashPane.vue'
 import TerminalRunBox from './TerminalRunBox.vue'
 import WorkHeader from './WorkHeader.vue'
@@ -47,6 +48,8 @@ function label(attachment: Attachment): string {
     class="w-full"
     :class="highlighted ? 'ring-2 ring-primary' : ''"
   />
+  <!-- The mail of agents (a card the orchestration handed over) is not the person's message: a compact row on the left. -->
+  <AgentMailRow v-else-if="item.origin?.kind === 'orchestration'" v-bind="$attrs" :item="item" />
   <!-- Like a messenger: what the user sends sits on the right, the model's replies on the left. -->
   <template v-else>
   <div v-if="hasBubble" v-bind="$attrs" data-test="user-message-row" class="flex w-full justify-end pl-10">

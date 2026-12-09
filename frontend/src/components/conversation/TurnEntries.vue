@@ -6,8 +6,11 @@ import { railAlign } from '../../conversation/railAlign'
 import { entryKey } from '../../conversation/liveItems'
 import { nodeKind, type TurnEntry } from '../../conversation/turns'
 import { groupNodeKind } from '../../conversation/work'
+import type { DockTimelineEntry } from '../../types/api'
 import type { ConversationItem, ToolItem } from '../../types/conversation'
 import type { TaskEntry } from '../../conversation/tasks'
+import type { TurnMarks } from '../../orchestration/timeline'
+import OrchestrationTimelineRow from '../orchestration/OrchestrationTimelineRow.vue'
 
 /** The rail of one turn: its text, thinking and tool rows, with the work blocks folded. */
 const props = defineProps<{
@@ -21,8 +24,12 @@ const props = defineProps<{
   isLive: (key: string) => boolean
   /** Open or closed state of a work block; the owner decides it. */
   isOpen: (entry: { id: string; items: ToolItem[] }) => boolean
+  /** Lines of the orchestration timeline, by the entry they go after (`-1`: before the first one). */
+  marks?: TurnMarks
 }>()
 defineEmits<{ toggle: [entry: { id: string; items: ToolItem[] }]; reveal: [] }>()
+
+const markKey = (mark: DockTimelineEntry) => (mark.kind === 'start' ? `start:${mark.dispatchId}:${mark.at}` : `approval:${mark.approvalId}`)
 
 /** The time the entry started, when the history says. */
 function startOf(entry: TurnEntry): number | null {
@@ -38,7 +45,12 @@ const endOf = (index: number): number | null => {
 <template>
   <div class="relative flex flex-col gap-[18px]">
     <div aria-hidden="true" class="absolute top-1.5 bottom-1.5 left-[13px] w-px bg-line" />
-    <div v-for="(entry, index) in entries" :key="entryKey(entry)" data-test="turn-entry" class="relative flex items-start gap-3" :class="{ 'animate-enter': isLive(entryKey(entry)) }">
+    <div v-for="mark in marks?.[-1] ?? []" :key="markKey(mark)" data-test="turn-mark" class="relative flex items-start gap-3">
+      <RailNode kind="info" align="notice" />
+      <OrchestrationTimelineRow class="min-w-0 grow" :entry="mark" />
+    </div>
+    <template v-for="(entry, index) in entries" :key="entryKey(entry)">
+    <div data-test="turn-entry" class="relative flex items-start gap-3" :class="{ 'animate-enter': isLive(entryKey(entry)) }">
       <template v-if="entry.kind === 'group'">
         <RailNode :kind="groupNodeKind(entry.items, sessionActive, waitingIds)" align="group" :live="isLive(entryKey(entry))" />
         <WorkBlock
@@ -67,5 +79,10 @@ const endOf = (index: number): number | null => {
         </div>
       </template>
     </div>
+    <div v-for="mark in marks?.[index] ?? []" :key="markKey(mark)" data-test="turn-mark" class="relative flex items-start gap-3">
+      <RailNode kind="info" align="notice" />
+      <OrchestrationTimelineRow class="min-w-0 grow" :entry="mark" />
+    </div>
+    </template>
   </div>
 </template>

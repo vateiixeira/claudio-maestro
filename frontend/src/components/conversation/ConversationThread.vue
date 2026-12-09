@@ -14,6 +14,8 @@ import TurnLiveLine from './TurnLiveLine.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
 import { useSessionsStore } from '../../stores/sessions'
+import { useOrchestrationStore } from '../../stores/orchestration'
+import { hasMarks, marksFor, placeTimeline } from '../../orchestration/timeline'
 import { findLastMessage, MESSAGE_FOCUS_KEY } from '../../conversation/find'
 import { buildItemTree, deriveSubagents, stripSubagents, SUBAGENT_FOCUS_KEY, waitingText, type SubagentFocus } from '../../conversation/subagents'
 import { buildTurns, summaryText, turnSummary, type Turn } from '../../conversation/turns'
@@ -160,8 +162,14 @@ function turnStats(turn: Turn, done: boolean): string {
   if (done) return summary.actions ? summaryText(summary) : ''
   return summary.actions ? `em andamento · ${summaryText(summary)}` : 'em andamento'
 }
+// The lines the orchestration left in the conversation of a coordinator (a worker started, a request answered); only it
+// has them. The dock of the conversation keeps the store reading.
+const orchestration = useOrchestrationStore()
+const isCoordinator = computed(() => listedSession.value?.orchestration_role === 'coordinator')
+const timeline = computed(() => (isCoordinator.value ? orchestration.docks[props.id]?.timeline ?? [] : []))
 const turns = computed(() => {
   const list = buildTurns(rows.value)
+  const marks = placeTimeline(list, timeline.value)
   const taskStates = turnTaskStates(list)
   // A pending decision or a connecting session is still inside the turn.
   const running = sessionActive.value || conv.value?.state === 'connecting'
@@ -176,7 +184,7 @@ const turns = computed(() => {
     const tasks = taskStates[index]!
     return {
       turn, done, last, waiting, summary, stats, failed: done && !waiting && last && resultFailed.value,
-      tasks: tasks.tasks, showTasks: showTurnTasks(tasks, done),
+      tasks: tasks.tasks, showTasks: showTurnTasks(tasks, done), marks: marksFor(marks, index),
     }
   })
 })
@@ -544,7 +552,7 @@ function resolvePrompt(promptId: string) {
           <p v-if="rows.length === 0" class="m-0 py-8 text-center text-sm text-fg-muted">
             Nenhuma mensagem ainda. Escreva abaixo para começar.
           </p>
-          <template v-for="({ turn, done, last, waiting, summary, stats, failed, tasks, showTasks }) in turns" :key="turn.user?.id ?? 'before-first-message'">
+          <template v-for="({ turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks }) in turns" :key="turn.user?.id ?? 'before-first-message'">
             <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="mt-1.5 flex scroll-mt-9 items-center gap-3 focus-visible:outline-2 focus-visible:outline-primary">
               <span data-test="turn-number" class="cap text-fg-subtle">Turno {{ turn.number }}</span>
               <span aria-hidden="true" class="h-px grow bg-line" />
@@ -558,7 +566,7 @@ function resolvePrompt(promptId: string) {
             >
               <UserMessage v-if="turn.user" :item="turn.user" :class="{ 'animate-enter': isLive(turn.user.id) }" />
               <TurnEntries
-                v-if="turn.entries.length"
+                v-if="turn.entries.length || hasMarks(marks)"
                 :entries="turn.entries"
                 :session-active="sessionActive"
                 :waiting-ids="waitingIds"
@@ -567,6 +575,7 @@ function resolvePrompt(promptId: string) {
                 :task-list="taskList"
                 :is-live="isLive"
                 :is-open="blockOpen"
+                :marks="marks"
                 @toggle="toggleBlock"
                 @reveal="onReveal"
               />
@@ -636,8 +645,8 @@ function resolvePrompt(promptId: string) {
           >A mensagem buscada não está no trecho carregado da conversa.</p>
           <p v-if="loadError" role="alert" class="m-0 rounded-md border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg">{{ loadError }}</p>
           <StalledNotice v-if="listedSession" :session="listedSession" />
-          <WorkerApprovals v-if="listedSession?.orchestration_role === 'coordinator'" :session-id="composerSession" />
-          <WorkerDock v-if="listedSession?.orchestration_role === 'coordinator'" :session-id="composerSession" />
+          <WorkerApprovals v-if="isCoordinator" :session-id="composerSession" />
+          <WorkerDock v-if="isCoordinator" :session-id="composerSession" />
           <MessageComposer ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>
             <template #controls><SessionControls :session-id="composerSession" /></template>

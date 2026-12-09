@@ -32,8 +32,27 @@ export interface UserItem {
   terminal_snippets?: string[]
   /** Sent live from the Claude app (Remote Control), not typed here. */
   remote?: boolean
+  /** Set when the orchestration wrote the message (mail of agents handed over as a card): shown as a compact row, not a bubble. */
+  origin?: MessageOrigin | null
   /** When the item was created (Unix seconds); absent or null when the history does not say. Same on every item type. */
   at?: number | null
+}
+
+/** One message of the mail of agents inside a card. `from` is an address (`run:<id>`, `dispatch:<id>`). */
+export interface OriginMessage {
+  id: string
+  from: string
+  type: string
+  priority: string
+  subject: string
+  first_line: string
+}
+
+/** `pointer`: the card only points at the messages (too big for the chat), the agent reads them with `check`. */
+export interface MessageOrigin {
+  kind: 'orchestration'
+  pointer: boolean
+  messages: OriginMessage[]
 }
 
 export interface TextItem {
