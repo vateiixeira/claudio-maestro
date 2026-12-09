@@ -188,6 +188,26 @@ def retire_runs(
     return retired
 
 
+def retire_coordinated_by(
+    conn: sqlite3.Connection, session_ids: list[str], now: float
+) -> list[str]:
+    """Retire every live Run that one of `session_ids` coordinates, whatever it is doing (the
+    conversations are going away: a bot was deleted), and return their ids. Like the idle sweep,
+    it only marks the Run: its Tasks, messages and the rest stay."""
+    retired: list[str] = []
+    for chunk in range(0, len(session_ids), 500):
+        batch = session_ids[chunk : chunk + 500]
+        marks = ", ".join("?" for _ in batch)
+        rows = conn.execute(
+            f"SELECT id FROM orch_runs WHERE retired_at IS NULL AND coordinator_session_id IN ({marks})",
+            batch,
+        ).fetchall()
+        retired.extend(row["id"] for row in rows)
+    for run_id in retired:
+        conn.execute("UPDATE orch_runs SET retired_at = ? WHERE id = ?", (int(now), run_id))
+    return retired
+
+
 def _live_run(conn: sqlite3.Connection, run_id: str) -> dict:
     run = get_run(conn, run_id)
     if run is None or run["retired_at"] is not None:

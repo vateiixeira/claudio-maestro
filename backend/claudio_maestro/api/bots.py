@@ -1,0 +1,175 @@
+"""The bots for the person: create, list, rename and configure, pause, delete, and the settings of
+the section (Preferências → Bots).
+
+The person has no session token: everything here acts as the person at the screen, behind the same
+Host, Origin and `X-Maestro` rules as the rest of `/api/`. What changes records goes through
+`BotService`, which announces `bots.changed` to the screens. A refusal is `detail: {code, message}`,
+the message in Portuguese for the screen. The bodies are read as JSON objects and checked by the
+service, so a wrong value is always that 400 and never a validation error of another shape.
+"""
+
+import asyncio
+import json
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+
+from claudio_maestro.api.deps import DbDep, SettingsDep
+from claudio_maestro.bots import store
+from claudio_maestro.bots.errors import BotError
+from claudio_maestro.bots.service import BotService
+
+router = APIRouter(prefix="/api/bots")
+
+MAX_BODY_BYTES = 64 * 1024
+CREATE_FIELDS = ("name", "identity", "mascot", "color", "model", "effort")
+BODY_INVALID = "O corpo precisa ser um objeto JSON."
+
+
+def get_service(request: Request) -> BotService:
+    return request.app.state.bots
+
+
+def refusal(error: BotError) -> HTTPException:
+    """The refusal of the bots as an HTTP error: 404 for a bot that does not exist, 409 for bots
+    that are off or a bot that is paused, 400 for everything else."""
+    if error.code == "bot_not_found":
+        code = status.HTTP_404_NOT_FOUND
+    elif error.code in ("bots_disabled", "bot_paused"):
+        code = status.HTTP_409_CONFLICT
+    else:
+        code = status.HTTP_400_BAD_REQUEST
+    return HTTPException(status_code=code, detail={"code": error.code, "message": error.message})
+
+
+def bad_request(message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail={"code": "invalid_argument", "message": message},
+    )
+
+
+async def json_object(request: Request) -> dict[str, Any]:
+    body = await request.body()
+    if len(body) > MAX_BODY_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Conteúdo grande demais.")
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        raise bad_request("JSON inválido.") from None
+    if not isinstance(parsed, dict):
+        raise bad_request(BODY_INVALID)
+    return parsed
+
+
+# --- Settings of the section (before `/{bot_id}`, which would take the word) ------------------------
+
+
+@router.get("/settings")
+async def get_bots_settings(settings: SettingsDep) -> dict:
+    return store.load_bots_settings(settings.db_path).__dict__.copy()
+
+
+@router.put("/settings")
+async def put_bots_settings(request: Request, conn: DbDep) -> dict:
+    """Change some of the settings (the ones not named stay as they are); both, as saved."""
+    changes = await json_object(request)
+
+    def save() -> dict:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            saved = store.save_bots_settings(conn, changes)
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+        return saved.__dict__.copy()
+
+    try:
+        saved = await asyncio.to_thread(save)
+    except ValueError as error:
+        raise bad_request(str(error)) from None
+    get_service(request).changed()
+    return saved
+
+
+# --- Bots ------------------------------------------------------------------------------------------
+
+
+@router.get("")
+async def list_bots(request: Request) -> list[dict]:
+    service = get_service(request)
+
+    def read() -> list[dict]:
+        return [service.view(bot) for bot in service.bots()]
+
+    return await asyncio.to_thread(read)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_bot(request: Request) -> dict:
+    body = await json_object(request)
+    unknown = sorted(set(body) - set(CREATE_FIELDS))
+    if unknown:
+        raise bad_request(f"Campo que não existe: {', '.join(unknown)}.")
+    service = get_service(request)
+    try:
+        bot = await service.create(**{field: body.get(field) for field in CREATE_FIELDS})
+    except BotError as error:
+        raise refusal(error) from None
+    return await asyncio.to_thread(service.view, bot)
+
+
+@router.get("/{bot_id}")
+async def get_bot(bot_id: str, request: Request) -> dict:
+    service = get_service(request)
+
+    def read() -> dict:
+        return service.view(service.get(bot_id))
+
+    try:
+        return await asyncio.to_thread(read)
+    except BotError as error:
+        raise refusal(error) from None
+
+
+@router.patch("/{bot_id}")
+async def update_bot(bot_id: str, request: Request) -> dict:
+    """The name and the settings (mascot, color, model, effort, permission_mode, notifications,
+    items_stale, sidebar_order), all or none; a key set to null clears the choice."""
+    changes = await json_object(request)
+    service = get_service(request)
+    try:
+        bot = await service.update(bot_id, changes)
+    except BotError as error:
+        raise refusal(error) from None
+    return await asyncio.to_thread(service.view, bot)
+
+
+@router.post("/{bot_id}/pause")
+async def pause_bot(bot_id: str, request: Request) -> dict:
+    return await _pause(bot_id, True, request)
+
+
+@router.post("/{bot_id}/resume")
+async def resume_bot(bot_id: str, request: Request) -> dict:
+    return await _pause(bot_id, False, request)
+
+
+async def _pause(bot_id: str, paused: bool, request: Request) -> dict:
+    service = get_service(request)
+    try:
+        bot = await service.set_paused(bot_id, paused)
+    except BotError as error:
+        raise refusal(error) from None
+    return await asyncio.to_thread(service.view, bot)
+
+
+@router.delete("/{bot_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_bot(bot_id: str, request: Request) -> Response:
+    """Forget the bot and its conversations in the Maestro; the folder stays."""
+    try:
+        await get_service(request).delete(bot_id)
+    except BotError as error:
+        raise refusal(error) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

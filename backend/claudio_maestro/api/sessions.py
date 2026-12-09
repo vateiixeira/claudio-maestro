@@ -105,6 +105,14 @@ class CronOut(BaseModel):
     prompt: str
 
 
+class SessionBotOut(BaseModel):
+    id: str
+    name: str
+    mascot: str
+    color: str
+    home: bool
+
+
 class SessionOut(BaseModel):
     session_id: str
     project_id: int
@@ -195,6 +203,9 @@ class SessionOut(BaseModel):
     stalled_since: int | None = None
     # What the conversation is in the orchestration; None when it takes no part in it.
     orchestration_role: Literal["worker", "coordinator"] | None = None
+    # The bot whose folder the conversation lives in; None for any other conversation. `home`:
+    # it is the bot's Home Chat.
+    bot: SessionBotOut | None = None
 
 
 class MatchPartOut(BaseModel):

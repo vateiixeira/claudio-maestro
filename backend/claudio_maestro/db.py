@@ -1777,6 +1777,9 @@ MIGRATIONS.append([
       bot_id       TEXT NOT NULL,
       given        TEXT NOT NULL DEFAULT '{}',
       pending      TEXT,
+      -- What the bot changed (model, effort, permission_mode: JSON of field -> value) while this
+      -- conversation had a process: its record takes it at the next process.
+      config_pending TEXT,
       turns_ended  INTEGER NOT NULL DEFAULT 0,
       updated_at   INTEGER NOT NULL
     )

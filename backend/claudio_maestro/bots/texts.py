@@ -151,6 +151,10 @@ RULES = [
 
 # --- First run and kickoff (RB A.1.5) --------------------------------------------------------------
 
+PLAN_DENIED = (
+    "Você é um bot: o seu chat não usa o modo de planejamento. Siga com o trabalho sem abrir o plano."
+)
+
 KICKOFF = "Maestro: você acabou de ser criado. Comece a configuração inicial."
 KICKOFF_STATUS = "Configurando"
 

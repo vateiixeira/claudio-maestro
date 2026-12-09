@@ -1621,6 +1621,8 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
             " VALUES (2, 'b', '/b', '#fff', 0, 0, 'bot')"
         )
         assert conn.execute("SELECT kind FROM projects WHERE id = 2").fetchone()["kind"] == "bot"
+        context = {row["name"] for row in conn.execute("PRAGMA table_info(bot_session_context)")}
+        assert "config_pending" in context
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(bots)")}
         assert {"id", "name", "name_key", "folder", "project_id", "mascot", "color", "paused", "model",
                 "effort", "permission_mode", "notifications", "sidebar_order", "chat_session_id",

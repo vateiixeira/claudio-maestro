@@ -99,8 +99,13 @@ def pre_eligible(
 ) -> bool:
     """Cheap checks, before reading the file: not finished, active within the window,
     file changed since the last reading, and the turn closed or open for too long. A worker of
-    the orchestration reports to its coordinator: it is never read."""
-    if session["display_state"] == "finished" or session.get("orchestration_role") == "worker":
+    the orchestration reports to its coordinator, and a bot's chat is not a conversation to be
+    summarized: neither is ever read."""
+    if (
+        session["display_state"] == "finished"
+        or session.get("orchestration_role") == "worker"
+        or session.get("bot")
+    ):
         return False
     if now - session["last_activity_at"] > config.window_days * 86400:
         return False
@@ -714,13 +719,13 @@ class DigestService:
         return transcript.messages[-1].uuid
 
     def _create_delivery(self, session_id: str, finished_at: int) -> Delivery | None:
-        """Blocking. None when the session is not in the index."""
+        """Blocking. None when the session is not in the index, or is a bot's chat."""
         with closing(db.connect(self._db_path)) as conn:
             row = conn.execute(
                 "SELECT s.project_id, s.cwd, s.title, s.history_dir, p.name AS project_name"
                 " FROM sessions s LEFT JOIN projects p ON p.id = s.project_id"
                 " WHERE s.session_id = ?", (session_id,)).fetchone()
-        if row is None:
+        if row is None or self._manager.bot_of(session_id, row["project_id"]):
             return None
         to_cursor = self._last_uuid(session_id, row["history_dir"] or row["cwd"])
         status = "pending" if self._config.enabled else "title_only"
@@ -732,7 +737,7 @@ class DigestService:
 
     async def record_finish(self, session_id: str, finished_at: int) -> None:
         """Record the "Finalizar" click; with the agent on, queue its summary. A worker of the
-        orchestration has no delivery."""
+        orchestration and a bot's chat have no delivery."""
         if self._manager.orchestration_role(session_id) == "worker":
             return
         try:

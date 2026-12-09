@@ -46,6 +46,9 @@ class FakeManager:
         return next((s.get("orchestration_role") for s in self.sessions
                      if s["session_id"] == session_id), None)
 
+    def bot_of(self, session_id: str, project_id: int) -> dict[str, Any] | None:
+        return next((s.get("bot") for s in self.sessions if s["session_id"] == session_id), None)
+
     def project_roots(self) -> list[Path]:
         return [self.root]
 

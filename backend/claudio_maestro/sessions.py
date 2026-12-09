@@ -78,7 +78,7 @@ from claudio_maestro.plans import (
     read_new_lines,
 )
 from claudio_maestro.procinfo import process_started_at
-from claudio_maestro.projects import SCRATCH_KIND, Project
+from claudio_maestro.projects import BOT_KIND, SCRATCH_KIND, Project
 from claudio_maestro.projects import project_roots as registered_project_roots
 from claudio_maestro.termformat import SNIPPET_TITLE, terminal_title_text
 from claudio_maestro.textindex import Match
@@ -169,6 +169,8 @@ PERMISSION_MODES: tuple[str, ...] = (
 # Model ids and aliases, e.g. "opus", "claude-opus-5-5", "opus[1m]", "kimi-code/k3".
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._/\[\]-]{1,100}$")
 DEFAULT_MODEL_VALUE = "default"
+BOT_PLAN_REFUSED = "Chats de bot não usam o modo de planejamento."
+BOT_CLAUDE_ONLY = "Chats de bot só rodam no Claude."
 # Entrypoint written to the transcripts of the app's sessions. The editor extension
 # hides `sdk-cli`, `sdk-ts` and `sdk-py`, and the CLI turns `cli` into `sdk-cli`
 # when not interactive, so the app uses its own value.
@@ -720,6 +722,7 @@ def describe(
     long_tool: dict[str, Any] | None = None,
     stalled_since: int | None = None,
     orchestration_role: str | None = None,
+    bot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
@@ -758,6 +761,7 @@ def describe(
         "unread": orchestration_role != "worker"
         and record.last_activity_at > (record.last_seen_at or 0),
         "orchestration_role": orchestration_role,
+        "bot": bot,
         "awaiting_decision": state == "awaiting_decision",
         "effort_pending": effort_pending,
         "model_resolved": model_resolved,
@@ -1194,6 +1198,115 @@ class _CliTurn:
 # Active session ------------------------------------------------------------
 
 
+BOT_PENDING_FIELDS = ("model", "effort", "permission_mode")
+
+
+def take_config_pending(db_path: Path, session_id: str) -> dict[str, Any]:
+    """The bot's options for the next process of a conversation, and the mark cleared, in one
+    transaction (two openers never take the same): the record's values in the database (written
+    there by the bot while no process ran, even if this record was read before) with what the bot
+    changed while it had a process on top. Blocking: run it in a thread."""
+    with closing(db.connect(db_path)) as conn, db.transaction(conn):
+        current = conn.execute(
+            "SELECT model, effort, permission_mode FROM sessions WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        row = conn.execute(
+            "SELECT config_pending FROM bot_session_context"
+            " WHERE session_id = ? AND config_pending IS NOT NULL",
+            (session_id,),
+        ).fetchone()
+        if row is not None:
+            conn.execute(
+                "UPDATE bot_session_context SET config_pending = NULL WHERE session_id = ?",
+                (session_id,),
+            )
+    options = dict(current) if current is not None else {}
+    try:
+        pending = json.loads(row["config_pending"]) if row is not None else {}
+    except ValueError:
+        pending = {}
+    return {**options, **(pending if isinstance(pending, dict) else {})}
+
+
+def drop_config_pending(db_path: Path, session_id: str, fields: set[str]) -> None:
+    """The person changed `fields` of the conversation by hand: the bot's pending values for them
+    are dropped (the others stay). Blocking: run it in a thread."""
+    with closing(db.connect(db_path)) as conn, db.transaction(conn):
+        row = conn.execute(
+            "SELECT config_pending FROM bot_session_context"
+            " WHERE session_id = ? AND config_pending IS NOT NULL",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return
+        try:
+            pending = json.loads(row["config_pending"])
+        except ValueError:
+            pending = {}
+        kept = {key: value for key, value in pending.items() if key not in fields}
+        if kept != pending:
+            conn.execute(
+                "UPDATE bot_session_context SET config_pending = ? WHERE session_id = ?",
+                (json.dumps(kept) if kept else None, session_id),
+            )
+
+
+def write_project_options(
+    db_path: Path, project_id: int, values: dict[str, Any], bot_id: str, live: set[str], now: int
+) -> None:
+    """The bot's new `values` for the Claude conversations of a project, in one transaction: the
+    ones in `live` (with a process) get them as pending, merged over what was pending; every other
+    one gets them in its record, and those fields leave its pending mark. Blocking: run it in a
+    thread."""
+    with closing(db.connect(db_path)) as conn, db.transaction(conn):
+        assignments = ", ".join(f"{column} = ?" for column in values)
+        marks = ", ".join("?" for _ in live)
+        conn.execute(
+            f"UPDATE sessions SET {assignments} WHERE project_id = ? AND provider = 'claude'"
+            + (f" AND session_id NOT IN ({marks})" if live else ""),
+            (*values.values(), project_id, *live),
+        )
+        # What an older change left pending for them would beat these values at their next
+        # process: those fields leave the mark (and the mark goes when nothing is left).
+        stale = conn.execute(
+            "SELECT context.session_id, context.config_pending FROM bot_session_context context"
+            " JOIN sessions ON sessions.session_id = context.session_id"
+            " WHERE sessions.project_id = ? AND sessions.provider = 'claude'"
+            " AND context.config_pending IS NOT NULL"
+            + (f" AND context.session_id NOT IN ({marks})" if live else ""),
+            (project_id, *live),
+        ).fetchall()
+        for row in stale:
+            try:
+                pending = json.loads(row["config_pending"])
+            except ValueError:
+                pending = {}
+            pending = pending if isinstance(pending, dict) else {}
+            kept = {key: value for key, value in pending.items() if key not in values}
+            if kept != pending:
+                conn.execute(
+                    "UPDATE bot_session_context SET config_pending = ? WHERE session_id = ?",
+                    (json.dumps(kept) if kept else None, row["session_id"]),
+                )
+        for session_id in sorted(live):
+            row = conn.execute(
+                "SELECT config_pending FROM bot_session_context WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            try:
+                pending = json.loads(row["config_pending"]) if row and row["config_pending"] else {}
+            except ValueError:
+                pending = {}
+            merged = {**(pending if isinstance(pending, dict) else {}), **values}
+            conn.execute(
+                "INSERT INTO bot_session_context (session_id, bot_id, config_pending, updated_at)"
+                " VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET"
+                " config_pending = excluded.config_pending, updated_at = excluded.updated_at",
+                (session_id, bot_id, json.dumps(merged), now),
+            )
+
+
 class ActiveSession:
     def __init__(
         self,
@@ -1227,8 +1340,19 @@ class ActiveSession:
         tool_denial: Callable[[str], list[str]] | None = None,
         origin_of: Callable[[str, str], dict[str, Any] | None] | None = None,
         origin_snapshot: Callable[[str], Callable[[str], dict[str, Any] | None]] | None = None,
+        system_prompt: Callable[[str], str | None] | None = None,
+        bot_of: Callable[[str, int], dict[str, Any] | None] | None = None,
+        bot_options_settled: Callable[[int], Awaitable[None]] | None = None,
     ) -> None:
         self.record = record
+        # The text a process of this session gets in its system prompt (a bot's preamble), None
+        # for none; read at every start (see `SessionManager.set_system_prompt_provider`).
+        self._system_prompt = system_prompt
+        # Which bot this conversation belongs to, in memory (None: the bots do not exist here).
+        self._bot_of = bot_of
+        # Waits until no change of a bot's options is being written for a project (see
+        # `SessionManager.apply_project_options`); None: nothing to wait for.
+        self._bot_options_settled = bot_options_settled
         # Says where a user message came from (`origin_of(session_id, text)`: the orchestration's
         # mail), for the messages loaded from the saved conversation and the cards sent to it.
         self._origin_of = origin_of
@@ -2365,6 +2489,8 @@ class ActiveSession:
             resume = (
                 self._has_connected or self._connected_before or await self._check_history()
             )
+            await self._apply_pending_bot_config()
+            self._leave_plan_mode_if_bot()
             options = self._client_options()
             client = self._new_client(resume)
             try:
@@ -2547,8 +2673,8 @@ class ActiveSession:
         if attach is None and self.record.spawn_version != SPAWN_VERSION:
             # A process started now has what Remote Control needs from this version on.
             self.save(spawn_version=SPAWN_VERSION)
-        scratch_prompt = (
-            scratch_module.SCRATCH_PROMPT if self._in_scratch_folder() else None
+        system_prompt = (
+            scratch_module.SCRATCH_PROMPT if self._in_scratch_folder() else self._provided_prompt()
         )
         # Only a new process gets an identity (and a new token): one the agentd kept keeps
         # the environment, and so the token, it was started with.
@@ -2576,11 +2702,62 @@ class ActiveSession:
                     if self.record.provider == providers_module.CLAUDE
                     else None
                 ),
-                system_prompt_append=scratch_prompt,
+                system_prompt_append=system_prompt,
                 env=env,
                 disallowed_tools=disallowed,
             )
         )
+
+    def _is_bot_conversation(self) -> bool:
+        """Whether the conversation lives in a bot's folder (memory only: no database)."""
+        return self._bot_of is not None and bool(
+            self._bot_of(self.session_id, self.record.project_id)
+        )
+
+    def _provided_prompt(self) -> str | None:
+        """The preamble of a bot's conversation (None for any other, without asking anyone). A
+        failure leaves the process without it rather than not starting."""
+        if self._system_prompt is None or not self._is_bot_conversation():
+            return None
+        try:
+            return self._system_prompt(self.session_id)
+        except Exception:
+            logger.exception("Falha ao montar o prompt de sistema da sessão %s", self.session_id)
+            return None
+
+    async def _apply_pending_bot_config(self) -> None:
+        """What the bot changed while this conversation had a process (kept in the database, so it
+        outlives the session in memory and a restart) goes into the record now, before the options
+        of the new process are read, and the mark is cleared. One statement, in a thread."""
+        if not self._is_bot_conversation():
+            return
+        try:
+            if self._bot_options_settled is not None:
+                # A change being written now is decided already: read after it lands, or this
+                # process would open with the old values and the mark wait for the next one.
+                await self._bot_options_settled(self.record.project_id)
+            pending = await asyncio.to_thread(take_config_pending, self._db_path, self.session_id)
+        except Exception:
+            logger.exception("Falha ao ler a configuração pendente da sessão %s", self.session_id)
+            return
+        changes = {
+            field: value
+            for field, value in pending.items()
+            if field in BOT_PENDING_FIELDS and getattr(self.record, field) != value
+        }
+        if changes:
+            self.save(**changes)
+            self._emit_options()
+
+    def _leave_plan_mode_if_bot(self) -> None:
+        """A bot's conversation never opens a process in plan mode (SPEC 4.7): it becomes `default`
+        in the record before the options are read, so no `set_*` follows the start."""
+        if (
+            self.record.permission_mode == "plan"
+            and self.record.provider == providers_module.CLAUDE
+            and self._is_bot_conversation()
+        ):
+            self.save(permission_mode="default")
 
     async def _check_history(self) -> bool:
         if self.record.provider != providers_module.CLAUDE:
@@ -3393,7 +3570,10 @@ class ActiveSession:
     ) -> bool:
         """Save new options and apply them to the client, if any. Returns True when
         something changed. Model, mode and effort change live; only when the CLI
-        refuses the effort change does it wait for a reconnect between turns."""
+        refuses the effort change does it wait for a reconnect between turns. A bot's conversation
+        never takes plan mode (`InvalidDecisionError`)."""
+        if permission_mode == "plan" and self._is_bot_conversation():
+            raise InvalidDecisionError(BOT_PLAN_REFUSED)
         changes: dict[str, Any] = {}
         if model is not None and model != self.record.model:
             changes["model"] = model
@@ -3413,6 +3593,14 @@ class ActiveSession:
         self.save(**changes)
         client = self.client
         self._emit_options()
+        if self._is_bot_conversation():
+            # What the person chose here wins over a change the bot made meanwhile, field by field.
+            try:
+                await asyncio.to_thread(
+                    drop_config_pending, self._db_path, self.session_id, set(changes)
+                )
+            except Exception:
+                logger.exception("Falha ao limpar a configuração pendente da sessão %s", self.session_id)
         if client is not None:
             applied = await self._apply_live(
                 client,
@@ -4107,6 +4295,17 @@ class SessionManager:
         self._question_denial: Callable[[str, str], str | None] | None = None
         self._tool_denial: Callable[[str], list[str]] | None = None
         self._role_provider: Callable[[str], str | None] | None = None
+        self._system_prompt_provider: Callable[[str], str | None] | None = None
+        self._launch_policy: Callable[[sqlite3.Connection, int], dict[str, Any] | None] | None = None
+        # Projects being removed (a bot being deleted): their conversations are not served.
+        self._removing_projects: dict[int, int] = {}
+        # Held while a bot's new options are decided and written for its project (see
+        # `apply_project_options`); a bot conversation opening a process waits for it.
+        self._project_options_locks: dict[int, asyncio.Lock] = {}
+        # Extra denials besides the orchestration's (the bots add theirs): see `add_*_denial`.
+        self._extra_question_denials: list[Callable[[str, str], str | None]] = []
+        self._extra_tool_denials: list[Callable[[str], list[str]]] = []
+        self._bot_provider: Callable[[str, int], dict[str, Any] | None] | None = None
         self._origin_provider: Callable[[str, str], dict[str, Any] | None] | None = None
         self._origin_snapshot_provider: (
             Callable[[str], Callable[[str], dict[str, Any] | None]] | None
@@ -4389,6 +4588,14 @@ class SessionManager:
             return self.create_session_in_transaction(conn, project, group_id,
                 model=model, effort=effort, cwd=cwd, provider=provider)
 
+    def new_session_options(
+        self, conn: sqlite3.Connection
+    ) -> tuple[str | None, str | None, str | None]:
+        """The model, effort and permission mode a new Claude conversation gets when nobody chose:
+        the saved preferences, and for the mode the user's CLI `defaultMode` after them."""
+        model, effort, mode = new_session_defaults(conn)
+        return model, effort, mode or self._default_permission_mode()
+
     def create_session_in_transaction(
         self,
         conn: sqlite3.Connection,
@@ -4404,6 +4611,8 @@ class SessionManager:
         the project (see `_session_folder`)."""
         if not conn.in_transaction:
             raise RuntimeError('Criar sessão exige uma transação ativa.')
+        if project.kind == BOT_KIND and provider != providers_module.CLAUDE:
+            raise InvalidDecisionError(BOT_CLAUDE_ONLY)
         if not providers_module.valid_provider(provider):
             raise InvalidDecisionError("Provedor de agente inválido.")
         if effort is not None and effort not in provider_efforts(provider):
@@ -4436,9 +4645,16 @@ class SessionManager:
         folder, worktree_name, worktree_path = _session_folder(project, cwd)
         now = _now()
         if provider == providers_module.CLAUDE:
-            default_model, default_effort, mode = new_session_defaults(conn)
-            # Saved preference, then the user's CLI `defaultMode`, then None.
-            default_mode = mode or self._default_permission_mode()
+            default_model, default_effort, default_mode = self.new_session_options(conn)
+            if project.kind == BOT_KIND and self._launch_policy is not None:
+                # A bot's conversation is born with the bot's choices (what it leaves open stays
+                # the preference), and never in plan mode.
+                wanted = self._launch_policy(conn, project.id) or {}
+                default_model = wanted.get("model") or default_model
+                default_effort = wanted.get("effort") or default_effort
+                default_mode = wanted.get("permission_mode") or default_mode
+                if default_mode == "plan":
+                    default_mode = "default"
         else:
             default_model, default_effort, default_mode = provider_new_session_defaults(conn, provider)
         record = SessionRecord(
@@ -4511,12 +4727,14 @@ class SessionManager:
     def get(self, session_id: str) -> ActiveSession:
         session = self._sessions.get(session_id)
         if session is not None:
+            if session.record.project_id in self._removing_projects:
+                raise SessionNotFoundError("Sessão não encontrada.")
             return session
         with closing(db.connect(self._db_path)) as conn:
             row = conn.execute(
                 f"SELECT {_COLUMNS} FROM sessions WHERE session_id = ?", (session_id,)
             ).fetchone()
-        if row is None:
+        if row is None or row["project_id"] in self._removing_projects:
             raise SessionNotFoundError("Sessão não encontrada.")
         session = ActiveSession(
             _record(row),
@@ -4548,6 +4766,9 @@ class SessionManager:
             tool_denial=self._deny_tools,
             origin_of=self._origin_of_message,
             origin_snapshot=self._origin_snapshot_of_session,
+            system_prompt=self._provided_system_prompt,
+            bot_of=self.bot_of,
+            bot_options_settled=self._project_options_settled,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -4850,13 +5071,17 @@ class SessionManager:
         self._question_denial = policy
 
     def _deny_question(self, session_id: str, tool_name: str = QUESTION_TOOL) -> str | None:
-        if self._question_denial is None:
-            return None
-        try:
-            return self._question_denial(session_id, tool_name)
-        except Exception:
-            logger.exception("Falha ao decidir se a sessão %s pode perguntar", session_id)
-            return None
+        for policy in (self._question_denial, *self._extra_question_denials):
+            if policy is None:
+                continue
+            try:
+                reason = policy(session_id, tool_name)
+            except Exception:
+                logger.exception("Falha ao decidir se a sessão %s pode perguntar", session_id)
+                continue
+            if reason is not None:
+                return reason
+        return None
 
     def set_role_provider(self, provider: Callable[[str], str | None]) -> None:
         """`provider(session_id)` is the role of a conversation in the orchestration ("worker",
@@ -4887,6 +5112,110 @@ class SessionManager:
             return None
         return self._origin_provider(session_id, text)
 
+    def set_system_prompt_provider(self, provider: Callable[[str], str | None]) -> None:
+        """`provider(session_id)` is the text appended to the system prompt of a process of the
+        session (the preamble of a bot), or None for none. The bots set it; it is read at every
+        start, and a conversation without a project keeps its own prompt."""
+        self._system_prompt_provider = provider
+
+    def _provided_system_prompt(self, session_id: str) -> str | None:
+        if self._system_prompt_provider is None:
+            return None
+        return self._system_prompt_provider(session_id)
+
+    def set_launch_policy(
+        self, policy: Callable[[sqlite3.Connection, int], dict[str, Any] | None]
+    ) -> None:
+        """`policy(conn, project_id)` is what a new conversation of that project is born with, as
+        `{"permission_mode", "model", "effort"}` (a key that is None leaves the preference), or None
+        when the project has no policy. The bots set it: their conversations follow the bot. It
+        runs in the transaction that creates the conversation, on the same connection."""
+        self._launch_policy = policy
+
+    def begin_project_removal(self, project_id: int) -> None:
+        """From now on `get` refuses the conversations of the project (it is being removed: a
+        message that arrives meanwhile must not open a process that nobody would close). It
+        counts: every `begin` needs its `end`."""
+        self._removing_projects[project_id] = self._removing_projects.get(project_id, 0) + 1
+
+    def end_project_removal(self, project_id: int) -> None:
+        left = self._removing_projects.get(project_id, 0) - 1
+        if left > 0:
+            self._removing_projects[project_id] = left
+        else:
+            self._removing_projects.pop(project_id, None)
+
+    async def apply_project_options(
+        self, project_id: int, values: dict[str, Any], bot_id: str
+    ) -> None:
+        """The bot changed `values` (a model, an effort and/or a permission mode; None is "igual às
+        conversas" resolved to nothing): the Claude conversations of the project take them. One
+        with a process, or opening one, keeps what the process runs: the values are kept in the
+        database for its next process (`bot_session_context.config_pending`, see
+        `ActiveSession._apply_pending_bot_config`). The others are rewritten now, in memory and in
+        the database. Memory is decided here, on the event loop; the database in a thread, under a
+        lock per project that a conversation opening a process waits for (see
+        `_project_options_settled`)."""
+        if not values:
+            return
+        lock = self._project_options_locks.setdefault(project_id, asyncio.Lock())
+        async with lock:
+            await self._apply_project_options(project_id, values, bot_id)
+
+    async def _project_options_settled(self, project_id: int) -> None:
+        """Returns once no change of a bot's options is being applied to `project_id`."""
+        lock = self._project_options_locks.get(project_id)
+        if lock is not None and lock.locked():
+            async with lock:
+                pass
+
+    async def _apply_project_options(
+        self, project_id: int, values: dict[str, Any], bot_id: str
+    ) -> None:
+        live: set[str] = set()
+        for session in list(self._sessions.values()):
+            record = session.record
+            if record.project_id != project_id or record.provider != providers_module.CLAUDE:
+                continue
+            if session.client is not None or session._connecting:
+                live.add(session.session_id)
+                continue
+            changed = False
+            for key, value in values.items():
+                if getattr(record, key) != value:
+                    setattr(record, key, value)
+                    changed = True
+            if changed:
+                session.emit_updated()
+        await asyncio.to_thread(
+            write_project_options, self._db_path, project_id, values, bot_id, live, int(self._clock())
+        )
+
+    def add_question_denial(self, policy: Callable[[str, str], str | None]) -> None:
+        """Another reason a session may not use AskUserQuestion or EnterPlanMode, besides the one
+        `set_question_denial` holds: the first policy with an answer wins. The bots add theirs."""
+        self._extra_question_denials.append(policy)
+
+    def add_tool_denial(self, policy: Callable[[str], list[str]]) -> None:
+        """More tools a process starts without, besides those of `set_tool_denial` (the lists
+        join). The bots add theirs."""
+        self._extra_tool_denials.append(policy)
+
+    def set_bot_provider(self, provider: Callable[[str, int], dict[str, Any] | None]) -> None:
+        """`provider(session_id, project_id)` says which bot a conversation belongs to, as
+        `{"id", "name", "mascot", "color", "home"}`, or None (see `describe`). In memory: it runs for
+        every conversation of every listing."""
+        self._bot_provider = provider
+
+    def bot_of(self, session_id: str, project_id: int) -> dict[str, Any] | None:
+        if self._bot_provider is None:
+            return None
+        try:
+            return self._bot_provider(session_id, project_id)
+        except Exception:
+            logger.exception("Falha ao ler o bot da sessão %s", session_id)
+            return None
+
     def orchestration_role(self, session_id: str) -> str | None:
         if self._role_provider is None:
             return None
@@ -4907,13 +5236,15 @@ class SessionManager:
         self._tool_denial = policy
 
     def _deny_tools(self, session_id: str) -> list[str]:
-        if self._tool_denial is None:
-            return []
-        try:
-            return list(self._tool_denial(session_id))
-        except Exception:
-            logger.exception("Falha ao decidir as ferramentas da sessão %s", session_id)
-            return []
+        denied: list[str] = []
+        for policy in (self._tool_denial, *self._extra_tool_denials):
+            if policy is None:
+                continue
+            try:
+                denied.extend(tool for tool in policy(session_id) if tool not in denied)
+            except Exception:
+                logger.exception("Falha ao decidir as ferramentas da sessão %s", session_id)
+        return denied
 
     def relocate_new_session(self, session_id: str, project: Project, cwd: str) -> SessionRecord:
         """Move a session that has not started to `cwd`, the folder of a worktree just made for
@@ -5353,15 +5684,17 @@ class SessionManager:
         if record.finished or checked_at is None or record.last_activity_at > checked_at:
             verdict = None
         role = self.orchestration_role(record.session_id)
+        bot = self.bot_of(record.session_id, record.project_id)
         if active is None:
             return {"context": None, "pending_permission": None, "last_action": None,
                     "pending_kind": None, "plan": plan, "cli_running": cli_running,
                     "digest_short": short, "plan_done": plan_done,
                     "closure_verdict": verdict, "subagents_running": False,
                     "label_ids": self._label_ids.get(record.session_id, []),
-                    "orchestration_role": role}
+                    "orchestration_role": role, "bot": bot}
         return {
             "orchestration_role": role,
+            "bot": bot,
             "context": active.context,
             "pending_permission": active.pending_permission,
             "last_action": active.last_action,

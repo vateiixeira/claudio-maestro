@@ -17,6 +17,7 @@ from claudio_maestro.agent.base import AgentFactory
 from claudio_maestro.agent.sdk_client import clean_inherited_env
 from claudio_maestro.api import router
 from claudio_maestro.api.editor import SpawnEditor, spawn_detached
+from claudio_maestro.bots.service import BotService
 from claudio_maestro.claudecli import CACHE_SECONDS as CLAUDE_CLI_CACHE_SECONDS
 from claudio_maestro.claudecli import ClaudeCli, ClaudeCliResolver
 from claudio_maestro.claudeprofile import profile_environment
@@ -252,6 +253,9 @@ def create_app(
             orchestration = getattr(app.state, "orchestration", None)
             if orchestration is not None:
                 orchestration.on_session_event(event)
+            bots = getattr(app.state, "bots", None)
+            if bots is not None:
+                bots.on_session_event(event)
 
         app.state.sessions = SessionManager(
             app.state.settings.db_path,
@@ -318,6 +322,21 @@ def create_app(
                 {"session_id": None, "seq": 0, "type": "orchestration.changed", "data": {}}
             ),
         )
+        # The bots: the preamble and launch policy of their conversations, and the person's routes.
+        app.state.bots = BotService(
+            app.state.settings.db_path,
+            app.state.settings.data_dir,
+            app.state.sessions,
+            app.state.orchestration,
+            on_changed=lambda: app.state.hub.publish(
+                {"session_id": None, "seq": 0, "type": "bots.changed", "data": {}}
+            ),
+        )
+        try:
+            # Every bot's folder is made whole (the files the Maestro writes, the skill links).
+            await app.state.bots.start()
+        except Exception:
+            logger.exception("Falha ao conferir as pastas dos bots")
         try:
             # Mail the queue kept across the restart goes to its conversations now.
             await app.state.orchestration.delivery.start()
@@ -498,6 +517,7 @@ def create_app(
             for task in list(app.state.background):
                 with suppress(asyncio.CancelledError):
                     await task
+            await app.state.bots.aclose()
             await app.state.orchestration.aclose()
             await app.state.runtime.stop()
             await app.state.commands.aclose()

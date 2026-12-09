@@ -213,7 +213,7 @@ def closure_candidate(
     automatic check also needs the switches on and activity within the window."""
     if session.get("display_state") in ("finished", "running", "background") or session.get("finished"):
         return False
-    if session.get("orchestration_role") == "worker":
+    if session.get("orchestration_role") == "worker" or session.get("bot"):
         return False
     if session.get("state") not in CLOSED_STATES:
         return False
