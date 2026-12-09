@@ -15,10 +15,13 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from sqlite3 import Connection
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from claudio_maestro import db
 from claudio_maestro.orchestration.delivery import Delivery
+
+if TYPE_CHECKING:
+    from claudio_maestro.orchestration.workers import WorkerService
 
 T = TypeVar("T")
 
@@ -117,14 +120,29 @@ class OrchestrationService:
         self._by_session: dict[str, set[Listener]] = {}
         # Hands the mail to the conversations; it takes the next card whenever one goes idle.
         self.delivery = Delivery(self)
+        self._workers: Any = None
         on_idle = getattr(sessions, "on_idle", None)
         if on_idle is not None:
             on_idle(self.delivery.on_idle)
             sessions.on_real_idle(self.delivery.on_real_idle)
+        # A worker asks its coordinator, not the person (SPEC 4.5).
+        deny = getattr(sessions, "set_question_denial", None)
+        if deny is not None:
+            deny(lambda session_id: self.workers.question_denial(session_id))
 
     @property
     def settings(self) -> OrchestrationSettings:
         return self._settings()
+
+    @property
+    def workers(self) -> "WorkerService":
+        """The workers (loaded on first use: the `maestro` command imports this package and must
+        not pull in the sessions)."""
+        if self._workers is None:
+            from claudio_maestro.orchestration.workers import WorkerService
+
+            self._workers = WorkerService(self)
+        return self._workers
 
     # --- Transactions ---------------------------------------------------------------------------
 
@@ -161,8 +179,10 @@ class OrchestrationService:
         self.delivery.notify(message)
 
     async def aclose(self) -> None:
-        """Stop what the service has in flight (the delivery of mail)."""
+        """Stop what the service has in flight (the delivery of mail, workers still starting)."""
         await self.delivery.aclose()
+        if self._workers is not None:
+            await self._workers.aclose()
 
     def poke(self, mailbox: str) -> None:
         """Wake the readers of `mailbox` so they look again, though no message was written."""

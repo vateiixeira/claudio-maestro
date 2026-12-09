@@ -53,12 +53,16 @@ from claudio_maestro.orchestration.store.questions import (
     get_question,
 )
 from claudio_maestro.orchestration.store.runs import get_run, resolve_run
+from claudio_maestro.orchestration.workers import FOLLOW_UP_TYPES, PendingFollowUp
 
 CHECK_WAIT_DEFAULT_MS = 120_000
 CHECK_WAIT_MAX_MS = 3_600_000
 ASK_WAIT_DEFAULT_MS = 600_000
 ASK_WAIT_MAX_MS = 1_800_000
 NOTE_MAX = 500
+INTERRUPT_PROVIDERS = ("claude", "codex", "kimi")
+# Messages that move the Dispatch itself (reports, asks for a decision) never interrupt a turn.
+INTERRUPT_REFUSED_TYPES = ("worker_done", "heartbeat", "escalation", "decision_gate")
 
 
 # --- Who and where ---------------------------------------------------------------------------------
@@ -103,6 +107,14 @@ def require_sender(sender: Sender) -> str:
 
 
 # --- send ----------------------------------------------------------------------------------------------
+
+
+class _FollowUp(Exception):
+    """The recipient is a worker that finished: the message becomes its next Task."""
+
+    def __init__(self, target: dict) -> None:
+        super().__init__(target["id"])
+        self.target = target
 
 
 def format_status_note(subject: str, body: str) -> str:
@@ -167,6 +179,24 @@ def _report_ids(send: dict, sender: Sender) -> tuple[str | None, str | None, str
     return task_id, dispatch_id, payload.get("outcome")
 
 
+def lineage_latest(conn: Any, dispatch: dict) -> dict:
+    """The newest Dispatch of the chain of follow-ups that starts at `dispatch` (itself when none
+    followed it)."""
+    seen = {dispatch["id"]}
+    current = dispatch
+    while True:
+        row = conn.execute(
+            "SELECT id FROM orch_dispatches WHERE follow_up_of_dispatch_id = ? ORDER BY rowid DESC LIMIT 1",
+            (current["id"],),
+        ).fetchone()
+        if row is None or row["id"] in seen:
+            return current
+        seen.add(row["id"])
+        current = get_dispatch(conn, row["id"]) or current
+        if current["id"] != row["id"]:
+            return current
+
+
 def _resolve_recipient(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[str, str]:
     """`(address, run_id)` of the one recipient; the refusals of REF 2.7."""
     if not to:
@@ -194,13 +224,17 @@ def _resolve_recipient(unit: Unit, sender: Sender, to: str | None, send: dict) -
             raise OrchestrationError(
                 "dispatch_not_found", texts.DISPATCH_NOT_FOUND.format(dispatch_id=key), {"dispatch_id": key}
             )
+        if send["type"] in FOLLOW_UP_TYPES:
+            # A message to an old Dispatch goes to the newest of its chain: mail when that one is
+            # still working, a follow-up from it when it finished too.
+            target = lineage_latest(unit.conn, target)
         if target["status"] not in ACTIVE_DISPATCH_STATES:
+            if send["type"] in FOLLOW_UP_TYPES:
+                raise _FollowUp(target)
             raise OrchestrationError(
-                "dispatch_inactive",
-                texts.NEXT_SEND_FOLLOW_UP_LATER.format(dispatch_id=key),
-                {"dispatch_id": key},
+                "dispatch_inactive", texts.FOLLOW_UP_ONLY_PLAIN, {"dispatch_id": key}
             )
-        return to, target["run_id"]
+        return dispatch_address(target["id"]), target["run_id"]
     exists = unit.conn.execute("SELECT 1 FROM sessions WHERE session_id = ?", (key,)).fetchone()
     if exists is None:
         raise OrchestrationError("terminal_not_found", texts.RECIPIENT_NOT_FOUND.format(to=to))
@@ -307,8 +341,11 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
     priority = arguments.choice(params, "priority", PRIORITIES, texts.INVALID_PRIORITY) or "normal"
     payload = arguments.text(params, "payload")
     payload_object = arguments.json_object(params)
-    if arguments.boolean(params, "interrupt"):
-        raise arguments.invalid(texts.INTERRUPT_LATER)
+    interrupt = arguments.boolean(params, "interrupt")
+    if interrupt and not (to and to.startswith("dispatch:")):
+        raise arguments.invalid(texts.INTERRUPT_ONLY_DISPATCH)
+    if interrupt and kind in INTERRUPT_REFUSED_TYPES:
+        raise arguments.invalid(texts.INTERRUPT_NO_REPORTS)
     if to and to.startswith("task:"):
         raise arguments.invalid(texts.TASK_RECIPIENT)
     send_params = {
@@ -319,18 +356,73 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
     }
     session_id = session_id_of(context)
     states = service.sessions.session_states() if to and to.startswith("@idle") else {}
+    resumable: dict[str, bool] = {}
+    if to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
+        # Whether a worker that finished can be resumed is asked before the transaction: it reads
+        # the history of the conversation, which a transaction must not wait for.
+        states = service.sessions.session_states()
+        target_id = to.removeprefix("dispatch:")
 
-    def work(unit: Unit) -> tuple[dict, OrchestrationError | None]:
+        def finished_assignee(unit: Unit) -> str | None:
+            found = get_dispatch(unit.conn, target_id)
+            found = lineage_latest(unit.conn, found) if found else None
+            if found is None or found["status"] in ACTIVE_DISPATCH_STATES:
+                return None
+            return found["assignee_session_id"]
+
+        assignee = await service.read(finished_assignee)
+        if assignee:
+            resumable[assignee] = await service.sessions.can_resume(assignee)
+    interrupted: dict[str, str] = {}
+
+    def work(unit: Unit) -> tuple[Any, OrchestrationError | None]:
         sender = identify(unit.conn, session_id)
         require_sender(sender)
         if to and to.startswith("@"):
             return _send_group(unit, sender, to, send_params, states), None
-        return _send_one(unit, sender, to, send_params)
+        if interrupt:
+            interrupted.update(_interrupt_target(unit, to or ""))
+        try:
+            return _send_one(unit, sender, to, send_params)
+        except _FollowUp as follow:
+            pending = service.workers.prepare_follow_up(
+                unit, sender, follow.target, send_params, resumable=resumable, states=states
+            )
+            return pending, None
 
     answer, refusal = await service.run(work)
     if refusal is not None:
         raise refusal
+    if isinstance(answer, PendingFollowUp):
+        return await service.workers.deliver_follow_up(answer)
+    if interrupt and interrupted:
+        # The message is written and queued first, so the turn that ends hands it over next.
+        stopped = await service.workers.interrupt_turn(interrupted["session_id"])
+        answer["interrupt"] = {"interrupted": stopped}
+        answer["next"] = texts.NEXT_INTERRUPTED if stopped else texts.NEXT_INTERRUPT_NOT_RUNNING
     return answer
+
+
+def _interrupt_target(unit: Unit, to: str) -> dict[str, str]:
+    """The conversation `--interrupt` would cancel the turn of, or nothing when the Dispatch is
+    not active (a worker that finished takes the message as a follow-up instead). Providers that
+    cannot interrupt a turn are refused before anything is sent."""
+    parsed = parse(to)
+    target = get_dispatch(unit.conn, parsed[1]) if parsed and parsed[0] == "dispatch" else None
+    target = lineage_latest(unit.conn, target) if target else None
+    if target is None or target["status"] not in ACTIVE_DISPATCH_STATES:
+        return {}
+    session_id = target["assignee_session_id"]
+    row = unit.conn.execute(
+        "SELECT provider FROM sessions WHERE session_id = ?", (session_id,)
+    ).fetchone()
+    provider = row["provider"] if row else None
+    if provider not in INTERRUPT_PROVIDERS:
+        raise OrchestrationError(
+            "unsupported_capability", texts.INTERRUPT_UNSUPPORTED.format(provider=provider),
+            {"effects_applied": False},
+        )
+    return {"session_id": session_id}
 
 
 # --- check ---------------------------------------------------------------------------------------------------

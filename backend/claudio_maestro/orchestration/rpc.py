@@ -78,6 +78,7 @@ PASSTHROUGH_CODES = frozenset({
     "retry_not_replayable", "mutation_ledger_full", "worker_cannot_coordinate_own_run",
     "worker_cannot_take_over_run", "nested_worker_depth_exceeded", "no_active_sender_terminal",
     "request_mismatch", "check_connection_closed", "ask_connection_closed",
+    "unsupported_capability",
 })
 
 
@@ -447,8 +448,7 @@ async def dispatch(context: Any, params: dict[str, Any]) -> dict:
     with_preamble = arguments.boolean(params, "return_preamble")
     run_id = arguments.text(params, "run")
     session_id = session_id_of(context)
-    if arguments.boolean(params, "inject"):
-        raise arguments.invalid(texts.DISPATCH_INJECT_LATER)
+    inject = arguments.boolean(params, "inject")
     if target is None and not dry_run:
         raise arguments.invalid(texts.DISPATCH_NEEDS_TO)
 
@@ -490,15 +490,20 @@ async def dispatch(context: Any, params: dict[str, Any]) -> dict:
             creator_dispatch_id=sender.dispatch["id"] if sender.dispatch else None,
             depth=depth, status="dispatched", clock=unit.clock,
         )
+        answer = {"dispatch": created, "injected": inject}
         body = _preamble(unit, run, task, created["id"], worker, depth)
-        mail = insert_message(
-            unit.conn, run_id=run["id"], from_address=run_address(run["id"]),
-            to_address=dispatch_address(created["id"]), subject=texts.DISPATCH_SUBJECT.format(task_id=task_id), body=body,
-            type="dispatch", payload={"taskId": task_id, "dispatchId": created["id"]},
-            clock=unit.clock,
-        )
-        unit.wake.append(mail)
-        answer = {"dispatch": created, "messageId": mail["id"]}
+        if inject:
+            # `--inject` types the Task into the conversation, as a card of mail from the Run;
+            # without it the Dispatch only records who works the Task.
+            mail = insert_message(
+                unit.conn, run_id=run["id"], from_address=run_address(run["id"]),
+                to_address=dispatch_address(created["id"]),
+                subject=texts.DISPATCH_SUBJECT.format(task_id=task_id), body=body,
+                type="dispatch", payload={"taskId": task_id, "dispatchId": created["id"]},
+                clock=unit.clock,
+            )
+            unit.wake.append(mail)
+            answer["messageId"] = mail["id"]
         if with_preamble:
             answer["preamble"] = body
         return answer
@@ -583,23 +588,7 @@ async def reset(context: Any, params: dict[str, Any]) -> dict:
     return await service_of(context).run(work)
 
 
-# --- Workers (the next version) -----------------------------------------------------------------------------------
-
-
-def _later(name: str) -> None:
-    async def refuse(context: Any, params: dict[str, Any]) -> Any:
-        raise RpcError("invalid_argument", texts.WORKER_COMMAND_LATER)
-
-    METHODS[f"orchestration.{name}"] = refuse
-
-
-for _name in (
-    "workerStart", "workerShow", "workerRead", "workerList", "workerStop", "workerAbandon",
-    "workerRelease", "workerKeepOpen",
-):
-    _later(_name)
-
-# The mail commands register themselves on import.
-from claudio_maestro.orchestration import rpc_mail  # noqa: E402,F401
+# The mail and worker commands register themselves on import.
+from claudio_maestro.orchestration import rpc_mail, rpc_workers  # noqa: E402,F401
 
 __all__ = ["METHODS", "method", "service_of", "session_id_of", "to_rpc_error"]

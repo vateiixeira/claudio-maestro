@@ -58,7 +58,8 @@ CLI ausente falha como um timeout `agent_readiness`.
   Use uma worktree Git nova só quando a pessoa pedir ou quando compartilhar a sua
   geraria conflito: `--worktree new-child --name <nome-curto>` cria
   `<repo>/.claude/worktrees/<nome-curto>`, numa branch de mesmo nome, a partir do HEAD
-  da sua worktree. Para uma a partir do HEAD do repositório, use
+  da sua worktree (num projeto que é uma pasta com vários repositórios, acrescente
+  `--repo <pasta-do-repositório>`). Para uma a partir do HEAD do repositório, use
   `--worktree new-top-level --name <nome-curto>` (com `--repo <pasta-do-repositório>` para
   outro repositório de um projeto registrado). `--base-branch` troca a base.
 - Passe `--model` só se a pessoa nomeou um.

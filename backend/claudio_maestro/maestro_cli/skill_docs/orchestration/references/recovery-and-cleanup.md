@@ -58,8 +58,9 @@ estiver liquidado; nunca reaproveite um antecessor sem prova ou ainda ocupado.
 Um início que já falhou ainda pode ter uma sessão viva; parar ou abandonar não a fecha.
 Para a sessão de um início falho recuperável que você está substituindo, use
 `maestro orchestration worker-release --dispatch <dispatch_id>`; siga a ação de recuperação exata
-do recibo para `release_pending` ou `release_unknown`. Preserve o agente reaproveitável escolhido
-com `worker-keep-open`, pelo ID do Dispatch; preserve as sessões sem prova. Um início
+do recibo para `release_pending` ou `release_unknown`. Mantenha aberta, com
+`worker-keep-open` pelo ID do Dispatch, a conversa do worker que vale reaproveitar; preserve as
+sessões sem prova. Um início
 novo sem `--retry-of` não limpa a sessão do antecessor.
 
 Reabra e inicie a mesma Task no Run dono dela:

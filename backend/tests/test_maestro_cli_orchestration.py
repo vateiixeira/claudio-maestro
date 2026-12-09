@@ -11,9 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from git_helpers import git, git_home, make_repo, set_identity  # noqa: F401
 from test_sessions import make_project
 
 from claudio_maestro import db
+from claudio_maestro.agent.base import AgentError
 from claudio_maestro.agent.fake import FakeAgentFactory
 from claudio_maestro.maestro_cli import orchestration as cli_orchestration
 from claudio_maestro.maestro_cli.__main__ import main
@@ -346,8 +348,8 @@ async def test_cli_other_commands_print_their_views(server, db_path, monkeypatch
     assert capsys.readouterr().err.startswith("erro: task_not_startable: ")
     assert await cli("orchestration", "send", "--to", "@all", "--subject", "All", "--body", "hi") == 0
     assert "recipients=dispatch:" in capsys.readouterr().out
-    assert await cli("orchestration", "worker-list") == 1
-    assert capsys.readouterr().err.startswith("erro: invalid_argument: Disponível na próxima versão")
+    assert await cli("orchestration", "worker-list") == 0
+    assert capsys.readouterr().out.startswith("workers=")
     assert await cli("orchestration", "reset", "--messages") == 0
     out = capsys.readouterr().out
     assert "Reset: messages." in out and "não para processos" in out
@@ -460,3 +462,103 @@ async def test_full_json_prints_the_whole_record_indented(server, db_path, monke
     assert len(indented.splitlines()) > 5 and indented.startswith("{\n  ")
     record = json.loads(indented)
     assert record["ok"] is True and record["result"]["run"]["objective"] == "Ship it"
+
+
+# --- worker-start ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def worker_server(tmp_dir, db_path, monkeypatch, git_home):
+    """A runtime over a project that is a real git repository, with conversations that can be made
+    to fail connecting."""
+    repo = tmp_dir / "app"
+    make_repo(repo)
+    set_identity(repo)
+    with closing(db.connect(db_path)) as conn:
+        conn.execute("UPDATE sessions SET cwd = ?", (str(repo),))
+    factory = FakeAgentFactory()
+    sessions = SessionManager(db_path, lambda event: None, agent_factory=factory)
+    service = OrchestrationService(db_path, sessions, OrchestrationSettings)
+    state = SimpleNamespace(sessions=sessions, orchestration=service)
+    srv = RuntimeServer(tmp_dir / "runtime.sock", db_path, state)
+    assert await srv.start() is True
+    monkeypatch.setenv(ENV_RUNTIME_SOCKET, str(srv.socket_path))
+    monkeypatch.delenv(ENV_SESSION_TOKEN, raising=False)
+    yield SimpleNamespace(server=srv, factory=factory, service=service, sessions=sessions)
+    await service.aclose()
+    await srv.stop()
+    await sessions.shutdown()
+
+
+async def test_cli_worker_start_receipt_and_exit_codes(worker_server, db_path, monkeypatch, capsys):
+    as_session(monkeypatch, db_path, COORD)
+    # Ready: the receipt in short form, exit 0.
+    assert await cli("orchestration", "worker-start", "--agent", "claude", "--spec", "Fix it") == 0
+    out = capsys.readouterr()
+    values = fields(out.out.splitlines()[0])
+    assert values["state"] == "ready" and values["agent"] == "claude" and values["runCreated"] == "true"
+    assert values["dispatchId"].startswith("ctx_") and "sessionId" in values and out.err == ""
+
+    assert await cli("--json", "orchestration", "worker-start", "--agent", "claude", "--spec", "Two") == 0
+    result = json.loads(capsys.readouterr().out)["result"]
+    assert result["state"] == "ready" and result["next"]
+
+    # Not ready in time: the receipt still prints and the exit code is 0, with the warning on stderr.
+    worker_server.factory.connect_error = AgentError("sem conexão")
+    code = await cli(
+        "orchestration", "worker-start", "--agent", "claude", "--spec", "Slow", "--timeout-ms", "150"
+    )
+    out = capsys.readouterr()
+    assert code == 0 and fields(out.out.splitlines()[0])["state"] == "starting"
+    assert "agent_not_ready" in out.err
+    worker_server.factory.connect_error = None
+
+    # With --full, anything but `ready` prints the text and exits 1; `ready` still exits 0.
+    assert await cli("--full", "orchestration", "worker-start", "--agent", "claude", "--spec", "Full") == 0
+    assert "Next:" in capsys.readouterr().out
+    worker_server.factory.connect_error = AgentError("sem conexão")
+    code = await cli(
+        "--full", "orchestration", "worker-start", "--agent", "claude", "--spec", "Slow full",
+        "--timeout-ms", "150",
+    )
+    out = capsys.readouterr()
+    assert code == 1 and "starting" in out.out and "agent_not_ready" in out.err
+    worker_server.factory.connect_error = None
+
+    # Failed: the worktree could not be made, so the exit code is 1 and the stage is named.
+    code = await cli(
+        "orchestration", "worker-start", "--agent", "claude", "--spec", "Branchy",
+        "--worktree", "new-top-level", "--base-branch", "nao-existe",
+    )
+    out = capsys.readouterr()
+    assert code == 1 and out.out == ""
+    assert "start_failed" in out.err and "worktree_create" in out.err
+
+    # A refusal is exit 1 as well, with the message of the app.
+    assert await cli("orchestration", "worker-start", "--spec", "No agent") == 1
+    assert "agent_unconfigured" in capsys.readouterr().err
+    assert await cli("orchestration", "worker-start", "--agent", "claude") == 1
+    assert "invalid_argument" in capsys.readouterr().err
+
+
+async def test_cli_worker_commands_after_a_start(worker_server, db_path, monkeypatch, capsys):
+    as_session(monkeypatch, db_path, COORD)
+    assert await cli("--json", "orchestration", "worker-start", "--agent", "claude", "--spec", "Look") == 0
+    receipt = json.loads(capsys.readouterr().out)["result"]
+    dispatch_id = receipt["dispatchId"]
+    assert await cli("orchestration", "worker-show", "--dispatch", dispatch_id) == 0
+    assert fields(capsys.readouterr().out.splitlines()[0])["state"] == "ready"
+    assert await cli("orchestration", "worker-list") == 0
+    assert dispatch_id in capsys.readouterr().out
+    assert await cli("orchestration", "worker-read", "--dispatch", dispatch_id) == 0
+    assert "Você está trabalhando dentro do Maestro" in capsys.readouterr().out
+    assert await cli("orchestration", "worker-keep-open", "--dispatch", dispatch_id) == 0
+    capsys.readouterr()
+    assert await cli("orchestration", "worker-stop", "--dispatch", dispatch_id) == 0
+    assert fields(capsys.readouterr().out.splitlines()[0])["state"] == "stopped"
+    assert await cli("orchestration", "worker-abandon", "--dispatch", dispatch_id) == 0
+    capsys.readouterr()
+    assert await cli("orchestration", "worker-release", "--dispatch", dispatch_id) == 0
+    capsys.readouterr()
+    assert await cli("orchestration", "worker-show", "--dispatch", "ctx_nope") == 1
+    assert "dispatch_not_found" in capsys.readouterr().err

@@ -546,18 +546,12 @@ RESET_STILL_RUNNING = (
     " {workers} workers ainda podem estar rodando: o reset deixa de acompanhá-los, mas não os"
     " para."
 )
-WORKER_COMMAND_LATER = "Disponível na próxima versão do Maestro."
 DISPATCH_SELF = "A Task não pode ser entregue à própria sessão que coordena o Run ({session_id})."
 DISPATCH_NEEDS_TO = "Falta --to (obrigatório sem --dry-run)."
-DISPATCH_INJECT_LATER = "--inject chega com o envio de cartões ao chat, na próxima versão do Maestro."
 DISPATCH_SESSION_NOT_FOUND = "A sessão {to} não existe."
 DISPATCH_TASK_REQUIRED = "Falta --task."
 RUN_BOUND_NEXT = "Você coordena o Run {run_id}."
-NEXT_SEND_FOLLOW_UP_LATER = (
-    "O Dispatch {dispatch_id} já terminou; o follow-up de worker chega na próxima versão do Maestro."
-)
 RESET_NO_STOP = " O reset não para processos nem mexe em arquivos."
-INTERRUPT_LATER = "--interrupt chega com a entrega ao chat, na próxima versão do Maestro."
 ASK_CLOSED = "A pergunta foi encerrada sem resposta porque o Dispatch dela terminou."
 MESSAGE_NOT_FOUND = "Mensagem não encontrada: {message_id}"
 TASK_REQUIRED = "Falta --task."
@@ -694,3 +688,180 @@ WORKER_ABANDONED_BY = "Abandonado por {who}."
 WORKER_CALLER_SESSION = "a conversa {session_id}"
 WORKER_CALLER_ANONYMOUS = "uma chamada sem identificação"
 GATE_RESOLUTION_SUFFIX = " com a resolução: {resolution}"
+
+
+# --- Workers: start, control, follow-up (Task 8) ------------------------------------------------------
+
+# Orca cli/orchestration/workers/worker-start-agent-view.ts and RPC/worker/start (REF 2.3, 7.1)
+START_NEEDS_TASK_OR_SPEC = "Falta --task ou --spec."
+START_TASK_SPEC_EXCLUSIVE = "--task e --spec são mutuamente exclusivos."
+START_RETRY_NEEDS_TASK = (
+    "--retry-of precisa de --task <task_id> com a Task que falhou; --spec cria uma nova."
+)
+START_VALUE_LENGTH = (
+    "{flag} precisa ter de 1 a 512 caracteres, sem espaço no começo nem no fim."
+)
+START_EFFORT_NEEDS_MODEL = "--effort exige --model."
+START_AGENT_INVALID = "--agent precisa ser um destes: claude, codex ou kimi."
+START_AGENT_UNCONFIGURED = (
+    "É preciso um --agent configurado (claude, codex ou kimi): o worker-start sempre abre uma "
+    "conversa nova. Nenhum efeito foi aplicado."
+)
+START_NO_TERMINAL = (
+    "O Maestro não tem terminal de agente: --terminal não existe. Use --agent para abrir uma "
+    "conversa nova. Nenhum efeito foi aplicado."
+)
+START_CREATION_OPTIONS = (
+    "As opções de criação (--name, --repo, --base-branch) só valem com --worktree new-child ou "
+    "new-top-level. Nenhum efeito foi aplicado."
+)
+START_TIMEOUT_TOO_LARGE = "--timeout-ms passa do limite de {max} ms. Nenhum efeito foi aplicado."
+START_RUN_REQUIRED_FOR_TASK = (
+    "A Task {task_id} não está num Run que esta sessão coordena. Nenhum efeito foi aplicado."
+)
+START_HELPER_TASK = (
+    "A Task {task_id} não foi iniciada por um auxiliar do Dispatch {dispatch_id}; comece trabalho "
+    "novo de auxiliar com --spec."
+)
+START_SPEC_EMPTY = "O --spec não pode ficar em branco."
+START_SESSION_FAILED = "Não foi possível abrir a conversa do worker: {error} Nenhum efeito foi aplicado."
+START_WORKTREE_FAILED = "Não foi possível criar a worktree do worker: {error}"
+START_AGENT_NOT_READY = (
+    "O worker {dispatch_id} está de pé; o agente dele ainda não terminou de iniciar. Não inicie "
+    "esta tarefa de novo."
+)
+START_TURN_UNOBSERVED = "tarefa entregue; o worker ainda pode estar começando. Não reenvie."
+START_AGENT_NEVER_READY = (
+    "O agente do worker não ficou de pé em {ceiling}; o início foi dado como falho."
+)
+START_SEND_FAILED = "A tarefa não pôde ser entregue ao worker: {error}"
+START_MODE_FELL_BACK = (
+    "O modo de permissão preferido é {preferred}, mas o worker começa em {mode}: o ExitPlanMode "
+    "só a pessoa responde e travaria o Dispatch."
+)
+START_KEPT_OPEN = "A conversa fica aberta depois que o worker terminar."
+NEXT_START_FAILED = (
+    "O início falhou em {stage}. Não repita o comando às cegas: leia o motivo, corrija e use "
+    "`maestro orchestration worker-start --task {task_id} --retry-of {dispatch_id} ...` se a "
+    "Task ainda puder ser tentada."
+)
+
+NEXT_START_RACED = (
+    "O worker ficou {state} enquanto o início esperava. Veja o estado real com "
+    "`maestro orchestration worker-show --dispatch {dispatch_id}`."
+)
+
+# Worktrees (SPEC 3; `worktrees.py`)
+WORKTREE_NAME_INVALID = (
+    "O nome da worktree «{name}» é inválido: use letras, números, ponto, hífen ou sublinhado "
+    "(até 63 caracteres), começando por letra ou número, sem `..`."
+)
+WORKTREE_NEEDS_REPO = (
+    "A pasta do coordenador não é um repositório git: passe --repo <pasta-do-repositório> para "
+    "criar a worktree."
+)
+WORKTREE_OUTSIDE_PROJECT = (
+    "{what} precisa estar dentro da pasta de um projeto registrado: {path}"
+)
+WORKTREE_REPO_INVALID = "{path} não é a raiz de um repositório git."
+WORKTREE_EXISTS = "Já existe algo em {path}; escolha outro --name."
+WORKTREE_BASE_INVALID = "A base «{base}» é inválida para --base-branch."
+WORKTREE_BASE_MISSING = "Não achei a base {base} no repositório {repo}."
+WORKTREE_GIT_FAILED = "O git não criou a worktree: {error}"
+WORKTREE_PARENT_UNPROVEN = (
+    "A pasta do coordenador não é o projeto nem uma worktree provada dele; "
+    "use --worktree current ou new-top-level --repo <pasta>."
+)
+WORKTREE_SELECTOR_INVALID = (
+    "--worktree «{selector}» não é current, new-child, new-top-level nem a pasta de uma worktree "
+    "do projeto."
+)
+
+# Control of a running worker (REF 2.4, 2.5, 7.5)
+ABANDON_SELF = (
+    "Você não pode abandonar o Dispatch {dispatch_id} enquanto trabalha nele. Relate ao "
+    "coordenador. Nenhum efeito foi aplicado."
+)
+STOP_KEPT_OPEN = (
+    "A pessoa escolheu Manter aberta para o Dispatch {dispatch_id}, então ele não foi parado. "
+    "Só a pessoa desfaz isso, com Permitir fechar automaticamente na conversa dele; depois rode "
+    "worker-stop de novo."
+)
+STOP_CLOSE_UNPROVEN = "Não deu para provar que o processo do worker saiu: {error}"
+NEXT_STOP_STOPPED = "O worker foi parado. A Task {task_id} ficou bloqueada; decida se tenta de novo."
+NEXT_STOP_UNKNOWN = (
+    "Não deu para provar que o worker parou. Inspecione com `maestro orchestration worker-show "
+    "--dispatch {dispatch_id}` antes de agir de novo."
+)
+NEXT_STOP_ALREADY = "O worker do Dispatch {dispatch_id} já estava liquidado ({state})."
+NEXT_ABANDONED = (
+    "O Dispatch {dispatch_id} foi abandonado; o processo e os arquivos ficaram como estavam."
+)
+NEXT_RELEASED = "A conversa do worker foi fechada; o histórico continua e `worker-read` ainda o lê."
+NEXT_RELEASE_RETAINED = (
+    "O worker do Dispatch {dispatch_id} fica aberto: a pessoa escolheu Manter aberta."
+)
+NEXT_RELEASE_NOT_SETTLED = (
+    "O Dispatch {dispatch_id} ainda não terminou; use worker-stop ou worker-abandon antes de liberar."
+)
+NEXT_KEPT_OPEN = (
+    "A conversa do worker {dispatch_id} fica aberta depois de terminar; `worker-release` desfaz."
+)
+READ_SOURCE_INVALID = "--source precisa ser auto, transcript ou terminal."
+READ_NO_TERMINAL = "O Maestro não tem terminal de agente; use --source transcript."
+READ_CURSOR_INVALID = "--cursor precisa ser um número maior ou igual a 0 ou um texto de 1 a 2048 caracteres."
+READ_NEVER_STARTED = "O worker do Dispatch {dispatch_id} nunca chegou a abrir uma conversa."
+WORKER_NO_WORKER = "O Dispatch {dispatch_id} não tem worker supervisionado."
+WORKER_QUESTION_DENIED = "Use `maestro orchestration ask` para perguntar ao coordenador."
+
+# Follow-up and interrupt (REF 4.5, 7.6)
+FOLLOW_UP_NEXT = (
+    "O worker recebeu a Task {task_id} como o próximo trabalho dele (Dispatch {dispatch_id}). "
+    "O Maestro acorda você quando ele relatar; encerre o turno quando terminar."
+)
+FOLLOW_UP_NOT_YOURS = (
+    "O Dispatch {dispatch_id} não é de um auxiliar do Dispatch {own_id}, então só o coordenador "
+    "ou o worker que o iniciou pode dar mais trabalho a ele; para entregar a um auxiliar, inicie "
+    "trabalho novo com worker-start --spec. Nenhum efeito foi aplicado."
+)
+FOLLOW_UP_NOT_ELIGIBLE = (
+    "O Dispatch {dispatch_id} terminou como {state} e não recebe follow-up; inicie de novo com "
+    "`maestro orchestration worker-start --task <task_id> --retry-of {dispatch_id}`."
+)
+FOLLOW_UP_ONLY_PLAIN = (
+    "Só mensagens status, dispatch ou handoff dão mais trabalho a um worker que terminou."
+)
+FOLLOW_UP_CONTEXT = (
+    "Contexto: esta conversa já fez o trabalho do Dispatch {previous_id} (Task {previous_task}). "
+    "O histórico anterior não pôde ser retomado; esta é uma conversa nova.\n\n"
+)
+FOLLOW_UP_SUBJECT_TASK = "{subject}"
+INTERRUPT_ONLY_DISPATCH = "--interrupt só vale com --to dispatch:<id>."
+INTERRUPT_NO_REPORTS = (
+    "--interrupt não vale com worker_done, heartbeat, escalation nem decision_gate."
+)
+INTERRUPT_UNSUPPORTED = (
+    "O --interrupt não é suportado para o provedor {provider}; a mensagem não foi enviada."
+)
+NEXT_INTERRUPTED = "O turno do worker foi cancelado; a mensagem chega como o próximo turno dele."
+NEXT_INTERRUPT_NOT_RUNNING = (
+    "O worker não estava num turno; a mensagem foi como correio normal."
+)
+
+# `dispatch --inject` (REF 2.6, 3.1)
+INJECT_NEEDS_SESSION = "--inject entrega o preâmbulo a uma conversa: use --to maestro_session_id:<id>."
+
+# The `maestro orchestration worker-*` commands: what they print
+CLI_WORKER_NONE = "Nenhum worker encontrado."
+CLI_WORKER_LINE = "{dispatch_id} task={task_id} [{state}] {title}"
+CLI_WORKER_READ_NONE = "O worker ainda não disse nada."
+CLI_WORKER_READ_MORE = "… mais mensagens antes destas: --cursor {cursor}"
+CLI_WORKER_STARTED = "Worker {dispatch_id} iniciado [{state}] para a task {task_id}"
+CLI_WORKER_STOPPED = "Worker {dispatch_id}: {state}"
+CLI_WORKER_ABANDONED = "Worker {dispatch_id} abandonado"
+CLI_WORKER_RELEASED = "Worker {dispatch_id}: {result}"
+CLI_WORKER_KEPT = "Worker {dispatch_id} fica aberto"
+CLI_WORKER_WARNING = "aviso: {code}: {message}"
+WORKER_NOT_YOURS = (
+    "Só o coordenador do Run, ou o worker que iniciou este worker, pode controlá-lo."
+)

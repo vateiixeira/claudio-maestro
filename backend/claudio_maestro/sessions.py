@@ -1211,8 +1211,12 @@ class ActiveSession:
         scratch_root: Path | None = None,
         session_env: Callable[[str], dict[str, str]] | None = None,
         on_idle: Callable[[str, bool], None] | None = None,
+        question_denial: Callable[[str], str | None] | None = None,
     ) -> None:
         self.record = record
+        # Says why this session may not ask the person a question (a worker of the
+        # orchestration asks its coordinator instead); None allows it.
+        self._question_denial = question_denial
         # Told when the session becomes idle (the manager fans it out to whoever waits for it).
         self._on_idle = on_idle
         # Environment of a process this session starts (its identity); None: none is added.
@@ -3858,6 +3862,10 @@ class ActiveSession:
     async def _can_use_tool(
         self, tool_name: str, tool_input: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
+        if tool_name == QUESTION_TOOL and self._question_denial is not None:
+            reason = self._question_denial(self.session_id)
+            if reason:
+                return PermissionResultDeny(message=reason)
         prompt = PendingPrompt(
             prompt_id=uuid.uuid4().hex,
             future=asyncio.get_running_loop().create_future(),
@@ -4007,6 +4015,8 @@ class SessionManager:
         self._text_index = text_index
         # Told when a session becomes idle (the orchestration delivers its mail then).
         self._idle_callbacks: list[Callable[[str], None]] = []
+        # Why a session may not use AskUserQuestion (the orchestration sets it for workers).
+        self._question_denial: Callable[[str], str | None] | None = None
         self._turn_callbacks: list[Callable[[str], None]] = []
         # Orchestration mail already sent, by operation id: repeating one sends nothing.
         self._mail_done: OrderedDict[str, None] = OrderedDict()
@@ -4440,6 +4450,7 @@ class SessionManager:
             scratch_root=self._scratch_root,
             session_env=self._session_env,
             on_idle=self._announce_idle,
+            question_denial=self._deny_question,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -4733,6 +4744,81 @@ class SessionManager:
                 callback(session_id)
             except Exception:
                 logger.exception("Falha ao avisar que a sessão %s está ociosa", session_id)
+
+    def set_question_denial(self, policy: Callable[[str], str | None]) -> None:
+        """`policy(session_id)` is the reason a session may not use AskUserQuestion (it then gets
+        a refusal carrying that text), or None to let the person be asked. The orchestration sets
+        it: a worker asks its coordinator, not the person."""
+        self._question_denial = policy
+
+    def _deny_question(self, session_id: str) -> str | None:
+        if self._question_denial is None:
+            return None
+        try:
+            return self._question_denial(session_id)
+        except Exception:
+            logger.exception("Falha ao decidir se a sessão %s pode perguntar", session_id)
+            return None
+
+    def relocate_new_session(self, session_id: str, project: Project, cwd: str) -> SessionRecord:
+        """Move a session that has not started to `cwd`, the folder of a worktree just made for
+        it. `cwd` goes through the same proof as in `create_session` (a linked worktree of the
+        project, pointers agreeing both ways). Blocking: run it in a thread."""
+        folder, worktree_name, worktree_path = _session_folder(project, cwd)
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.save(cwd=folder, worktree_name=worktree_name, worktree_path=worktree_path)
+            return session.record
+        with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
+            conn.execute(
+                "UPDATE sessions SET cwd = ?, worktree_name = ?, worktree_path = ?"
+                " WHERE session_id = ?",
+                (folder, worktree_name, worktree_path, session_id),
+            )
+        return self.read_record(session_id)
+
+    async def can_resume(self, session_id: str) -> bool:
+        """Whether the conversation has a history to resume (it can be reopened with `--resume`)."""
+        try:
+            session = self.get(session_id)
+        except SessionNotFoundError:
+            return False
+        session.users += 1
+        try:
+            return await session.has_history()
+        finally:
+            session.users -= 1
+
+    async def interrupt_turn(self, session_id: str) -> bool:
+        """Cancel the turn the conversation is running; False when there is none (or no
+        process). A conversation with a prompt pending counts as running a turn."""
+        session = self._sessions.get(session_id)
+        if session is None or session.client is None:
+            return False
+        if session.pending_turns == 0 and not session.prompts and not session._autonomous_turn:
+            return False
+        await session.interrupt()
+        return True
+
+    async def close_silently(self, session_id: str, *, interrupt: bool = False) -> None:
+        """Close the process of a conversation and finish it (it leaves "Conversas abertas"),
+        with none of what the person's "Finalizar" does: no Entrega, no summary. The conversation
+        and its history stay, and the next message resumes it. The mark and the priority drop, as
+        when the person finishes it. With `interrupt` the turn in progress is cancelled first."""
+        session = self.get(session_id)
+        session.users += 1
+        try:
+            if interrupt:
+                await self.interrupt_turn(session_id)
+            now = _now()
+            session.save(
+                finished=True, finished_at=now, mark=None, mark_note=None, mark_until=None,
+                priority=False,
+            )
+            await session.close()
+            session.emit_updated()
+        finally:
+            session.users -= 1
 
     async def mail_state(self, session_id: str) -> str:
         """`parked`: finished, discarded or deleted (mail waits for the person to reopen it);

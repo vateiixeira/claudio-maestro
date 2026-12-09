@@ -412,22 +412,26 @@ async def test_dispatch_hands_a_task_to_a_session_and_dispatch_show_reads_it(env
     task = await env.add_task(run["id"])
     dry = await env.call("dispatch", coord(), task=task["id"], to=f"maestro_session_id:{WORKER}", dry_run=True)
     assert dry["dispatch"]["id"] == "ctx_dryrun" and env.rows("SELECT * FROM orch_dispatches") == []
+    # Without --inject the Dispatch only records who works the Task: nothing is typed to the worker.
     sent = await env.call("dispatch", coord(), task=task["id"], to=f"maestro_session_id:{WORKER}", return_preamble=True)
     assert sent["dispatch"]["status"] == "dispatched" and sent["dispatch"]["assignee_session_id"] == WORKER
+    assert sent["injected"] is False and "messageId" not in sent
+    assert (await env.call("check", worker()))["messages"] == []
     assert sent["preamble"].startswith("Você está trabalhando dentro do Maestro")
     shown = await env.call("dispatchShow", coord(), task=task["id"], preamble=True)
     assert shown["dispatch"]["id"] == sent["dispatch"]["id"] and "TAREFA" in shown["preamble"]
-    mail = await env.call("check", worker())
+    injected_task = await env.add_task(run["id"], spec="Typed in")
+    env.add_session("44444444-4444-4444-8444-444444444444")
+    typed = await env.call(
+        "dispatch", coord(), task=injected_task["id"], inject=True,
+        to="maestro_session_id:44444444-4444-4444-8444-444444444444",
+    )
+    assert typed["injected"] is True and typed["messageId"]
+    mail = await env.call("check", SessionCaller("44444444-4444-4444-8444-444444444444"))
     assert mail["messages"][0]["type"] == "dispatch"
     self_dispatch = await env.add_task(run["id"], spec="Mine")
     error = await refused(env.call("dispatch", coord(), task=self_dispatch["id"], to=f"maestro_session_id:{COORD}"))
     assert error.code == "terminal_is_coordinator"
-
-
-async def test_worker_methods_answer_that_they_come_next_version(env):
-    await env.start_run()
-    error = await refused(env.call("workerStart", coord()))
-    assert error.code == "invalid_argument" and error.message == "Disponível na próxima versão do Maestro."
 
 
 # --- Transactions ------------------------------------------------------------------------------
@@ -488,7 +492,10 @@ async def test_send_refusals_for_destinations(env):
     )
     done = json.dumps({"taskId": task["id"], "dispatchId": dispatch["id"], "outcome": "succeeded"})
     await env.call("send", worker(), type="worker_done", subject="d", body="ok", payload=done)
-    finished = await refused(env.call("send", coord(), to=f"dispatch:{dispatch['id']}", subject="more"))
+    # Only status, dispatch and handoff give a finished worker more work; anything else is refused.
+    finished = await refused(
+        env.call("send", coord(), to=f"dispatch:{dispatch['id']}", subject="more", type="escalation")
+    )
     assert finished.code == "dispatch_inactive"
     # A finished worker may still tell its coordinator something, as plain mail.
     late = await env.call("send", worker(), subject="One more thing", body="x")

@@ -54,6 +54,10 @@ class Spec:
     failure: Callable[[dict[str, Any]], Failure | None] | None = None
     # How long the socket may wait for the answer, from the parameters (None: the default).
     wait_ms: Callable[[dict[str, Any]], int | None] | None = None
+    # A result that worked but deserves a line on stderr (exit 0).
+    warning: Callable[[dict[str, Any]], Failure | None] | None = None
+    # With `--full`, a result for which this is true prints but exits 1 (a worker not `ready`).
+    full_exit_failure: Callable[[dict[str, Any]], bool] | None = None
 
 
 # --- Reading flags ---------------------------------------------------------------------------------
@@ -277,7 +281,7 @@ def _task_update_full(result: dict[str, Any], args: argparse.Namespace) -> str:
 def _dispatch_flags(parser: argparse.ArgumentParser) -> None:
     _text_flag(parser, "task", required=True, help="id da Task")
     _text_flag(parser, "to", help="a sessão que recebe: maestro_session_id:<id>")
-    _text_flag(parser, "inject", action="store_true", help="digita a Task na conversa (próxima versão)")
+    _text_flag(parser, "inject", action="store_true", help="digita a Task na conversa da sessão, como um cartão de correio")
     _text_flag(parser, "dry-run", action="store_true", help="só confere, sem entregar")
     _text_flag(parser, "return-preamble", action="store_true", help="imprime o preâmbulo do worker")
     _text_flag(parser, "run", help="id do Run")
@@ -292,8 +296,11 @@ def _dispatch_params(args: argparse.Namespace) -> dict[str, Any]:
 
 def _dispatch_short(result: dict[str, Any], args: argparse.Namespace) -> str:
     dispatch = result["dispatch"]
-    shown = {"dispatchId": dispatch["id"], "taskId": dispatch["task_id"], "status": dispatch["status"]}
-    text = _view(shown, ["dispatchId", "taskId", "status"])
+    shown = {
+        "dispatchId": dispatch["id"], "taskId": dispatch["task_id"], "status": dispatch["status"],
+        "injected": result.get("injected"),
+    }
+    text = _view(shown, ["dispatchId", "taskId", "status", "injected"])
     return _with_preamble(text, result)
 
 
@@ -644,6 +651,220 @@ def _gate_list_full(result: dict[str, Any], args: argparse.Namespace) -> str:
     )
 
 
+# --- Workers -------------------------------------------------------------------------------------------
+
+
+def _worker_start_flags(parser: argparse.ArgumentParser) -> None:
+    _text_flag(parser, "task", help="id de uma Task que já existe")
+    _text_flag(parser, "spec", help="o texto de uma Task nova")
+    _text_flag(parser, "spec-file", help="arquivo com o texto da Task nova (`-` lê a entrada padrão)")
+    _text_flag(parser, "worktree", help="current (padrão), new-child, new-top-level ou a pasta de uma worktree do projeto")
+    _text_flag(parser, "agent", help="claude, codex ou kimi (obrigatório, salvo com --retry-of)")
+    _text_flag(parser, "keep-open", action="store_true", help="mantém a conversa aberta depois que o worker terminar")
+    _text_flag(parser, "task-title", help="título curto da Task nova")
+    _text_flag(parser, "display-name", help="nome mostrado ao lado da Task nova")
+    _text_flag(parser, "deps", help='ids das Tasks de que a nova depende, num array JSON: ["task_a"]')
+    _text_flag(parser, "parent", help="id da Task-mãe da nova")
+    _text_flag(parser, "model", help="modelo da conversa do worker")
+    _text_flag(parser, "effort", help="nível de raciocínio (exige --model)")
+    _text_flag(parser, "name", help="nome da worktree e da branch (só com new-child ou new-top-level)")
+    _text_flag(parser, "repo", help="pasta do repositório dentro do projeto (para a worktree)")
+    _text_flag(parser, "base-branch", help="branch de onde a worktree nasce")
+    _text_flag(parser, "retry-of", help="id do Dispatch que falhou, para tentar a mesma Task de novo")
+    _text_flag(parser, "timeout-ms", type=_int, help="quanto esperar o worker começar (padrão 60000)")
+    _text_flag(parser, "run", help="id do Run")
+
+
+def _worker_start_params(args: argparse.Namespace) -> dict[str, Any]:
+    return _compact({
+        "task": args.task, "spec": _read_text(args, "spec"), "worktree": args.worktree,
+        "agent": args.agent, "keep_open": args.keep_open, "task_title": args.task_title,
+        "display_name": args.display_name, "deps": args.deps, "parent": args.parent,
+        "model": args.model, "effort": args.effort, "name": args.name, "repo": args.repo,
+        "base_branch": args.base_branch, "retry_of": args.retry_of, "timeout_ms": args.timeout_ms,
+        "run": args.run,
+    })
+
+
+def _worker_start_wait_ms(params: dict[str, Any]) -> int | None:
+    return (params.get("timeout_ms") or 60_000) + 50_000
+
+
+def _worker_start_view(result: dict[str, Any]) -> dict[str, Any]:
+    mode = result.get("mode") or {}
+    warning = result.get("warning") or {}
+    return {
+        "dispatchId": result["dispatchId"], "taskId": result["taskId"], "runId": result.get("runId"),
+        "runCreated": True if (result.get("run") or {}).get("created") else None,
+        "state": result["state"], "agent": result.get("agent"), "model": result.get("model"),
+        "effort": result.get("effort"), "mode": mode.get("mode"),
+        "modeDetail": mode.get("detail") if mode.get("preferred") else None,
+        "sessionId": result.get("sessionId"), "workspace": result.get("workspace"),
+        "branch": result.get("branch"), "failedStage": result.get("failedStage"),
+        "lastError": result.get("lastError"),
+        "warning": warning.get("message") if not result.get("lastError") else None,
+        "keptOpen": result.get("keptOpen"), "delivery": result.get("delivery"),
+        "followUpOf": result.get("followUpOf"), "next": result.get("next"),
+    }
+
+
+_START_FIELDS = [
+    "dispatchId", "taskId", "runId", "runCreated", "state", "agent", "model", "effort", "mode",
+    "modeDetail", "sessionId", "workspace", "branch", "failedStage", "lastError", "warning",
+    "keptOpen",
+]
+
+
+def _worker_start_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    return _view(_worker_start_view(result), _START_FIELDS)
+
+
+def _worker_start_full(result: dict[str, Any], args: argparse.Namespace) -> str:
+    return texts.CLI_WORKER_STARTED.format(
+        dispatch_id=result["dispatchId"], state=result["state"], task_id=result["taskId"]
+    ) + (f"\nNext: {result['next']}" if result.get("next") else "")
+
+
+def _worker_start_failure(result: dict[str, Any]) -> Failure | None:
+    state = result.get("state")
+    if state == "failed":
+        return Failure(
+            "start_failed", f"{result.get('failedStage') or 'start'}: {result.get('lastError') or state}"
+        )
+    return None
+
+
+def _worker_start_not_ready(result: dict[str, Any]) -> bool:
+    return result.get("state") != "ready"
+
+
+def _worker_start_warning(result: dict[str, Any]) -> Failure | None:
+    warning = result.get("warning")
+    if warning:
+        return Failure(warning["code"], warning["message"])
+    return None
+
+
+def _dispatch_flag(parser: argparse.ArgumentParser) -> None:
+    _text_flag(parser, "dispatch", required=True, help="id do Dispatch do worker")
+
+
+def _dispatch_param(args: argparse.Namespace) -> dict[str, Any]:
+    return {"dispatch": args.dispatch}
+
+
+_SHOW_FIELDS = [
+    "dispatchId", "taskId", "runId", "followUpOf", "state", "stage", "sessionId", "agent",
+    "liveness", "activity", "lastActivity", "progress", "progressAge", "workspace",
+    "waitingOnHuman", "lastError", "autoReleaseAt", "keptOpen", "keptOpenBy",
+]
+
+
+def _worker_show_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    return _view(result, _SHOW_FIELDS)
+
+
+def _worker_read_flags(parser: argparse.ArgumentParser) -> None:
+    _dispatch_flag(parser)
+    _text_flag(parser, "source", help="auto, transcript ou terminal")
+    _text_flag(parser, "cursor", help="quantas mensagens recentes pular (paginação)")
+    _text_flag(parser, "limit", type=_int, help="quantas mensagens (padrão 40, no máximo 50)")
+
+
+def _worker_read_params(args: argparse.Namespace) -> dict[str, Any]:
+    return _compact({
+        "dispatch": args.dispatch, "source": args.source, "cursor": args.cursor, "limit": args.limit,
+    })
+
+
+def _worker_read_text(result: dict[str, Any], args: argparse.Namespace) -> str:
+    if not result["messages"]:
+        return texts.CLI_WORKER_READ_NONE
+    lines = []
+    for message in result["messages"]:
+        lines.append(f"[{message['role']}]")
+        lines.extend(f"  {block}" for block in message["blocks"])
+    if result.get("nextCursor") is not None:
+        lines.append(texts.CLI_WORKER_READ_MORE.format(cursor=result["nextCursor"]))
+    return "\n".join(lines)
+
+
+def _worker_list_flags(parser: argparse.ArgumentParser) -> None:
+    _text_flag(parser, "run", help="id do Run (padrão: o seu)")
+    _text_flag(parser, "terminal-state", help="só os workers live ou closed")
+    _text_flag(parser, "cursor", help="a partir de qual worker listar")
+    _text_flag(parser, "limit", type=_int, help="quantos workers (1 a 100)")
+
+
+def _worker_list_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    return _view(result, ["workers"], result.get("next"))
+
+
+def _worker_list_full(result: dict[str, Any], args: argparse.Namespace) -> str:
+    if not result["workers"]:
+        return texts.CLI_WORKER_NONE
+    return "\n".join(
+        texts.CLI_WORKER_LINE.format(
+            dispatch_id=worker["dispatchId"], task_id=worker["taskId"], state=worker["state"],
+            title=worker.get("title") or "",
+        )
+        for worker in result["workers"]
+    )
+
+
+def _worker_stop_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    fields = ["dispatchId", "state", "alreadySettled", "processAction", "lastError", "helpers"]
+    return _view(result, fields)
+
+
+def _worker_stop_failure(result: dict[str, Any]) -> Failure | None:
+    if result.get("state") in ("stop_unknown", "helper_stop_unknown"):
+        return Failure(result["state"], result.get("next") or result["state"])
+    return None
+
+
+def _worker_release_failure(result: dict[str, Any]) -> Failure | None:
+    if result.get("result") == "release_unknown":
+        return Failure("release_unknown", result.get("lastError") or result["next"])
+    return None
+
+
+WORKER_SPECS: tuple[Spec, ...] = (
+    Spec("worker-start", "orchestration.workerStart", "inicia um worker numa conversa nova",
+         _worker_start_flags, _worker_start_params, _worker_start_short, _worker_start_full,
+         _worker_start_failure, _worker_start_wait_ms, _worker_start_warning, _worker_start_not_ready),
+    Spec("worker-show", "orchestration.workerShow", "mostra um worker", _dispatch_flag,
+         _dispatch_param, _worker_show_short),
+    Spec("worker-read", "orchestration.workerRead", "lê a conversa de um worker",
+         _worker_read_flags, _worker_read_params, _worker_read_text, _worker_read_text),
+    Spec("worker-list", "orchestration.workerList", "lista os workers", _worker_list_flags,
+         lambda args: _compact({
+             "run": args.run, "terminal_state": args.terminal_state, "cursor": args.cursor,
+             "limit": args.limit,
+         }), _worker_list_short, _worker_list_full),
+    Spec("worker-stop", "orchestration.workerStop", "para um worker e fecha a conversa dele",
+         _dispatch_flag, _dispatch_param, _worker_stop_short,
+         lambda result, args: texts.CLI_WORKER_STOPPED.format(
+             dispatch_id=result["dispatchId"], state=result["state"]),
+         _worker_stop_failure),
+    Spec("worker-abandon", "orchestration.workerAbandon",
+         "deixa de acompanhar um worker, sem mexer na conversa", _dispatch_flag, _dispatch_param,
+         lambda result, args: _view(result, ["dispatchId", "state", "disposition", "superseded"]),
+         lambda result, args: texts.CLI_WORKER_ABANDONED.format(dispatch_id=result["dispatchId"])),
+    Spec("worker-release", "orchestration.workerRelease",
+         "fecha a conversa de um worker que terminou", _dispatch_flag, _dispatch_param,
+         lambda result, args: _view(result, ["dispatchId", "result", "lastError"]),
+         lambda result, args: texts.CLI_WORKER_RELEASED.format(
+             dispatch_id=result["dispatchId"], result=result["result"]),
+         _worker_release_failure),
+    Spec("worker-keep-open", "orchestration.workerKeepOpen",
+         "mantém a conversa do worker aberta depois que ele terminar", _dispatch_flag,
+         _dispatch_param,
+         lambda result, args: _view(result, ["dispatchId", "retained", "reason"]),
+         lambda result, args: texts.CLI_WORKER_KEPT.format(dispatch_id=result["dispatchId"])),
+)
+
+
 # --- Reset ---------------------------------------------------------------------------------------------
 
 
@@ -733,16 +954,8 @@ SPECS: tuple[Spec, ...] = (
     Spec("reset", "orchestration.reset", "apaga dados da orquestração (não para processos)",
          _reset_flags, _reset_params, lambda result, args: result["next"]),
 )
+SPECS = SPECS + WORKER_SPECS
 BY_NAME = {spec.name: spec for spec in SPECS}
-
-# The commands of the next version: parsed, answered by the runtime with "available next version".
-LATER_COMMANDS = (
-    ("worker-start", "orchestration.workerStart"), ("worker-show", "orchestration.workerShow"),
-    ("worker-read", "orchestration.workerRead"), ("worker-list", "orchestration.workerList"),
-    ("worker-stop", "orchestration.workerStop"), ("worker-abandon", "orchestration.workerAbandon"),
-    ("worker-release", "orchestration.workerRelease"),
-    ("worker-keep-open", "orchestration.workerKeepOpen"),
-)
 
 
 def register(commands: Any, flags: argparse.ArgumentParser) -> None:
@@ -753,9 +966,6 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
         parser = sub.add_parser(spec.name, parents=[flags], help=spec.help)
         spec.flags(parser)
         parser.set_defaults(command_spec=spec)
-    for name, method in LATER_COMMANDS:
-        parser = sub.add_parser(name, parents=[flags], help="chega na próxima versão do Maestro")
-        parser.set_defaults(command_spec=Spec(name, method, "", _no_flags, _empty, lambda result, args: ""))
 
 
 class _Keepalive:
@@ -810,6 +1020,9 @@ def run(args: argparse.Namespace, *, socket_path: Path, token: str | None) -> in
     if problem is not None:
         failed = {**envelope, "ok": False, "error": {"code": problem.code, "message": problem.message}}
         return output.print_failure(output.error_text(failed), output.EXIT_RUNTIME_ERROR, as_json, failed)
+    notice = spec.warning(result) if spec.warning else None
+    if notice is not None:
+        print(texts.CLI_WORKER_WARNING.format(code=notice.code, message=notice.message), file=sys.stderr)
     if as_json and full:
         print(output.full_text(envelope))
     elif as_json:
@@ -818,4 +1031,6 @@ def run(args: argparse.Namespace, *, socket_path: Path, token: str | None) -> in
         print((spec.full or _indented_json)(result, args))
     else:
         print(spec.short(result, args))
+    if full and spec.full_exit_failure is not None and spec.full_exit_failure(result):
+        return output.EXIT_RUNTIME_ERROR
     return output.EXIT_OK
