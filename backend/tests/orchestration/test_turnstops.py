@@ -31,7 +31,7 @@ from claudio_maestro.orchestration import (
 )
 from claudio_maestro.orchestration.store.messages import insert_message, mark_chat_send
 from claudio_maestro.orchestration.store.questions import create_question
-from claudio_maestro.orchestration.store.workers import stable_report_id
+from claudio_maestro.orchestration.store.workers import abandon, stable_report_id
 from claudio_maestro.sessions import SessionManager
 from orchestration.helpers import insert_dispatch, insert_task, insert_worker
 from orchestration.rpc_env import COORD, OTHER, WORKER
@@ -917,6 +917,23 @@ async def test_restart_marks_an_unseen_start_as_unknown_once(env, restarted):
     [report] = env.reports()
     assert_report(report, subject=texts.SUBJECT_START_UNCONFIRMED, reason="start_unconfirmed")
     assert report["body"] == texts.start_unconfirmed(worker=WORKER_NAME, task=TASK, dispatch_id="ctx_w")
+
+
+async def test_restart_frees_a_stop_it_cut_so_the_worker_can_be_abandoned(env, restarted):
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "UPDATE orch_workers SET state = 'stopping', stage = 'stop_requested'"
+            " WHERE dispatch_id = 'ctx_w'"
+        )
+
+    await restarted.service.turnstops.start(held=set())
+
+    worker = env.worker_row()
+    assert (worker["state"], worker["stage"]) == ("stop_unknown", "stop_outcome_unknown")
+    assert worker["last_error"] == texts.WORKER_STOP_RESTARTED
+    result = await restarted.service.run(lambda unit: abandon(unit.conn, "ctx_w", None, clock=unit.clock))
+    assert result["disposition"] == "abandoned"
+    assert env.worker_row()["state"] == "abandoned"
 
 
 async def test_restart_finds_a_start_whose_turn_is_there(env, restarted):

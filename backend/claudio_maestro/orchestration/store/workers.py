@@ -290,6 +290,27 @@ def stop_outcome(
     return get_worker(conn, dispatch_id) or {}
 
 
+def strand_stops(conn: sqlite3.Connection) -> list[str]:
+    """After a restart, every worker still `stopping` is `stop_unknown`; return their Dispatch ids.
+
+    A `stopping` row is a stop in flight: the process that began it closes the conversation and
+    records the outcome. When the backend restarts in between, nobody is left to do that, and the
+    row would refuse both `abandon` and a report forever. Orca tells such a stop apart by the
+    `runtime_epoch` that began it and lets another runtime abandon it; the Maestro has no epoch,
+    but a restart is exactly when every stop in flight is lost, so it takes them all to the state
+    that says the outcome is not known, which `abandon` and a report can leave.
+    """
+    rows = conn.execute("SELECT dispatch_id FROM orch_workers WHERE state = 'stopping'").fetchall()
+    stranded = [row["dispatch_id"] for row in rows]
+    with savepoint(conn):
+        for dispatch_id in stranded:
+            set_worker_state(
+                conn, dispatch_id, "stop_unknown", stage="stop_outcome_unknown",
+                last_error=texts.WORKER_STOP_RESTARTED,
+            )
+    return stranded
+
+
 def abandon(
     conn: sqlite3.Connection,
     dispatch_id: str,

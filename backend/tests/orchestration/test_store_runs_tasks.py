@@ -24,6 +24,7 @@ from orchestration.helpers import (
     insert_run,
     insert_session,
     insert_task,
+    insert_worker,
 )
 
 NO_WORKER = {"active_worker": lambda task_id: False}
@@ -138,6 +139,179 @@ def test_retire_run_after_24h_without_activity_keeps_active_ones(conn):
     assert all(rows[run] is None for run in rows if run not in retired)
     # Already retired Runs are not retired twice.
     assert retire_runs(conn, now + 1) == []
+
+
+def _old_settled_run(conn, run_id, now, *, task_id=None):
+    """A Run idle for 25 h with one settled Task, ready to be retired but for what a test adds."""
+    old = now - 25 * HOUR
+    insert_run(conn, run_id, created_at=old, updated_at=old)
+    task_id = task_id or f"task_{run_id}"
+    insert_task(conn, task_id, run_id, "completed", created_at=old, completed_at=old)
+    insert_dispatch(
+        conn, f"ctx_{run_id}", run_id, task_id, "completed", created_at=old, completed_at=old
+    )
+    return task_id, f"ctx_{run_id}"
+
+
+def _retired(conn, now, run_id):
+    return run_id in retire_runs(conn, now)
+
+
+def _worker_conversation(conn, dispatch_id, *, finished=0, deleted=False):
+    """Give the Dispatch a conversation: open, finished, or deleted (the column is cleared)."""
+    if deleted:
+        return
+    session_id = f"s_{dispatch_id}"
+    insert_session(conn, session_id)
+    conn.execute("UPDATE sessions SET finished = ? WHERE session_id = ?", (finished, session_id))
+    conn.execute("UPDATE orch_dispatches SET assignee_session_id = ? WHERE id = ?", (session_id, dispatch_id))
+
+
+def _worker_run(conn, name, now, state, *, conversation="open", **columns):
+    _, dispatch_id = _old_settled_run(conn, f"run_{name}", now)
+    insert_worker(conn, dispatch_id, state)
+    for column, value in columns.items():
+        conn.execute(f"UPDATE orch_workers SET {column} = ? WHERE dispatch_id = ?", (value, dispatch_id))
+    _worker_conversation(
+        conn, dispatch_id, finished=int(conversation == "finished"), deleted=conversation == "deleted"
+    )
+    return f"run_{name}"
+
+
+def test_a_worker_still_alive_keeps_an_otherwise_idle_run(conn):
+    now = 1_000_000
+    for state in ("starting", "start_unknown", "ready", "stopping", "stop_unknown"):
+        _worker_run(conn, state, now, state)
+    assert retire_runs(conn, now) == []
+
+
+def test_a_live_worker_whose_conversation_is_finished_or_deleted_does_not_keep_the_run(conn):
+    now = 1_000_000
+    finished = _worker_run(conn, "finished", now, "ready", conversation="finished")
+    deleted = _worker_run(conn, "deleted", now, "ready", conversation="deleted")
+    assert sorted(retire_runs(conn, now)) == sorted([finished, deleted])
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"release_state": None},
+        {"release_state": "retained"},
+        {"release_state": "requested"},
+        {"release_state": "release_unknown"},
+        {"release_state": "released", "auto_release_at": 2_000_000},
+    ],
+    ids=["never-released", "kept-open", "release-requested", "release-unknown", "auto-release-due"],
+)
+@pytest.mark.parametrize("state", ["succeeded", "failed", "stopped", "abandoned"])
+def test_a_settled_worker_with_its_conversation_open_keeps_the_run(conn, state, columns):
+    now = 1_000_000
+    _worker_run(conn, "w", now, state, **columns)
+    assert retire_runs(conn, now) == []
+
+
+@pytest.mark.parametrize("conversation", ["finished", "deleted"])
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"release_state": None},
+        {"release_state": "retained", "retained_reason": "user_kept"},
+        {"release_state": "requested"},
+        {"release_state": "release_unknown"},
+        {"auto_release_at": 2_000_000},
+    ],
+    ids=["never-released", "kept-open", "release-requested", "release-unknown", "auto-release-due"],
+)
+def test_a_settled_worker_whose_conversation_is_finished_or_deleted_does_not_keep_the_run(
+    conn, conversation, columns
+):
+    now = 1_000_000
+    run = _worker_run(conn, "w", now, "succeeded", conversation=conversation, **columns)
+    # Forgotten for a year: nothing about a conversation that is gone holds it any longer.
+    assert retire_runs(conn, now + 365 * 24 * HOUR) == [run]
+
+
+def test_a_released_worker_does_not_keep_the_run(conn):
+    now = 1_000_000
+    run = _worker_run(conn, "w", now, "succeeded", release_state="released")
+    assert retire_runs(conn, now) == [run]
+
+
+@pytest.mark.parametrize("column", ["created_at", "answered_at", "closed_at"])
+def test_a_recent_question_keeps_the_run(conn, column):
+    now = 1_000_000
+    task_id, dispatch_id = _old_settled_run(conn, "run_q", now)
+    insert_message(conn, "msg_q", "run_q", created_at=now - 30 * HOUR)
+    status = "pending" if column == "created_at" else "closed"
+    conn.execute(
+        f"INSERT INTO orch_questions (message_id, run_id, dispatch_id, status, created_at, {column})"
+        " VALUES ('msg_q', 'run_q', ?, ?, ?, ?)",
+        (dispatch_id, status, now - 30 * HOUR if column != "created_at" else now - HOUR, now - HOUR),
+    )
+    assert not _retired(conn, now, "run_q")
+    # The same question long ago, and closed, does not keep it.
+    conn.execute(
+        "UPDATE orch_questions SET status = 'closed', created_at = ?, answered_at = ?, closed_at = ?",
+        (now - 30 * HOUR,) * 3,
+    )
+    assert _retired(conn, now, "run_q")
+
+
+@pytest.mark.parametrize("status", ["pending", "resolved"])
+def test_a_gate_keeps_the_run_while_pending_or_recent(conn, status):
+    now = 1_000_000
+    task_id, _ = _old_settled_run(conn, "run_g", now)
+    old = now - 30 * HOUR
+    resolved = now - HOUR if status == "resolved" else None
+    conn.execute(
+        "INSERT INTO orch_gates (id, run_id, task_id, question, status, created_at, resolved_at)"
+        " VALUES ('gate_a', 'run_g', ?, 'q', ?, ?, ?)",
+        (task_id, status, old, resolved),
+    )
+    assert not _retired(conn, now, "run_g")
+    conn.execute(
+        "UPDATE orch_gates SET status = 'resolved', created_at = ?, resolved_at = ?", (old, old)
+    )
+    assert _retired(conn, now, "run_g")
+
+
+@pytest.mark.parametrize("status", ["outstanding", "acknowledged"])
+def test_a_recent_delivery_keeps_the_run(conn, status):
+    now = 1_000_000
+    _old_settled_run(conn, "run_d", now)
+    old = now - 30 * HOUR
+    conn.execute(
+        "INSERT INTO orch_deliveries (id, run_id, mailbox, consumer_generation, status, created_at,"
+        " acknowledged_at) VALUES ('delivery_a', 'run_d', 'run:run_d', 1, ?, ?, ?)",
+        (status, old if status == "acknowledged" else now - HOUR, now - HOUR if status == "acknowledged" else None),
+    )
+    assert not _retired(conn, now, "run_d")
+    conn.execute("UPDATE orch_deliveries SET created_at = ?, acknowledged_at = ?", (old, old))
+    assert _retired(conn, now, "run_d")
+
+
+@pytest.mark.parametrize("column", ["created_at", "dispatched_at", "completed_at", "last_heartbeat_at"])
+def test_a_recent_dispatch_keeps_the_run(conn, column):
+    now = 1_000_000
+    _, dispatch_id = _old_settled_run(conn, "run_x", now)
+    conn.execute(f"UPDATE orch_dispatches SET {column} = ? WHERE id = ?", (now - HOUR, dispatch_id))
+    assert not _retired(conn, now, "run_x")
+    conn.execute(f"UPDATE orch_dispatches SET {column} = ? WHERE id = ?", (now - 30 * HOUR, dispatch_id))
+    assert _retired(conn, now, "run_x")
+
+
+def test_the_run_for_mail_without_a_run_is_never_retired(conn):
+    now = 1_000_000
+    insert_run(conn, "run_unbound", created_at=1, updated_at=1)
+    assert retire_runs(conn, now) == []
+
+
+def test_a_run_the_caller_holds_is_not_retired(conn):
+    now = 1_000_000
+    _old_settled_run(conn, "run_held", now)
+    _old_settled_run(conn, "run_free", now)
+    retired = retire_runs(conn, now, is_held=lambda run: run["id"] == "run_held")
+    assert retired == ["run_free"]
 
 
 # --- Tasks ------------------------------------------------------------------------------

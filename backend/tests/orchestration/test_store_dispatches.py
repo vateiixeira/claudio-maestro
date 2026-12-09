@@ -33,6 +33,7 @@ from claudio_maestro.orchestration.store.workers import (
     mark_start_unknown,
     mark_worker_ready,
     stop_outcome,
+    strand_stops,
 )
 from orchestration.helpers import (
     insert_dispatch,
@@ -713,6 +714,26 @@ def test_abandon_is_refused_during_a_stop_and_reports_other_settled_states(conn,
     stop_outcome(conn, dispatch["id"], True, **CLOCK)
     assert abandon(conn, dispatch["id"], None)["disposition"] == "already_settled"
     assert code_of(lambda: abandon(conn, "ctx_nope", "coord")) == "dispatch_not_found"
+
+
+def test_a_stop_left_by_a_restart_becomes_unknown_and_can_be_abandoned(conn, run):
+    task = new_task(conn, run)
+    dispatch = start_ready(conn, task)
+    begin_stop(conn, dispatch["id"], **CLOCK)
+    other = start_ready(conn, new_task(conn, run, "other"), "w2")
+
+    assert strand_stops(conn) == [dispatch["id"]]
+
+    worker = get_worker(conn, dispatch["id"])
+    assert (worker["state"], worker["stage"]) == ("stop_unknown", "stop_outcome_unknown")
+    assert worker["last_error"] == texts.WORKER_STOP_RESTARTED
+    # Nothing else moved: the Dispatch is still open and the other worker untouched.
+    assert get_dispatch(conn, dispatch["id"])["status"] == "dispatched"
+    assert get_worker(conn, other["id"])["state"] == "ready"
+    assert strand_stops(conn) == []
+    result = abandon(conn, dispatch["id"], "coord", **CLOCK)
+    assert result["disposition"] == "abandoned"
+    assert result["worker"]["last_error"].startswith(texts.WORKER_STOP_RESTARTED)
 
 
 def test_abandon_after_an_unknown_stop_keeps_the_diagnosis_beside_the_attribution(conn, run):

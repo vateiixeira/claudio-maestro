@@ -40,6 +40,7 @@ from claudio_maestro.frontend_static import mount_frontend
 from claudio_maestro.gitmonitor import GitMonitor
 from claudio_maestro.orchestration import OrchestrationService
 from claudio_maestro.orchestration import load_settings as load_orchestration_settings
+from claudio_maestro.orchestration import retention as orchestration_retention
 from claudio_maestro.picker import PickFolder
 from claudio_maestro.picker import pick_folder as system_pick_folder
 from claudio_maestro.runmode import RunMode
@@ -408,6 +409,8 @@ def create_app(
                 )
             ),
             asyncio.create_task(app.state.digest.run()),
+            # Runs of the orchestration that went quiet are retired, at most once an hour.
+            asyncio.create_task(orchestration_retention.run_periodic(app.state.orchestration)),
         ]
         if refresh_models if refresh_models is not None else agent_factory is None:
             tasks.append(

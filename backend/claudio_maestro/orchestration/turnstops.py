@@ -46,6 +46,7 @@ from claudio_maestro.orchestration.store.workers import (
     mark_worker_ready,
     set_presence,
     stable_report_id,
+    strand_stops,
     worker_presence,
 )
 
@@ -681,6 +682,10 @@ class TurnStops:
         seen becomes unknown. Whatever came back is watched again. Reports have stable ids, so one already written is not
         written twice.
         """
+
+        # A stop the restart cut cannot be finished by anyone: it leaves `stopping` for a state
+        # that `abandon` and a report can leave (no stop is in flight yet at this point).
+        await self.service.run(lambda unit: strand_stops(unit.conn))
 
         def load(unit: "Unit") -> list[dict]:
             rows = unit.conn.execute(

@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 
 from claudio_maestro.orchestration import texts
+from claudio_maestro.orchestration.addressing import UNBOUND_RUN_ID
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.store.messages import fence_deliveries
@@ -126,12 +127,22 @@ def resolve_run(
     )
 
 
-def retire_runs(conn: sqlite3.Connection, now: float) -> list[str]:
+def retire_runs(
+    conn: sqlite3.Connection,
+    now: float,
+    *,
+    is_held: Callable[[dict], bool] | None = None,
+) -> list[str]:
     """Retire the Runs idle for 24 h, and return their ids.
 
     Idle means: created and updated more than 24 h ago, no Task open (`pending`, `ready`,
-    `dispatched`, `blocked`), no Dispatch active, no question or gate pending, and no Task,
-    Dispatch, question, gate, message or delivery touched inside the last 24 h.
+    `dispatched`, `blocked`), no Dispatch active, no question or gate pending, no worker whose
+    conversation is still open and not released (alive, not yet closed, kept open or being
+    released), and no Task, Dispatch, question, gate, message or delivery touched inside the last
+    24 h. The placeholder Run of mail with no Run is never retired.
+
+    Orca leaves two checks to whoever retires: whether the coordinator is still connected and
+    whether mail is still unread. `is_held(run)` is that hook: a Run it holds stays.
     """
     cutoff = int(now) - RETENTION_SECONDS
     rows = conn.execute(
@@ -153,10 +164,25 @@ def retire_runs(conn: sqlite3.Connection, now: float) -> list[str]:
         "   AND m.created_at > :cutoff)"
         " AND NOT EXISTS (SELECT 1 FROM orch_deliveries v WHERE v.run_id = r.id AND ("
         "   v.created_at > :cutoff OR v.acknowledged_at > :cutoff))"
+        # Orca: a terminal still owned and not released, or with a release pending, keeps the Run.
+        # Here that is a worker whose conversation is still open (it exists and the person has
+        # not finished it) and that is not released: alive, settled but never closed, kept open,
+        # being released, or with an auto-release due. Finishing or deleting the conversation
+        # closes the terminal in Orca, so it lets the Run go.
+        " AND NOT EXISTS (SELECT 1 FROM orch_dispatches d"
+        "   JOIN orch_workers w ON w.dispatch_id = d.id"
+        "   JOIN sessions s ON s.session_id = d.assignee_session_id AND s.finished = 0"
+        "   WHERE d.run_id = r.id AND ("
+        "   w.state IN ('starting', 'start_unknown', 'ready', 'stopping', 'stop_unknown')"
+        "   OR w.auto_release_at IS NOT NULL"
+        "   OR w.release_state IS NULL OR w.release_state <> 'released'))"
+        " AND r.id <> :unbound"
         " ORDER BY r.created_at, r.rowid",
-        {"cutoff": cutoff},
+        {"cutoff": cutoff, "unbound": UNBOUND_RUN_ID},
     ).fetchall()
-    retired = [row["id"] for row in rows]
+    retired = [
+        row["id"] for row in rows if is_held is None or not is_held(get_run(conn, row["id"]) or {})
+    ]
     for run_id in retired:
         conn.execute("UPDATE orch_runs SET retired_at = ? WHERE id = ?", (int(now), run_id))
     return retired

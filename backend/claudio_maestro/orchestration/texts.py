@@ -686,6 +686,10 @@ TASK_DEPENDENCY = "A dependência"
 TASK_MARKED_FAILED = "Task marcada como falha."
 WORKER_START_UNKNOWN = "Não deu para confirmar o início do worker."
 WORKER_STOP_UNKNOWN = "Não deu para confirmar que o processo do worker saiu."
+WORKER_STOP_RESTARTED = (
+    "O Maestro reiniciou no meio do pedido de parada; não deu para confirmar que o processo do "
+    "worker saiu."
+)
 WORKER_ABANDONED_BY = "Abandonado por {who}."
 WORKER_CALLER_SESSION = "a conversa {session_id}"
 WORKER_CALLER_ANONYMOUS = "uma chamada sem identificação"
