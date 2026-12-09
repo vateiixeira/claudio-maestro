@@ -192,3 +192,24 @@ export function logUrl(projectId: number, repo: string, skip = 0, ref: string | 
   query.set('include_incoming', 'false')
   return `GET /api/projects/${projectId}/git/log?${query}`
 }
+
+export function makeDockRow(overrides: Partial<import('../types/api').DockRow> = {}): import('../types/api').DockRow {
+  return {
+    dispatchId: 'ctx_1',
+    taskId: 'task_1',
+    title: 'Escrever o teste',
+    dispatchStatus: 'dispatched',
+    workerState: 'ready',
+    presence: 'resting',
+    sessionId: 'w1',
+    agent: 'claude',
+    progressNote: null,
+    progressUpdatedAt: null,
+    dispatchedAt: Math.floor(Date.now() / 1000),
+    questionOpen: false,
+    approvalsOpen: 0,
+    failedAt: null,
+    lastFailure: null,
+    ...overrides,
+  }
+}

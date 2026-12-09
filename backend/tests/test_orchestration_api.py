@@ -152,6 +152,8 @@ def test_coordinator_dock(api, scene):
 
     assert [row["dispatchId"] for row in body["rows"]] == ["ctx_1", "ctx_2"]
     assert body["rows"][0]["sessionId"] == scene.worker and body["rows"][0]["title"] == "Tarefa 1"
+    # Every row says when its Dispatch was made (a number, never null): the screen dates the start by it.
+    assert all(isinstance(row["dispatchedAt"], int) for row in body["rows"])
     assert body["approvals"] == []
     assert [entry["kind"] for entry in body["timeline"]] == ["start"]
 

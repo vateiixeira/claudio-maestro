@@ -4,10 +4,11 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../../router'
 import { resetFileReads, settleReads, trackFileReads } from '../../../test/fileReader'
-import { jsonResponse, makeEvent, makeProject, makeSnapshot, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeDockRow, makeEvent, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
 import { useProjectsStore } from '../../../stores/projects'
 import { useConversationStore } from '../../../stores/conversation'
 import { useChangesPanelStore } from '../../../stores/changesPanel'
+import { useSessionsStore } from '../../../stores/sessions'
 import type { WsEvent } from '../../../types/events'
 
 const fake = vi.hoisted(() => ({
@@ -70,6 +71,25 @@ describe('corpo da conversa', () => {
     expect(w.text()).toContain('Olá do retrato')
     expect(w.find('textarea').exists()).toBe(true)
     expect(w.find('[data-test="interrupt"]').exists()).toBe(false)
+  })
+
+  it('o dock de workers só aparece na conversa de coordenador, acima do compositor', async () => {
+    const dock = vi.fn(() => jsonResponse({ rows: [makeDockRow({ sessionId: null, dispatchStatus: 'pending', workerState: null })], approvals: [], timeline: [] }))
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ state: 'idle' })),
+      'GET /api/orchestration/sessions/s1/coordinator': dock,
+    }))
+    useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', orchestration_role: 'coordinator' })] }
+    const w = await mountView()
+    expect(w.get('[data-test="worker-dock-pill"]').text()).toContain('1 rodando')
+    const column = w.get('[data-test="chat-composer-column"]').element
+    const kids = Array.from(column.children)
+    expect(kids.indexOf(w.get('[data-test="worker-dock"]').element)).toBeLessThan(kids.findIndex((el) => el.querySelector('textarea')))
+
+    useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', orchestration_role: null })] }
+    await flushPromises()
+    expect(w.find('[data-test="worker-dock"]').exists()).toBe(false)
+    expect(dock).toHaveBeenCalledTimes(1)
   })
 
   it('avisa quando a conversa não existe (404)', async () => {

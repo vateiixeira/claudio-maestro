@@ -10,6 +10,7 @@ import { useGroupsStore } from './groups'
 import { useLabelsStore } from './labels'
 import { useLayoutStore } from './layout'
 import { useModelsStore } from './models'
+import { useOrchestrationStore } from './orchestration'
 import { useProjectsStore } from './projects'
 import { useSessionsStore } from './sessions'
 import { useUpdatesStore } from './updates'
@@ -78,7 +79,10 @@ export function bindRealtime(socket: EventSocket): () => void {
     socket.on('session.closure', (event) => useClosureStore().applyClosure(event.data)),
     // A delivery record was created or changed (global event).
     socket.on('delivery.updated', (event) => useDeliveriesStore().applyEvent(event.data)),
+    // Workers started, finished or asked something (global event, already spaced out by the backend): only the dock on screen is read again.
+    socket.on('orchestration.changed', () => useOrchestrationStore().reloadWatched()),
     socket.onReconnect(() => {
+      useOrchestrationStore().reloadWatched()
       useDigestStore().invalidate()
       useClosureStore().invalidate()
       void useDigestStore().refreshStatus()

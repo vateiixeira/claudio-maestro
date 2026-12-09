@@ -39,6 +39,7 @@ _DOCK_FAILURE = f"""
 _ROW_COLUMNS = """
     d.id AS dispatch_id, d.task_id, t.task_title, d.status AS dispatch_status, d.assignee_session_id,
     d.progress_note, d.progress_updated_at, d.completed_at, d.created_at, d.last_failure,
+    COALESCE(d.dispatched_at, d.created_at) AS dispatched_at,
     w.state AS worker_state, w.presence, w.last_error, s.provider,
     EXISTS(SELECT 1 FROM orch_questions q WHERE q.dispatch_id = d.id AND q.status = 'pending') AS question_open,
     (SELECT COUNT(*) FROM orch_approvals a WHERE a.dispatch_id = d.id AND a.state = 'open') AS approvals_open
@@ -91,6 +92,8 @@ def _row(row: sqlite3.Row) -> dict:
         "agent": row["provider"] or "claude",
         "progressNote": row["progress_note"],
         "progressUpdatedAt": row["progress_updated_at"],
+        # When this Dispatch was made; a follow-up reuses the conversation, so its age says nothing about the start.
+        "dispatchedAt": row["dispatched_at"],
         "questionOpen": bool(row["question_open"]),
         "approvalsOpen": row["approvals_open"],
         "failedAt": (row["completed_at"] if row["completed_at"] is not None else row["created_at"]) if failed else None,

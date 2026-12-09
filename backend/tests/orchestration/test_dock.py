@@ -92,7 +92,7 @@ async def view(service, session_id=COORD):
 
 
 async def test_row_shape_of_a_working_worker(service):
-    add_worker(service, 1, progress_note="lendo", progress_updated_at=NOW - 30)
+    add_worker(service, 1, progress_note="lendo", progress_updated_at=NOW - 30, dispatched_at=NOW - 90)
     with conn_of(service) as conn, conn:
         conn.execute("UPDATE orch_workers SET presence = 'working' WHERE dispatch_id = 'ctx_1'")
         conn.execute("UPDATE sessions SET provider = 'codex' WHERE session_id = ?", (WORKER_A,))
@@ -102,11 +102,22 @@ async def test_row_shape_of_a_working_worker(service):
     assert result["rows"] == [{
         "dispatchId": "ctx_1", "taskId": "task_1", "title": "Tarefa 1", "dispatchStatus": "dispatched",
         "workerState": "ready", "presence": "working", "sessionId": WORKER_A, "agent": "codex",
-        "progressNote": "lendo", "progressUpdatedAt": NOW - 30, "questionOpen": False,
+        "progressNote": "lendo", "progressUpdatedAt": NOW - 30, "dispatchedAt": NOW - 90, "questionOpen": False,
         "approvalsOpen": 0, "failedAt": None, "lastFailure": None,
     }]
     assert result["approvals"] == []
     assert [entry["kind"] for entry in result["timeline"]] == ["start"]
+
+
+async def test_a_row_is_dated_by_its_dispatch_not_by_the_conversation(service):
+    # A follow-up reuses the worker conversation: the new Dispatch is recent, the conversation is not.
+    add_worker(service, 1, status="pending", worker="starting", dispatched_at=NOW - 20, created_at=NOW - 25)
+    # A Dispatch without `dispatched_at` falls back to its creation.
+    add_worker(service, 2, session=WORKER_B, created_at=NOW - 70)
+
+    rows = (await view(service))["rows"]
+
+    assert [(row["dispatchId"], row["dispatchedAt"]) for row in rows] == [("ctx_1", NOW - 20), ("ctx_2", NOW - 70)]
 
 
 async def test_dock_rows_window(service):

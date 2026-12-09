@@ -787,3 +787,57 @@ export interface CodexCliUpdateResult extends CodexCliInfo {
   ok: boolean
   message: string
 }
+
+// Orchestration: what a coordinator conversation shows about its workers (`GET /api/orchestration/sessions/{id}/coordinator`).
+
+export type DispatchStatus = 'pending' | 'dispatched' | 'failed' | 'circuit_broken'
+export type WorkerState =
+  | 'starting' | 'start_unknown' | 'ready' | 'stopping' | 'stop_unknown'
+  | 'succeeded' | 'failed' | 'stopped' | 'abandoned'
+
+/** One worker of the dock: a Dispatch the coordinator made, with what is known about the conversation that runs it. */
+export interface DockRow {
+  dispatchId: string
+  taskId: string
+  /** Title of the Task. */
+  title: string
+  dispatchStatus: DispatchStatus
+  workerState: WorkerState | null
+  presence: 'working' | 'resting' | 'prompt' | 'gone' | null
+  sessionId: string | null
+  agent: AgentProvider
+  progressNote: string | null
+  /** Unix seconds. */
+  progressUpdatedAt: number | null
+  /** When the Dispatch was made (Unix seconds); a follow-up reuses the conversation, so this is the start of the work. */
+  dispatchedAt: number
+  questionOpen: boolean
+  approvalsOpen: number
+  failedAt: number | null
+  lastFailure: string | null
+}
+
+export interface DockApproval {
+  approvalId: string
+  dispatchId: string
+  title: string | null
+  detail: string | null
+  reason: string | null
+  tool: string | null
+  taskTitle: string | null
+  workerSessionId: string | null
+  createdAt: number
+}
+
+export type DockTimelineEntry =
+  | { kind: 'start'; at: number; dispatchId: string; title: string; workerSessionId: string | null; followUp: boolean }
+  | {
+      kind: 'approval'; at: number; approvalId: string; title: string | null; taskTitle: string | null
+      decision: 'allow' | 'deny' | null; by: 'person' | 'coordinator' | 'worker_chat' | 'worker_ended'; reason: string | null
+    }
+
+export interface CoordinatorDock {
+  rows: DockRow[]
+  approvals: DockApproval[]
+  timeline: DockTimelineEntry[]
+}

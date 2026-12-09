@@ -13,6 +13,7 @@ import { useDigestStore } from '../digest'
 import { useClosureStore } from '../closure'
 import { useDeliveriesStore } from '../deliveries'
 import { useClaudeCliStore } from '../claudeCli'
+import { useOrchestrationStore } from '../orchestration'
 import { jsonResponse, makeGroup, makeLabel, makeProject, makeSession } from '../../test/factories'
 
 class FakeSocket implements SocketLike {
@@ -58,6 +59,26 @@ describe('bindRealtime', () => {
     const store = useDigestStore()
     expect(store.digests.s1?.short).toBe('Faz X')
     expect(store.status?.running).toBe(true)
+  })
+
+  it('orchestration.changed relê só o dock em tela', () => {
+    const sockets: FakeSocket[] = []
+    const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
+    const fetched: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { fetched.push(url); return jsonResponse({ rows: [], approvals: [], timeline: [] }) }))
+    bindRealtime(socket)
+    socket.connect()
+    sockets[0]!.onopen?.({})
+    const store = useOrchestrationStore()
+    const left = store.watch('on-screen')
+    fetched.length = 0
+    const event = { data: JSON.stringify({ session_id: null, seq: 0, type: 'orchestration.changed', data: {} }) }
+    sockets[0]!.onmessage?.(event)
+    expect(fetched).toEqual(['/api/orchestration/sessions/on-screen/coordinator'])
+    left()
+    fetched.length = 0
+    sockets[0]!.onmessage?.(event)
+    expect(fetched).toEqual([])
   })
 
   it('leva session.closure ao store da verificação e o invalida ao reconectar', () => {
