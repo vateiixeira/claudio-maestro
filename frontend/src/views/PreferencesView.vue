@@ -8,6 +8,7 @@ import ExecutionPreferences from '../components/preferences/ExecutionPreferences
 import GeneralPreferences from '../components/preferences/GeneralPreferences.vue'
 import LabelPreferences from '../components/preferences/LabelPreferences.vue'
 import NotificationPreferences from '../components/preferences/NotificationPreferences.vue'
+import OrchestrationPreferences from '../components/preferences/OrchestrationPreferences.vue'
 
 // Small inline icons keep the tab list scannable; each tab has its own shape.
 const GROUPS = [
@@ -29,6 +30,7 @@ const GROUPS = [
     label: 'Agente',
     tabs: [
       { id: 'agente', label: 'Agente de resumos', test: 'tab-agent', icon: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z' },
+      { id: 'orquestracao', label: 'Orquestração', test: 'tab-orchestration', icon: 'M12 5a2 2 0 1 0 0 .01M5 19a2 2 0 1 0 0 .01M19 19a2 2 0 1 0 0 .01M12 7v4M12 11l-6 6M12 11l6 6' },
       { id: 'execucao', label: 'Execução', test: 'tab-execution', icon: 'M5 4l14 8-14 8V4Z' },
       { id: 'notificacoes', label: 'Notificações', test: 'tab-notifications', icon: 'M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6Z M10 19a2 2 0 0 0 4 0' },
     ],
@@ -114,6 +116,7 @@ function onKey(event: KeyboardEvent) {
           <ConversationPreferences v-else-if="tab === 'conversas'" />
           <LabelPreferences v-else-if="tab === 'etiquetas'" />
           <DigestAgentPreferences v-else-if="tab === 'agente'" />
+          <OrchestrationPreferences v-else-if="tab === 'orquestracao'" />
           <ExecutionPreferences v-else-if="tab === 'execucao'" />
           <NotificationPreferences v-else />
         </section>

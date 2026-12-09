@@ -55,3 +55,35 @@ export interface KeepOpenReceipt {
 export function setKeepOpen(dispatchId: string, keep: boolean): Promise<KeepOpenReceipt> {
   return request('PUT', `${base}/dispatches/${encodeURIComponent(dispatchId)}/keep-open`, { keep })
 }
+
+/** The orchestration options the person can change; the keys are the backend's own (snake_case). */
+export interface OrchestrationSettings {
+  nested_worker_max_depth: number
+  worker_auto_release: boolean
+  coordinator_approvals: boolean
+}
+
+export function getOrchestrationSettings(): Promise<OrchestrationSettings> {
+  return request('GET', `${base}/settings`)
+}
+
+/** Saves any subset of the options and answers with all three as stored. A 400 carries the reason in Portuguese. */
+export function putOrchestrationSettings(changes: Partial<OrchestrationSettings>): Promise<OrchestrationSettings> {
+  return request('PUT', `${base}/settings`, changes)
+}
+
+/** Whether the orchestration skill is in the Claude folder, where, and whether it matches the one the app ships. */
+export interface OrchestrationSkill {
+  installed: boolean
+  path: string
+  current: boolean
+}
+
+export function getOrchestrationSkill(): Promise<OrchestrationSkill> {
+  return request('GET', `${base}/skill`)
+}
+
+/** Writes (or rewrites) the skill and answers with its new state. */
+export function installOrchestrationSkill(): Promise<OrchestrationSkill> {
+  return request('POST', `${base}/skill`)
+}

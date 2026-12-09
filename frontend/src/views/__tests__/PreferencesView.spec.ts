@@ -41,6 +41,8 @@ function stub(state: unknown, put?: (body: unknown) => Response) {
       status: { enabled: false, running: false, next_run_at: null, paused_until: null },
     }),
     'GET /api/digest/runs': () => jsonResponse([]),
+    'GET /api/orchestration/settings': () => jsonResponse({ nested_worker_max_depth: 4, worker_auto_release: true, coordinator_approvals: false }),
+    'GET /api/orchestration/skill': () => jsonResponse({ installed: false, path: '/home/test/.claude/skills/maestro-orchestration/SKILL.md', current: false }),
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -109,6 +111,28 @@ describe('tela de preferências', () => {
     expect(w.find('[data-test="tab-execution"]').attributes('aria-selected')).toBe('true')
     expect(w.find('[data-test="execution-mode"]').text()).toBe('Terminal')
     expect(w.find('#pref-editor').exists()).toBe(false)
+  })
+
+  it('a aba Orquestração fica no grupo Agente, abre pela URL e entra na navegação por setas', async () => {
+    stub({ preferences: {} })
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/preferencias?aba=orquestracao')
+    const w = mount(PreferencesView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    const tab = w.find('[data-test="tab-orchestration"]')
+    expect(tab.text()).toBe('Orquestração')
+    expect(tab.attributes('aria-selected')).toBe('true')
+    expect(w.find('#orch-depth').exists()).toBe(true)
+    expect(w.find('#pref-editor').exists()).toBe(false)
+    await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowLeft' })
+    await flushPromises()
+    expect(router.currentRoute.value.query.aba).toBe('agente')
+    await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(router.currentRoute.value.query.aba).toBe('orquestracao')
+    await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    expect(router.currentRoute.value.query.aba).toBe('execucao')
   })
 
   it('a aba Notificações abre pela URL e as setas seguem a ordem dos grupos', async () => {
