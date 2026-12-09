@@ -1419,7 +1419,9 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
     with open_db(tmp_path / "fresh.db") as conn:
         db.migrate(conn)
         assert table_names(conn) == {
-            "app_state", "deliveries", "digest_runs", "labels", "projects", "session_closure",
+            "app_state", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
+            "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
+            "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
             "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
             "sqlite_sequence",
         }

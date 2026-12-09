@@ -1524,6 +1524,184 @@ MIGRATIONS.append([
     """,
 ])
 
+# Orchestration (milestone 44): runs, tasks, dispatches, workers and the agents' mail.
+# A conversation is a `sessions` row; deleting it only forgets who it was (SET NULL).
+MIGRATIONS.append([
+    """
+    CREATE TABLE orch_runs (
+      id                     TEXT PRIMARY KEY,
+      objective              TEXT NOT NULL,
+      coordinator_session_id TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+      consumer_generation    INTEGER NOT NULL DEFAULT 1,
+      retired_at             INTEGER,
+      created_at             INTEGER NOT NULL,
+      updated_at             INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX orch_runs_coordinator ON orch_runs(coordinator_session_id)",
+    """
+    CREATE TABLE orch_tasks (
+      id                    TEXT PRIMARY KEY,
+      run_id                TEXT NOT NULL REFERENCES orch_runs(id) ON DELETE CASCADE,
+      parent_id             TEXT REFERENCES orch_tasks(id) ON DELETE SET NULL,
+      created_by_session_id TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+      task_title            TEXT NOT NULL,
+      display_name          TEXT,
+      spec                  TEXT NOT NULL,
+      status                TEXT NOT NULL
+        CHECK (status IN ('pending', 'ready', 'dispatched', 'completed', 'failed', 'blocked')),
+      deps                  TEXT NOT NULL DEFAULT '[]',
+      result                TEXT,
+      created_at            INTEGER NOT NULL,
+      completed_at          INTEGER
+    )
+    """,
+    "CREATE INDEX orch_tasks_run ON orch_tasks(run_id, status)",
+    """
+    CREATE TABLE orch_dispatches (
+      id                      TEXT PRIMARY KEY,
+      run_id                  TEXT NOT NULL REFERENCES orch_runs(id) ON DELETE CASCADE,
+      task_id                 TEXT NOT NULL REFERENCES orch_tasks(id) ON DELETE CASCADE,
+      assignee_session_id     TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+      capability_revoked_at   INTEGER,
+      retry_of_dispatch_id    TEXT REFERENCES orch_dispatches(id) ON DELETE SET NULL,
+      creator_dispatch_id     TEXT REFERENCES orch_dispatches(id) ON DELETE SET NULL,
+      creator_session_id      TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+      status                  TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'dispatched', 'completed', 'failed', 'circuit_broken')),
+      failure_count           INTEGER NOT NULL DEFAULT 0,
+      last_failure            TEXT,
+      termination_reason      TEXT,
+      depth                   INTEGER NOT NULL,
+      consumer_generation     INTEGER NOT NULL DEFAULT 1,
+      dispatched_at           INTEGER,
+      completed_at            INTEGER,
+      created_at              INTEGER NOT NULL,
+      last_heartbeat_at       INTEGER,
+      progress_note           TEXT,
+      progress_updated_at     INTEGER,
+      follow_up_of_dispatch_id TEXT REFERENCES orch_dispatches(id) ON DELETE SET NULL,
+      follow_up_mail_at       INTEGER
+    )
+    """,
+    "CREATE INDEX orch_dispatches_task ON orch_dispatches(task_id, created_at)",
+    "CREATE INDEX orch_dispatches_run ON orch_dispatches(run_id, status)",
+    "CREATE INDEX orch_dispatches_assignee ON orch_dispatches(assignee_session_id)",
+    """
+    CREATE TABLE orch_workers (
+      dispatch_id       TEXT PRIMARY KEY REFERENCES orch_dispatches(id) ON DELETE CASCADE,
+      state             TEXT NOT NULL CHECK (state IN (
+        'starting', 'start_unknown', 'ready', 'stopping', 'stop_unknown',
+        'succeeded', 'failed', 'stopped', 'abandoned'
+      )),
+      stage             TEXT,
+      worktree_path     TEXT,
+      start_options     TEXT,
+      last_error        TEXT,
+      presence          TEXT CHECK (presence IN ('working', 'resting', 'prompt', 'gone')),
+      release_state     TEXT,
+      auto_release_at   INTEGER,
+      retained_reason   TEXT,
+      rest_generation   INTEGER NOT NULL DEFAULT 0,
+      last_report_at    INTEGER,
+      quiet_until_mail  INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+    """
+    CREATE TABLE orch_messages (
+      sequence      INTEGER PRIMARY KEY AUTOINCREMENT,
+      id            TEXT NOT NULL UNIQUE,
+      run_id        TEXT NOT NULL REFERENCES orch_runs(id) ON DELETE CASCADE,
+      from_address  TEXT NOT NULL,
+      to_address    TEXT NOT NULL,
+      subject       TEXT NOT NULL DEFAULT '',
+      body          TEXT NOT NULL DEFAULT '',
+      type          TEXT NOT NULL CHECK (type IN (
+        'status', 'dispatch', 'worker_done', 'merge_ready', 'escalation', 'handoff',
+        'decision_gate', 'question', 'heartbeat'
+      )),
+      priority      TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal', 'high', 'urgent')),
+      thread_id     TEXT,
+      reply_to      TEXT,
+      payload       TEXT,
+      read          INTEGER NOT NULL DEFAULT 0,
+      created_at    INTEGER NOT NULL,
+      delivered_at  INTEGER
+    )
+    """,
+    "CREATE INDEX orch_messages_mailbox ON orch_messages(to_address, read, sequence)",
+    "CREATE INDEX orch_messages_run ON orch_messages(run_id, sequence)",
+    """
+    CREATE TABLE orch_deliveries (
+      id                  TEXT PRIMARY KEY,
+      run_id              TEXT NOT NULL REFERENCES orch_runs(id) ON DELETE CASCADE,
+      mailbox             TEXT NOT NULL,
+      consumer_generation INTEGER NOT NULL,
+      message_ids         TEXT NOT NULL DEFAULT '[]',
+      status              TEXT NOT NULL CHECK (status IN ('outstanding', 'acknowledged', 'fenced')),
+      created_at          INTEGER NOT NULL,
+      acknowledged_at     INTEGER
+    )
+    """,
+    "CREATE UNIQUE INDEX orch_deliveries_one_outstanding ON orch_deliveries(mailbox)"
+    " WHERE status = 'outstanding'",
+    """
+    CREATE TABLE orch_chat_sends (
+      mailbox      TEXT NOT NULL,
+      message_id   TEXT NOT NULL REFERENCES orch_messages(id) ON DELETE CASCADE,
+      session_id   TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+      operation_id TEXT PRIMARY KEY,
+      state        TEXT NOT NULL CHECK (state IN ('queued', 'offered', 'delivered', 'retracted'))
+    )
+    """,
+    "CREATE INDEX orch_chat_sends_mailbox ON orch_chat_sends(mailbox, state)",
+    "CREATE INDEX orch_chat_sends_message ON orch_chat_sends(message_id)",
+    """
+    CREATE TABLE orch_questions (
+      message_id        TEXT PRIMARY KEY REFERENCES orch_messages(id) ON DELETE CASCADE,
+      run_id            TEXT NOT NULL REFERENCES orch_runs(id) ON DELETE CASCADE,
+      dispatch_id       TEXT NOT NULL REFERENCES orch_dispatches(id) ON DELETE CASCADE,
+      asker_session_id  TEXT REFERENCES sessions(session_id) ON DELETE SET NULL,
+      status            TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'answered', 'closed')),
+      answer_message_id TEXT,
+      answer_body       TEXT,
+      created_at        INTEGER NOT NULL,
+      answered_at       INTEGER,
+      closed_at         INTEGER
+    )
+    """,
+    "CREATE INDEX orch_questions_dispatch ON orch_questions(dispatch_id, status)",
+    """
+    CREATE TABLE orch_gates (
+      id          TEXT PRIMARY KEY,
+      run_id      TEXT NOT NULL REFERENCES orch_runs(id) ON DELETE CASCADE,
+      task_id     TEXT NOT NULL REFERENCES orch_tasks(id) ON DELETE CASCADE,
+      question    TEXT NOT NULL,
+      options     TEXT,
+      status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'timeout')),
+      resolution  TEXT,
+      created_at  INTEGER NOT NULL,
+      resolved_at INTEGER
+    )
+    """,
+    "CREATE INDEX orch_gates_run ON orch_gates(run_id, status)",
+    # The permission request of a session vanishes once answered; this record keeps the
+    # outcome and makes "the first answer wins" checkable.
+    """
+    CREATE TABLE orch_approvals (
+      approval_id TEXT PRIMARY KEY,
+      dispatch_id TEXT NOT NULL REFERENCES orch_dispatches(id) ON DELETE CASCADE,
+      state       TEXT NOT NULL,
+      summary     TEXT,
+      outcome     TEXT,
+      created_at  INTEGER NOT NULL,
+      closed_at   INTEGER
+    )
+    """,
+    "CREATE INDEX orch_approvals_dispatch ON orch_approvals(dispatch_id, state)",
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
