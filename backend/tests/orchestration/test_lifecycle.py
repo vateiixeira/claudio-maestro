@@ -120,3 +120,39 @@ def test_orchestration_error_carries_code_message_and_data():
     assert (error.code, error.message, error.data) == ("run_not_found", "No such run.", {"run": "run_x"})
     assert str(error) == "No such run."
     assert OrchestrationError("x", "y").data == {}
+
+
+class RacingConnection:
+    """Runs `race` right before the first UPDATE, as another writer would between read and write."""
+
+    def __init__(self, conn, race):
+        self._conn = conn
+        self._race = race
+
+    def execute(self, sql, params=()):
+        if sql.lstrip().upper().startswith("UPDATE") and self._race:
+            race, self._race = self._race, None
+            race(self._conn)
+        return self._conn.execute(sql, params)
+
+
+def test_row_deleted_between_read_and_update_is_not_found(conn):
+    insert_run(conn, "run_a")
+    insert_task(conn, "task_a", status="ready")
+    racing = RacingConnection(conn, lambda c: c.execute("DELETE FROM orch_tasks WHERE id = 'task_a'"))
+    with pytest.raises(OrchestrationError) as raised:
+        transition(racing, "task", "task_a", "dispatched")
+    assert raised.value.code == "lifecycle_not_found"
+    assert raised.value.data == {"kind": "task", "id": "task_a"}
+
+
+def test_row_changed_between_read_and_update_is_a_conflict_naming_the_new_state(conn):
+    insert_run(conn, "run_a")
+    insert_task(conn, "task_a", status="ready")
+    racing = RacingConnection(
+        conn, lambda c: c.execute("UPDATE orch_tasks SET status = 'failed' WHERE id = 'task_a'")
+    )
+    with pytest.raises(OrchestrationError) as raised:
+        transition(racing, "task", "task_a", "dispatched")
+    assert raised.value.code == "lifecycle_conflict"
+    assert raised.value.data["from"] == "failed"

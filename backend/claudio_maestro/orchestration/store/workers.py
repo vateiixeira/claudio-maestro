@@ -1,0 +1,349 @@
+"""Workers: the supervision of the agent behind a Dispatch (start, stop, abandon).
+
+A worker is the `orch_workers` row of a Dispatch the Maestro started itself. It moves along
+`starting -> ready -> (stopping ->) succeeded | failed | stopped | abandoned`, with
+`start_unknown` and `stop_unknown` for the moments the outcome could not be observed. The
+Dispatch and the Task follow it; `dispatches.py` holds what they share.
+"""
+
+import json
+import sqlite3
+import time
+from collections.abc import Callable
+
+from claudio_maestro.orchestration.errors import OrchestrationError
+from claudio_maestro.orchestration.lifecycle import transition
+from claudio_maestro.orchestration.store.dispatches import (
+    ACTIVE_DISPATCH_STATES,
+    ACTIVE_WORKER_STATES,
+    CIRCUIT_BREAK_FAILURES,
+    SETTLED_WORKER_STATES,
+    active_dispatch_for_task,
+    close_dispatch,
+    get_dispatch,
+    get_worker,
+    latest_dispatch,
+    mark_unread_follow_up_mail,
+    move_task,
+    reconcile_task_after_interruption,
+    require_dispatch,
+    set_worker_state,
+)
+from claudio_maestro.orchestration.store.questions import close_questions_for_dispatch
+from claudio_maestro.orchestration.store.savepoint import savepoint
+from claudio_maestro.orchestration.store.tasks import get_task
+
+__all__ = [
+    "abandon",
+    "begin_stop",
+    "create_worker",
+    "fail_worker_start",
+    "get_worker",
+    "has_active_worker",
+    "mark_start_unknown",
+    "mark_worker_ready",
+    "stop_outcome",
+]
+
+Clock = Callable[[], float]
+
+START_UNKNOWN_DEFAULT = "Não deu para confirmar o início do worker."
+STOP_UNKNOWN_DEFAULT = "Não deu para confirmar que o processo do worker saiu."
+
+
+def create_worker(
+    conn: sqlite3.Connection,
+    dispatch_id: str,
+    *,
+    stage: str = "accepted",
+    worktree_path: str | None = None,
+    start_options: dict | None = None,
+) -> dict:
+    """Start supervising the agent of an active Dispatch: the worker begins `starting`."""
+    dispatch = require_dispatch(conn, dispatch_id)
+    if dispatch["status"] not in ACTIVE_DISPATCH_STATES:
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} não está ativo; ele não ganha worker.",
+            {"dispatch_id": dispatch_id},
+        )
+    if get_worker(conn, dispatch_id) is not None:
+        raise OrchestrationError(
+            "invalid_argument",
+            f"O Dispatch {dispatch_id} já tem um worker.",
+            {"dispatch_id": dispatch_id},
+        )
+    conn.execute(
+        "INSERT INTO orch_workers (dispatch_id, state, stage, worktree_path, start_options)"
+        " VALUES (?, 'starting', ?, ?, ?)",
+        (
+            dispatch_id,
+            stage,
+            worktree_path,
+            None if start_options is None else json.dumps(start_options),
+        ),
+    )
+    return get_worker(conn, dispatch_id) or {}
+
+
+def has_active_worker(conn: sqlite3.Connection, task_id: str) -> bool:
+    """Whether a supervised worker of the Task is still alive, or at least unproven dead.
+
+    It feeds the `active_worker` guard of `update_task_status` and `create_gate`.
+    """
+    marks = ", ".join("?" for _ in ACTIVE_WORKER_STATES)
+    row = conn.execute(
+        "SELECT 1 FROM orch_workers w JOIN orch_dispatches d ON d.id = w.dispatch_id"
+        f" WHERE d.task_id = ? AND w.state IN ({marks}) LIMIT 1",
+        (task_id, *ACTIVE_WORKER_STATES),
+    ).fetchone()
+    return row is not None
+
+
+# --- Start ----------------------------------------------------------------------------------------
+
+
+def mark_worker_ready(
+    conn: sqlite3.Connection, dispatch_id: str, *, clock: Clock = time.time
+) -> dict:
+    """The worker's turn was seen: the Dispatch goes `pending -> dispatched` and the worker
+    `starting` (or `start_unknown`) `-> ready`. Seeing it after an unknown start lifts the block
+    the doubt put on the Task."""
+    dispatch = get_dispatch(conn, dispatch_id)
+    worker = get_worker(conn, dispatch_id)
+    origin = worker["state"] if worker else None
+    if dispatch is None or dispatch["status"] != "pending" or origin not in ("starting", "start_unknown"):
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} não está starting nem start_unknown.",
+            {"dispatch_id": dispatch_id},
+        )
+    with savepoint(conn):
+        transition(conn, "dispatch", dispatch_id, "dispatched")
+        if origin == "start_unknown":
+            set_worker_state(conn, dispatch_id, "ready", stage="input_accepted", last_error=None)
+            task = get_task(conn, dispatch["task_id"])
+            if task is not None and task["status"] == "blocked":
+                move_task(conn, dispatch["task_id"], "dispatched", now=int(clock()))
+        else:
+            set_worker_state(conn, dispatch_id, "ready", stage="input_accepted")
+    return get_worker(conn, dispatch_id) or {}
+
+
+def fail_worker_start(
+    conn: sqlite3.Connection,
+    dispatch_id: str,
+    error: str,
+    *,
+    stage: str = "start_failed",
+    clock: Clock = time.time,
+) -> dict:
+    """The start failed: the Dispatch fails (one more failure; `circuit_broken` on the third),
+    the worker too, and the Task goes to `failed` unless another attempt is active. A start that
+    never ran still counts toward the breaker, or a loop of failed starts would never end."""
+    dispatch = get_dispatch(conn, dispatch_id)
+    worker = get_worker(conn, dispatch_id)
+    if dispatch is None or worker is None or worker["state"] != "starting":
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} não está starting.",
+            {"dispatch_id": dispatch_id},
+        )
+    now = int(clock())
+    failures = dispatch["failure_count"] + 1
+    with savepoint(conn):
+        close_dispatch(
+            conn,
+            dispatch,
+            "circuit_broken" if failures >= CIRCUIT_BREAK_FAILURES else "failed",
+            failure_count=failures,
+            last_failure=error,
+            clock=clock,
+        )
+        set_worker_state(conn, dispatch_id, "failed", stage=stage, last_error=error)
+        task = get_task(conn, dispatch["task_id"])
+        if (
+            task is not None
+            and task["status"] != "completed"
+            and active_dispatch_for_task(conn, dispatch["task_id"]) is None
+        ):
+            move_task(conn, dispatch["task_id"], "failed", now=now)
+        close_questions_for_dispatch(conn, dispatch_id, clock=clock)
+    return get_worker(conn, dispatch_id) or {}
+
+
+def mark_start_unknown(
+    conn: sqlite3.Connection,
+    dispatch_id: str,
+    *,
+    reason: str | None = None,
+    stage: str = "start_unknown",
+    clock: Clock = time.time,
+) -> dict:
+    """The turn of the worker could not be observed. It keeps its authority (its questions stay
+    open and its report is still accepted), and the Task `dispatched` waits as `blocked`."""
+    dispatch = get_dispatch(conn, dispatch_id)
+    worker = get_worker(conn, dispatch_id)
+    if dispatch is None or worker is None or worker["state"] != "starting":
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} não está starting.",
+            {"dispatch_id": dispatch_id},
+        )
+    with savepoint(conn):
+        set_worker_state(
+            conn, dispatch_id, "start_unknown", stage=stage, last_error=reason or START_UNKNOWN_DEFAULT
+        )
+        task = get_task(conn, dispatch["task_id"])
+        if task is not None and task["status"] == "dispatched":
+            move_task(conn, dispatch["task_id"], "blocked", now=int(clock()))
+    return get_worker(conn, dispatch_id) or {}
+
+
+# --- Stop and abandon ---------------------------------------------------------------------------------
+
+
+def begin_stop(conn: sqlite3.Connection, dispatch_id: str, *, clock: Clock = time.time) -> dict:
+    """`worker-stop` asks the worker to stop: it goes `stopping` (it can no longer report), the
+    capability of the Dispatch is revoked, its questions close and the Task is left `blocked`
+    (or `dispatched`, when another attempt is active). Returns `{"disposition", "worker",
+    "dispatch"}`: `stopping`, `already_settled`, or `context_only` for a Dispatch with no worker,
+    which is released at once.
+    """
+    dispatch = require_dispatch(conn, dispatch_id)
+    worker = get_worker(conn, dispatch_id)
+    now = int(clock())
+    if worker is None:
+        with savepoint(conn):
+            return _release_without_worker(conn, dispatch, "stopped", clock)
+    if worker["state"] in SETTLED_WORKER_STATES:
+        return {"disposition": "already_settled", "worker": worker, "dispatch": dispatch}
+    if worker["state"] not in ("starting", "start_unknown", "ready"):
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} não pode parar a partir de {worker['state']}.",
+            {"dispatch_id": dispatch_id, "state": worker["state"]},
+        )
+    with savepoint(conn):
+        set_worker_state(conn, dispatch_id, "stopping", stage="stop_requested")
+        conn.execute(
+            "UPDATE orch_dispatches SET capability_revoked_at = COALESCE(capability_revoked_at, ?)"
+            " WHERE id = ?",
+            (now, dispatch_id),
+        )
+        reconcile_task_after_interruption(conn, dispatch["task_id"], dispatch_id, now=now)
+        close_questions_for_dispatch(conn, dispatch_id, clock=clock)
+    return {
+        "disposition": "stopping",
+        "worker": get_worker(conn, dispatch_id),
+        "dispatch": get_dispatch(conn, dispatch_id),
+    }
+
+
+def stop_outcome(
+    conn: sqlite3.Connection,
+    dispatch_id: str,
+    confirmed: bool,
+    *,
+    reason: str | None = None,
+    clock: Clock = time.time,
+) -> dict:
+    """What came of the stop. Confirmed (the process is gone): the worker is `stopped` and its
+    Dispatch fails as `stopped` (no failure counted); the Task stays as `begin_stop` left it.
+    Not confirmed: the worker is `stop_unknown`, still holding its Dispatch, and a late report
+    can still settle it. Returns the worker."""
+    worker = get_worker(conn, dispatch_id)
+    dispatch = get_dispatch(conn, dispatch_id)
+    allowed = ("stopping", "stop_unknown") if confirmed else ("stopping",)
+    if worker is None or dispatch is None or worker["state"] not in allowed:
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} não está parando.",
+            {"dispatch_id": dispatch_id},
+        )
+    now = int(clock())
+    with savepoint(conn):
+        if not confirmed:
+            set_worker_state(
+                conn,
+                dispatch_id,
+                "stop_unknown",
+                stage="stop_outcome_unknown",
+                last_error=reason or STOP_UNKNOWN_DEFAULT,
+            )
+        else:
+            columns = {"last_error": None} if worker["state"] == "stop_unknown" else {}
+            set_worker_state(conn, dispatch_id, "stopped", stage="process_stopped", **columns)
+            if dispatch["status"] in ACTIVE_DISPATCH_STATES:
+                close_dispatch(conn, dispatch, "failed", last_failure="stopped", clock=clock)
+            reconcile_task_after_interruption(conn, dispatch["task_id"], dispatch_id, now=now)
+            close_questions_for_dispatch(conn, dispatch_id, clock=clock)
+            mark_unread_follow_up_mail(conn, dispatch_id, clock=clock)
+    return get_worker(conn, dispatch_id) or {}
+
+
+def abandon(
+    conn: sqlite3.Connection,
+    dispatch_id: str,
+    caller_session_id: str | None,
+    *,
+    clock: Clock = time.time,
+) -> dict:
+    """`worker-abandon`: stop supervising and hand the agent back, without waiting for it.
+
+    The worker is `abandoned` (its last error names who did it), the Dispatch fails as
+    `abandoned` (no failure counted) and the Task is left `blocked` unless another attempt is
+    active. Refused while a stop is in flight (`dispatch_inactive`). Returns `{"disposition",
+    "worker", "dispatch", "superseded"}`: `abandoned`, `already_abandoned`, `already_settled` or
+    `context_only` (no worker), and `superseded` when a newer attempt of the Task exists.
+    """
+    dispatch = require_dispatch(conn, dispatch_id)
+    worker = get_worker(conn, dispatch_id)
+    now = int(clock())
+    newest = latest_dispatch(conn, dispatch["task_id"])
+    superseded = newest is not None and newest["id"] != dispatch_id
+    if worker is None:
+        with savepoint(conn):
+            released = _release_without_worker(conn, dispatch, "abandoned", clock)
+        return {**released, "superseded": superseded}
+    if worker["state"] == "stopping":
+        raise OrchestrationError(
+            "dispatch_inactive",
+            f"O Dispatch {dispatch_id} está parando; espere o worker-stop terminar antes de abandonar.",
+            {"dispatch_id": dispatch_id},
+        )
+    if worker["state"] in SETTLED_WORKER_STATES:
+        disposition = "already_abandoned" if worker["state"] == "abandoned" else "already_settled"
+        return {"disposition": disposition, "worker": worker, "dispatch": dispatch, "superseded": superseded}
+    who = f"a conversa {caller_session_id}" if caller_session_id else "uma chamada sem identificação"
+    note = " ".join(part for part in (worker["last_error"], f"Abandonado por {who}.") if part)
+    with savepoint(conn):
+        set_worker_state(conn, dispatch_id, "abandoned", stage="abandoned", last_error=note)
+        if dispatch["status"] in ACTIVE_DISPATCH_STATES:
+            close_dispatch(conn, dispatch, "failed", last_failure="abandoned", clock=clock)
+        reconcile_task_after_interruption(conn, dispatch["task_id"], dispatch_id, now=now)
+        close_questions_for_dispatch(conn, dispatch_id, clock=clock)
+    return {
+        "disposition": "abandoned",
+        "worker": get_worker(conn, dispatch_id),
+        "dispatch": get_dispatch(conn, dispatch_id),
+        "superseded": superseded,
+    }
+
+
+def _release_without_worker(
+    conn: sqlite3.Connection, dispatch: dict, reason: str, clock: Clock
+) -> dict:
+    """A Dispatch with no supervised worker (a Task handed to an agent that already worked):
+    stopping or abandoning it just fails it with `reason`."""
+    if dispatch["status"] in ACTIVE_DISPATCH_STATES:
+        close_dispatch(conn, dispatch, "failed", last_failure=reason, clock=clock)
+        reconcile_task_after_interruption(
+            conn, dispatch["task_id"], dispatch["id"], now=int(clock())
+        )
+        close_questions_for_dispatch(conn, dispatch["id"], clock=clock)
+    return {
+        "disposition": "context_only",
+        "worker": None,
+        "dispatch": get_dispatch(conn, dispatch["id"]),
+    }

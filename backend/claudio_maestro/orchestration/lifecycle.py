@@ -52,9 +52,10 @@ _KINDS = {
 def transition(conn: sqlite3.Connection, kind: Kind, id: str, to: str) -> str:
     """Move a Task, Dispatch or Worker to state `to` and return the state it was in.
 
-    Raises `lifecycle_not_found` when the row does not exist and `lifecycle_conflict` when
-    the edge is not legal (or `to` is no state of that kind). The update only applies if the
-    row still has the state that was read, so a concurrent change is a conflict too.
+    Raises `lifecycle_not_found` when the row does not exist (also when it vanishes between
+    the read and the update) and `lifecycle_conflict` when the edge is not legal (or `to` is no
+    state of that kind). The update only applies if the row still has the state that was read,
+    so a concurrent change is a conflict too.
     """
     if kind not in _KINDS:
         raise ValueError(f"Unknown lifecycle kind: {kind!r}")
@@ -72,7 +73,11 @@ def transition(conn: sqlite3.Connection, kind: Kind, id: str, to: str) -> str:
     )
     if updated.rowcount != 1:
         current = conn.execute(f"SELECT {column} FROM {table} WHERE {key} = ?", (id,)).fetchone()
-        raise _conflict(kind, id, current[0] if current else previous, to)
+        if current is None:
+            raise OrchestrationError(
+                "lifecycle_not_found", f"No {kind} with id {id}.", {"kind": kind, "id": id}
+            )
+        raise _conflict(kind, id, current[0], to)
     return previous
 
 

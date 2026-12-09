@@ -6,6 +6,8 @@ from collections.abc import Callable
 
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
+from claudio_maestro.orchestration.store.messages import fence_deliveries
+from claudio_maestro.orchestration.store.savepoint import savepoint
 
 # A Run with no work open and no activity in this long is retired.
 RETENTION_SECONDS = 24 * 60 * 60
@@ -56,21 +58,35 @@ def use_run(
 
     Every other Run of the session loses its consumer and its generation goes up, which fences
     whoever was still reading its mail. A Run taken from another session is fenced the same way.
+    Fencing also covers the mail: the `outstanding` Delivery of each of those Runs becomes
+    `fenced`, so the old reader cannot acknowledge it, and its unread messages (worker
+    questions included) stay unread and pending for whoever binds the Run next. Orca "drops" the
+    questions of a Run left with no reader by stamping them as taken by no one; this schema has no
+    such stamp, and a question that is neither read nor closed is that same state.
     """
     run = _live_run(conn, run_id)
     now = int(clock())
-    conn.execute(
-        "UPDATE orch_runs SET coordinator_session_id = NULL,"
-        " consumer_generation = consumer_generation + 1, updated_at = ?"
-        " WHERE coordinator_session_id = ? AND id <> ? AND retired_at IS NULL",
-        (now, session_id, run_id),
-    )
-    if run["coordinator_session_id"] != session_id:
+    with savepoint(conn):
+        unbound = conn.execute(
+            "SELECT id FROM orch_runs WHERE coordinator_session_id = ? AND id <> ?"
+            " AND retired_at IS NULL ORDER BY created_at, rowid",
+            (session_id, run_id),
+        ).fetchall()
         conn.execute(
-            "UPDATE orch_runs SET coordinator_session_id = ?,"
-            " consumer_generation = consumer_generation + 1, updated_at = ? WHERE id = ?",
-            (session_id, now, run_id),
+            "UPDATE orch_runs SET coordinator_session_id = NULL,"
+            " consumer_generation = consumer_generation + 1, updated_at = ?"
+            " WHERE coordinator_session_id = ? AND id <> ? AND retired_at IS NULL",
+            (now, session_id, run_id),
         )
+        for other in unbound:
+            fence_deliveries(conn, other["id"])
+        if run["coordinator_session_id"] != session_id:
+            conn.execute(
+                "UPDATE orch_runs SET coordinator_session_id = ?,"
+                " consumer_generation = consumer_generation + 1, updated_at = ? WHERE id = ?",
+                (session_id, now, run_id),
+            )
+            fence_deliveries(conn, run_id)
     return get_run(conn, run_id) or {}
 
 
