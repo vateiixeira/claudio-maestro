@@ -18,22 +18,23 @@ describe('deriveDisplay', () => {
     expect(deriveDisplay('closed', true, 'finished', false, true).display_state).toBe('finished')
   })
 
-  it('worker nunca "espera" a pessoa, salvo num pedido de ferramenta (igual ao backend)', () => {
-    // idle/closed/error: "waiting" vira "background".
-    expect(deriveDisplay('idle', false, 'waiting', false, false, false, 'worker').display_state).toBe('background')
-    expect(deriveDisplay('closed', false, 'waiting', false, false, false, 'worker').display_state).toBe('background')
-    expect(deriveDisplay('error', false, 'waiting', false, false, false, 'worker').display_state).toBe('background')
-    // Pergunta e plano de worker não são da pessoa.
-    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', 'question').display_state).toBe('background')
-    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', 'plan').display_state).toBe('background')
-    // Pedido de ferramenta, ou ainda sem o motivo (`pending_kind` chega depois): só a pessoa responde.
-    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', 'tool').display_state).toBe('waiting')
-    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, 'worker', null).display_state).toBe('waiting')
-    // O resto não muda.
-    expect(deriveDisplay('running', false, 'waiting', false, false, false, 'worker').display_state).toBe('running')
-    expect(deriveDisplay('idle', true, 'finished', false, false, false, 'worker').display_state).toBe('finished')
-    expect(deriveDisplay('idle', false, 'waiting', false, false, false, 'coordinator').display_state).toBe('waiting')
-    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false, null, 'question').display_state).toBe('waiting')
+  it('worker parado fica em "waiting" (repouso), nunca em segundo plano, igual ao backend', () => {
+    expect(deriveDisplay('idle', false, 'waiting', false, false, false).display_state).toBe('waiting')
+    expect(deriveDisplay('error', false, 'waiting', false, false, false).display_state).toBe('waiting')
+    expect(deriveDisplay('awaiting_decision', false, 'waiting', false, false, false).display_state).toBe('waiting')
+    // Subagente rodando continua sendo trabalho em segundo plano.
+    expect(deriveDisplay('idle', false, 'waiting', false, true, false).display_state).toBe('background')
+    expect(deriveDisplay('running', false, 'waiting', false, false, false).display_state).toBe('running')
+    expect(deriveDisplay('idle', true, 'finished', false, false, false).display_state).toBe('finished')
+  })
+
+  it('o rótulo de um worker em repouso é "Em repouso", e não "Sua vez" nem "Em segundo plano"', () => {
+    const worker = { orchestration_role: 'worker' as const, display_state: 'waiting' as const, unread: false, state: 'idle' as const }
+    expect(displayStateLabel(worker)).toBe('Em repouso')
+    expect(displayStateLabel({ ...worker, state: 'error' })).toBe('Em repouso')
+    expect(isWorking(worker)).toBe(false)
+    // O pedido de ferramenta continua chamando a pessoa.
+    expect(displayStateLabel({ ...worker, state: 'awaiting_decision', pending_kind: 'tool' })).toBe('Aguardando você')
   })
 
   it('o rótulo falado de uma marcada não lida, sem pedido real, é "Sua vez"', () => {

@@ -559,19 +559,6 @@ def display_state(
     return "waiting"
 
 
-def worker_display_state(
-    shown: DisplayState, *, role: str | None, state: SessionState, pending_kind: str | None
-) -> DisplayState:
-    """What a worker of the orchestration shows: its conversation never waits for the person (it
-    reports to its coordinator), so "waiting" becomes "background" -- unless it is stopped on a tool
-    permission, which only the person can answer."""
-    if role != "worker" or shown != "waiting":
-        return shown
-    if state == "awaiting_decision" and pending_kind == "tool":
-        return shown
-    return "background"
-
-
 def resolve_mark(
     record: SessionRecord,
     *,
@@ -740,7 +727,8 @@ def describe(
     without a client (`closed`): with one, the app itself knows what is going on.
     `subagents_running` (a subagent of the app's client has not finished) only
     counts with a client. A worker of the orchestration (`orchestration_role`) is out of the
-    person's attention: it is never unread and does not show as waiting (`worker_display_state`)."""
+    person's attention: it is never unread, and an idle one rests as `waiting` (quiet, because it is
+    not unread) instead of counting as work."""
     now = time.time() if now is None else now
     subagents_running = subagents_running and state in _WITH_CLIENT
     fields = asdict(record)
@@ -755,22 +743,17 @@ def describe(
         "state": state,
         "error": error,
         "seq": seq,
-        "display_state": worker_display_state(
-            display_state(
-                state,
-                finished=record.finished,
-                last_activity_at=record.last_activity_at,
-                last_seen_at=record.last_seen_at,
-                now=now,
-                finished_after=finished_after,
-                cli_running=cli_running,
-                subagents_running=subagents_running,
-                marked=record.mark is not None,
-                last_turn_failed=last_turn_failed,
-            ),
-            role=orchestration_role,
-            state=state,
-            pending_kind=pending_kind,
+        "display_state": display_state(
+            state,
+            finished=record.finished,
+            last_activity_at=record.last_activity_at,
+            last_seen_at=record.last_seen_at,
+            now=now,
+            finished_after=finished_after,
+            cli_running=cli_running,
+            subagents_running=subagents_running,
+            marked=record.mark is not None,
+            last_turn_failed=last_turn_failed,
         ),
         "unread": orchestration_role != "worker"
         and record.last_activity_at > (record.last_seen_at or 0),

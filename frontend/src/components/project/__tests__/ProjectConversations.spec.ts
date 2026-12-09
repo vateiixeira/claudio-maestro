@@ -37,6 +37,15 @@ const show = (extra: Record<string, unknown> = {}) => mount(ProjectConversations
 const titles = (w: ReturnType<typeof show>) => w.findAll('[data-test="row-link"]').map(row => row.text())
 
 describe('conversas do projeto', () => {
+  it('worker em repouso não entra em "Sua vez" nem em "Em execução"', () => {
+    useSessionsStore().setForProject(1, [
+      makeSession({ session_id: 'wr', title: 'Worker parado', orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false, last_activity_at: 60 }),
+    ])
+    const w = show()
+    const sections = w.findAll('[data-test="conversation-section"]')
+    expect(sections.map(el => el.attributes('data-section'))).toEqual(['recent'])
+  })
+
   it('mostra uma lista única por prioridade, incluindo membros dos grupos visíveis', () => {
     const w = show()
     expect(titles(w)).toEqual(['Ajustar agenda', 'Revisar cadastro', 'Contrato externo', 'Página de vendas'])

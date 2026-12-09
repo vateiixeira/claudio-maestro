@@ -141,6 +141,14 @@ def test_guide_names_the_agents_of_the_maestro():
         assert agent in short
 
 
+def test_guide_warns_about_the_permission_mode_of_the_worker():
+    """The worker inherits the mode of the account (never `plan`): with `auto` or `bypassPermissions` it never asks."""
+    short = skills.load_skill("orchestration")
+    assert "modo de permissão" in short
+    assert "`plan`" in short and "`default`" in short
+    assert "`auto`" in short and "`bypassPermissions`" in short
+
+
 def test_stub_points_to_the_guide():
     stub = skills.load_stub("orchestration")
     assert stub.startswith("---\nname: maestro-orchestration\n")

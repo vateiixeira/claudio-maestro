@@ -29,11 +29,11 @@ describe('derivação do estado exibido', () => {
     expect(store.find('a')).toMatchObject({ display_state: 'running', awaiting_decision: false })
   })
 
-  it('session.state de worker não vira "aguardando você" ao ficar parada, e o pedido de ferramenta sim', () => {
+  it('session.state de worker parada vira repouso (waiting), não segundo plano', () => {
     const store = useSessionsStore()
     store.setForProject(1, [makeSession({ session_id: 'w', state: 'running', display_state: 'running', orchestration_role: 'worker' })])
     store.applyEvent({ session_id: 'w', seq: 2, type: 'session.state', data: { state: 'idle', error: null } })
-    expect(store.find('w')).toMatchObject({ display_state: 'background', awaiting_decision: false })
+    expect(store.find('w')).toMatchObject({ display_state: 'waiting', awaiting_decision: false })
     store.applyEvent({ session_id: 'w', seq: 3, type: 'session.state', data: { state: 'awaiting_decision', error: null } })
     expect(store.find('w')).toMatchObject({ display_state: 'waiting', awaiting_decision: true })
   })

@@ -10,7 +10,7 @@ from contextlib import closing
 import pytest
 
 from claudio_maestro import db
-from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
+from claudio_maestro.agent.fake import FakeAgentFactory, init_message, text_turn
 from claudio_maestro.orchestration import (
     OrchestrationService,
     OrchestrationSettings,
@@ -22,7 +22,7 @@ from claudio_maestro.runtime_rpc.protocol import SessionCaller
 from claudio_maestro.sessions import SessionManager
 from orchestration.rpc_env import COORD, WORKER
 from orchestration.test_delivery import wait_until
-from orchestration.test_turnstops import ManualTimers, TurnEnv, assert_report
+from orchestration.test_turnstops import LIMIT, ManualTimers, TurnEnv, assert_report
 
 pytestmark = pytest.mark.anyio
 
@@ -237,6 +237,78 @@ async def test_a_turn_that_begins_before_closing_defers_it(env):
     assert env.closed == [] and env.session_finished() is False
     assert env.release_of() == ("armed", None)
     pause.release.set()
+
+
+async def test_a_deferred_release_leaves_the_count_to_start_again_at_the_next_rest(env):
+    """The turn that defers the closing began while the state was `requested`: the observation looked at
+    that start then and dropped the conversation. The deferral has to watch it again, or nobody hears
+    the rest that restarts the count."""
+    start = await finish_idle(env)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute("UPDATE orch_workers SET auto_release_at = ? WHERE dispatch_id = 'ctx_w'", (start,))
+    real_run = env.service.run
+    began: list[bool] = []
+    pause = env.hold()
+
+    async def run(work):
+        result = await real_run(work)
+        if isinstance(result, dict) and result.get("result") == "released" and not began:
+            began.append(True)
+            # The turn starts after `requested` was written, and the observation hears it in that state.
+            await env.sessions.send(WORKER, "ainda trabalho")
+            await wait_until(pause.reached.is_set)
+            await env.settle()
+        return result
+
+    env.service.run = run
+    receipt = await env.service.workers.release(None, {"dispatch": "ctx_w"}, person=True, auto=True)
+    env.service.run = real_run
+    assert receipt["result"] == "deferred"
+    assert env.release_of() == ("armed", None)
+
+    await env.advance(30)
+    pause.release.set()
+    await env.until_idle()
+    await env.advance(1.5)
+
+    state, deadline = env.release_of()
+    assert state == "armed" and deadline == int(env.clock.now) + GRACE
+    assert env.closed == []
+
+
+async def test_an_error_after_the_report_does_not_make_the_observation_forget_the_armed_worker(env):
+    await finish_idle(env)
+    env.queue(WORKER, [init_message("s"), LIMIT])
+    await env.sessions.send(WORKER, "mais uma coisa")
+    await wait_until(lambda: env.sessions.get(WORKER).state == "error")
+    await env.settle()
+    # The armed worker stays watched through the error (a turn would start a fresh watch, but the
+    # rest of a turn that began inside the error is only heard by one that was kept).
+    assert WORKER in env.service.turnstops._watches
+
+    await env.advance(30)
+    await env.work("pronto de novo")
+    await env.advance(1.5)
+
+    state, deadline = env.release_of()
+    assert state == "armed" and deadline == int(env.clock.now) + GRACE
+
+
+async def test_the_silent_turn_warning_does_not_make_the_observation_forget_the_armed_worker(env):
+    pause = env.hold()
+    await env.sessions.send(WORKER, "faça")
+    await wait_until(pause.reached.is_set)
+    await env.settle()
+    await env.report()  # armed, still inside the turn
+    assert env.release_of() == ("armed", None)
+
+    await env.advance(11 * 60)  # the silent-turn look finds no open Dispatch
+    pause.release.set()
+    await env.until_idle()
+    await env.advance(1.5)
+
+    state, deadline = env.release_of()
+    assert state == "armed" and deadline == int(env.clock.now) + GRACE
 
 
 async def test_a_retained_worker_is_not_closed(env):

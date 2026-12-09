@@ -7,6 +7,7 @@ import UserMessage from '../../conversation/UserMessage.vue'
 import { SESSION_ID_KEY } from '../../../stores/changesPanel'
 import { useOrchestrationStore } from '../../../stores/orchestration'
 import { makeDockRow } from '../../../test/factories'
+import type { CoordinatorDock } from '../../../types/api'
 import type { OriginMessage, UserItem } from '../../../types/conversation'
 
 enableAutoUnmount(afterEach)
@@ -24,8 +25,8 @@ const mail = (messages: OriginMessage[], pointer = false, text = 'Texto inteiro 
   type: 'user', id: 'u1', text, origin: { kind: 'orchestration', pointer, messages },
 })
 
-function mountRow(item: UserItem, rows: ReturnType<typeof makeDockRow>[] = []) {
-  useOrchestrationStore(pinia).docks.c1 = { rows, approvals: [], timeline: [] }
+function mountRow(item: UserItem, rows: ReturnType<typeof makeDockRow>[] = [], timeline: CoordinatorDock['timeline'] = []) {
+  useOrchestrationStore(pinia).docks.c1 = { rows, approvals: [], timeline }
   return mount(AgentMailRow, { props: { item }, global: { plugins: [pinia], provide: { [SESSION_ID_KEY as symbol]: computed(() => 'c1') } } })
 }
 
@@ -58,6 +59,13 @@ describe('correio de agente', () => {
     const unknown = mountRow(mail([message(1, { from: 'dispatch:ctx_zzz' })]), [makeDockRow({ dispatchId: 'ctx_1', title: 'Migrar o banco' })])
     expect(unknown.text()).toContain('ctx_zzz')
     expect(unknown.text()).not.toContain('Migrar o banco')
+  })
+
+  it('um Relato de um Dispatch já concluído (fora do dock) mostra o título da linha do tempo', () => {
+    const start: CoordinatorDock['timeline'] = [{ kind: 'start', at: 1, dispatchId: 'ctx_done', title: 'Migrar o banco', workerSessionId: 'w9', followUp: false }]
+    const w = mountRow(mail([message(1, { from: 'dispatch:ctx_done', type: 'worker_done' })]), [], start)
+    expect(w.get('[data-test="agent-mail-sender"]').text()).toBe('Migrar o banco')
+    expect(w.text()).not.toContain('ctx_done')
   })
 
   it.each([

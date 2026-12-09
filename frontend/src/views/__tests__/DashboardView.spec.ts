@@ -72,6 +72,14 @@ describe('Painel', () => {
     expect(wrapper.findAll('[data-test="now-row"]')[1]!.text()).toContain('Edit main.py')
   })
 
+  it('worker em repouso não entra na lista de ativos nem na contagem de rodando', async () => {
+    useSessionsStore(pinia).setForProject(2, [
+      makeSession({ session_id: 'wr', project_id: 2, title: 'Worker parado', orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false, last_activity_at: now }),
+    ])
+    const { wrapper } = await mountDashboard()
+    expect(nowTitles(wrapper)).toEqual(['Pede', 'Rodando'])
+  })
+
   it('permite pela linha', async () => {
     const { wrapper, fetch } = await mountDashboard()
     await wrapper.find('[data-test="now-allow"]').trigger('click')

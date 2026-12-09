@@ -63,6 +63,7 @@ CLI ausente falha como um timeout `agent_readiness`.
   `--worktree new-top-level --name <nome-curto>` (com `--repo <pasta-do-repositório>` para
   outro repositório de um projeto registrado). `--base-branch` troca a base.
 - Passe `--model` só se a pessoa nomeou um.
+- O worker herda o modo de permissão da preferência da conta, menos `plan`, que vira `default`. Com `auto` ou `bypassPermissions` o worker nunca pede permissão.
 - Se o `worker-start` falhar, não o rode de novo; leia `failedStage` e carregue
   `references/recovery-and-cleanup.md`.
 - Para falar com um worker, use

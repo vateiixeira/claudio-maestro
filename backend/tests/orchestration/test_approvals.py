@@ -449,6 +449,24 @@ async def test_the_old_id_the_coordinator_was_told_still_answers(env):
     assert (await answer(env, old_id, "deny", "use o Read")) == receipt
 
 
+async def test_an_identical_request_after_one_answered_in_the_chat_is_not_a_readoption(env):
+    """A was answered in the worker's chat, and an identical request B comes right behind it, before the
+    record of A was settled: B is a request of its own, not A asked again under a new id."""
+    a_id = await ask(env)
+    b_id = ask_again(env, a_id, announce=False)
+    prompt_b = env.sessions.get(WORKER).prompts[b_id].to_dict()
+
+    env.service.on_session_event(
+        {"session_id": WORKER, "seq": 1, "type": "prompt.resolved", "data": {"prompt_id": a_id, "decision": "allow_once"}}
+    )
+    env.service.on_session_event({"session_id": WORKER, "seq": 2, "type": "prompt.request", "data": prompt_b})
+    await env.settle()
+
+    states = {row["approval_id"]: row["state"] for row in approvals(env)}
+    assert states == {a_id: "answered", b_id: "open"}
+    assert len(escalations(env)) == 2
+
+
 async def test_a_request_seen_only_by_the_sweep_is_recorded_and_told(env):
     # The request came back before the orchestration was watching: no event reached it.
     env.service.approvals.on_request = lambda *args: None

@@ -1,4 +1,4 @@
-import { needsYou } from './conversation/needsYou'
+import { isRestingWorker, needsYou } from './conversation/needsYou'
 import type { DisplayState, Session, SessionState } from './types/api'
 
 export const sessionStateLabels: Record<SessionState, string> = {
@@ -28,9 +28,10 @@ export const displayStateLabels: Record<DisplayState, string> = {
 
 /** Spoken/written label of a session's display state: a plain wait is "Sua vez", one that needs the user "Aguardando você". */
 export function displayStateLabel(
-  session: Pick<Session, 'display_state' | 'unread' | 'state'> & { pending_kind?: string | null; interrupted?: boolean; mark?: Session['mark'] },
+  session: Pick<Session, 'display_state' | 'unread' | 'state'> & { pending_kind?: string | null; interrupted?: boolean; mark?: Session['mark']; orchestration_role?: Session['orchestration_role'] },
 ): string {
   if (session.interrupted && !isWorking(session)) return 'Interrompida'
+  if (isRestingWorker(session)) return 'Em repouso'
   if (session.display_state === 'waiting' && !needsYou(session)) return 'Sua vez'
   return displayStateLabels[session.display_state]
 }
@@ -51,23 +52,8 @@ export function deriveDisplay(
   cliRunning = false,
   subagentsRunning = false,
   lastTurnFailed = false,
-  role: Session['orchestration_role'] = null,
-  pendingKind: string | null = null,
 ): { display_state: DisplayState; awaiting_decision: boolean } {
-  const derived = deriveShown(state, finished, current, cliRunning, subagentsRunning, lastTurnFailed)
-  return { display_state: workerDisplayState(derived.display_state, role, state, pendingKind), awaiting_decision: derived.awaiting_decision }
-}
-
-/**
- * Mirrors the backend (`worker_display_state`): the conversation of a worker never waits for the person, it
- * reports to its coordinator, so "waiting" becomes "background". The exception is a tool permission, which only
- * the person answers; before `pending_kind` arrives (it comes in the next `session.updated`) a stop on a decision
- * is taken for one.
- */
-function workerDisplayState(shown: DisplayState, role: Session['orchestration_role'], state: SessionState, pendingKind: string | null): DisplayState {
-  if (role !== 'worker' || shown !== 'waiting') return shown
-  if (state === 'awaiting_decision' && (pendingKind === null || pendingKind === 'tool')) return shown
-  return 'background'
+  return deriveShown(state, finished, current, cliRunning, subagentsRunning, lastTurnFailed)
 }
 
 function deriveShown(

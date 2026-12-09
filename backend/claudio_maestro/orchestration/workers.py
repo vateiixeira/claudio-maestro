@@ -1259,6 +1259,9 @@ class WorkerService:
                         " AND release_state = 'requested'", (dispatch_id,),
                     )
                 )
+                # The turn may have started while the state was `requested`, and the observation then
+                # dropped the conversation: watch it again, or no one hears the rest that restarts the count.
+                self.service.turnstops.watch_for_release(session_id)
                 return {"dispatchId": dispatch_id, "result": "deferred"}
             try:
                 if session_id:

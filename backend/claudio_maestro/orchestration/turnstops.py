@@ -517,7 +517,7 @@ class TurnStops:
 
             result = await self.service.run(work)
             if result is None:
-                self._forget(session_id)
+                await self._forget_unless_armed(session_id)
                 return
             watch.presence = "gone" if kind == "exited" else "resting"
             if kind == "usage_limit" and result["written"] is not None and watch.limit is None:
@@ -711,7 +711,7 @@ class TurnStops:
                     return True
 
                 if not await self.service.run(work):
-                    self._forget(session_id)
+                    await self._forget_unless_armed(session_id)
                     return
                 watch.stalled_at = stretch
             self._arm_stall(session_id, watch)

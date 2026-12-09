@@ -16,6 +16,7 @@ import UserMessage from './UserMessage.vue'
 import { useSessionsStore } from '../../stores/sessions'
 import { useOrchestrationStore } from '../../stores/orchestration'
 import { hasMarks, marksFor, placeTimeline } from '../../orchestration/timeline'
+import { dispatchTitles, mailTurnLabel } from '../../orchestration/mail'
 import { findLastMessage, MESSAGE_FOCUS_KEY } from '../../conversation/find'
 import { buildItemTree, deriveSubagents, stripSubagents, SUBAGENT_FOCUS_KEY, waitingText, type SubagentFocus } from '../../conversation/subagents'
 import { buildTurns, summaryText, turnSummary, type Turn } from '../../conversation/turns'
@@ -428,7 +429,13 @@ watch(() => turns.value.length, async () => {
   await nextTick()
   updateCurrentTurn()
 })
-const currentTurnText = computed(() => { const user = turns.value[currentTurn.value]?.turn.user; return user?.text || 'Início da sessão' })
+const dispatchTitleMap = computed(() => dispatchTitles(orchestration.docks[props.id]))
+// A turn that starts with the mail of agents is not the card's raw text ("De: DISPATCH:CTX_..."): it is named as its compact row.
+const currentTurnText = computed(() => {
+  const user = turns.value[currentTurn.value]?.turn.user
+  const mail = user?.origin?.kind === 'orchestration' ? mailTurnLabel(user.origin.messages, (id) => dispatchTitleMap.value.get(id)) : null
+  return mail || user?.text || 'Início da sessão'
+})
 function goToTurn(index: number) {
   const anchor = turnAnchors()[index]
   if (!anchor) return

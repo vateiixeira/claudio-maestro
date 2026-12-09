@@ -7,7 +7,7 @@ import DisplayStateIcon from '../components/DisplayStateIcon.vue'
 import ProjectTag from '../components/conversation/ProjectTag.vue'
 import { formatReset, resetPhrase, severityClass } from '../components/sidebar/usageFormat'
 import { isDiscarded, markLane } from '../conversation/marks'
-import { needsYou } from '../conversation/needsYou'
+import { isRestingWorker, needsYou } from '../conversation/needsYou'
 import { formatActivity } from '../format'
 import { useLoadState } from '../loadState'
 import { useMinuteClock } from '../minuteClock'
@@ -36,7 +36,7 @@ const weeklyText = computed(() => (weekly.value ? `${weekly.value.percent}%${wee
 const weeklyLabel = computed(() => (weekly.value ? `Semana: ${weekly.value.percent}%${weeklyReset.value ? `, renova ${resetPhrase(weeklyReset.value)}` : ''}` : ''))
 
 // Only what is for now or for review gets a row; sessions on hold or blocked stay out.
-const active = computed(() => sessions.all.filter((s) => (isWorking(s) || s.display_state === 'waiting') && markLane(s) !== 'later' && !isDiscarded(s)))
+const active = computed(() => sessions.all.filter((s) => (isWorking(s) || (s.display_state === 'waiting' && !isRestingWorker(s))) && markLane(s) !== 'later' && !isDiscarded(s)))
 // Pending requests first, then running, then the rest of the waiting ones; newest first inside each group.
 const nowRank = (s: Session) => (s.awaiting_decision || s.pending_kind != null ? 0 : s.display_state === 'running' ? 1 : s.display_state === 'background' ? 2 : 3)
 const nowRows = computed(() =>

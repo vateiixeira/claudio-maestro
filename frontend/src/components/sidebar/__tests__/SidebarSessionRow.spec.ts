@@ -249,7 +249,7 @@ describe('etiquetas na linha do menu', () => {
 
 describe('marca de worker de orquestração', () => {
   it('conversa de worker ganha um ícone discreto no grupo de detalhes', async () => {
-    const row = await mountRow({ orchestration_role: 'worker', display_state: 'background', state: 'idle' })
+    const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'idle' })
     const mark = row.get('[data-test="row-worker"]')
     expect(mark.attributes('title')).toBe('Worker de orquestração')
     expect(mark.attributes('aria-label')).toBe('Worker de orquestração')
@@ -266,13 +266,23 @@ describe('marca de worker de orquestração', () => {
 
   it('entra no resumo compacto junto das outras marcas', async () => {
     useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'et1' })]
-    const row = await mountRow({ orchestration_role: 'worker', label_ids: [1], display_state: 'background', state: 'idle' })
+    const row = await mountRow({ orchestration_role: 'worker', label_ids: [1], display_state: 'waiting', state: 'idle' })
     expect(row.get('[data-test="row-details"]').attributes('title')).toContain('Worker de orquestração')
   })
 
-  it('worker não lido não aparece como "Não lida"', async () => {
-    const row = await mountRow({ orchestration_role: 'worker', display_state: 'background', state: 'idle', unread: false })
-    expect(row.find('[data-test="row-status"]').text()).toBe('Em segundo plano')
+  it('worker parado não aparece como "Não lida", "Sua vez" nem "Em segundo plano"', async () => {
+    const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false })
+    expect(row.find('[data-test="row-status"]').exists()).toBe(false)
+  })
+
+  it('worker em erro não vira "Sua vez" (não chama a pessoa)', async () => {
+    const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'error', unread: false })
+    expect(row.find('[data-test="row-status"]').exists()).toBe(false)
+  })
+
+  it('worker no pedido de ferramenta mostra "Sua vez"', async () => {
+    const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'tool', unread: false })
+    expect(row.get('[data-test="row-status"]').text()).toBe('Sua vez')
   })
 })
 

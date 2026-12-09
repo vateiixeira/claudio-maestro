@@ -1,12 +1,12 @@
 import { shownVerdict } from './closure'
 import { isDiscarded, markLane } from './conversation/marks'
-import { needsYou } from './conversation/needsYou'
+import { isRestingWorker, needsYou } from './conversation/needsYou'
 import type { Session } from './types/api'
 import { isWorking } from './sessionState'
 
 /** Why a session waits for the user, or null when it does not wait. */
 export function waitingReason(session: Session): string | null {
-  if (session.display_state !== 'waiting') return null
+  if (session.display_state !== 'waiting' || isRestingWorker(session)) return null
   if (session.state === 'error') return 'Parou com erro'
   if (session.pending_kind === 'tool') return `Pede permissão: ${session.pending_permission?.tool_name ?? 'ferramenta'}`
   if (session.pending_kind === 'question') return 'Fez uma pergunta'
@@ -33,7 +33,7 @@ export function isInboxTab(value: unknown): value is InboxTab {
 /** Whether a session shows in a Inbox tab. Finished and discarded sessions never do. */
 export function inInbox(session: Session, tab: InboxTab): boolean {
   if (isDiscarded(session)) return false
-  const waiting = session.display_state === 'waiting'
+  const waiting = session.display_state === 'waiting' && !isRestingWorker(session)
   const running = isWorking(session)
   const open = session.display_state !== 'finished'
   const unread = session.unread && open
@@ -57,7 +57,7 @@ export function matchesConversationsState(session: Session, state: Conversations
   if (isDiscarded(session)) return false
   const finished = session.display_state === 'finished'
   if (state === 'em-execucao') return isWorking(session)
-  if (state === 'sua-vez') return session.display_state === 'waiting' && markLane(session) === 'now'
+  if (state === 'sua-vez') return session.display_state === 'waiting' && !isRestingWorker(session) && markLane(session) === 'now'
   if (state === 'nao-lidas') return session.unread && !finished
   if (state === 'finalizadas') return finished
   if (state === 'ativas') return !finished

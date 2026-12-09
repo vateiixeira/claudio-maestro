@@ -6,7 +6,7 @@ import { deliveryTitle, formatTime, localDay } from '../deliveries'
 import { useDeliveriesStore } from '../stores/deliveries'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
-import { needsYou } from '../conversation/needsYou'
+import { isRestingWorker, needsYou } from '../conversation/needsYou'
 import { isDiscarded, markLane } from '../conversation/marks'
 import { useMinuteClock } from '../minuteClock'
 import StartSessionRow from '../components/start/StartSessionRow.vue'
@@ -25,7 +25,7 @@ const navigation = inject(MOBILE_NAVIGATION_KEY, undefined)
 // "Com você": the conversations waiting for the user (the ones that ask first).
 const waiting = computed(() =>
   sessions.all
-    .filter((s) => s.display_state === 'waiting' && markLane(s) === 'now')
+    .filter((s) => s.display_state === 'waiting' && !isRestingWorker(s) && markLane(s) === 'now')
     .sort((a, b) => Number(needsYou(b)) - Number(needsYou(a))),
 )
 const withYouText = computed(() => (waiting.value.length ? `${waiting.value.length} ${waiting.value.length === 1 ? 'conversa' : 'conversas'}` : ''))

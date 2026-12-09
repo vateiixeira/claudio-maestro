@@ -187,3 +187,23 @@ describe('em segundo plano nas listas', () => {
     expect(matchesConversationsState(background, 'sua-vez')).toBe(false)
   })
 })
+
+describe('worker em repouso nas listas', () => {
+  const resting = makeSession({ session_id: 'wr', orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false })
+  const asking = makeSession({ session_id: 'wt', orchestration_role: 'worker', display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'tool', unread: false })
+
+  it('não entra em "Em execução", em "Sua vez" nem em "Aguardando você"', () => {
+    expect(inInbox(resting, 'em-execucao')).toBe(false)
+    expect(inInbox(resting, 'pede-voce')).toBe(false)
+    expect(inInbox(resting, 'todas')).toBe(false)
+    expect(matchesConversationsState(resting, 'em-execucao')).toBe(false)
+    expect(matchesConversationsState(resting, 'sua-vez')).toBe(false)
+    expect(waitingReason(resting)).toBeNull()
+  })
+
+  it('o pedido de ferramenta do worker continua pedindo você', () => {
+    expect(inInbox(asking, 'pede-voce')).toBe(true)
+    expect(matchesConversationsState(asking, 'sua-vez')).toBe(true)
+    expect(waitingReason(asking)).toBe('Pede permissão: ferramenta')
+  })
+})

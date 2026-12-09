@@ -16,3 +16,12 @@ export function needsYou(s: NeedsYouFields): boolean {
   if (s.orchestration_role === 'worker') return s.pending_kind === 'tool' || (s.state === 'awaiting_decision' && !s.pending_kind)
   return hasRequest(s) || (s.unread && !s.mark)
 }
+
+/**
+ * An idle worker of the orchestration: its display state is the plain `waiting` of any read conversation, but it does
+ * not wait for the person (it reports to its coordinator), so no list counts it as "Sua vez" and it is not work either.
+ * Only a tool permission calls the person, and then `needsYou` is true.
+ */
+export function isRestingWorker(s: NeedsYouFields & { display_state: Session['display_state'] }): boolean {
+  return s.orchestration_role === 'worker' && s.display_state === 'waiting' && !needsYou(s)
+}

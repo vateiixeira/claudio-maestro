@@ -1,3 +1,6 @@
+import type { CoordinatorDock } from '../types/api'
+import type { OriginMessage } from '../types/conversation'
+
 /** The word the row shows for the type of a message of the mail of agents; an unknown type shows as it came. */
 const TYPE_WORDS: Record<string, string> = {
   worker_done: 'Relato',
@@ -25,4 +28,24 @@ export function senderLabel(from: string, titleOf: (dispatchId: string) => strin
     return titleOf(id) ?? id
   }
   return from
+}
+
+/**
+ * The title of the Task of each Dispatch of a coordinator conversation. The dock rows only carry the Dispatches still
+ * open, and a worker's report settles its Dispatch in the same transaction as the message, so the `start` entries of the
+ * timeline (one per worker of the Runs of the conversation) complete the map.
+ */
+export function dispatchTitles(dock: Pick<CoordinatorDock, 'rows' | 'timeline'> | null | undefined): Map<string, string> {
+  const titles = new Map<string, string>()
+  if (!dock) return titles
+  for (const entry of dock.timeline) if (entry.kind === 'start') titles.set(entry.dispatchId, entry.title)
+  for (const row of dock.rows) titles.set(row.dispatchId, row.title)
+  return titles
+}
+
+/** What a turn that starts with a card of the mail of agents is called: sender, type word and subject of the first message. */
+export function mailTurnLabel(messages: OriginMessage[], titleOf: (dispatchId: string) => string | undefined): string | null {
+  const first = messages[0]
+  if (!first) return null
+  return [senderLabel(first.from, titleOf), typeWord(first.type), first.subject].filter(Boolean).join(' · ')
 }

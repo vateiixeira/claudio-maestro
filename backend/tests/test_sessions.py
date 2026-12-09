@@ -1354,11 +1354,15 @@ def test_worker_never_unread(make_env):
     assert describe_with_role(env, "worker")["unread"] is False
 
 
-def test_worker_waiting_shows_background(make_env):
+def test_idle_worker_rests_as_waiting_and_not_unread(make_env):
+    """An idle worker is not "in the background": it shows the quiet resting state of any read
+    conversation (`waiting`, never unread), so no list counts it as running."""
     env = make_env()
-    assert describe_with_role(env, None)["display_state"] == "waiting"
-    assert describe_with_role(env, "coordinator")["display_state"] == "waiting"
-    assert describe_with_role(env, "worker")["display_state"] == "background"
+    for role in (None, "coordinator", "worker"):
+        assert describe_with_role(env, role)["display_state"] == "waiting"
+    worker = describe_with_role(env, "worker")
+    assert worker["unread"] is False
+    assert describe_with_role(env, "worker", state="error")["display_state"] == "waiting"
 
 
 def test_worker_keeps_the_other_display_states(make_env):
@@ -1371,5 +1375,14 @@ def test_worker_tool_prompt_still_waits(make_env):
     env = make_env()
     waiting = describe_with_role(env, "worker", state="awaiting_decision", pending_kind="tool")
     assert waiting["display_state"] == "waiting"
-    other = describe_with_role(env, "worker", state="awaiting_decision", pending_kind="question")
-    assert other["display_state"] == "background"
+    assert waiting["awaiting_decision"] is True
+
+
+def test_worker_with_a_subagent_running_is_in_the_background(make_env):
+    env = make_env()
+    record = env.manager.create_session(env.project)
+    shown = describe(
+        record, "idle", None, 0, finished_after=10**9, now=200,
+        subagents_running=True, orchestration_role="worker",
+    )
+    assert shown["display_state"] == "background"

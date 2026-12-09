@@ -168,3 +168,13 @@ describe('atalhos [ e ] entre turnos', () => {
     expect(next.attributes('title')).toBe('Próximo turno (])')
   })
 })
+
+describe('rótulo do turno que começa com correio de agente', () => {
+  it('mostra remetente, tipo e assunto em vez do texto cru do cartão', async () => {
+    const mail = { type: 'user', id: 'u2', text: 'De: DISPATCH:CTX_1\nTipo: worker_done', origin: { kind: 'orchestration', pointer: false, messages: [{ id: 'm1', from: 'dispatch:ctx_1', type: 'worker_done', priority: 'normal', subject: 'Terminei a migração', first_line: 'ok' }] } }
+    const w = await mountThread([user('u1'), mail, user('u3')])
+    const text = w.get('[data-test="turn-bar"]').text()
+    expect(text).toContain('ctx_1 · Relato · Terminei a migração')
+    expect(text).not.toContain('DISPATCH:CTX_1')
+  })
+})

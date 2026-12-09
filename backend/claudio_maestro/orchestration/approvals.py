@@ -210,14 +210,19 @@ class ApprovalService:
         self, unit: "Unit", dispatch_id: str, approval_id: str, summary: dict, asked: set[str]
     ) -> bool:
         """The same request, asked again under a new id: the open approval takes the new id, and
-        nothing is told to the coordinator (it was told once). The old id still answers it."""
+        nothing is told to the coordinator (it was told once). The old id still answers it. One that
+        was answered in the worker's chat meanwhile is not asked again: the next request is its own."""
         rows = unit.conn.execute(
             "SELECT * FROM orch_approvals WHERE dispatch_id = ? AND state = 'open' ORDER BY rowid",
             (dispatch_id,),
         ).fetchall()
         for row in rows:
             saved = json.loads(row["summary"] or "{}")
-            if row["approval_id"] in asked or saved.get("fingerprint") != summary["fingerprint"]:
+            if (
+                row["approval_id"] in asked
+                or row["approval_id"] in self._chat_answers  # answered in the chat, its record is on the way
+                or saved.get("fingerprint") != summary["fingerprint"]
+            ):
                 continue
             saved["previous"] = [*saved.get("previous", []), row["approval_id"]]
             unit.conn.execute(

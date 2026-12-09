@@ -75,6 +75,17 @@ describe('cabeçalho', () => {
 })
 
 describe('Com você', () => {
+  it('worker em repouso não conta como "sua vez"', async () => {
+    useSessionsStore(pinia).setForProject(2, [
+      makeSession({ session_id: 'wr', project_id: 2, orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false }),
+      makeSession({ session_id: 'a', project_id: 2, unread: true }),
+    ])
+    vi.stubGlobal('fetch', routes())
+    const { wrapper } = await mountStart()
+    expect(wrapper.get('[data-test="start-with-you"]').text()).toContain('1 conversa')
+    expect(wrapper.get('[data-test="start-with-you"]').text()).not.toContain('2 conversas')
+  })
+
   it('resume as conversas na sua vez, sem novidades nem decisões de agente', async () => {
     useSessionsStore(pinia).setForProject(2, [
       makeSession({ session_id: 'a', project_id: 2, unread: true }),

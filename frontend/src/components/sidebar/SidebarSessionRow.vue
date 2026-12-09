@@ -9,6 +9,7 @@ import MarkPopover from '../marks/MarkPopover.vue'
 import { contextPoint } from '../marks/menuPoint'
 import { isQuietSession, sidebarItemClass, sidebarNestedItemClass } from './itemClass'
 import { hasRequest, markChipText, markLabels, untilShort } from '../../conversation/marks'
+import { isRestingWorker } from '../../conversation/needsYou'
 import { waitingReason } from '../../conversationList'
 import { attentionActivity } from '../../conversation/rowActivity'
 import { isWorking } from '../../sessionState'
@@ -37,7 +38,7 @@ const status = computed(() => {
   if (session.display_state === 'running' && session.stalled_since != null) return { label: 'Parece parada', tone: 'text-warning-soft' }
   if (session.display_state === 'running') return { label: 'Rodando', tone: 'text-primary-soft' }
   if (session.display_state === 'background') return { label: 'Em segundo plano', tone: 'text-primary-soft' }
-  if (session.display_state === 'waiting' && hasRequest(session)) return { label: 'Sua vez', tone: 'text-secondary-soft' }
+  if (session.display_state === 'waiting' && hasRequest(session) && !isRestingWorker(session)) return { label: 'Sua vez', tone: 'text-secondary-soft' }
   if (session.interrupted) return { label: 'Interrompida', tone: 'text-fg-muted' }
   if (session.unread) return { label: 'Não lida', tone: 'text-info-soft' }
   return null

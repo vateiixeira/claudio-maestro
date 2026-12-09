@@ -132,3 +132,11 @@ def test_candidate_needs_no_file() -> None:
                                  automatic=True)
     assert not closure_candidate(session(), off, NOW, automatic=True)
     assert closure_candidate(session(), off, NOW, automatic=False)
+
+
+def test_candidate_leaves_workers_out() -> None:
+    """A worker rests as `waiting` like any idle conversation, so the role is what excludes it."""
+    worker = session(orchestration_role="worker")
+    assert not closure_candidate(worker, CFG, NOW, automatic=True)
+    assert not closure_candidate(worker, CFG, NOW, automatic=False)
+    assert closure_candidate(session(orchestration_role="coordinator"), CFG, NOW, automatic=True)

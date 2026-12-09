@@ -23,6 +23,11 @@ describe('matchesSidebarFilter', () => {
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: true }), 'running')).toBe(false)
   })
 
+  it('rodando: worker em repouso não conta', () => {
+    expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', state: 'idle', unread: false, orchestration_role: 'worker' }), 'running')).toBe(false)
+    expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', state: 'idle', unread: false, orchestration_role: 'worker' }), 'waiting')).toBe(false)
+  })
+
   it('aguardando você: só a espera que pede você, não a comum', () => {
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: true }), 'waiting')).toBe(true)
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: false, pending_kind: 'plan' }), 'waiting')).toBe(true)

@@ -8,7 +8,7 @@ import IconPlus from '../icons/IconPlus.vue'
 import FilterChip from '../ui/FilterChip.vue'
 import { errorMessage } from '../../api/http'
 import { isDiscarded } from '../../conversation/marks'
-import { needsYou } from '../../conversation/needsYou'
+import { isRestingWorker, needsYou } from '../../conversation/needsYou'
 import { groupOptionLabel, sortGroups } from '../../groupList'
 import { useGroupsStore } from '../../stores/groups'
 import { useNewConversationStore } from '../../stores/newConversation'
@@ -62,7 +62,7 @@ const sections = computed(() => {
   const buckets: Record<SectionId, Session[]> = { running: [], waiting: [], recent: [] }
   for (const session of filtered.value) {
     const wants = needsYou(session)
-    const bucket: SectionId = session.display_state === 'finished' ? 'recent' : wants || !isWorking(session) ? 'waiting' : 'running'
+    const bucket: SectionId = session.display_state === 'finished' || isRestingWorker(session) ? 'recent' : wants || !isWorking(session) ? 'waiting' : 'running'
     buckets[bucket].push(session)
   }
   // Stable sort: keeps the last-activity order inside each half.

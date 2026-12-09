@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue'
 import { MESSAGE_FOCUS_KEY } from '../../conversation/find'
-import { MAIL_ROWS, senderLabel, typeWord } from '../../orchestration/mail'
+import { dispatchTitles, MAIL_ROWS, senderLabel, typeWord } from '../../orchestration/mail'
 import { SESSION_ID_KEY } from '../../stores/changesPanel'
 import { useOrchestrationStore } from '../../stores/orchestration'
 import type { UserItem } from '../../types/conversation'
@@ -23,8 +23,8 @@ const shown = computed(() => messages.value.slice(0, MAIL_ROWS))
 const hidden = computed(() => Math.max(messages.value.length - MAIL_ROWS, 0))
 const pointer = computed(() => props.item.origin?.pointer === true)
 
-// The Task a worker is working on, by dispatch; only the dock of the coordinator conversation knows it.
-const titles = computed(() => new Map((sessionId ? store.docks[sessionId.value]?.rows ?? [] : []).map((row) => [row.dispatchId, row.title])))
+// The Task a worker worked on, by dispatch (also the ones already finished); only the dock of the coordinator conversation knows it.
+const titles = computed(() => dispatchTitles(sessionId ? store.docks[sessionId.value] : null))
 const sender = (from: string) => senderLabel(from, (id) => titles.value.get(id))
 
 const open = ref(false)
