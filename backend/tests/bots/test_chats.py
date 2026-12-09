@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from orchestration.helpers import insert_run
 
-from claudio_maestro import history
-from claudio_maestro.bots import chats, store
+from claudio_maestro import botnotes, history
+from claudio_maestro.bots import chats, store, texts
 from claudio_maestro.bots.errors import BotError
 
 pytestmark = pytest.mark.anyio
@@ -126,7 +126,9 @@ async def test_start_side_chat_with_title_and_first_message(bot_env):
     record = session(env, chat)
     assert record["project_id"] == bot.project_id and record["title"] == "Revisar o PR"
     assert (record["model"], record["effort"]) == ("haiku", "low")
-    assert (await env.sent(chat))[0] == "olá"
+    first = (await env.sent(chat))[0]
+    # The Home Chat is another chat of the bot: the first turn tells it so.
+    assert botnotes.split(first)[0] == "olá" and texts.RECENT_CHATS_HEAD in first
     assert fresh(env, bot).chat_session_id == bot.chat_session_id
 
 

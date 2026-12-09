@@ -39,6 +39,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from claudio_maestro import botnotes
 from claudio_maestro.termformat import parse_terminal_message, split_terminal_snippets
 from claudio_maestro.textsafety import safe_display
 
@@ -68,6 +69,9 @@ class UserItem:
     # Set when the orchestration wrote the message (mail of agents, handed over as a card):
     # `{kind: "orchestration", pointer, messages: [...]}`. None for what the person typed.
     origin: dict[str, Any] | None = None
+    # The notes a bot's turn carried before the words (`botnotes`), which are never shown: only
+    # the kinds the screen may mention, `soul` and `memory`. Set when a saved conversation is read.
+    bot_notes: list[str] = field(default_factory=list)
     type: Literal["user"] = field(default="user", init=False)
 
 
@@ -648,15 +652,19 @@ class ConversationBuilder:
         terminal_run: dict[str, Any] | None = None
         snippets: list[str] = []
         raw_texts: list[str] = []
+        notes_kinds: list[str] = []
         for raw in content:
             if not isinstance(raw, dict):
                 continue
             kind = raw.get("type")
             if kind == "text":
-                raw_texts.append(raw.get("text") or "")
+                # A bot's turn notes come before the words and are not part of them.
+                words, block_kinds = botnotes.split(raw.get("text") or "")
+                notes_kinds.extend(note for note in block_kinds if note not in notes_kinds)
+                raw_texts.append(words)
                 # The terminal formats come first: their output may hold reserved tags
                 # (`<system-reminder>`...) that the classification would act on.
-                block_run, block_snippets, block_text = _split_terminal(raw.get("text") or "")
+                block_run, block_snippets, block_text = _split_terminal(words)
                 if block_run is not None and terminal_run is None:
                     terminal_run = block_run
                 snippets.extend(block_snippets)
@@ -675,6 +683,7 @@ class ConversationBuilder:
             images=images,
             terminal_run=terminal_run,
             terminal_snippets=snippets,
+            bot_notes=notes_kinds,
         )
         if len(raw_texts) == 1 and not terminal_run and not snippets:
             # Plain text: a card of the orchestration is told by its exact text.
@@ -1510,7 +1519,7 @@ def _is_user_prompt(content: Any) -> bool:
 
 def _classify_user_text(text: str) -> tuple[str, str | None]:
     """Split what the CLI writes as a user message: (text kept, notice text)."""
-    text = _SYSTEM_REMINDER.sub("", text).strip()
+    text = _SYSTEM_REMINDER.sub("", botnotes.split(text)[0]).strip()
     if not text or text.startswith("Caveat:"):
         return "", None
     match = _COMMAND_NAME.search(text)

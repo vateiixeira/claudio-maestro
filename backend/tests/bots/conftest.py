@@ -45,7 +45,7 @@ class BotEnv:
         self.factory = FakeAgentFactory(script=lambda content: text_turn("s", "ok"))
         self.sessions = SessionManager(
             self.db_path,
-            self.events.append,
+            self._publish,
             agent_factory=self.factory,
             history_exists=lambda session_id, cwd: any(
                 client.options.session_id == session_id and client.sent
@@ -59,6 +59,13 @@ class BotEnv:
             self.db_path, self.data_dir, self.sessions, self.orchestration,
             on_changed=self._changed,
         )
+
+    def _publish(self, event: dict) -> None:
+        # As `app.py` does: the events of the sessions reach the bot service.
+        self.events.append(event)
+        service = getattr(self, "service", None)
+        if service is not None:
+            service.on_session_event(event)
 
     def _changed(self) -> None:
         self.changes += 1

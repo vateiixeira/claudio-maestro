@@ -1334,3 +1334,28 @@ def test_last_entry_at_skips_a_line_too_nested_to_read(tmp_path: Path):
     with open(path, "a") as file:
         file.write("[" * 100_000 + "]" * 100_000 + "\n")
     assert last_entry_at(path) == TURN_END
+
+
+@pytest.mark.anyio
+async def test_bot_notes_block_hidden(env):
+    from claudio_maestro import botnotes
+    from claudio_maestro.bots import texts
+
+    db_path, fake, index, changed, home = env
+    folder = home / "app"
+    add_project(db_path, folder)
+    notes = texts.SOUL_UPDATE_HEAD + "\n\n# Ada\n\nNova alma."
+    full = botnotes.wrap(notes, "Cuide dos meus PRs.")
+    fake.add(str(folder), info("s1", str(folder), first_prompt=full, summary=full))
+    # The SDK cuts the first prompt: a block cut before its end leaves nothing to show.
+    fake.add(str(folder), info("s2", str(folder), first_prompt=full[:60], summary="Outro"))
+
+    await index.sync_all()
+
+    first = rows(db_path)["s1"]
+    assert first["first_prompt"] == "Cuide dos meus PRs." and first["summary"] == "Cuide dos meus PRs."
+    assert first["title"] == "Cuide dos meus PRs."
+    second = rows(db_path)["s2"]
+    assert second["first_prompt"] is None and second["title"] == "Outro"
+    assert botnotes.NOTES_OPEN not in str(first) + str(second)
+    assert session_title(info("s3", "/x", first_prompt=full)) == "Cuide dos meus PRs."

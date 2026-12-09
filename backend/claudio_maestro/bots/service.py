@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, projects
-from claudio_maestro.bots import chats, preamble, store, texts
+from claudio_maestro.bots import chats, preamble, store, texts, turn_context
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
@@ -133,17 +133,21 @@ class BotService:
         self._deleting: set[str] = set()
         # One change at a time per bot, so their values reach the conversations in order.
         self._locks: dict[str, asyncio.Lock] = {}
+        # Conversations whose kickoff is being handed to the agent (read by `turn_notes`, in a
+        # thread): it is a message of the Maestro, not the owner's first words.
+        self._kicking_off: set[str] = set()
         self._load()
-        for hook, provider in (
-            ("set_system_prompt_provider", self.system_prompt),
-            ("set_launch_policy", self.launch_policy),
-            ("set_bot_provider", self.bot_of_conversation),
-            ("add_question_denial", self.question_denial),
-            ("add_tool_denial", self.disallowed_tools),
+        for hook, args in (
+            ("set_system_prompt_provider", (self.system_prompt,)),
+            ("set_turn_notes", (self.turn_notes, self.turn_notes_refused, self.turn_notes_accepted)),
+            ("set_launch_policy", (self.launch_policy,)),
+            ("set_bot_provider", (self.bot_of_conversation,)),
+            ("add_question_denial", (self.question_denial,)),
+            ("add_tool_denial", (self.disallowed_tools,)),
         ):
             setter = getattr(sessions, hook, None)
             if setter is not None:
-                setter(provider)
+                setter(*args)
 
     # --- Start, stop ----------------------------------------------------------------------------
 
@@ -171,7 +175,36 @@ class BotService:
         self._kickoffs.clear()
 
     def on_session_event(self, envelope: dict) -> None:
-        """A session event reached the backend (what the bots do with it comes in later tasks)."""
+        """A session event reached the backend. For a bot's conversation: a turn that ends is
+        counted, and the first good one the person opened in the Home Chat ends the bot's first
+        run. (What a message carried becomes given when the agent takes it: `turn_notes_accepted`.)
+        Never raises."""
+        if envelope.get("type") != "turn.result":
+            return
+        session_id = envelope.get("session_id")
+        if not isinstance(session_id, str) or not self._is_bot_session(session_id):
+            return
+        try:
+            self._on_turn_result(session_id, envelope.get("data") or {})
+        except Exception:
+            logger.exception("Falha ao registrar o turno da sessão %s do bot", session_id)
+
+    def _on_turn_result(self, session_id: str, data: dict) -> None:
+        now = self.clock()
+        with closing(db.connect(self.db_path)) as conn:
+            bot = store.bot_of_session(conn, session_id)
+            if bot is None:
+                return
+            with db.transaction(conn):
+                owner_turn = turn_context.turn_ended(
+                    conn, bot.id, session_id, good=not data.get("is_error"), now=now
+                )
+                ends_first_run = owner_turn and bot.first_run and bot.chat_session_id == session_id
+                if ends_first_run:
+                    updated = store.update_bot(conn, bot.id, clock=self.clock, first_run=False)
+        if ends_first_run:
+            self._remember(updated)
+            self.changed()
 
     async def notify_dropped_requests(self, rows: list[dict[str, Any]]) -> None:
         """Requests to a bot's chat that nobody read were dropped (`bot_requests` rows, now
@@ -271,17 +304,66 @@ class BotService:
         """The preamble of a bot's conversation, with its SOUL.md and MEMORY.md read now; None for
         any other conversation. It makes the folder complete first (a process of a bot opens in a
         whole home: generated files, skill links)."""
-        bot = self._bot_of_session(session_id)
-        if bot is None:
-            return None
-        home = self.home_of(bot)
-        try:
-            self._complete_home(bot)
-        except Exception:
-            logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
-        return preamble.build_preamble(
-            name=bot.name, soul=bot_home.read_soul(home), memory=bot_home.read_memory(home)
-        )
+        with closing(db.connect(self.db_path)) as conn:
+            bot = store.bot_of_session(conn, session_id)
+            if bot is None:
+                return None
+            home = self.home_of(bot)
+            try:
+                self._complete_home(bot)
+            except Exception:
+                logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
+            soul, memory = bot_home.read_soul(home), bot_home.read_memory(home)
+            # What this process is told is what the conversation has been given: the notes of its
+            # turns bring what changes from here on.
+            try:
+                with db.transaction(conn):
+                    turn_context.record_spawn(
+                        conn, bot, session_id, soul=soul, memory_text=memory, home=home,
+                        now=self.clock(),
+                    )
+            except Exception:
+                logger.exception("Falha ao gravar o que a sessão %s do bot recebeu", session_id)
+        return preamble.build_preamble(name=bot.name, soul=soul, memory=memory)
+
+    def turn_notes(self, session_id: str, carried: bool) -> str | None:
+        """The notes that go ahead of the words of the message about to be sent to a bot's
+        conversation (what changed since it last knew), or None for nothing to say and for any
+        other conversation. What they carry is held until the agent takes the message
+        (`turn_notes_accepted`). `carried` false is a message with no words of the person (mail);
+        the kickoff is one too. Blocking: it reads the bot's files and chats, so it runs in a
+        thread."""
+        started = time.monotonic()
+        with closing(db.connect(self.db_path)) as conn:
+            bot = store.bot_of_session(conn, session_id)
+            if bot is None:
+                return None
+            owner = carried and session_id not in self._kicking_off
+            found = turn_context.plan(
+                conn, bot, session_id, carried=owner, home=self.home_of(bot), now=self.clock(),
+                deadline=started + turn_context.PLAN_BUDGET_SECONDS,
+            )
+            receipt = dict(found.receipt) if found is not None else {}
+            if owner:
+                receipt[turn_context.OWNER_TURN] = True
+            with db.transaction(conn):
+                turn_context.hold(conn, bot.id, session_id, receipt, self.clock())
+        return found.text if found is not None else None
+
+    def turn_notes_accepted(self, session_id: str) -> None:
+        """The agent took the message the last notes of the conversation went with: what they
+        carried is given now (and the turn it opens is the person's, or not). Blocking, but a
+        single small write."""
+        if not self._is_bot_session(session_id):
+            return
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            turn_context.promote(conn, session_id, self.clock())
+
+    def turn_notes_refused(self, session_id: str) -> None:
+        """The agent did not take the message the last notes of the conversation went with: what
+        they carried is owed again."""
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            turn_context.drop_pending(conn, session_id, self.clock())
 
     def launch_policy(self, conn: sqlite3.Connection, project_id: int) -> dict[str, Any] | None:
         """What a new conversation of the project is born with: the bot's own choices, and for what
@@ -301,10 +383,6 @@ class BotService:
             "model": bot.model or model,
             "effort": bot.effort or effort,
         }
-
-    def _bot_of_session(self, session_id: str) -> Bot | None:
-        with closing(db.connect(self.db_path)) as conn:
-            return store.bot_of_session(conn, session_id)
 
     # --- Create ---------------------------------------------------------------------------------
 
@@ -407,12 +485,15 @@ class BotService:
             del self._kickoffs[bot_id]
 
     async def _kickoff(self, bot_id: str, session_id: str) -> None:
+        self._kicking_off.add(session_id)
         try:
             await self.sessions.send(session_id, texts.KICKOFF)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("Falha ao mandar o primeiro pedido ao bot %s", bot_id)
+        finally:
+            self._kicking_off.discard(session_id)
 
     # --- Rename, pause, settings ------------------------------------------------------------------
 

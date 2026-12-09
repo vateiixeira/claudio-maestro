@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from orchestration.helpers import insert_run
 
+from claudio_maestro import botnotes
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots import store, texts
 from claudio_maestro.bots.errors import BotError
@@ -49,7 +50,8 @@ async def test_create_makes_folder_project_and_home_chat(bot_env):
     assert bot.chat_session_id is not None
     chat = env.rows("SELECT * FROM sessions WHERE session_id = ?", bot.chat_session_id)[0]
     assert chat["project_id"] == bot.project_id and chat["cwd"] == str(home.resolve())
-    assert (await env.sent(bot.chat_session_id))[0] == texts.KICKOFF
+    kickoff = (await env.sent(bot.chat_session_id))[0]
+    assert kickoff == botnotes.wrap(texts.FIRST_RUN_RULES, texts.KICKOFF)
     assert store.get_bot(env.conn(), bot.id).chat_session_id == bot.chat_session_id
     assert env.changes >= 1
 
@@ -135,7 +137,7 @@ async def test_create_does_not_wait_for_the_kickoff_turn(bot_env):
     bot = await asyncio.wait_for(env.create(name="Ana"), 2)
     assert bot.chat_session_id is not None and env.factory.clients == []
     release.set()
-    assert (await env.sent(bot.chat_session_id))[0] == texts.KICKOFF
+    assert botnotes.split((await env.sent(bot.chat_session_id))[0])[0] == texts.KICKOFF
 
 
 # --- The hooks of the session manager -------------------------------------------------------------
@@ -913,7 +915,7 @@ async def test_a_failed_delete_lifts_the_guard(bot_env, monkeypatch):
     with pytest.raises(RuntimeError):
         await env.service.delete(bot.id)
     await env.sessions.send(chat, "ainda aqui")
-    assert "ainda aqui" in await env.sent(chat, 1)
+    assert "ainda aqui" in [botnotes.split(m)[0] for m in await env.sent(chat, 1)]
 
 
 # --- Names taken at the same time, and the folder of a bot -------------------------------------------

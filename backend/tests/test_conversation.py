@@ -888,3 +888,64 @@ def test_history_origin_comes_from_the_text_of_a_plain_message_only():
     origins = [item["origin"] for item in builder.snapshot()]
     assert [o is not None for o in origins] == [True, True, False, False]
     assert asked == ["um cartão", "outro cartão"]
+
+
+# The notes block a bot's turn starts with (RB A.3) ---------------------------------------------------
+
+
+def _notes_message(notes: str, words: str) -> str:
+    from claudio_maestro import botnotes
+
+    return botnotes.wrap(notes, words)
+
+
+def test_history_hides_the_bot_notes_block_and_names_its_kinds():
+    from claudio_maestro.bots import texts
+
+    notes = texts.SOUL_UPDATE_HEAD + "\n\n# Ada\n\nNova alma.\n\n" + texts.MEMORY_DIFF_HEAD + "\nAdicionadas:\n<<<\n- x\n>>>"
+    builder = ConversationBuilder()
+    builder.load_history([_history_entry(_notes_message(notes, "Bom dia"))])
+
+    [item] = builder.items
+    assert isinstance(item, UserItem)
+    assert item.text == "Bom dia"
+    assert item.bot_notes == ["soul", "memory"]
+
+
+def test_history_notes_block_alone_leaves_no_item_and_other_notes_name_no_kind():
+    from claudio_maestro.bots import texts
+
+    builder = ConversationBuilder()
+    builder.load_history([
+        _history_entry(_notes_message(texts.FIRST_RUN_RULES, "Maestro: você acabou de ser criado."), "u1"),
+        _history_entry(_notes_message(texts.FIRST_RUN_RULES, ""), "u2"),
+    ])
+    [item] = builder.items
+    assert item.text == "Maestro: você acabou de ser criado." and item.bot_notes == []
+
+
+def test_history_keeps_the_origin_lookup_on_the_words_without_the_block():
+    asked: list[str] = []
+
+    def lookup(text: str):
+        asked.append(text)
+        return {"kind": "orchestration"}
+
+    builder = ConversationBuilder(origin_of=lookup)
+    builder.load_history([_history_entry(_notes_message("[nota]", "cartão do correio"))])
+    assert asked == ["cartão do correio"]
+    assert builder.items[0].origin == {"kind": "orchestration"}
+
+
+def test_a_user_text_that_only_looks_like_a_block_is_left_alone():
+    builder = ConversationBuilder()
+    text = "<maestro-notas>\nsem fechar"
+    builder.load_history([_history_entry(text)])
+    assert builder.items[0].text == text and builder.items[0].bot_notes == []
+
+
+def test_classified_user_text_never_carries_the_block():
+    from claudio_maestro.conversation import classify_user_text
+
+    assert classify_user_text(_notes_message("[nota]", "oi"))[0] == "oi"
+    assert classify_user_text(_notes_message("[nota]", ""))[0] == ""

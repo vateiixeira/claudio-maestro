@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from claudio_maestro import db
+from claudio_maestro import botnotes, db
 from claudio_maestro.conversation import cap_content, omit_images
 from claudio_maestro.projects import REGULAR_KIND, SCRATCH_KIND
 from claudio_maestro.worktree import Worktree, current_worktree, parse_worktree_list
@@ -1005,6 +1005,8 @@ def session_title(info: Any) -> str:
     In SDK 0.2.161 `summary` may be the last prompt, so it comes last.
     """
     for value in (info.custom_title, info.first_prompt, info.summary):
+        # What a bot's turn carried before the words is not what the conversation is about.
+        value = botnotes.strip_prefix(value)
         if value and value.strip():
             return truncate_title(value)
     return UNTITLED
@@ -1442,8 +1444,8 @@ class HistoryIndex:
         modified = _seconds(info.last_modified) or int(time.time())
         activity = modified if activity is None else min(activity, modified)
         created = _seconds(info.created_at) or modified
-        summary = truncate_text(info.summary)
-        first_prompt = truncate_text(info.first_prompt)
+        summary = truncate_text(botnotes.strip_prefix(info.summary))
+        first_prompt = truncate_text(botnotes.strip_prefix(info.first_prompt))
         title = session_title(info)
         branch = getattr(info, "git_branch", None)
         decided, found = worktree

@@ -41,6 +41,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from claudio_maestro import botnotes as botnotes_module
 from claudio_maestro import db, groups, labels, sessiontemp
 from claudio_maestro import history as history_module
 from claudio_maestro import providers as providers_module
@@ -1343,11 +1344,19 @@ class ActiveSession:
         system_prompt: Callable[[str], str | None] | None = None,
         bot_of: Callable[[str, int], dict[str, Any] | None] | None = None,
         bot_options_settled: Callable[[int], Awaitable[None]] | None = None,
+        turn_notes: Callable[[str, bool], str | None] | None = None,
+        turn_notes_refused: Callable[[str], None] | None = None,
+        turn_notes_accepted: Callable[[str], None] | None = None,
     ) -> None:
         self.record = record
         # The text a process of this session gets in its system prompt (a bot's preamble), None
         # for none; read at every start (see `SessionManager.set_system_prompt_provider`).
         self._system_prompt = system_prompt
+        # The notes a bot's turn carries before the person's words, and the call that says the
+        # agent did not take them (see `SessionManager.set_turn_notes`); None: no bots here.
+        self._turn_notes = turn_notes
+        self._turn_notes_refused = turn_notes_refused
+        self._turn_notes_accepted = turn_notes_accepted
         # Which bot this conversation belongs to, in memory (None: the bots do not exist here).
         self._bot_of = bot_of
         # Waits until no change of a bot's options is being written for a project (see
@@ -1790,7 +1799,7 @@ class ActiveSession:
                     return "queued"
             # The delivery saved the card's hash when it offered it: the item says it is mail.
             if not await self._send_message(
-                text, images, reopen=False, origin=self._origin_for_text(text)
+                text, images, reopen=False, origin=self._origin_for_text(text), carried=False
             ):
                 return "queued"
             if self._send_failed:
@@ -2289,11 +2298,13 @@ class ActiveSession:
     async def _send_message(
         self, text: str, images: list[dict[str, Any]] | None = None, *,
         dispatch_id: str | None = None, reopen: bool = True, origin: dict[str, Any] | None = None,
+        carried: bool = True,
     ) -> bool:
         """Record the message, connect if needed and send it.
 
         `reopen` false (orchestration mail) leaves the person's mark on the conversation, and
-        `origin` marks the item as that mail.
+        `origin` marks the item as that mail. `carried` false (mail) says the message holds no
+        words of the person: a bot's turn notes then bring only the rules and the first run.
 
         `images` are `{media_type, data}` in base64; they go as content blocks and
         the item keeps only markers. Agent failures do not raise: they move the
@@ -2351,14 +2362,19 @@ class ActiveSession:
                 return False
             client = self.client
             assert client is not None
+            # After the connect: a process that just opened has the preamble, and what it was
+            # given is what the plan compares with.
+            notes_asked = self._turn_notes is not None and self._is_bot_conversation()
+            notes = await self._take_turn_notes(carried)
+            agent_text = botnotes_module.wrap(notes, sent_text) if notes else sent_text
             self.pending_turns += 1
             # A turn goes out again: the usage limit no longer holds the mail.
             self.usage_limited = False
             self.usage_resets_at = None
             self._refresh_state()
-            content: str | list[dict[str, Any]] = sent_text
+            content: str | list[dict[str, Any]] = agent_text
             if images:
-                content = [{"type": "text", "text": sent_text}] if sent_text.strip() else []
+                content = [{"type": "text", "text": agent_text}] if agent_text.strip() else []
                 content += [
                     {
                         "type": "image",
@@ -2371,11 +2387,19 @@ class ActiveSession:
                     for image in images
                 ]
             self._send_failed = False
+            # Until the agent takes the message the notes it carries are only held: any way out
+            # that is not an acceptance (an agent error, a cancellation, anything else) gives them back.
+            settled = not notes_asked
             try:
                 if dispatch_id is None:
                     await client.send(content)
                 else:
                     await client.send(content, message_id=dispatch_id)
+                if not settled:
+                    settled = True
+                    # Not in a thread: the end of a turn is recorded on the loop, and the mark of
+                    # the person's turn must be set before an event can end it. One small write.
+                    self._notes_accepted()
                 generate_title = getattr(client, "generate_title", None)
                 if (
                     title_source and generate_title is not None and self.client is client
@@ -2389,6 +2413,9 @@ class ActiveSession:
                 # If close() discarded this client meanwhile, the error is expected.
                 if self.client is client:
                     await self._fail(error.message_pt)
+            finally:
+                if not settled:
+                    await asyncio.shield(self._notes_settled(self._turn_notes_refused))
             # True means client.send was entered. An error there may have happened
             # after delivery; callers must not blindly retry that uncertain send.
             return True
@@ -2673,8 +2700,12 @@ class ActiveSession:
         if attach is None and self.record.spawn_version != SPAWN_VERSION:
             # A process started now has what Remote Control needs from this version on.
             self.save(spawn_version=SPAWN_VERSION)
+        # A process the agentd kept (`attach`) keeps the prompt it started with, and what the bots
+        # recorded as given at that start: building one again here would record what it never read.
         system_prompt = (
-            scratch_module.SCRATCH_PROMPT if self._in_scratch_folder() else self._provided_prompt()
+            scratch_module.SCRATCH_PROMPT
+            if self._in_scratch_folder()
+            else self._provided_prompt() if attach is None else None
         )
         # Only a new process gets an identity (and a new token): one the agentd kept keeps
         # the environment, and so the token, it was started with.
@@ -2713,6 +2744,39 @@ class ActiveSession:
         return self._bot_of is not None and bool(
             self._bot_of(self.session_id, self.record.project_id)
         )
+
+    async def _take_turn_notes(self, carried: bool) -> str | None:
+        """The notes of a bot's conversation for the message about to go (None for any other, or
+        when there is nothing to say). The plan reads files, so it runs in a thread; a failure
+        sends the message without notes rather than not sending it."""
+        if self._turn_notes is None or not self._is_bot_conversation():
+            return None
+        try:
+            return await asyncio.to_thread(self._turn_notes, self.session_id, carried)
+        except Exception:
+            logger.exception("Falha ao montar as notas do turno da sessão %s", self.session_id)
+            # Whatever an earlier message left pending is not this message's.
+            await self._notes_settled(self._turn_notes_refused)
+            return None
+
+    def _notes_accepted(self) -> None:
+        if self._turn_notes_accepted is None:
+            return
+        try:
+            self._turn_notes_accepted(self.session_id)
+        except Exception:
+            logger.exception("Falha ao registrar as notas do turno da sessão %s", self.session_id)
+
+    async def _notes_settled(self, call: Callable[[str], None] | None) -> None:
+        """Tell the bots whether the agent took the message the notes went with (`client.send`
+        returned, or it did not). The write runs in a thread. A failure here only means the notes
+        may come again."""
+        if call is None:
+            return
+        try:
+            await asyncio.to_thread(call, self.session_id)
+        except Exception:
+            logger.exception("Falha ao registrar as notas do turno da sessão %s", self.session_id)
 
     def _provided_prompt(self) -> str | None:
         """The preamble of a bot's conversation (None for any other, without asking anyone). A
@@ -4296,6 +4360,9 @@ class SessionManager:
         self._tool_denial: Callable[[str], list[str]] | None = None
         self._role_provider: Callable[[str], str | None] | None = None
         self._system_prompt_provider: Callable[[str], str | None] | None = None
+        self._turn_notes_provider: Callable[[str, bool], str | None] | None = None
+        self._turn_notes_refused: Callable[[str], None] | None = None
+        self._turn_notes_accepted: Callable[[str], None] | None = None
         self._launch_policy: Callable[[sqlite3.Connection, int], dict[str, Any] | None] | None = None
         # Projects being removed (a bot being deleted): their conversations are not served.
         self._removing_projects: dict[int, int] = {}
@@ -4769,6 +4836,9 @@ class SessionManager:
             system_prompt=self._provided_system_prompt,
             bot_of=self.bot_of,
             bot_options_settled=self._project_options_settled,
+            turn_notes=self._provided_turn_notes,
+            turn_notes_refused=self._refused_turn_notes,
+            turn_notes_accepted=self._accepted_turn_notes,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -5122,6 +5192,34 @@ class SessionManager:
         if self._system_prompt_provider is None:
             return None
         return self._system_prompt_provider(session_id)
+
+    def set_turn_notes(
+        self, provider: Callable[[str, bool], str | None],
+        refused: Callable[[str], None] | None = None,
+        accepted: Callable[[str], None] | None = None,
+    ) -> None:
+        """`provider(session_id, carried)` is the text that goes ahead of the words of a message to
+        a bot's conversation (what changed since the agent last knew), or None for nothing; it runs
+        in a thread, once per message, and holds what it carried until the agent takes the message. `carried`
+        is false for a message with no words of the person (mail). `accepted(session_id)` says the
+        agent took the message the notes went with (what they carried is given from then on), and
+        `refused(session_id)` that it did not. The bots set them."""
+        self._turn_notes_provider = provider
+        self._turn_notes_refused = refused
+        self._turn_notes_accepted = accepted
+
+    def _provided_turn_notes(self, session_id: str, carried: bool) -> str | None:
+        if self._turn_notes_provider is None:
+            return None
+        return self._turn_notes_provider(session_id, carried)
+
+    def _refused_turn_notes(self, session_id: str) -> None:
+        if self._turn_notes_refused is not None:
+            self._turn_notes_refused(session_id)
+
+    def _accepted_turn_notes(self, session_id: str) -> None:
+        if self._turn_notes_accepted is not None:
+            self._turn_notes_accepted(session_id)
 
     def set_launch_policy(
         self, policy: Callable[[sqlite3.Connection, int], dict[str, Any] | None]

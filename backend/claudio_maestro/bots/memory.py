@@ -194,6 +194,26 @@ def diff(before: str, after: str) -> Change:
     return Change(added=added, removed=removed)
 
 
+def fact_lines(text: str) -> list[str]:
+    """The facts of a text, one entry per fact, without the mark, in file order."""
+    return [_unmarked(line) for line in facts(text)]
+
+
+def other_lines(text: str) -> list[str]:
+    """The lines of a text that are not facts (headings, tables, comments, code blocks), stripped,
+    blank ones left out, in file order."""
+    lines = text.splitlines()
+    mask, _ = _fact_mask(lines)
+    return [line.strip() for line, is_fact_line in zip(lines, mask, strict=True)
+            if not is_fact_line and line.strip()]
+
+
+def fact_changes(known: list[str], current: list[str]) -> Change:
+    """The facts of `current` that `known` lacks and the other way round, counting repeats."""
+    added, removed = _multiset_diff(known, current)
+    return Change(added=added, removed=removed)
+
+
 def tag_new_facts(before: str, after: str, label: str | None) -> str:
     """`after` with ` · from: <label>` on each new fact (none when `label` is None).
 

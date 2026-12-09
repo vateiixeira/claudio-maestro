@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from claudio_maestro import db
+from claudio_maestro import botnotes, db
 from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.app import create_app
 from claudio_maestro.bots import store, texts
@@ -64,7 +64,8 @@ def test_create_returns_the_bot_and_starts_its_home_chat(api):
     assert Path(bot["home"]).is_dir() and Path(bot["home"]).parent.name == "bots"
     chat = bot["chat_session_id"]
     wait_for(lambda: any(c.sent for c in api.factory.clients if c.options.session_id == chat))
-    assert [m for c in api.factory.clients for m in c.sent] == [texts.KICKOFF]
+    sent = [m for c in api.factory.clients for m in c.sent]
+    assert [botnotes.split(m)[0] for m in sent] == [texts.KICKOFF]
     # The hidden project is not in the project list.
     assert all(p["id"] != bot["project_id"] for p in api.get("/api/projects").json())
 
@@ -210,7 +211,10 @@ def test_start_a_side_chat_and_list_it(api):
     assert response.status_code == 201
     chat = response.json()["session_id"]
     assert response.json()["id"] == f"chat:{chat}" and chat != bot["chat_session_id"]
-    wait_for(lambda: any("oi" in c.sent for c in api.factory.clients if c.options.session_id == chat))
+    wait_for(lambda: any(
+        botnotes.split(m)[0] == "oi"
+        for c in api.factory.clients if c.options.session_id == chat for m in c.sent
+    ))
     titles = {r["id"]: r["title"] for r in api.get(f"/api/bots/{bot['id']}/chats").json()}
     assert titles[f"chat:{chat}"] == "Revisar"
     # With no body at all: an empty chat.

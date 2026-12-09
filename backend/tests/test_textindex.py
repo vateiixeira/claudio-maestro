@@ -676,3 +676,14 @@ async def test_kick_runs_a_pass_without_waiting_for_the_interval(env):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+
+def test_the_notes_block_of_a_bot_turn_is_not_indexed():
+    from claudio_maestro import botnotes
+    from claudio_maestro.textindex import extract_text
+
+    entry = {
+        "type": "user",
+        "message": {"content": botnotes.wrap("[nota] segredo-da-alma", "pergunta do dono")},
+    }
+    assert extract_text(entry) == "pergunta do dono"
