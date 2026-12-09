@@ -154,7 +154,7 @@ A Anthropic orienta que produtos de terceiros feitos com o Agent SDK usem [auten
 | `MAESTRO_DEV_PORT` | Porta do Vite, no desenvolvimento | `6600` |
 | `MAESTRO_PREVIEW_PORT` | Porta de um segundo Vite, para ver uma worktree em desenvolvimento usando o mesmo backend (veja o `CONTRIBUTING.md`) | desligada |
 | `MAESTRO_HOME` | Limite do navegador de pastas; também muda a pasta de dados padrão (`$MAESTRO_HOME/.local/share/claudio-maestro`) | sua pasta pessoal |
-| `MAESTRO_DATA_DIR` | Onde fica o banco SQLite (só metadados); vale mais que o `MAESTRO_HOME` | `~/.local/share/claudio-maestro` |
+| `MAESTRO_DATA_DIR` | Onde fica o banco SQLite (metadados e o correio da orquestração); vale mais que o `MAESTRO_HOME` | `~/.local/share/claudio-maestro` |
 | `MAESTRO_AGENTD` | Com `0`, não inicia o agentd: as sessões novas só vivem enquanto o backend viver (as que já estão num agentd ativo continuam sendo religadas) | ligado |
 | `MAESTRO_UPDATE_CHECK` | Com `0`, o app não consulta o GitHub para saber se há versão nova | ligado |
 | `MAESTRO_USAGE_CHECK` | Com `0`, o app não consulta o consumo da assinatura | ligado |
@@ -178,7 +178,7 @@ A escolha guarda apenas o caminho em `claude-profile.json` na pasta de dados do 
 
 ## Comando `maestro`
 
-O processo do agente (Claude, Codex ou Kimi) de uma sessão iniciada a partir desta versão já tem o comando `maestro` no `PATH`; o terminal da sessão e os processos que o agentd manteve de antes da atualização não têm. Ele fala com o Maestro que está rodando por um socket local (sem rede) e, por enquanto, tem um só subcomando:
+O processo do agente (Claude, Codex ou Kimi) de uma sessão iniciada a partir desta versão já tem o comando `maestro` no `PATH`; o terminal da sessão e os processos que o agentd manteve de antes da atualização não têm. Ele fala com o Maestro que está rodando por um socket local (sem rede). O subcomando mais simples é o `status`:
 
 ```bash
 maestro status           # o Maestro responde? qual runtime e versão? quem está chamando?
@@ -187,6 +187,16 @@ maestro status --full    # o resultado completo, indentado
 ```
 
 Dentro de uma sessão, o `status` diz de qual sessão e projeto vem a chamada. Fora delas, o comando fica na pasta de dados e funciona pelo caminho completo: `~/.local/share/claudio-maestro/bin/maestro status` (ou `$MAESTRO_DATA_DIR/bin/maestro`). Com o Maestro desligado, ele avisa e sai com código 3.
+
+### Orquestração
+
+Com `maestro orchestration`, uma sessão coordena outras: cria um Run, divide o trabalho em Tasks, abre workers (cada um numa conversa nova, na pasta do projeto ou numa worktree em `<repo>/.claude/worktrees/`), troca mensagens com eles e recebe o relato quando terminam ou param. O correio chega às conversas como mensagem nova, sem nunca entrar num turno em andamento, e as conversas dos workers aparecem no app como qualquer outra.
+
+Você não precisa decorar os comandos: peça ao Claude para orquestrar a tarefa. O guia que os agentes seguem sai de
+
+```bash
+maestro skills get orchestration
+```
 
 ## Segurança
 

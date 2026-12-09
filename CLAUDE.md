@@ -54,7 +54,7 @@ uv run python scripts/sdk_smoke.py                                              
 - No frontend use só `pnpm` (`pnpm --dir frontend test`, `pnpm --dir frontend exec vitest ...`). Nunca `npx` nem `yarn`: o `npx` já criou arquivos do Yarn PnP em `frontend/` e quebrou a compilação.
 - Textos da interface e documentação em português brasileiro. Código e identificadores em inglês.
 - Não use a marca "Claude Code" na interface.
-- As conversas ficam em `~/.claude/projects`, compatíveis com o CLI. O SQLite guarda só metadados. A busca no conteúdo usa um índice à parte, `search.db` na pasta de dados: é só um cache descartável do texto das conversas, reconstruído a partir de `~/.claude/projects`.
+- As conversas ficam em `~/.claude/projects`, compatíveis com o CLI. O SQLite guarda só metadados e o correio da orquestração entre agentes. A busca no conteúdo usa um índice à parte, `search.db` na pasta de dados: é só um cache descartável do texto das conversas, reconstruído a partir de `~/.claude/projects`.
 - Commits: `[Tipo] Título` em português, verbo no infinitivo, até 72 caracteres, sem ponto final. Tipos: Feat, Bugfix, Refactor, UI, Docs, Test, Chore, Release. Um commit por unidade lógica.
 - Mudanças que o usuário percebe entram no `CHANGELOG.md`, em "Não lançado".
 - Ao relatar, separe o que você rodou e viu passar do que só escreveu.
@@ -91,5 +91,6 @@ Os revisores não alteram o repositório: não têm `Edit`, e o `Write` fica par
 
 - `security.py` (Host, Origin, validação de caminhos) e todo código que recebe caminhos ou chama `resolve_within`/`is_within` (hoje `fs.py`, `filesearch.py`, `history.py`, `projects.py`, `api/fs.py`, `api/git.py`, `api/gitops.py`, `api/plans.py`, `api/editor.py` e `api/projects.py`).
 - Todo código que inicia processos: `gitinfo.py` (o `run_git`), `sessiontemp.py` (roda `ps` e apaga pastas no `/tmp`), `gitops.py`, `gitfetch.py`, `worktree.py`, `picker.py`, `claudecli.py`, `api/claude_cli.py`, `api/editor.py`, `terminal.py`, `termmarks.py`, `api/terminal.py`, `cli.py`, `runtime_rpc/` (o socket local que identifica a sessão pelo token e o `maestro` gravado na pasta de dados) e `maestro_cli/` (o comando `maestro`), `scripts/e2e_server.py` (garante que o E2E não toque nos dados reais), `agent/` e `agentd/` (inclusive o socket e o ciclo de vida das sessões).
+- `orchestration/` (o pacote todo): identifica quem chama pelo token do socket, inicia e encerra conversas de workers, cria worktrees dentro do projeto (`run_git`, `resolve_within`), entrega correio às conversas e controla concorrência e transações (`BEGIN IMMEDIATE`).
 - `usage.py` e qualquer código que leia credenciais do CLI.
 - Migrações em `db.py` e tudo que escreve em `~/.claude/projects`.
