@@ -7,6 +7,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 ### Adicionado
 
 - As sessões ganham o comando `maestro`: `maestro status` mostra se o Maestro responde, o runtime, a versão e quem está chamando (a sessão e o projeto, ou você). Fora das sessões, use o caminho completo, `~/.local/share/claudio-maestro/bin/maestro`. Nada novo escuta na rede: o comando fala com um socket local só do seu usuário.
+- O comando `maestro` ganha `maestro orchestration`, com que as sessões coordenam outros agentes: Runs (`run-create`, `run-use`, `run-current`, `run-list`, `run-show`), Tasks (`task-create`, `task-list`, `task-update`), gates de decisão (`gate-create`, `gate-resolve`, `gate-list`), correio entre agentes (`send`, `check` com `--wait`, `inbox`, `reply`, `ask`), `dispatch`, `dispatch-show` e `reset`. A saída curta traz `nome=valor`, `--json` devolve uma linha e `--full` o texto completo. `maestro skills get orchestration` imprime o guia para os agentes. Os comandos de worker (`worker-start` e companhia) chegam na próxima versão, e toda falha agora sai numa linha `erro: <código>: <mensagem>`.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 
 ### Removido

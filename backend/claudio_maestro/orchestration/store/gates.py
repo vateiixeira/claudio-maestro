@@ -5,6 +5,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.lifecycle import transition
@@ -41,14 +42,13 @@ def create_gate(
     if task is None:
         raise OrchestrationError(
             "lifecycle_not_found",
-            f"A Task {task_id} não foi encontrada ao criar o gate de decisão.",
+            texts.GATE_TASK_NOT_FOUND.format(task_id=task_id),
             {"task_id": task_id},
         )
     if active_worker(task_id):
         raise OrchestrationError(
             "task_not_startable",
-            f"A Task {task_id} não pode abrir um gate enquanto um worker supervisionado dela"
-            " está ativo; pare ou encerre o worker antes.",
+            texts.GATE_WORKER_ACTIVE.format(task_id=task_id),
             {"task_id": task_id},
         )
     gate_id = new_id("gate")
@@ -70,24 +70,28 @@ def resolve_gate(
     gate = get_gate(conn, gate_id)
     if gate is None:
         raise OrchestrationError(
-            "invalid_argument", f"Gate não encontrado: {gate_id}", {"gate_id": gate_id}
+            "gate_not_found", texts.GATE_NOT_FOUND.format(gate_id=gate_id), {"gate_id": gate_id}
         )
-    if gate["status"] == "pending":
-        conn.execute(
-            "UPDATE orch_gates SET status = 'resolved', resolution = ?, resolved_at = ?"
-            " WHERE id = ? AND status = 'pending'",
-            (resolution, int(clock()), gate_id),
-        )
+    # Only the caller that moves the gate out of `pending` reopens the Task.
+    claimed = conn.execute(
+        "UPDATE orch_gates SET status = 'resolved', resolution = ?, resolved_at = ?"
+        " WHERE id = ? AND status = 'pending'",
+        (resolution, int(clock()), gate_id),
+    ).rowcount
+    if claimed:
         # `ready` is no terminal state and not `dispatched`: no worker check applies here.
         update_task_status(
             conn, gate["task_id"], "ready", active_worker=lambda _task_id: False, clock=clock
         )
-    elif not (gate["status"] == "resolved" and gate["resolution"] == resolution):
-        suffix = f" com a resolução: {gate['resolution']}" if gate["resolution"] else ""
+        return get_gate(conn, gate_id) or {}
+    gate = get_gate(conn, gate_id) or gate
+    if not (gate["status"] == "resolved" and gate["resolution"] == resolution):
+        suffix = (
+            texts.GATE_RESOLUTION_SUFFIX.format(resolution=gate["resolution"]) if gate["resolution"] else ""
+        )
         raise OrchestrationError(
             "answer_conflict",
-            f"O gate {gate_id} já está {_STATUS_NAMES.get(gate['status'], gate['status'])}"
-            f"{suffix}",
+            texts.GATE_CONFLICT.format(gate_id=gate_id, status_name=_STATUS_NAMES.get(gate['status'], gate['status']), suffix=suffix),
             {"gate_id": gate_id, "status": gate["status"], "resolution": gate["resolution"]},
         )
     return get_gate(conn, gate_id) or {}

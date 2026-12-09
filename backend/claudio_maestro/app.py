@@ -38,6 +38,8 @@ from claudio_maestro.events import EventHub
 from claudio_maestro.filesearch import FileIndex
 from claudio_maestro.frontend_static import mount_frontend
 from claudio_maestro.gitmonitor import GitMonitor
+from claudio_maestro.orchestration import OrchestrationService
+from claudio_maestro.orchestration import load_settings as load_orchestration_settings
 from claudio_maestro.picker import PickFolder
 from claudio_maestro.picker import pick_folder as system_pick_folder
 from claudio_maestro.runmode import RunMode
@@ -291,6 +293,12 @@ def create_app(
         except Exception:
             logger.exception("Falha ao apagar os agendamentos de sessões sem processo")
         app.state.commands = CommandCatalog(app.state.sessions.agent_factory)
+        # What the `orchestration.*` methods of the socket run on; its settings screen is later.
+        app.state.orchestration = OrchestrationService(
+            app.state.settings.db_path,
+            app.state.sessions,
+            lambda: load_orchestration_settings(app.state.settings.db_path),
+        )
         # The socket and the `maestro` command; the app starts even when they cannot.
         app.state.runtime = RuntimeServer(
             app.state.settings.data_dir / SOCKET_FILENAME,

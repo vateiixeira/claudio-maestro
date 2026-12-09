@@ -19,6 +19,16 @@ INVALID_TOKEN = "invalid_token"
 INTERNAL_ERROR = "internal_error"
 
 
+class RpcError(Exception):
+    """A method refusing a call: `code` and `message` reach the caller, `data` rides along."""
+
+    def __init__(self, code: str, message: str, data: Any = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.data = data
+
+
 @dataclass(frozen=True)
 class PersonCaller:
     """A call with no token: the person at the terminal."""

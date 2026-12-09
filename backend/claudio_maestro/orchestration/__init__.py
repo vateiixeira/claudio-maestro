@@ -1,0 +1,192 @@
+"""Agent orchestration: Runs, Tasks, Dispatches and the mail between agents.
+
+`OrchestrationService` is what the runtime socket and the rest of the backend talk to. Every
+command that changes something runs whole in one `BEGIN IMMEDIATE` transaction, on its own
+connection in a thread: it commits or rolls back as a unit, and two commands never interleave.
+Waking whoever waits for mail happens on the event loop, after the commit.
+"""
+
+import asyncio
+import json
+import sqlite3
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from sqlite3 import Connection
+from typing import Any, TypeVar
+
+from claudio_maestro import db
+
+T = TypeVar("T")
+
+Clock = Callable[[], float]
+
+
+@dataclass(frozen=True)
+class OrchestrationSettings:
+    """What the person tunes (the screen comes later): how deep workers nest and the rest."""
+
+    nested_worker_max_depth: int = 4
+    worker_auto_release: bool = True
+    coordinator_approvals: bool = False
+
+
+SETTINGS_KEY = "orchestration_settings"
+
+
+def load_settings(db_path: Path) -> OrchestrationSettings:
+    """The settings the person saved under `orchestration_settings` in `app_state` (a JSON
+    object); anything missing or of the wrong type keeps its default."""
+    defaults = OrchestrationSettings()
+    try:
+        with closing(db.connect(db_path)) as conn:
+            row = conn.execute("SELECT value FROM app_state WHERE key = ?", (SETTINGS_KEY,)).fetchone()
+        saved = json.loads(row["value"]) if row else None
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return defaults
+    if not isinstance(saved, dict):
+        return defaults
+    values: dict[str, Any] = {}
+    for name in ("nested_worker_max_depth", "worker_auto_release", "coordinator_approvals"):
+        value, default = saved.get(name), getattr(defaults, name)
+        if type(value) is type(default) and (name != "nested_worker_max_depth" or value >= 1):
+            values[name] = value
+    return OrchestrationSettings(**values)
+
+
+@dataclass
+class Unit:
+    """What a command works with inside its transaction."""
+
+    conn: Connection
+    clock: Clock
+    settings: OrchestrationSettings
+    # Messages written by the command: whoever waits for them is woken after the commit.
+    wake: list[dict] = field(default_factory=list)
+    # Mailboxes to wake with no message behind it (a question closed when its Task ended).
+    poke: list[str] = field(default_factory=list)
+
+
+class Listener:
+    """A reader waiting for mail in some mailboxes, or for its waits to be cancelled."""
+
+    def __init__(self) -> None:
+        self._event = asyncio.Event()
+        self.cancelled = False
+        self.disconnected = False
+
+    def poke(self) -> None:
+        self._event.set()
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        self._event.set()
+
+    def disconnect(self) -> None:
+        self.disconnected = True
+        self._event.set()
+
+    async def wait(self, timeout: float) -> str:
+        """`mail` when something arrived, `closed` when the client went away, `cancelled`, or
+        `timeout`."""
+        try:
+            await asyncio.wait_for(self._event.wait(), max(timeout, 0))
+        except TimeoutError:
+            return "timeout"
+        if self.disconnected:
+            return "closed"
+        return "cancelled" if self.cancelled else "mail"
+
+
+class OrchestrationService:
+    def __init__(
+        self,
+        db_path: Path,
+        sessions: Any,
+        settings: Callable[[], OrchestrationSettings] = OrchestrationSettings,
+        clock: Clock = time.time,
+    ) -> None:
+        self.db_path = db_path
+        self.sessions = sessions
+        self._settings = settings
+        self.clock = clock
+        self._by_mailbox: dict[str, set[Listener]] = {}
+        self._by_session: dict[str, set[Listener]] = {}
+
+    @property
+    def settings(self) -> OrchestrationSettings:
+        return self._settings()
+
+    # --- Transactions ---------------------------------------------------------------------------
+
+    async def run(self, work: Callable[[Unit], T]) -> T:
+        """Run `work` in a thread inside one transaction, then wake what it wrote to."""
+
+        def job() -> tuple[T, Unit]:
+            with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+                unit = Unit(conn, self.clock, self.settings)
+                return work(unit), unit
+
+        result, unit = await asyncio.to_thread(job)
+        for message in unit.wake:
+            self.notify_message(message)
+        for mailbox in unit.poke:
+            self.poke(mailbox)
+        return result
+
+    async def read(self, work: Callable[[Unit], T]) -> T:
+        """Run `work` in a thread on its own connection, with no transaction."""
+
+        def job() -> T:
+            with closing(db.connect(self.db_path)) as conn:
+                return work(Unit(conn, self.clock, self.settings))
+
+        return await asyncio.to_thread(job)
+
+    # --- Mail that arrives ---------------------------------------------------------------------
+
+    def notify_message(self, message: dict) -> None:
+        """A message was written: wake the readers waiting on its mailbox. (The delivery to a
+        conversation chat plugs in here later.)"""
+        self.poke(message["to_address"])
+
+    def poke(self, mailbox: str) -> None:
+        """Wake the readers of `mailbox` so they look again, though no message was written."""
+        for listener in list(self._by_mailbox.get(mailbox, ())):
+            listener.poke()
+
+    def on_session_event(self, envelope: dict) -> None:
+        """A session event reached the backend. Nothing reacts to it yet."""
+
+    # --- Waiting for mail -----------------------------------------------------------------------
+
+    @contextmanager
+    def listen(self, mailboxes: list[str], session_id: str | None) -> Iterator[Listener]:
+        """Be woken by mail to `mailboxes`, or by `cancel_waits(session_id)`. Start listening
+        before reading the mailbox, so mail written in between is not missed."""
+        listener = Listener()
+        for mailbox in mailboxes:
+            self._by_mailbox.setdefault(mailbox, set()).add(listener)
+        if session_id is not None:
+            self._by_session.setdefault(session_id, set()).add(listener)
+        try:
+            yield listener
+        finally:
+            for mailbox in mailboxes:
+                self._discard(self._by_mailbox, mailbox, listener)
+            if session_id is not None:
+                self._discard(self._by_session, session_id, listener)
+
+    def cancel_waits(self, session_id: str) -> None:
+        for listener in list(self._by_session.get(session_id, ())):
+            listener.cancel()
+
+    @staticmethod
+    def _discard(registry: dict[str, set[Listener]], key: str, listener: Listener) -> None:
+        listeners = registry.get(key)
+        if listeners is not None:
+            listeners.discard(listener)
+            if not listeners:
+                del registry[key]

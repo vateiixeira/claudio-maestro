@@ -11,6 +11,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.lifecycle import transition
 from claudio_maestro.orchestration.store.dispatches import (
@@ -47,8 +48,8 @@ __all__ = [
 
 Clock = Callable[[], float]
 
-START_UNKNOWN_DEFAULT = "Não deu para confirmar o início do worker."
-STOP_UNKNOWN_DEFAULT = "Não deu para confirmar que o processo do worker saiu."
+START_UNKNOWN_DEFAULT = texts.WORKER_START_UNKNOWN
+STOP_UNKNOWN_DEFAULT = texts.WORKER_STOP_UNKNOWN
 
 
 def create_worker(
@@ -64,13 +65,13 @@ def create_worker(
     if dispatch["status"] not in ACTIVE_DISPATCH_STATES:
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não está ativo; ele não ganha worker.",
+            texts.WORKER_DISPATCH_INACTIVE.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     if get_worker(conn, dispatch_id) is not None:
         raise OrchestrationError(
             "invalid_argument",
-            f"O Dispatch {dispatch_id} já tem um worker.",
+            texts.WORKER_EXISTS.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     conn.execute(
@@ -115,7 +116,7 @@ def mark_worker_ready(
     if dispatch is None or dispatch["status"] != "pending" or origin not in ("starting", "start_unknown"):
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não está starting nem start_unknown.",
+            texts.WORKER_NOT_STARTING_OR_UNKNOWN.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     with savepoint(conn):
@@ -146,7 +147,7 @@ def fail_worker_start(
     if dispatch is None or worker is None or worker["state"] != "starting":
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não está starting.",
+            texts.WORKER_NOT_STARTING.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     now = int(clock())
@@ -187,7 +188,7 @@ def mark_start_unknown(
     if dispatch is None or worker is None or worker["state"] != "starting":
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não está starting.",
+            texts.WORKER_NOT_STARTING.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     with savepoint(conn):
@@ -221,7 +222,7 @@ def begin_stop(conn: sqlite3.Connection, dispatch_id: str, *, clock: Clock = tim
     if worker["state"] not in ("starting", "start_unknown", "ready"):
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não pode parar a partir de {worker['state']}.",
+            texts.WORKER_CANNOT_STOP.format(dispatch_id=dispatch_id, worker_state=worker['state']),
             {"dispatch_id": dispatch_id, "state": worker["state"]},
         )
     with savepoint(conn):
@@ -258,7 +259,7 @@ def stop_outcome(
     if worker is None or dispatch is None or worker["state"] not in allowed:
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não está parando.",
+            texts.WORKER_NOT_STOPPING.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     now = int(clock())
@@ -309,14 +310,17 @@ def abandon(
     if worker["state"] == "stopping":
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} está parando; espere o worker-stop terminar antes de abandonar.",
+            texts.WORKER_STOPPING_ABANDON.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     if worker["state"] in SETTLED_WORKER_STATES:
         disposition = "already_abandoned" if worker["state"] == "abandoned" else "already_settled"
         return {"disposition": disposition, "worker": worker, "dispatch": dispatch, "superseded": superseded}
-    who = f"a conversa {caller_session_id}" if caller_session_id else "uma chamada sem identificação"
-    note = " ".join(part for part in (worker["last_error"], f"Abandonado por {who}.") if part)
+    who = (
+        texts.WORKER_CALLER_SESSION.format(session_id=caller_session_id)
+        if caller_session_id else texts.WORKER_CALLER_ANONYMOUS
+    )
+    note = " ".join(part for part in (worker["last_error"], texts.WORKER_ABANDONED_BY.format(who=who)) if part)
     with savepoint(conn):
         set_worker_state(conn, dispatch_id, "abandoned", stage="abandoned", last_error=note)
         if dispatch["status"] in ACTIVE_DISPATCH_STATES:

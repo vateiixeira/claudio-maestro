@@ -6,6 +6,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.lifecycle import transition
@@ -61,18 +62,18 @@ def create_task(
     """
     if get_run(conn, run_id) is None:
         raise OrchestrationError(
-            "run_not_found", f"O Run {run_id} não foi encontrado.", {"run_id": run_id}
+            "run_not_found", texts.RUN_NOT_FOUND.format(run_id=run_id), {"run_id": run_id}
         )
     dep_ids = list(deps)
     if parent_id is not None:
         parent = get_task(conn, parent_id)
         if parent is None or parent["run_id"] != run_id:
-            raise _foreign("A Task-mãe", parent_id, run_id)
+            raise _foreign(texts.TASK_PARENT, parent_id, run_id)
     waiting = False
     for dep_id in dep_ids:
         dependency = get_task(conn, dep_id)
         if dependency is None or dependency["run_id"] != run_id:
-            raise _foreign("A dependência", dep_id, run_id)
+            raise _foreign(texts.TASK_DEPENDENCY, dep_id, run_id)
         waiting = waiting or dependency["status"] != "completed"
     title_text = task_title(spec, title)
     display = _single_line(display_name, DISPLAY_NAME_MAX) or title_text
@@ -146,7 +147,7 @@ def update_task_status(
     task = get_task(conn, task_id)
     if task is None:
         raise OrchestrationError(
-            "task_not_found", f"A Task {task_id} não foi encontrada.", {"task_id": task_id}
+            "task_not_found", texts.TASK_NOT_FOUND.format(task_id=task_id), {"task_id": task_id}
         )
     terminal = status in _TERMINAL
     needs_dispatch = status == "dispatched"
@@ -155,18 +156,17 @@ def update_task_status(
     if (terminal or reopens) and active_worker(task_id):
         raise _not_startable(
             task_id,
-            f"A Task {task_id} não pode ir para {status} enquanto um worker supervisionado dela"
-            " está ativo; pare ou encerre o worker antes.",
+            texts.TASK_WORKER_ACTIVE.format(task_id=task_id, status=status),
             active,
         )
     if needs_dispatch and active is None:
         raise _not_startable(
-            task_id, f"A Task {task_id} não pode ir para dispatched sem um Dispatch ativo.", None
+            task_id, texts.TASK_NEEDS_DISPATCH.format(task_id=task_id), None
         )
     if active is not None and not (terminal or needs_dispatch):
         raise _not_startable(
             task_id,
-            f"A Task {task_id} não pode ir para {status} enquanto o Dispatch {active} está ativo.",
+            texts.TASK_DISPATCH_ACTIVE.format(task_id=task_id, status=status, active=active),
             active,
         )
     if task["status"] == status and result is None:
@@ -228,7 +228,7 @@ def settle_active_dispatches(
         transition(conn, "dispatch", row["id"], status)
         last_failure = row["last_failure"]
         if status == "failed":
-            last_failure = failure or last_failure or "Task marked failed"
+            last_failure = failure or last_failure or texts.TASK_MARKED_FAILED
         conn.execute(
             "UPDATE orch_dispatches SET completed_at = ?, last_failure = ?,"
             " capability_revoked_at = ? WHERE id = ?",
@@ -266,7 +266,7 @@ def _task(row: sqlite3.Row) -> dict:
 def _foreign(what: str, task_id: str, run_id: str) -> OrchestrationError:
     return OrchestrationError(
         "invalid_argument",
-        f"{what} {task_id} precisa existir e pertencer ao Run {run_id}.",
+        texts.TASK_FOREIGN.format(what=what, task_id=task_id, run_id=run_id),
         {"task_id": task_id, "run_id": run_id},
     )
 

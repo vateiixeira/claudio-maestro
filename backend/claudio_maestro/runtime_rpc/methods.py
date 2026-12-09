@@ -1,4 +1,4 @@
-"""The methods the runtime socket offers. This part has only `status`."""
+"""The methods the runtime socket offers: `status` and the `orchestration.*` ones."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db
+from claudio_maestro.orchestration import rpc as orchestration_rpc
 from claudio_maestro.runtime_rpc.protocol import Caller, PersonCaller, SessionCaller
 from claudio_maestro.sessions import SessionNotFoundError
 from claudio_maestro.updates import current_version
@@ -19,6 +20,9 @@ class MethodContext:
     app_state: Any
     runtime_id: str
     db_path: Path
+    # Set by the server when the client closes the connection while a method runs. Methods that
+    # wait use it to stop and to leave unread what arrives after the client went away.
+    closed: asyncio.Event | None = None
 
 
 def _project_name(db_path: Path, project_id: int) -> str | None:
@@ -66,4 +70,5 @@ async def status(context: MethodContext, params: dict[str, Any]) -> dict[str, An
 
 METHODS: dict[str, Callable[[MethodContext, dict[str, Any]], Awaitable[Any]]] = {
     "status": status,
+    **orchestration_rpc.METHODS,
 }

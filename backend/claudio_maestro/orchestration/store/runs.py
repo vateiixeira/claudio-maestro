@@ -4,6 +4,7 @@ import sqlite3
 import time
 from collections.abc import Callable
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.store.messages import fence_deliveries
@@ -120,7 +121,7 @@ def resolve_run(
         raise _run_required()
     raise OrchestrationError(
         "consumer_fenced",
-        f"Esta sessão coordena o Run {bound[0]['id']}, não o Run {named['id']}. Nada mudou.",
+        texts.RUN_OTHER_BOUND.format(bound_id=bound[0]["id"], named_id=named["id"]),
         {"run_id": named["id"], "bound_run_id": bound[0]["id"]},
     )
 
@@ -165,7 +166,7 @@ def _live_run(conn: sqlite3.Connection, run_id: str) -> dict:
     run = get_run(conn, run_id)
     if run is None or run["retired_at"] is not None:
         raise OrchestrationError(
-            "run_not_found", f"O Run {run_id} não foi encontrado.", {"run_id": run_id}
+            "run_not_found", texts.RUN_NOT_FOUND.format(run_id=run_id), {"run_id": run_id}
         )
     return run
 
@@ -173,7 +174,5 @@ def _live_run(conn: sqlite3.Connection, run_id: str) -> dict:
 def _run_required() -> OrchestrationError:
     return OrchestrationError(
         "run_required",
-        "Esta sessão não coordena nenhum Run. Crie um com `maestro orchestration run-create`"
-        " ou escolha um com `run-use`. Um worker nunca liga um Run: o correio dele chega por"
-        " `check` e ele relata com `send`. Nenhum efeito foi aplicado.",
+        texts.RUN_REQUIRED,
     )

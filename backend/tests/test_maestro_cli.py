@@ -127,7 +127,7 @@ async def test_invalid_token_exit_1(server: RuntimeServer, capsys, monkeypatch):
     out = capsys.readouterr()
     assert code == 1
     assert out.out == ""
-    assert out.err.startswith("Erro (invalid_token): ")
+    assert out.err.startswith("erro: invalid_token: ")
 
 
 @pytest.mark.anyio
@@ -351,7 +351,7 @@ def test_cli_silent_server_exit_1(fake_server, monkeypatch, capsys):
         release.set()
     out = capsys.readouterr()
     assert out.out == ""
-    assert out.err.startswith("Erro (timeout): ")
+    assert out.err.startswith("erro: timeout: ")
 
 
 def test_client_rejects_answer_over_the_limit(fake_server, monkeypatch):
@@ -380,7 +380,7 @@ def test_cli_oversized_answer_exit_1(fake_server, monkeypatch, capsys):
     path = fake_server(lambda conn: conn.sendall(b"x" * 100_000 + b"\n"))
     monkeypatch.setenv(ENV_RUNTIME_SOCKET, str(path))
     assert main(["status"]) == 1
-    assert capsys.readouterr().err.startswith("Erro (bad_response): ")
+    assert capsys.readouterr().err.startswith("erro: bad_response: ")
 
 
 def test_cli_oversized_single_chunk_with_newline_exit_1(
@@ -390,4 +390,4 @@ def test_cli_oversized_single_chunk_with_newline_exit_1(
     path = fake_server(lambda conn: conn.sendall(b"x" * 50 + b"\n"))
     monkeypatch.setenv(ENV_RUNTIME_SOCKET, str(path))
     assert main(["status"]) == 1
-    assert capsys.readouterr().err.startswith("Erro (bad_response): ")
+    assert capsys.readouterr().err.startswith("erro: bad_response: ")

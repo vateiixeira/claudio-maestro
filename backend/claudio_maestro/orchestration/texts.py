@@ -121,6 +121,14 @@ NO_PROJECT = (
     "A orquestração precisa de uma conversa de projeto; abra a conversa num projeto."
 )
 
+# --- Refusals of the lifecycle and the gates (store errors) -------------------------------------
+
+# Orca lifecycle-transition.ts: the row to move is gone, or the edge is not legal.
+LIFECYCLE_NOT_FOUND = "Não existe {kind} com o id {id}."
+LIFECYCLE_CONFLICT = "Não dá para mover {kind} {id} de {previous} para {to}."
+# Orca decision-gate-store.ts: a plain Error, which the transport shows as `runtime_error`.
+GATE_NOT_FOUND = "Gate não encontrado: {gate_id}"
+
 # --- Receipts of the worker start (REF 3.1) ------------------------------------------------------
 
 # Orca deliver-worker-dispatch-preamble.ts:109-112
@@ -465,3 +473,224 @@ def usage_limit_still(
         ),
     ]
     return "\n".join(lines)
+
+
+# --- Refusals of the RPC methods (REF 2.x), translated from the zod messages and handlers -----------
+
+MISSING_FLAG = "Falta {flag}."
+FLAGS_EXCLUSIVE = "Use {first} ou {second}, não os dois."
+INVALID_DEPS = "--deps inválido: precisa ser um array JSON de ids de Task."
+INVALID_OPTIONS = "--options inválido: precisa ser um array JSON de textos."
+INVALID_PAYLOAD = "--payload inválido: precisa ser JSON."
+INVALID_STATUS = "Status inválido '{value}'; esperado um destes: {allowed}."
+INVALID_TYPE = (
+    "--type inválido. Esperado um destes: {allowed}. Para responder a uma mensagem use"
+    " `maestro orchestration reply`."
+)
+INVALID_OUTCOME = "--outcome inválido. Esperado succeeded ou failed."
+INVALID_PRIORITY = "--priority inválida. Esperado normal, high ou urgent."
+INVALID_LIMIT = "{flag} precisa ser um inteiro entre {low} e {high}."
+OUTCOME_ONLY_WORKER_DONE = "--outcome só vale com --type worker_done."
+WORKER_DONE_EMPTY = "worker_done precisa de um --body com o resumo do trabalho."
+WORKER_DONE_NEEDS_OUTCOME = "worker_done precisa de outcome (succeeded ou failed) no payload."
+WORKER_DONE_NEEDS_IDS = "worker_done precisa de taskId e dispatchId no payload."
+GROUP_NO_REPORT = "worker_done e heartbeat não vão para um grupo."
+TASK_RECIPIENT = (
+    "Destinatários task:… não são suportados de propósito: mande para run:<id>, dispatch:<id> ou"
+    " uma sessão."
+)
+NO_SENDER = "Este comando precisa rodar dentro de uma sessão do Maestro."
+NOTE_ONLY_STATUS_OR_NOTE = "Use --status ou --note, não os dois."
+RESULT_NEEDS_STATUS = "--result precisa de --status."
+NOTE_NEEDS_DISPATCH = "Só o worker dono de um Dispatch ativo grava nota de progresso."
+NOTE_NOT_YOUR_TASK = "A nota de progresso vai para o seu próprio Dispatch, não para a Task {task_id}."
+COORDINATORS_NO_NOTES = "Coordenadores não podem gravar notas de progresso de worker."
+NOTE_LENGTH = "A nota de progresso precisa ter de 1 a {max} caracteres."
+WAIT_NEEDS_TIMEOUT_RANGE = "--timeout-ms precisa ficar entre 1 e {max}."
+ASK_TIMEOUT_TOO_LONG = (
+    "--timeout-ms pode ter no máximo {max} (30 minutos) por espera. Para esperar mais, retome a"
+    " mesma pergunta depois do timeout."
+)
+ASK_ONE_OF = "Escolha exatamente um entre --question e --resume."
+ASK_OPTIONS_NEW_ONLY = "--options só vale ao criar uma pergunta nova."
+ASK_NO_GROUP = "ask não aceita um grupo como destino."
+ASK_NEEDS_DISPATCH = "ask precisa de um Dispatch supervisionado (ativo ou já encerrado) desta sessão."
+ASK_DESTINATION_MISMATCH = "O destino {to} não é o caminho do relatório deste Dispatch ({mailbox})."
+READ_MODES = "Escolha no máximo um modo de leitura: --unread, --peek ou --all."
+CHECK_NEEDS_RUN = "Esta sessão não coordena um Run nem trabalha num Dispatch ativo."
+REPLY_NOT_FOUND = "Mensagem não encontrada: {message_id}"
+REPLY_NOT_YOURS = "A mensagem {message_id} não foi endereçada a esta sessão."
+REPLY_FINISHED = (
+    "A Task da mensagem {message_id} já terminou; para continuar o worker use"
+    " `maestro orchestration send --to dispatch:{dispatch_id}`."
+)
+RECIPIENT_NOT_FOUND = "Não achei o destinatário {to}."
+RECIPIENT_GROUP_EMPTY = "Nenhum destinatário vivo em {group}."
+UNKNOWN_GROUP = "Grupo desconhecido: {group}. Use @all, @idle, @claude, @codex, @kimi ou @worktree:<pasta>."
+GROUP_NEEDS_RUN = "Grupos de Run precisam de um Run ligado a esta sessão."
+GROUP_RUN_MISMATCH = "O grupo {group} só alcança o Run que esta sessão coordena ou trabalha."
+RUN_USE_OWN_RUN = (
+    "Você trabalha o Dispatch {dispatch_id} no Run {run_id}, então não pode coordenar esse Run."
+    " O seu correio chega por `check` (sem --run) e você relata com `send`. Nenhum efeito foi aplicado."
+)
+RUN_USE_STARTED_FROM = (
+    "Você trabalha o Dispatch {dispatch_id} no Run {worked}, que nasceu de trabalho no Run {run_id},"
+    " então não pode coordenar o Run {run_id}. Nenhum efeito foi aplicado."
+)
+RESET_ONE_SCOPE = "Escolha exatamente um escopo de reset: --all, --tasks ou --messages."
+RESET_DONE = "Reset: {scope}."
+RESET_REMOVED = (
+    " Removidos {tasks} tasks, {dispatches} dispatches e {workers} workers de {runs} Runs."
+)
+RESET_STILL_RUNNING = (
+    " {workers} workers ainda podem estar rodando: o reset deixa de acompanhá-los, mas não os"
+    " para."
+)
+WORKER_COMMAND_LATER = "Disponível na próxima versão do Maestro."
+DISPATCH_SELF = "A Task não pode ser entregue à própria sessão que coordena o Run ({session_id})."
+DISPATCH_NEEDS_TO = "Falta --to (obrigatório sem --dry-run)."
+DISPATCH_INJECT_LATER = "--inject chega com o envio de cartões ao chat, na próxima versão do Maestro."
+DISPATCH_SESSION_NOT_FOUND = "A sessão {to} não existe."
+DISPATCH_TASK_REQUIRED = "Falta --task."
+RUN_BOUND_NEXT = "Você coordena o Run {run_id}."
+NEXT_SEND_FOLLOW_UP_LATER = (
+    "O Dispatch {dispatch_id} já terminou; o follow-up de worker chega na próxima versão do Maestro."
+)
+RESET_NO_STOP = " O reset não para processos nem mexe em arquivos."
+INTERRUPT_LATER = "--interrupt chega com a entrega ao chat, na próxima versão do Maestro."
+ASK_CLOSED = "A pergunta foi encerrada sem resposta porque o Dispatch dela terminou."
+MESSAGE_NOT_FOUND = "Mensagem não encontrada: {message_id}"
+TASK_REQUIRED = "Falta --task."
+SEND_NEEDS_TO = "Falta --to: só um worker tem um destino padrão (o coordenador dele)."
+
+# --- Refusals of the stores and of the RPC methods (messages of the errors) ---------------------------
+CHAT_SEND_CONFLICT = "O envio {operation_id} não pode ir de {row_state} para {state}."
+CHAT_SEND_NOT_FOUND = "O envio {operation_id} não existe."
+CHAT_SEND_STATE_INVALID = "Estado de envio inválido: {state}."
+DELIVERY_STALE = "A Delivery {delivery_id} não é desta caixa de correio. Confirme o lote com o id `delivery_*` devolvido pelo `check`, depois de tratar o lote inteiro."
+DEPTH_INVALID = "A profundidade do Dispatch precisa ser um inteiro maior ou igual a 1 (recebi {depth})."
+DISPATCH_BIRTH_STATE = "Um Dispatch novo nasce pending ou dispatched, não {status}."
+DISPATCH_NOT_FOUND = "O Dispatch {dispatch_id} não foi encontrado."
+DISPATCH_NOT_IN_RUN = "O Dispatch {dispatch_id} não está no Run {run_id}."
+DISPATCH_WORKER_ACTIVE = "O Dispatch {dispatch_id} tem um worker supervisionado ativo; pare-o ou espere o relato dele antes."
+GATE_CONFLICT = "O gate {gate_id} já está {status_name}{suffix}"
+GATE_TASK_NOT_FOUND = "A Task {task_id} não foi encontrada ao criar o gate de decisão."
+GATE_WORKER_ACTIVE = "A Task {task_id} não pode abrir um gate enquanto um worker supervisionado dela está ativo; pare ou encerre o worker antes."
+MAILBOX_FENCED = "Outra sessão lê a caixa {mailbox} agora; pare de ler esta caixa de correio."
+MESSAGE_TYPE_INVALID = "Tipo de mensagem inválido: {type}. Esperado um destes: {allowed}."
+NOTE_DISPATCH_INACTIVE = "O Dispatch {dispatch_id} não está ativo; ele não aceita nota de progresso."
+OUTCOME_INVALID = "Resultado inválido: {outcome}. Esperado succeeded ou failed."
+PRIORITY_INVALID = "Prioridade inválida: {priority}. Esperado normal, high ou urgent."
+PROGRESS_NOTE_LENGTH = "A nota de progresso precisa ter de 1 a {progress_note_max} caracteres."
+QUESTION_ANSWER_CONFLICT = "A pergunta {message_id} já tem uma resposta diferente."
+QUESTION_CLOSED = "A pergunta {message_id} está fechada porque o Dispatch dela não está mais ativo."
+QUESTION_NOT_ADDRESSED = "A pergunta {message_id} não foi endereçada a {destination}."
+QUESTION_NOT_FOUND = "A pergunta {message_id} não foi encontrada."
+QUESTION_NOT_IN_RUN = "A pergunta {message_id} não foi encontrada no Run {run_id}."
+RUN_NOT_FOUND = "O Run {run_id} não foi encontrado."
+RUN_OTHER_BOUND = "Esta sessão coordena o Run {bound_id}, não o Run {named_id}. Nada mudou."
+RUN_REQUIRED = "Esta sessão não coordena nenhum Run. Crie um com `maestro orchestration run-create` ou escolha um com `run-use`. Um worker nunca liga um Run: o correio dele chega por `check` e ele relata com `send`. Nenhum efeito foi aplicado."
+TASK_DISPATCH_ACTIVE = "A Task {task_id} não pode ir para {status} enquanto o Dispatch {active} está ativo."
+TASK_FOREIGN = "{what} {task_id} precisa existir e pertencer ao Run {run_id}."
+TASK_NEEDS_DISPATCH = "A Task {task_id} não pode ir para dispatched sem um Dispatch ativo."
+TASK_NOT_FOUND = "A Task {task_id} não foi encontrada."
+TASK_NOT_READY = "A Task {task_id} está {task_status}; só uma Task ready pode começar."
+TASK_RETRY_REFUSED = "A Task {task_id} não pode tentar de novo a partir do Dispatch {retry_of}."
+TASK_WORKER_ACTIVE = "A Task {task_id} não pode ir para {status} enquanto um worker supervisionado dela está ativo; pare ou encerre o worker antes."
+TERMINAL_BUSY = "A conversa {assignee_session_id} já tem um Dispatch ativo ({busy_id}, da Task {busy_task_id})."
+WORKER_CANNOT_STOP = "O Dispatch {dispatch_id} não pode parar a partir de {worker_state}."
+WORKER_DISPATCH_INACTIVE = "O Dispatch {dispatch_id} não está ativo; ele não ganha worker."
+WORKER_EXISTS = "O Dispatch {dispatch_id} já tem um worker."
+WORKER_NOT_STARTING = "O Dispatch {dispatch_id} não está starting."
+WORKER_NOT_STARTING_OR_UNKNOWN = "O Dispatch {dispatch_id} não está starting nem start_unknown."
+WORKER_NOT_STOPPING = "O Dispatch {dispatch_id} não está parando."
+WORKER_STOPPING_ABANDON = "O Dispatch {dispatch_id} está parando; espere o worker-stop terminar antes de abandonar."
+
+CHECK_CONNECTION_CLOSED = "A conexão de quem esperava se fechou; nenhuma mensagem foi consumida."
+ASK_CONNECTION_CLOSED = "A conexão de quem esperava se fechou; a resposta continua disponível."
+
+FLAG_STATUS_OR_NOTE = "--status ou --note"
+FLAG_MUST_BE_TEXT = "{flag} precisa ser um texto."
+DISPATCH_SUBJECT = "Task {task_id}"
+REPLY_PREFIX = "Re: "
+ASK_RESUME_COMMAND = "maestro orchestration ask --resume {message_id} --timeout-ms {timeout_ms}"
+
+# --- The `maestro orchestration` command: what it prints (short views stay `name=value`) -----------
+
+CLI_USAGE_ERROR = "maestro orchestration {command}: erro: {error}"
+CLI_INTEGER_REQUIRED = "precisa ser um número inteiro"
+CLI_FILE_UNREADABLE = "Não consegui ler {path}: {error}"
+CLI_FLAG_OR_FILE_MISSING = "falta {flag} ou {flag}-file"
+CLI_STATUS_INVALID = "status inválido '{status}'; esperado um destes: {allowed}."
+CLI_PAYLOAD_EXCLUSIVE = "Use --payload ou as flags estruturadas, não os dois."
+CLI_PREAMBLE_DIVIDER = "--- Preâmbulo ---"
+
+CLI_RUN_NONE_FOUND = "Nenhum Run encontrado."
+CLI_RUN_NONE_BOUND = "Nenhum Run está ligado a esta sessão."
+CLI_RUN_CREATED = "Run {run_id} criado e ligado: {objective}"
+CLI_RUN_USING = "Usando o Run {run_id}: {objective}"
+CLI_RUN_LINE = "Run {run_id}: {objective}"
+CLI_RUN_LIST_LINE = "{run_id}: {objective}"
+
+CLI_TASK_NONE = "Nenhuma task."
+CLI_TASK_CREATED = "Criada {task_id} [{status}]"
+CLI_TASK_UPDATED = "Atualizada {task_id} -> {status}"
+CLI_TASK_NOTE_RECORDED = "Nota gravada em {task_id}: {note}"
+CLI_TASK_HEAD = "{task_id} [{status}] {title} -> {assignee} ({dispatch_id})"
+CLI_TASK_SPEC_LINE = "  Spec: {spec}"
+CLI_TASK_RESULT_LINE = "  Resultado: {result}"
+
+CLI_DISPATCH_NONE = "Nenhum contexto de dispatch."
+CLI_DISPATCH_DELIVERED = "Entregue {task_id} -> {dispatch_id} [{status}]"
+
+CLI_SEND_NOTE_RECORDED = "Nota de progresso gravada na task {task_id}: {note}"
+CLI_SEND_GROUP = "Enviadas {messages} mensagens a {recipients} destinatários"
+CLI_SEND_ONE = "Enviada {message_id}"
+CLI_REPLY_DONE = "Respondida {message_id}"
+
+CLI_MAIL_NONE = "Nenhuma mensagem."
+CLI_MAIL_HEAD = "{message_id} {kind} de {sender}{tags}"
+CLI_MAIL_TAG_URGENT = " [URGENTE]"
+CLI_MAIL_TAG_HIGH = " [ALTA]"
+CLI_MAIL_TAG_UNREAD = " [não tratada]"
+CLI_MAIL_PAYLOAD_LINE = "  payload: {pairs}"
+CLI_MAIL_ROUTE = " de {sender} -> {to}"
+CLI_MAIL_CUT = "… (cortado; --full)"
+CLI_CHECK_TIMED_OUT = "Espera esgotada; nenhuma mensagem foi consumida."
+CLI_CHECK_CANCELLED = "A espera foi cancelada (o Run desta sessão mudou)."
+
+CLI_ASK_SENT = "Pergunta {message_id} enviada."
+CLI_ASK_PENDING = "A pergunta {message_id} continua pendente após {timeout_ms}ms."
+CLI_ASK_PLAIN = "Pergunta {message_id}."
+CLI_ASK_TIMEOUT = "a pergunta {message_id} continua pendente após {timeout_ms}ms. {next}"
+CLI_ASK_CANCELLED = "a espera foi cancelada (pergunta {message_id})"
+
+CLI_GATE_NONE = "Nenhum gate encontrado."
+CLI_GATE_CREATED = "Gate {gate_id} criado para a task {task_id} [{status}]"
+CLI_GATE_RESOLVED = "Gate {gate_id} resolvido: {resolution}"
+CLI_GATE_LINE = 'Gate {gate_id} task={task_id} [{status}] "{question}"'
+
+# --- Report validation and store leftovers ----------------------------------------------------------
+
+REPORT_TASK_UNKNOWN = "A Task {task_id} não existe."
+REPORT_DISPATCH_UNKNOWN = "O Dispatch {dispatch_id} não existe."
+REPORT_DISPATCH_OTHER_TASK = "O Dispatch {dispatch_id} é da Task {owner_task_id}, não da {task_id}."
+REPORT_NOT_ASSIGNEE = "Só a conversa dona do Dispatch {dispatch_id} pode relatar por ele."
+REPORT_WORKER_STOPPING = (
+    "O Dispatch {dispatch_id} está parando; o worker dele não pode relatar até o worker-stop terminar."
+)
+REPORT_DISPATCH_SETTLED = "Dispatch {dispatch_id} inativo: ele ou a Task {task_id} já foi liquidado."
+REPORT_RIVAL_ACTIVE = (
+    "A Task {task_id} ainda tem o Dispatch supervisionado {rival} ativo; pare-o ou liquide-o antes "
+    "de concluir o {dispatch_id}."
+)
+REPORT_DISPATCH_STALE = "O Dispatch {dispatch_id} não é o atual da Task {task_id}."
+TASK_PARENT = "A Task-mãe"
+TASK_DEPENDENCY = "A dependência"
+TASK_MARKED_FAILED = "Task marcada como falha."
+WORKER_START_UNKNOWN = "Não deu para confirmar o início do worker."
+WORKER_STOP_UNKNOWN = "Não deu para confirmar que o processo do worker saiu."
+WORKER_ABANDONED_BY = "Abandonado por {who}."
+WORKER_CALLER_SESSION = "a conversa {session_id}"
+WORKER_CALLER_ANONYMOUS = "uma chamada sem identificação"
+GATE_RESOLUTION_SUFFIX = " com a resolução: {resolution}"

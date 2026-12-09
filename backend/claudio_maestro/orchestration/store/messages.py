@@ -11,6 +11,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterable, Sequence
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.store.savepoint import savepoint
@@ -64,18 +65,18 @@ def insert_message(
     if type not in MESSAGE_TYPES:
         raise OrchestrationError(
             "invalid_argument",
-            f"Tipo de mensagem inválido: {type}. Esperado um destes: {', '.join(MESSAGE_TYPES)}.",
+            texts.MESSAGE_TYPE_INVALID.format(type=type, allowed=', '.join(MESSAGE_TYPES)),
             {"type": type},
         )
     if priority not in PRIORITIES:
         raise OrchestrationError(
             "invalid_argument",
-            f"Prioridade inválida: {priority}. Esperado normal, high ou urgent.",
+            texts.PRIORITY_INVALID.format(priority=priority),
             {"priority": priority},
         )
     if conn.execute("SELECT 1 FROM orch_runs WHERE id = ?", (run_id,)).fetchone() is None:
         raise OrchestrationError(
-            "run_not_found", f"O Run {run_id} não foi encontrado.", {"run_id": run_id}
+            "run_not_found", texts.RUN_NOT_FOUND.format(run_id=run_id), {"run_id": run_id}
         )
     now = int(clock())
     heartbeat = type == "heartbeat"
@@ -276,8 +277,7 @@ def acknowledge_delivery(
     if delivery is None or delivery["mailbox"] != mailbox:
         raise OrchestrationError(
             "stale_delivery",
-            f"A Delivery {delivery_id} não é desta caixa de correio. Confirme o lote com o id"
-            " `delivery_*` devolvido pelo `check`, depois de tratar o lote inteiro.",
+            texts.DELIVERY_STALE.format(delivery_id=delivery_id),
             {"delivery_id": delivery_id, "mailbox": mailbox},
         )
     if delivery["consumer_generation"] != consumer_generation or delivery["status"] == "fenced":
@@ -337,7 +337,7 @@ def mark_chat_send(conn: sqlite3.Connection, operation_id: str, state: str) -> d
     """
     if state not in CHAT_SEND_STATES:
         raise OrchestrationError(
-            "invalid_argument", f"Estado de envio inválido: {state}.", {"state": state}
+            "invalid_argument", texts.CHAT_SEND_STATE_INVALID.format(state=state), {"state": state}
         )
     row = conn.execute(
         "SELECT * FROM orch_chat_sends WHERE operation_id = ?", (operation_id,)
@@ -345,13 +345,13 @@ def mark_chat_send(conn: sqlite3.Connection, operation_id: str, state: str) -> d
     if row is None:
         raise OrchestrationError(
             "invalid_argument",
-            f"O envio {operation_id} não existe.",
+            texts.CHAT_SEND_NOT_FOUND.format(operation_id=operation_id),
             {"operation_id": operation_id},
         )
     if state not in _CHAT_SEND_EDGES[row["state"]]:
         raise OrchestrationError(
             "lifecycle_conflict",
-            f"O envio {operation_id} não pode ir de {row['state']} para {state}.",
+            texts.CHAT_SEND_CONFLICT.format(operation_id=operation_id, row_state=row['state'], state=state),
             {"kind": "chat_send", "id": operation_id, "from": row["state"], "to": state},
         )
     conn.execute("UPDATE orch_chat_sends SET state = ? WHERE operation_id = ?", (state, operation_id))
@@ -410,7 +410,7 @@ def _require_consumer(
         row = conn.execute("SELECT consumer_generation FROM orch_runs WHERE id = ?", (key,)).fetchone()
         if row is None:
             raise OrchestrationError(
-                "run_not_found", f"O Run {key} não foi encontrado.", {"run_id": key}
+                "run_not_found", texts.RUN_NOT_FOUND.format(run_id=key), {"run_id": key}
             )
         if run_id is not None and run_id != key:
             raise _fenced(mailbox)
@@ -431,7 +431,7 @@ def _require_consumer(
 def _fenced(mailbox: str) -> OrchestrationError:
     return OrchestrationError(
         "consumer_fenced",
-        f"Outra sessão lê a caixa {mailbox} agora; pare de ler esta caixa de correio.",
+        texts.MAILBOX_FENCED.format(mailbox=mailbox),
         {"mailbox": mailbox},
     )
 

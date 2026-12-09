@@ -57,7 +57,7 @@ def require_dispatch(conn: sqlite3.Connection, dispatch_id: str) -> dict:
     if dispatch is None:
         raise OrchestrationError(
             "dispatch_not_found",
-            f"O Dispatch {dispatch_id} não foi encontrado.",
+            texts.DISPATCH_NOT_FOUND.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     return dispatch
@@ -133,13 +133,13 @@ def claim_task_for_start(
     task = get_task(conn, task_id)
     if task is None:
         raise OrchestrationError(
-            "task_not_found", f"A Task {task_id} não foi encontrada.", {"task_id": task_id}
+            "task_not_found", texts.TASK_NOT_FOUND.format(task_id=task_id), {"task_id": task_id}
         )
     if retry_of is None:
         if task["status"] != "ready":
             raise _not_startable(
                 task_id,
-                f"A Task {task_id} está {task['status']}; só uma Task ready pode começar.",
+                texts.TASK_NOT_READY.format(task_id=task_id, task_status=task['status']),
             )
         return {"prior_failures": 0}
     prior = get_dispatch(conn, retry_of)
@@ -170,7 +170,7 @@ def claim_task_for_start(
         or task["status"] not in ("failed", "blocked", "ready")
     ):
         raise _not_startable(
-            task_id, f"A Task {task_id} não pode tentar de novo a partir do Dispatch {retry_of}.", retry_of
+            task_id, texts.TASK_RETRY_REFUSED.format(task_id=task_id, retry_of=retry_of), retry_of
         )
     return {"prior_failures": prior["failure_count"]}
 
@@ -204,12 +204,12 @@ def create_dispatch(
     if not isinstance(depth, int) or depth < 1:
         raise OrchestrationError(
             "invalid_argument",
-            f"A profundidade do Dispatch precisa ser um inteiro maior ou igual a 1 (recebi {depth}).",
+            texts.DEPTH_INVALID.format(depth=depth),
             {"depth": depth},
         )
     if status not in ACTIVE_DISPATCH_STATES:
         raise OrchestrationError(
-            "invalid_argument", f"Um Dispatch novo nasce pending ou dispatched, não {status}.", {"status": status}
+            "invalid_argument", texts.DISPATCH_BIRTH_STATE.format(status=status), {"status": status}
         )
     now = int(clock())
     with savepoint(conn):
@@ -218,8 +218,7 @@ def create_dispatch(
         if busy is not None:
             raise OrchestrationError(
                 "terminal_busy",
-                f"A conversa {assignee_session_id} já tem um Dispatch ativo ({busy['id']}, da Task"
-                f" {busy['task_id']}).",
+                texts.TERMINAL_BUSY.format(assignee_session_id=assignee_session_id, busy_id=busy['id'], busy_task_id=busy['task_id']),
                 {"session_id": assignee_session_id, "dispatch_id": busy["id"], "task_id": busy["task_id"]},
             )
         task = get_task(conn, task_id) or {}
@@ -285,32 +284,33 @@ def settle_worker_report(
     if outcome not in ("succeeded", "failed"):
         raise OrchestrationError(
             "invalid_argument",
-            f"Resultado inválido: {outcome}. Esperado succeeded ou failed.",
+            texts.OUTCOME_INVALID.format(outcome=outcome),
             {"outcome": outcome},
         )
     task = get_task(conn, task_id)
     if task is None:
-        return _rejected("unknown_task", f"A Task {task_id} não existe.")
+        return _rejected("unknown_task", texts.REPORT_TASK_UNKNOWN.format(task_id=task_id))
     dispatch = get_dispatch(conn, dispatch_id)
     if dispatch is None:
-        return _rejected("unknown_dispatch", f"O Dispatch {dispatch_id} não existe.")
+        return _rejected("unknown_dispatch", texts.REPORT_DISPATCH_UNKNOWN.format(dispatch_id=dispatch_id))
     if dispatch["task_id"] != task_id:
         return _rejected(
             "task_dispatch_mismatch",
-            f"O Dispatch {dispatch_id} é da Task {dispatch['task_id']}, não da {task_id}.",
+            texts.REPORT_DISPATCH_OTHER_TASK.format(
+                dispatch_id=dispatch_id, owner_task_id=dispatch["task_id"], task_id=task_id
+            ),
         )
     if sender_session_id is None or dispatch["assignee_session_id"] != sender_session_id:
         return _rejected(
             "sender_not_assignee",
-            f"Só a conversa dona do Dispatch {dispatch_id} pode relatar por ele.",
+            texts.REPORT_NOT_ASSIGNEE.format(dispatch_id=dispatch_id),
         )
     worker = get_worker(conn, dispatch_id)
     worker_state = worker["state"] if worker else None
     if worker_state == "stopping":
         return _rejected(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} está parando; o worker dele não pode relatar até o"
-            " worker-stop terminar.",
+            texts.REPORT_WORKER_STOPPING.format(dispatch_id=dispatch_id),
         )
     expected = "completed" if outcome == "succeeded" else "failed"
     settled_status = "failed" if dispatch["status"] == "circuit_broken" else dispatch["status"]
@@ -326,20 +326,19 @@ def settle_worker_report(
     if dispatch["status"] != previous_dispatch or task["status"] != previous_task:
         return _rejected(
             "inactive_dispatch",
-            f"Dispatch {dispatch_id} inativo: ele ou a Task {task_id} já foi liquidado.",
+            texts.REPORT_DISPATCH_SETTLED.format(dispatch_id=dispatch_id, task_id=task_id),
         )
     rival = _conflicting_active_attempt(conn, task_id, dispatch_id)
     if rival is not None:
         return _rejected(
             "inactive_dispatch",
-            f"A Task {task_id} ainda tem o Dispatch supervisionado {rival} ativo; pare-o ou"
-            f" liquide-o antes de concluir o {dispatch_id}.",
+            texts.REPORT_RIVAL_ACTIVE.format(task_id=task_id, rival=rival, dispatch_id=dispatch_id),
         )
     latest = active_dispatch_for_task(conn, task_id)
     if worker is None and (latest is None or latest["id"] != dispatch_id):
         return _rejected(
             "stale_dispatch",
-            f"O Dispatch {dispatch_id} não é o atual da Task {task_id}.",
+            texts.REPORT_DISPATCH_STALE.format(dispatch_id=dispatch_id, task_id=task_id),
         )
     now = int(clock())
     failure = body if outcome == "failed" else None
@@ -417,8 +416,7 @@ def fail_dispatch(
     if alive and not worker_process_exited:
         raise _not_startable(
             dispatch["task_id"],
-            f"O Dispatch {dispatch_id} tem um worker supervisionado ativo; pare-o ou espere o relato"
-            " dele antes.",
+            texts.DISPATCH_WORKER_ACTIVE.format(dispatch_id=dispatch_id),
             dispatch_id,
         )
     if dispatch["status"] not in ACTIVE_DISPATCH_STATES:
@@ -474,13 +472,13 @@ def set_progress_note(
     if not text or len(text) > PROGRESS_NOTE_MAX:
         raise OrchestrationError(
             "invalid_argument",
-            f"A nota de progresso precisa ter de 1 a {PROGRESS_NOTE_MAX} caracteres.",
+            texts.PROGRESS_NOTE_LENGTH.format(progress_note_max=PROGRESS_NOTE_MAX),
             {"length": len(text)},
         )
     if dispatch["status"] not in ACTIVE_DISPATCH_STATES:
         raise OrchestrationError(
             "dispatch_inactive",
-            f"O Dispatch {dispatch_id} não está ativo; ele não aceita nota de progresso.",
+            texts.NOTE_DISPATCH_INACTIVE.format(dispatch_id=dispatch_id),
             {"dispatch_id": dispatch_id},
         )
     conn.execute(

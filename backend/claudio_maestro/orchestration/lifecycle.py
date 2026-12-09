@@ -8,6 +8,7 @@ promoting dependents) belong to the stores that call it, inside their own transa
 import sqlite3
 from typing import Literal
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 
 Kind = Literal["task", "dispatch", "worker"]
@@ -62,9 +63,7 @@ def transition(conn: sqlite3.Connection, kind: Kind, id: str, to: str) -> str:
     table, key, column, edges = _KINDS[kind]
     row = conn.execute(f"SELECT {column} FROM {table} WHERE {key} = ?", (id,)).fetchone()
     if row is None:
-        raise OrchestrationError(
-            "lifecycle_not_found", f"No {kind} with id {id}.", {"kind": kind, "id": id}
-        )
+        raise _not_found(kind, id)
     previous = row[0]
     if to not in edges[previous]:
         raise _conflict(kind, id, previous, to)
@@ -74,16 +73,22 @@ def transition(conn: sqlite3.Connection, kind: Kind, id: str, to: str) -> str:
     if updated.rowcount != 1:
         current = conn.execute(f"SELECT {column} FROM {table} WHERE {key} = ?", (id,)).fetchone()
         if current is None:
-            raise OrchestrationError(
-                "lifecycle_not_found", f"No {kind} with id {id}.", {"kind": kind, "id": id}
-            )
+            raise _not_found(kind, id)
         raise _conflict(kind, id, current[0], to)
     return previous
+
+
+def _not_found(kind: str, id: str) -> OrchestrationError:
+    return OrchestrationError(
+        "lifecycle_not_found",
+        texts.LIFECYCLE_NOT_FOUND.format(kind=kind, id=id),
+        {"kind": kind, "id": id},
+    )
 
 
 def _conflict(kind: str, id: str, previous: str, to: str) -> OrchestrationError:
     return OrchestrationError(
         "lifecycle_conflict",
-        f"Cannot move {kind} {id} from {previous} to {to}.",
+        texts.LIFECYCLE_CONFLICT.format(kind=kind, id=id, previous=previous, to=to),
         {"kind": kind, "id": id, "from": previous, "to": to},
     )

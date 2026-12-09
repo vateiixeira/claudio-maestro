@@ -27,6 +27,7 @@ from claudio_maestro.runtime_rpc.protocol import (
     UNKNOWN_METHOD,
     Caller,
     PersonCaller,
+    RpcError,
     SessionCaller,
     failure,
     success,
@@ -179,7 +180,45 @@ class RuntimeServer:
                 # The whole line (and its newline) is already here: nothing left to drop.
                 await self._send(writer, self._too_large())
                 return
-            await self._send(writer, await self._answer(line))
+            await self._send(writer, await self._answer_watching(line, reader, buffer))
+
+    async def _answer_watching(
+        self, line: bytes, reader: asyncio.StreamReader, buffer: bytearray
+    ) -> dict[str, Any]:
+        """Answer one request while watching the connection. A method that waits (check, ask)
+        learns through `context.closed` that its client is gone and must not consume what
+        arrives later. Bytes that come in meanwhile are the next request: they go to `buffer`."""
+        closed = asyncio.Event()
+        task = asyncio.ensure_future(self._answer(line, closed))
+        watcher: asyncio.Future[bytes] | None = None
+        try:
+            while not task.done():
+                if closed.is_set() or len(buffer) > MAX_LINE_BYTES:
+                    await asyncio.wait({task})
+                    break
+                if watcher is None:
+                    watcher = asyncio.ensure_future(reader.read(1 << 16))
+                await asyncio.wait({task, watcher}, return_when=asyncio.FIRST_COMPLETED)
+                if watcher.done():
+                    try:
+                        chunk = watcher.result()
+                    except (ConnectionError, OSError):
+                        chunk = b""
+                    watcher = None
+                    if chunk:
+                        buffer += chunk
+                    else:
+                        closed.set()
+        finally:
+            if not task.done():
+                task.cancel()
+            if watcher is not None and not watcher.done():
+                # Only one read may wait on the reader: let this one end before the next.
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
+            elif watcher is not None and not watcher.cancelled() and watcher.exception() is None:
+                buffer += watcher.result()  # bytes that arrived as the answer was ready
+        return task.result()
 
     def _too_large(self) -> dict[str, Any]:
         return failure(None, REQUEST_TOO_LARGE, "A requisição passa de 1 MiB.", self.runtime_id)
@@ -201,7 +240,7 @@ class RuntimeServer:
         writer.write(json.dumps(answer, ensure_ascii=False, default=str).encode() + b"\n")
         await writer.drain()
 
-    async def _answer(self, line: bytes) -> dict[str, Any]:
+    async def _answer(self, line: bytes, closed: asyncio.Event | None = None) -> dict[str, Any]:
         runtime_id = self.runtime_id
         try:
             request = json.loads(line)
@@ -236,9 +275,11 @@ class RuntimeServer:
         caller = await self._caller(token)
         if caller is None:
             return failure(request_id, INVALID_TOKEN, "O token da sessão não é válido.", runtime_id)
-        context = methods.MethodContext(caller, self.app_state, runtime_id, self.db_path)
+        context = methods.MethodContext(caller, self.app_state, runtime_id, self.db_path, closed)
         try:
             result = await handler(context, params)
+        except RpcError as error:
+            return failure(request_id, error.code, error.message, runtime_id, error.data)
         except Exception:
             logger.exception("Falha no método %s do runtime", method)
             return failure(request_id, INTERNAL_ERROR, "Erro interno do Maestro.", runtime_id)

@@ -4289,6 +4289,10 @@ class SessionManager:
         session into memory."""
         return self.loaded_record(session_id) or self.read_record(session_id)
 
+    def session_states(self) -> dict[str, str]:
+        """The state of every session held in memory (a copy, for the event loop)."""
+        return {session_id: session.state for session_id, session in self._sessions.items()}
+
     def loaded_record(self, session_id: str) -> SessionRecord | None:
         """The record of a session held in memory, or None. Reads no file: for the event loop."""
         session = self._sessions.get(session_id)

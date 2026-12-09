@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.store.runs import (
     bound_runs,
@@ -311,7 +312,7 @@ def test_failed_records_the_failure_on_the_dispatch(conn):
     update_task_status(conn, "task_b", "failed", **NO_WORKER)
     assert conn.execute(
         "SELECT last_failure FROM orch_dispatches WHERE id = 'ctx_b'"
-    ).fetchone()[0] == "Task marked failed"
+    ).fetchone()[0] == texts.TASK_MARKED_FAILED
 
 
 def test_cannot_complete_with_active_worker(conn):

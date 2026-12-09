@@ -7,15 +7,17 @@ import argparse
 import os
 import re
 import sys
-from typing import Any, NoReturn
+from typing import NoReturn
 
-from claudio_maestro.maestro_cli import client, output
+from claudio_maestro.maestro_cli import client, output, skills
+from claudio_maestro.maestro_cli import orchestration as orchestration_cli
+from claudio_maestro.maestro_cli.output import (
+    EXIT_NOT_RUNNING,
+    EXIT_OK,
+    EXIT_RUNTIME_ERROR,
+    EXIT_USAGE,
+)
 from claudio_maestro.runtime_rpc import ENV_SESSION_TOKEN
-
-EXIT_OK = 0
-EXIT_RUNTIME_ERROR = 1
-EXIT_USAGE = 2
-EXIT_NOT_RUNNING = 3
 
 
 class _Parser(argparse.ArgumentParser):
@@ -41,6 +43,8 @@ class _Parser(argparse.ArgumentParser):
 
 def _translate(message: str) -> str:
     """The argparse messages this command can hit, in Portuguese."""
+    if match := re.match(r"the following arguments are required: (--.*)", message):
+        return f"falta {match.group(1)}"
     if message.startswith("the following arguments are required"):
         return "falta o comando (use `maestro status`)"
     if match := re.search(r"invalid choice: '(.*?)'", message):
@@ -83,18 +87,37 @@ def _parser() -> argparse.ArgumentParser:
         parents=[flags],
         help="mostra se o Maestro responde e quem está chamando",
     )
+    orchestration_cli.register(commands, flags)
+    skills_parser = commands.add_parser(
+        "skills", parents=[flags], help="guias para agentes sobre como usar o maestro"
+    )
+    skills_commands = skills_parser.add_subparsers(
+        dest="skills_command", required=True, metavar="comando"
+    )
+    get = skills_commands.add_parser("get", parents=[flags], help="imprime um guia")
+    get.add_argument("name", help="nome do guia (orchestration)")
+    get.add_argument("--reference", help="imprime só um documento de referência")
     return parser
 
 
-def _print_failure(
-    text: str, exit_code: int, as_json: bool, envelope: dict[str, Any]
-) -> int:
-    """`text` on stderr, or with `--json` the error `envelope` on stdout."""
+def _skills_get(args: argparse.Namespace) -> int:
+    as_json = getattr(args, "json", False)
+    try:
+        text = skills.load_skill(
+            args.name, full=getattr(args, "full", False), reference=args.reference
+        )
+    except KeyError as exc:
+        what = f"referência {args.reference}" if args.reference else f"guia {args.name}"
+        failure = output.error_envelope("skill_not_found", f"Não achei o {what}: {exc.args[0]}")
+        return output.print_failure(output.error_text(failure), EXIT_RUNTIME_ERROR, as_json, failure)
+    except ValueError as exc:
+        failure = output.error_envelope("invalid_argument", str(exc))
+        return output.print_failure(output.error_text(failure), EXIT_RUNTIME_ERROR, as_json, failure)
     if as_json:
-        print(output.envelope_line(envelope))
+        print(output.envelope_line({"ok": True, "result": {"name": args.name, "text": text}}))
     else:
-        print(text, file=sys.stderr)
-    return exit_code
+        print(text, end="" if text.endswith("\n") else "\n")
+    return EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -103,18 +126,22 @@ def main(argv: list[str] | None = None) -> int:
     full = getattr(args, "full", False)
     socket_path = client.default_socket_path()
     token = os.environ.get(ENV_SESSION_TOKEN) or None
+    if args.command == "skills":
+        return _skills_get(args)
+    if args.command == "orchestration":
+        return orchestration_cli.run(args, socket_path=socket_path, token=token)
     try:
         envelope = client.call("status", {}, socket_path=socket_path, token=token)
     except client.RuntimeNotRunning as exc:
         failure = output.error_envelope("runtime_not_running", str(exc))
-        return _print_failure(str(exc), EXIT_NOT_RUNNING, as_json, failure)
+        return output.print_failure(str(exc), EXIT_NOT_RUNNING, as_json, failure)
     except client.RuntimeCallError as exc:
         failure = output.error_envelope(exc.code, str(exc))
-        return _print_failure(
+        return output.print_failure(
             output.error_text(failure), EXIT_RUNTIME_ERROR, as_json, failure
         )
     if not envelope["ok"]:
-        return _print_failure(
+        return output.print_failure(
             output.error_text(envelope), EXIT_RUNTIME_ERROR, as_json, envelope
         )
     if as_json:

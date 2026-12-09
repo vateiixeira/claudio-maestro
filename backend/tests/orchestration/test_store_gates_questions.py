@@ -113,7 +113,7 @@ def test_gate_on_unknown_task_is_lifecycle_not_found(conn):
 
 
 def test_resolve_unknown_gate_is_refused(conn):
-    assert code_of(lambda: resolve_gate(conn, "gate_nope", "x")) == "invalid_argument"
+    assert code_of(lambda: resolve_gate(conn, "gate_nope", "x")) == "gate_not_found"
 
 
 def test_list_gates_filters_by_run_task_and_status(conn):
@@ -259,3 +259,60 @@ def test_answer_from_another_run_is_question_not_found(conn):
     )
     assert conn.execute("SELECT status FROM orch_questions").fetchone()[0] == "pending"
     assert conn.execute("SELECT COUNT(*) FROM orch_messages WHERE subject = 'Re: Question'").fetchone()[0] == 0
+
+
+# --- A worker asks its helper's creator (nesting) --------------------------------------------
+
+
+def seed_nested(conn):
+    """`ctx_a` is a worker that started the helper `ctx_h` (both in `run_a`)."""
+    seed_dispatch(conn)
+    insert_task(conn, "task_h", "run_a", "dispatched")
+    insert_dispatch(
+        conn, "ctx_h", "run_a", "task_h", "dispatched", creator_dispatch_id="ctx_a",
+        consumer_generation=5,
+    )
+    conn.execute("UPDATE orch_dispatches SET consumer_generation = 7 WHERE id = 'ctx_a'")
+
+
+def test_question_goes_to_the_given_mailbox(conn):
+    seed_nested(conn)
+    created = create_question(
+        conn, "run_a", "ctx_h", None, "Which file?", None, to="dispatch:ctx_a"
+    )
+    assert created["message"]["to_address"] == "dispatch:ctx_a"
+    assert created["message"]["from_address"] == "dispatch:ctx_h"
+
+
+def test_worker_answers_the_question_of_its_own_helper(conn):
+    seed_nested(conn)
+    asked = create_question(conn, "run_a", "ctx_h", None, "Which file?", None, to="dispatch:ctx_a")
+    answered = answer_question(
+        conn, "run_a", asked["message"]["id"], "main.py", 7, answerer_dispatch_id="ctx_a"
+    )
+    reply = answered["message"]
+    assert reply["from_address"] == "dispatch:ctx_a" and reply["to_address"] == "dispatch:ctx_h"
+    assert answered["question"]["status"] == "answered"
+
+
+def test_only_the_addressed_worker_answers_a_nested_question(conn):
+    seed_nested(conn)
+    asked = create_question(conn, "run_a", "ctx_h", None, "q", None, to="dispatch:ctx_a")
+    other = asked["message"]["id"]
+    # Another dispatch is not the destination.
+    assert code_of(
+        lambda: answer_question(conn, "run_a", other, "x", 5, answerer_dispatch_id="ctx_h")
+    ) == "question_not_found"
+    # A stale generation of the right dispatch is fenced.
+    assert code_of(
+        lambda: answer_question(conn, "run_a", other, "x", 6, answerer_dispatch_id="ctx_a")
+    ) == "consumer_fenced"
+    assert conn.execute("SELECT status FROM orch_questions").fetchone()[0] == "pending"
+
+
+def test_the_coordinator_cannot_answer_a_question_addressed_to_a_worker(conn):
+    seed_nested(conn)
+    asked = create_question(conn, "run_a", "ctx_h", None, "q", None, to="dispatch:ctx_a")
+    assert code_of(
+        lambda: answer_question(conn, "run_a", asked["message"]["id"], "x", 3)
+    ) == "question_not_found"
