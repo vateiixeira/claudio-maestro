@@ -27,7 +27,7 @@ def test_migration_41_creates_orchestration_tables(tmp_path: Path):
     db_path = tmp_path / "m.db"
     db.init_db(db_path)
     with closing(db.connect(db_path)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 41
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert ORCH_TABLES <= names
 
@@ -42,7 +42,7 @@ def test_migration_41_from_version_40_keeps_existing_data(tmp_path: Path):
             r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
         db.migrate(conn)
-        assert db.schema_version(conn) == 41
+        assert db.schema_version(conn) == db.SCHEMA_VERSION
         assert conn.execute("SELECT COUNT(*) FROM orch_runs").fetchone()[0] == 0
 
 

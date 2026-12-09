@@ -1702,6 +1702,14 @@ MIGRATIONS.append([
     "CREATE INDEX orch_approvals_dispatch ON orch_approvals(dispatch_id, state)",
 ])
 
+# The orchestration screen: when the person cleared a worker's dock, and the hash of the card a chat
+# send carried (to tell a card already sent to a conversation).
+MIGRATIONS.append([
+    "ALTER TABLE orch_dispatches ADD COLUMN dock_cleared_at INTEGER",
+    "ALTER TABLE orch_chat_sends ADD COLUMN card_sha256 TEXT",
+    "CREATE INDEX orch_chat_sends_card ON orch_chat_sends(session_id, card_sha256)",
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

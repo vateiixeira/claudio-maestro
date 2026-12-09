@@ -193,6 +193,8 @@ class SessionOut(BaseModel):
     # Epoch seconds of the last message, when the model has been quiet for 5 min after its
     # tools answered (Claude only).
     stalled_since: int | None = None
+    # What the conversation is in the orchestration; None when it takes no part in it.
+    orchestration_role: Literal["worker", "coordinator"] | None = None
 
 
 class MatchPartOut(BaseModel):

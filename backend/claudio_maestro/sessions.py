@@ -559,6 +559,19 @@ def display_state(
     return "waiting"
 
 
+def worker_display_state(
+    shown: DisplayState, *, role: str | None, state: SessionState, pending_kind: str | None
+) -> DisplayState:
+    """What a worker of the orchestration shows: its conversation never waits for the person (it
+    reports to its coordinator), so "waiting" becomes "background" -- unless it is stopped on a tool
+    permission, which only the person can answer."""
+    if role != "worker" or shown != "waiting":
+        return shown
+    if state == "awaiting_decision" and pending_kind == "tool":
+        return shown
+    return "background"
+
+
 def resolve_mark(
     record: SessionRecord,
     *,
@@ -719,13 +732,15 @@ def describe(
     background_items: list[dict[str, Any]] | None = None,
     long_tool: dict[str, Any] | None = None,
     stalled_since: int | None = None,
+    orchestration_role: str | None = None,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
     `cli_running` (the CLI is in the middle of a turn) only counts for a session
     without a client (`closed`): with one, the app itself knows what is going on.
     `subagents_running` (a subagent of the app's client has not finished) only
-    counts with a client."""
+    counts with a client. A worker of the orchestration (`orchestration_role`) is out of the
+    person's attention: it is never unread and does not show as waiting (`worker_display_state`)."""
     now = time.time() if now is None else now
     subagents_running = subagents_running and state in _WITH_CLIENT
     fields = asdict(record)
@@ -740,19 +755,26 @@ def describe(
         "state": state,
         "error": error,
         "seq": seq,
-        "display_state": display_state(
-            state,
-            finished=record.finished,
-            last_activity_at=record.last_activity_at,
-            last_seen_at=record.last_seen_at,
-            now=now,
-            finished_after=finished_after,
-            cli_running=cli_running,
-            subagents_running=subagents_running,
-            marked=record.mark is not None,
-            last_turn_failed=last_turn_failed,
+        "display_state": worker_display_state(
+            display_state(
+                state,
+                finished=record.finished,
+                last_activity_at=record.last_activity_at,
+                last_seen_at=record.last_seen_at,
+                now=now,
+                finished_after=finished_after,
+                cli_running=cli_running,
+                subagents_running=subagents_running,
+                marked=record.mark is not None,
+                last_turn_failed=last_turn_failed,
+            ),
+            role=orchestration_role,
+            state=state,
+            pending_kind=pending_kind,
         ),
-        "unread": record.last_activity_at > (record.last_seen_at or 0),
+        "unread": orchestration_role != "worker"
+        and record.last_activity_at > (record.last_seen_at or 0),
+        "orchestration_role": orchestration_role,
         "awaiting_decision": state == "awaiting_decision",
         "effort_pending": effort_pending,
         "model_resolved": model_resolved,
@@ -4070,6 +4092,7 @@ class SessionManager:
         # Why a session may not use AskUserQuestion (the orchestration sets it for workers).
         self._question_denial: Callable[[str, str], str | None] | None = None
         self._tool_denial: Callable[[str], list[str]] | None = None
+        self._role_provider: Callable[[str], str | None] | None = None
         self._turn_callbacks: list[Callable[[str], None]] = []
         # Orchestration mail already sent, by operation id: repeating one sends nothing.
         self._mail_done: OrderedDict[str, None] = OrderedDict()
@@ -4815,6 +4838,25 @@ class SessionManager:
             logger.exception("Falha ao decidir se a sessão %s pode perguntar", session_id)
             return None
 
+    def set_role_provider(self, provider: Callable[[str], str | None]) -> None:
+        """`provider(session_id)` is the role of a conversation in the orchestration ("worker",
+        "coordinator" or None). The orchestration sets it; a worker is left out of the person's
+        attention."""
+        self._role_provider = provider
+
+    def orchestration_role(self, session_id: str) -> str | None:
+        if self._role_provider is None:
+            return None
+        try:
+            return self._role_provider(session_id)
+        except Exception:
+            logger.exception("Falha ao ler o papel da sessão %s", session_id)
+            return None
+
+    async def announce_session(self, session_id: str) -> None:
+        """`session.updated` of a session, in memory or not (its role or the like changed)."""
+        await self._announce_session(session_id)
+
     def set_tool_denial(self, policy: Callable[[str], list[str]]) -> None:
         """`policy(session_id)` lists the tools a process of the session starts without (the
         `disallowed_tools` of the agent options). In `bypassPermissions` the CLI does not call
@@ -5267,13 +5309,16 @@ class SessionManager:
         verdict, checked_at = self._closure_briefs.get(record.session_id, (None, None))
         if record.finished or checked_at is None or record.last_activity_at > checked_at:
             verdict = None
+        role = self.orchestration_role(record.session_id)
         if active is None:
             return {"context": None, "pending_permission": None, "last_action": None,
                     "pending_kind": None, "plan": plan, "cli_running": cli_running,
                     "digest_short": short, "plan_done": plan_done,
                     "closure_verdict": verdict, "subagents_running": False,
-                    "label_ids": self._label_ids.get(record.session_id, [])}
+                    "label_ids": self._label_ids.get(record.session_id, []),
+                    "orchestration_role": role}
         return {
+            "orchestration_role": role,
             "context": active.context,
             "pending_permission": active.pending_permission,
             "last_action": active.last_action,

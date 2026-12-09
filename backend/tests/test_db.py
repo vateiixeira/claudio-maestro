@@ -1558,3 +1558,46 @@ def test_migration_40_creates_session_tokens(tmp_path: Path):
         assert db.schema_version(conn) == db.SCHEMA_VERSION
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(session_tokens)")}
         assert columns == {"session_id", "token_hash", "created_at"}
+
+
+def test_migration_42_adds_the_dock_and_card_columns(tmp_path: Path):
+    with open_db(tmp_path / "up.db") as conn:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:41])
+            patch.setattr(db, "SCHEMA_VERSION", 41)
+            db.migrate(conn)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at)"
+            " VALUES (1, 'p', '/p', '#fff', 0, 0)"
+        )
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at)"
+            " VALUES ('s', 1, '/p', 't', 0, 0)"
+        )
+        conn.execute("INSERT INTO orch_runs (id, objective, created_at, updated_at) VALUES ('r', 'o', 1, 1)")
+        conn.execute(
+            "INSERT INTO orch_tasks (id, run_id, task_title, spec, status, created_at)"
+            " VALUES ('t', 'r', 't', 's', 'ready', 1)"
+        )
+        conn.execute(
+            "INSERT INTO orch_dispatches (id, run_id, task_id, status, depth, created_at)"
+            " VALUES ('d', 'r', 't', 'pending', 1, 1)"
+        )
+        conn.execute(
+            "INSERT INTO orch_messages (id, run_id, from_address, to_address, subject, body, type, created_at)"
+            " VALUES ('m', 'r', 'run:r', 'dispatch:d', 's', 'b', 'status', 1)"
+        )
+        conn.execute(
+            "INSERT INTO orch_chat_sends (mailbox, message_id, session_id, operation_id, state)"
+            " VALUES ('dispatch:d', 'm', 's', 'op', 'queued')"
+        )
+        db.migrate(conn)
+        assert db.schema_version(conn) == 42
+        dispatch = conn.execute("SELECT * FROM orch_dispatches WHERE id = 'd'").fetchone()
+        assert dispatch["dock_cleared_at"] is None
+        send = conn.execute("SELECT * FROM orch_chat_sends WHERE operation_id = 'op'").fetchone()
+        assert send["card_sha256"] is None and send["state"] == "queued"
+        indexes = {row["name"]: row for row in conn.execute("PRAGMA index_list(orch_chat_sends)")}
+        assert "orch_chat_sends_card" in indexes
+        columns = [row["name"] for row in conn.execute("PRAGMA index_info(orch_chat_sends_card)")]
+        assert columns == ["session_id", "card_sha256"]

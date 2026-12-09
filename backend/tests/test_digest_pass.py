@@ -341,3 +341,17 @@ async def test_failing_publish_does_not_leave_the_agent_running(tmp_path: Path) 
     with pytest.raises(RuntimeError):
         await service.run_pass("auto")
     assert service.status()["running"] is False
+
+
+@pytest.mark.anyio
+async def test_digest_skips_workers(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    enable(world)
+    world.add("a", exchange(0, 4))
+    world.add("b", exchange(0, 4), orchestration_role="worker")
+    world.add("c", exchange(0, 4), orchestration_role="coordinator")
+    service = world.service(FakeDigestModel([answer("A"), answer("C")]))
+    assert not pre_eligible(session(orchestration_role="worker"), None, NOW - 5, CFG, NOW)
+    assert pre_eligible(session(orchestration_role="coordinator"), None, NOW - 5, CFG, NOW)
+    kept = service._filter(world.manager.list_sessions(), CFG, NOW)
+    assert {s["session_id"] for s in kept} == {"a", "c"}

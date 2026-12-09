@@ -42,6 +42,10 @@ class FakeManager:
     def list_sessions(self) -> list[dict[str, Any]]:
         return [dict(s) for s in self.sessions]
 
+    def orchestration_role(self, session_id: str) -> str | None:
+        return next((s.get("orchestration_role") for s in self.sessions
+                     if s["session_id"] == session_id), None)
+
     def project_roots(self) -> list[Path]:
         return [self.root]
 

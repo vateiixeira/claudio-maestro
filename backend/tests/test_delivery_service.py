@@ -356,3 +356,17 @@ def test_finishing_through_the_api_creates_a_delivery(tmp_path, home) -> None:
                 break
             time.sleep(0.02)
         assert count == 1
+
+
+@pytest.mark.anyio
+async def test_digest_skips_workers_on_finish(tmp_path) -> None:
+    world = World(tmp_path)
+    enable(world)
+    world.add("b", exchange(0, 4), orchestration_role="worker")
+    world.add("a", exchange(0, 4))
+    service = world.service(FakeDigestModel([ANSWER]))
+
+    await service.record_finish("b", int(NOW))
+    assert rows(world, "b") == []
+    await service.record_finish("a", int(NOW))
+    assert len(rows(world, "a")) == 1

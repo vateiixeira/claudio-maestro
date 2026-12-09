@@ -160,6 +160,8 @@ export interface Session {
   long_tool?: { label: string; since: number } | null
   /** Epoch seconds of the last message when the model went quiet for 5 min after its tools answered. */
   stalled_since?: number | null
+  /** What the conversation is in the orchestration; null when it takes no part in it. */
+  orchestration_role?: 'worker' | 'coordinator' | null
   /** Agent provider, absent in old Claude records. */
   provider?: AgentProvider
   /** Native conversation identifier used by `codex resume`. */

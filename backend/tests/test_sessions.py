@@ -4,6 +4,7 @@ All tests use the scripted fake agent; nothing here starts the `claude` process.
 """
 
 import asyncio
+import dataclasses
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -47,6 +48,7 @@ from claudio_maestro.sessions import (
     SessionClosedError,
     SessionManager,
     SessionNotFoundError,
+    describe,
     sdk_history_exists,
 )
 from claudio_maestro.termformat import format_run_message
@@ -1305,3 +1307,69 @@ async def test_turn_opened_by_the_agent_has_its_own_start(make_env, env_cleanup)
     auto.release.set()
     await wait_until(lambda: session.state == "idle")
     assert session.snapshot()["turn_started_at"] is None
+
+
+# Orchestration role -------------------------------------------------------------
+
+
+def describe_with_role(env, role, state="idle", pending_kind=None, activity_after_seen=True, **fields):
+    record = env.manager.create_session(env.project)
+    record = dataclasses.replace(
+        record, last_activity_at=100 if activity_after_seen else 0, last_seen_at=10, **fields
+    )
+    return describe(
+        record, state, None, 0, finished_after=10**9, now=200,
+        pending_kind=pending_kind, orchestration_role=role,
+    )
+
+
+def test_summary_has_orchestration_role(make_env):
+    env = make_env()
+    env.manager.set_role_provider(lambda session_id: "worker")
+    session = env.new_session()
+    assert session.summary()["orchestration_role"] == "worker"
+    assert env.manager.describe_record(session.record)["orchestration_role"] == "worker"
+    assert env.manager.list_sessions()[0]["orchestration_role"] == "worker"
+
+
+def test_summary_without_a_provider_has_no_role(make_env):
+    env = make_env()
+    assert env.new_session().summary()["orchestration_role"] is None
+
+
+def test_a_failing_role_provider_leaves_the_role_empty(make_env):
+    env = make_env()
+
+    def broken(session_id):
+        raise RuntimeError("boom")
+
+    env.manager.set_role_provider(broken)
+    assert env.new_session().summary()["orchestration_role"] is None
+
+
+def test_worker_never_unread(make_env):
+    env = make_env()
+    assert describe_with_role(env, None)["unread"] is True
+    assert describe_with_role(env, "coordinator")["unread"] is True
+    assert describe_with_role(env, "worker")["unread"] is False
+
+
+def test_worker_waiting_shows_background(make_env):
+    env = make_env()
+    assert describe_with_role(env, None)["display_state"] == "waiting"
+    assert describe_with_role(env, "coordinator")["display_state"] == "waiting"
+    assert describe_with_role(env, "worker")["display_state"] == "background"
+
+
+def test_worker_keeps_the_other_display_states(make_env):
+    env = make_env()
+    assert describe_with_role(env, "worker", state="running")["display_state"] == "running"
+    assert describe_with_role(env, "worker", finished=True)["display_state"] == "finished"
+
+
+def test_worker_tool_prompt_still_waits(make_env):
+    env = make_env()
+    waiting = describe_with_role(env, "worker", state="awaiting_decision", pending_kind="tool")
+    assert waiting["display_state"] == "waiting"
+    other = describe_with_role(env, "worker", state="awaiting_decision", pending_kind="question")
+    assert other["display_state"] == "background"

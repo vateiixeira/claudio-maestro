@@ -8,6 +8,7 @@ Waking whoever waits for mail happens on the event loop, after the commit.
 
 import asyncio
 import json
+import logging
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -19,12 +20,15 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from claudio_maestro import db
 from claudio_maestro.orchestration.delivery import Delivery, queue_cards
+from claudio_maestro.orchestration.roles import Roles
 from claudio_maestro.orchestration.turnstops import TurnStops
 
 if TYPE_CHECKING:
     from claudio_maestro.orchestration.workers import WorkerService
 
 T = TypeVar("T")
+
+logger = logging.getLogger(__name__)
 
 Clock = Callable[[], float]
 
@@ -130,6 +134,12 @@ class OrchestrationService:
         # Watches the conversations of the workers and tells the coordinator when one stops.
         self.turnstops = TurnStops(self)
         self._workers: Any = None
+        # Who is a worker or a coordinator: the sessions show it, and the workers stay out of
+        # what asks for the person's attention.
+        self.roles = Roles(db_path)
+        set_roles = getattr(sessions, "set_role_provider", None)
+        if set_roles is not None:
+            set_roles(self.roles.role_of)
         on_idle = getattr(sessions, "on_idle", None)
         if on_idle is not None:
             on_idle(self.delivery.on_idle)
@@ -164,14 +174,16 @@ class OrchestrationService:
         of the mail it wrote are queued in that same transaction, so a crash right after the
         commit leaves the mail with its card (`Delivery.start` hands it over)."""
 
-        def job() -> tuple[T, Unit]:
+        def job() -> tuple[T, Unit, set[str]]:
+            self.roles.ensure_loaded()
             with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
                 unit = Unit(conn, self.clock, self.settings)
                 result = work(unit)
                 unit.cards = queue_cards(conn, unit.wake)
-                return result, unit
+            return result, unit, self.roles.invalidate()
 
-        result, unit = await asyncio.to_thread(job)
+        result, unit, changed = await asyncio.to_thread(job)
+        await self._announce_roles(changed)
         for message in unit.wake:
             self.notify_message(message, unit.cards.get(message["id"]))
         for session_id in unit.deliver:
@@ -179,6 +191,17 @@ class OrchestrationService:
         for mailbox in unit.poke:
             self.poke(mailbox)
         return result
+
+    async def _announce_roles(self, session_ids: set[str]) -> None:
+        """The conversations whose role changed are announced, so the screens show it."""
+        announce = getattr(self.sessions, "announce_session", None)
+        if announce is None:
+            return
+        for session_id in sorted(session_ids):
+            try:
+                await announce(session_id)
+            except Exception:
+                logger.exception("Falha ao anunciar o novo papel da sessão %s", session_id)
 
     async def read(self, work: Callable[[Unit], T]) -> T:
         """Run `work` in a thread on its own connection, with no transaction."""

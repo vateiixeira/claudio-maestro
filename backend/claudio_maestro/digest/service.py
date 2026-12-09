@@ -98,8 +98,9 @@ def pre_eligible(
     now: float,
 ) -> bool:
     """Cheap checks, before reading the file: not finished, active within the window,
-    file changed since the last reading, and the turn closed or open for too long."""
-    if session["display_state"] == "finished":
+    file changed since the last reading, and the turn closed or open for too long. A worker of
+    the orchestration reports to its coordinator: it is never read."""
+    if session["display_state"] == "finished" or session.get("orchestration_role") == "worker":
         return False
     if now - session["last_activity_at"] > config.window_days * 86400:
         return False
@@ -730,7 +731,10 @@ class DigestService:
                 finished_at=finished_at, to_cursor=to_cursor, status=status)
 
     async def record_finish(self, session_id: str, finished_at: int) -> None:
-        """Record the "Finalizar" click; with the agent on, queue its summary."""
+        """Record the "Finalizar" click; with the agent on, queue its summary. A worker of the
+        orchestration has no delivery."""
+        if self._manager.orchestration_role(session_id) == "worker":
+            return
         try:
             delivery = await asyncio.to_thread(self._create_delivery, session_id, finished_at)
         except Exception:
