@@ -233,6 +233,44 @@ async def test_start_new_child_creates_worktree_from_coordinator_head(env):
     assert worker["release_state"] == "retained" and worker["retained_reason"] == "user_requested"
 
 
+async def test_new_worktree_born_kept_open_reports_default(env):
+    await env.start_run()
+    child = await env.start(worktree="new-top-level", name="aberto")
+    # The default of a worker in its own workspace: the receipt says so (REF 7.5).
+    assert child["keepOpenByDefault"] is True and child["keptOpen"] is True
+    plain = await env.start(spec="Outra")
+    assert "keepOpenByDefault" not in plain and "keptOpen" not in plain
+
+    await env.report(child)
+    await env.report(plain)
+
+    # Nothing is armed for the one that stays open; the other one is.
+    kept = env.worker_row(child["dispatchId"])
+    assert (kept["release_state"], kept["auto_release_at"]) == ("retained", None)
+    assert env.worker_row(plain["dispatchId"])["release_state"] == "armed"
+
+
+async def test_receipt_keeps_what_the_records_say_now(env):
+    def prepared(kept: bool):
+        return SimpleNamespace(
+            task={"id": "task_a"}, dispatch_id="ctx_a", run={"id": "run_a"}, run_created=False,
+            session_id="s", agent="claude", model=None, effort=None, mode={"mode": "default"},
+            kept_open=kept, request=SimpleNamespace(creates_worktree=False), follow_up_of=None,
+            delivery=None,
+        )
+
+    def receipt(kept: bool, release_state: str | None) -> dict:
+        worker = {"state": "ready", "stage": None, "last_error": None, "release_state": release_state}
+        return env.service.workers._receipt(
+            prepared(kept), "ready", worker=worker, workspace=None, branch=None
+        )
+
+    # The person chose "Manter aberta" while the worker was starting: the receipt shows it.
+    assert receipt(False, "retained")["keptOpen"] is True
+    # ... or allowed it to close: the request of the start is no longer the truth.
+    assert "keptOpen" not in receipt(True, None)
+
+
 async def test_new_top_level_uses_repo_head(env):
     await env.start_run()
     receipt = await env.start(worktree="new-top-level", name="topo")
@@ -994,3 +1032,61 @@ async def test_dispatch_inject_types_the_task_to_a_conversation(env):
     await settle(lambda: len(env.sent("44444444-4444-4444-8444-444444444444")) == 1)
     assert "Typed task" in env.sent("44444444-4444-4444-8444-444444444444")[0]
 
+
+
+async def test_old_armed_dispatch_does_not_close_a_follow_up_kept_open(env):
+    await env.start_run()
+    first = await env.start()
+    await env.report(first)
+    assert env.worker_row(first["dispatchId"])["release_state"] == "armed"
+
+    result = await follow_up(env, first)
+
+    # The conversation passed to the new Dispatch: the old count was disarmed.
+    assert result["delivery"] == "follow_up"
+    old = env.worker_row(first["dispatchId"])
+    assert (old["release_state"], old["auto_release_at"]) == (None, None)
+    # The person keeps the follow-up open, and it reports.
+    new = {**first, "dispatchId": result["dispatchId"], "taskId": result["taskId"]}
+    await env.service.autorelease.keep_open_by_person(new["dispatchId"], True)
+    await env.report(new)
+    assert env.worker_row(new["dispatchId"])["release_state"] == "retained"
+    # Even a count the old one still had (a restart left it) cannot close that conversation.
+    with closing(env.conn()) as conn:
+        conn.execute(
+            "UPDATE orch_workers SET release_state = 'armed', auto_release_at = 1 WHERE dispatch_id = ?",
+            (first["dispatchId"],),
+        )
+    released = await env.service.workers.release(
+        None, {"dispatch": first["dispatchId"]}, person=True, auto=True
+    )
+    assert released["result"] == "retained"
+    assert env.session_row(first["sessionId"])["finished"] == 0
+    assert env.worker_row(first["dispatchId"])["auto_release_at"] is None
+
+
+async def test_allow_does_not_undo_what_the_coordinator_kept_open(env):
+    await env.start_run()
+    receipt = await env.start(keep_open=True)
+    await env.report(receipt)
+
+    result = await env.service.autorelease.keep_open_by_person(receipt["dispatchId"], False)
+
+    worker = env.worker_row(receipt["dispatchId"])
+    assert (worker["release_state"], worker["retained_reason"]) == ("retained", "user_requested")
+    assert result["keptOpen"] is True and result["keptOpenBy"] == "user_requested"
+
+
+async def test_allow_with_the_setting_off_arms_nothing(env):
+    env.settings = OrchestrationSettings(worker_auto_release=False)
+    await env.start_run()
+    receipt = await env.start()
+    await env.service.autorelease.keep_open_by_person(receipt["dispatchId"], True)
+    await env.report(receipt)
+
+    await env.service.autorelease.keep_open_by_person(receipt["dispatchId"], False)
+
+    worker = env.worker_row(receipt["dispatchId"])
+    assert (worker["release_state"], worker["auto_release_at"], worker["retained_reason"]) == (
+        None, None, None,
+    )

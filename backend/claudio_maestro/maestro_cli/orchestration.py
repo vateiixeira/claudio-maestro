@@ -706,7 +706,8 @@ def _worker_start_view(result: dict[str, Any]) -> dict[str, Any]:
         "branch": result.get("branch"), "failedStage": result.get("failedStage"),
         "lastError": result.get("lastError"),
         "warning": warning.get("message") if not result.get("lastError") else None,
-        "keptOpen": result.get("keptOpen"), "delivery": result.get("delivery"),
+        "keptOpen": result.get("keptOpen"), "keepOpenByDefault": result.get("keepOpenByDefault"),
+        "delivery": result.get("delivery"),
         "followUpOf": result.get("followUpOf"), "next": result.get("next"),
     }
 
@@ -714,7 +715,7 @@ def _worker_start_view(result: dict[str, Any]) -> dict[str, Any]:
 _START_FIELDS = [
     "dispatchId", "taskId", "runId", "runCreated", "state", "agent", "model", "effort", "mode",
     "modeDetail", "sessionId", "workspace", "branch", "failedStage", "lastError", "warning",
-    "keptOpen",
+    "keptOpen", "keepOpenByDefault",
 ]
 
 

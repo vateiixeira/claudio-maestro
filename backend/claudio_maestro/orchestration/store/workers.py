@@ -36,7 +36,11 @@ from claudio_maestro.orchestration.store.savepoint import savepoint
 from claudio_maestro.orchestration.store.tasks import get_task
 
 __all__ = [
+    "KEPT_BY_PERSON",
+    "KEPT_BY_REQUEST",
     "abandon",
+    "arm_deadline",
+    "armed_for_session",
     "begin_stop",
     "create_worker",
     "fail_worker_start",
@@ -47,6 +51,8 @@ __all__ = [
     "mark_quiet",
     "mark_start_unknown",
     "mark_worker_ready",
+    "next_release_deadline",
+    "retain",
     "set_presence",
     "stable_report_id",
     "stop_outcome",
@@ -445,3 +451,56 @@ def stable_report_id(prefix: str, dispatch_id: str, key: str | int) -> str:
     Dispatch and what is reported, so reporting it twice writes it once (REF 5.2)."""
     digest = hashlib.sha256(f"{dispatch_id}:{key}".encode()).hexdigest()[:12]
     return f"{prefix}_{digest}"
+
+
+# --- Keeping a worker open and closing it by itself (REF 7.5, 7.6) ------------------------------------------
+
+# The `retained_reason` of a worker the coordinator asked to keep open, and of one the person did.
+KEPT_BY_REQUEST = "user_requested"
+KEPT_BY_PERSON = "user_kept"
+
+
+def retain(conn: sqlite3.Connection, dispatch_id: str, reason: str) -> None:
+    """Keep the conversation of the worker open once it finishes (REF 7.5): the automatic closing
+    is cancelled. What the person chose (`user_kept`) is never weakened to a request."""
+    conn.execute(
+        "UPDATE orch_workers SET release_state = 'retained', auto_release_at = NULL,"
+        " retained_reason = CASE WHEN retained_reason = ? THEN retained_reason ELSE ? END"
+        " WHERE dispatch_id = ?",
+        (KEPT_BY_PERSON, reason, dispatch_id),
+    )
+
+
+def armed_for_session(conn: sqlite3.Connection, session_id: str) -> list[str]:
+    """The Dispatches of the conversation whose worker is armed to be closed by itself."""
+    rows = conn.execute(
+        "SELECT w.dispatch_id FROM orch_workers w JOIN orch_dispatches d ON d.id = w.dispatch_id"
+        " WHERE d.assignee_session_id = ? AND w.release_state = 'armed' ORDER BY d.rowid",
+        (session_id,),
+    ).fetchall()
+    return [row["dispatch_id"] for row in rows]
+
+
+def arm_deadline(
+    conn: sqlite3.Connection, dispatch_ids: list[str], deadline: int | None, *, unset_only: bool = False
+) -> int:
+    """Set when the armed workers close by themselves (None: the count is suspended). With
+    `unset_only` only a suspended count starts, so a rest seen twice does not extend it. Returns
+    how many changed."""
+    changed = 0
+    for dispatch_id in dispatch_ids:
+        changed += conn.execute(
+            "UPDATE orch_workers SET auto_release_at = ? WHERE dispatch_id = ?"
+            " AND release_state = 'armed'" + (" AND auto_release_at IS NULL" if unset_only else ""),
+            (deadline, dispatch_id),
+        ).rowcount
+    return changed
+
+
+def next_release_deadline(conn: sqlite3.Connection) -> int | None:
+    """The nearest moment an armed worker is due to close (None when no count is running)."""
+    row = conn.execute(
+        "SELECT MIN(auto_release_at) AS due FROM orch_workers"
+        " WHERE release_state = 'armed' AND auto_release_at IS NOT NULL"
+    ).fetchone()
+    return row["due"] if row else None

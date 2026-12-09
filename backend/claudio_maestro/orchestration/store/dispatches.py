@@ -266,6 +266,7 @@ def settle_worker_report(
     outcome: Outcome,
     body: str,
     clock: Clock = time.time,
+    auto_release: bool = False,
 ) -> dict:
     """Settle the Task and the Dispatch from a `worker_done`, all or nothing.
 
@@ -280,6 +281,11 @@ def settle_worker_report(
     stopping), `inactive_dispatch` (already settled, or another attempt of the Task still has a
     live worker), `stale_dispatch` (not the Task's current attempt). A worker whose start or
     stop is unproven still reports: its report outranks the uncertainty.
+
+    A supervised worker rests from the report on, and with `auto_release` it is also armed to be
+    closed by itself (`release_state = 'armed'`, count suspended while it works), unless it was
+    already armed, kept open or released. The report that repeats settles nothing, so it never
+    extends the count (REF 7.6).
     """
     if outcome not in ("succeeded", "failed"):
         raise OrchestrationError(
@@ -358,6 +364,15 @@ def settle_worker_report(
         promoted = promote_dependents(conn, task_id) if outcome == "succeeded" else []
         if worker is not None:
             _settle_reporting_worker(conn, dispatch_id, outcome, unproven or reporting_start)
+            conn.execute(
+                "UPDATE orch_workers SET presence = 'resting' WHERE dispatch_id = ?", (dispatch_id,)
+            )
+            if auto_release:
+                conn.execute(
+                    "UPDATE orch_workers SET release_state = 'armed', auto_release_at = NULL"
+                    " WHERE dispatch_id = ? AND release_state IS NULL",
+                    (dispatch_id,),
+                )
         settle_active_dispatches(conn, task_id, expected, failure, clock=clock)
         close_questions_for_dispatch(conn, dispatch_id, clock=clock)
         for sibling in siblings:

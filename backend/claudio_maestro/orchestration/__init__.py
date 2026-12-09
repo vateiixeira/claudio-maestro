@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from claudio_maestro import db
 from claudio_maestro.orchestration.approvals import ApprovalService
+from claudio_maestro.orchestration.autorelease import AutoRelease
 from claudio_maestro.orchestration.delivery import Delivery, queue_cards
 from claudio_maestro.orchestration.roles import Roles
 from claudio_maestro.orchestration.turnstops import TurnStops
@@ -83,6 +84,9 @@ class Unit:
     # Conversations that were queued mail without a message written now (a Run they took over):
     # the delivery looks at them after the commit.
     deliver: list[str] = field(default_factory=list)
+    # Workers armed to close by themselves in this transaction (a report settled them): once it
+    # commits, the automatic closing is told, and starts its count if the worker already rests.
+    armed: list[str] = field(default_factory=list)
 
 
 class Listener:
@@ -136,6 +140,8 @@ class OrchestrationService:
         self.turnstops = TurnStops(self)
         # Takes the permission requests of the workers to the coordinator, and answers them.
         self.approvals = ApprovalService(self, sessions)
+        # Closes the conversation of a worker by itself two minutes after it finished (REF 7.6).
+        self.autorelease = AutoRelease(self)
         self._workers: Any = None
         # Who is a worker or a coordinator: the sessions show it, and the workers stay out of
         # what asks for the person's attention.
@@ -193,6 +199,11 @@ class OrchestrationService:
             self.delivery.wake(session_id)
         for mailbox in unit.poke:
             self.poke(mailbox)
+        for dispatch_id in unit.armed:
+            try:
+                await self.autorelease.on_armed(dispatch_id)
+            except Exception:
+                logger.exception("Falha ao armar o fechamento automático do worker %s", dispatch_id)
         return result
 
     async def _announce_roles(self, session_ids: set[str]) -> None:
@@ -227,6 +238,7 @@ class OrchestrationService:
     async def aclose(self) -> None:
         """Stop what the service has in flight (the observation of the workers, the delivery of
         mail, workers still starting)."""
+        await self.autorelease.aclose()
         await self.turnstops.aclose()
         await self.delivery.aclose()
         if self._workers is not None:
@@ -240,6 +252,12 @@ class OrchestrationService:
     def on_session_event(self, envelope: dict) -> None:
         """A session event reached the backend: the workers' conversations are watched."""
         self.turnstops.handle(envelope)
+
+    def on_sessions_changed(self, session_ids: set[str]) -> None:
+        """The history sync added, changed or removed these conversations: a worker whose
+        conversation was deleted loses its Dispatch, as when the person finishes it."""
+        if session_ids:
+            self.turnstops.spawn(self.turnstops.close_deleted())
 
     def is_waiting(self, session_id: str) -> bool:
         """Whether the conversation is blocked in a `check --wait` or an `ask` (a worker that

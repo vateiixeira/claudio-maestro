@@ -47,12 +47,15 @@ from claudio_maestro.orchestration.store.messages import (
 from claudio_maestro.orchestration.store.runs import create_run, get_run
 from claudio_maestro.orchestration.store.tasks import create_task, get_task, task_title
 from claudio_maestro.orchestration.store.workers import (
+    KEPT_BY_PERSON,
+    KEPT_BY_REQUEST,
     abandon,
     begin_stop,
     create_worker,
     fail_worker_start,
     mark_start_unknown,
     mark_worker_ready,
+    retain,
     stop_outcome,
 )
 from claudio_maestro.orchestration.worktrees import (
@@ -61,7 +64,7 @@ from claudio_maestro.orchestration.worktrees import (
     valid_base,
     valid_name,
 )
-from claudio_maestro.sessions import SessionError
+from claudio_maestro.sessions import SessionError, SessionNotFoundError
 
 if TYPE_CHECKING:
     from claudio_maestro.orchestration import OrchestrationService, Unit
@@ -93,10 +96,6 @@ LIST_MAX_LIMIT = 100
 HELPER_PARALLEL = 8
 INTERRUPT_MEMORY = 256
 CONTEXT_REPORT_CHARS = 4_000
-
-# The `retained_reason` of a worker the coordinator asked to keep open, and of one the person did.
-KEPT_BY_REQUEST = "user_requested"
-KEPT_BY_PERSON = "user_kept"
 
 # Message types that give a finished worker more work (REF 7.6).
 FOLLOW_UP_TYPES = ("status", "dispatch", "handoff")
@@ -672,12 +671,17 @@ class WorkerService:
     ) -> dict:
         task_id, dispatch_id = prepared.task["id"], prepared.dispatch_id
         failed_stage = worker["stage"] if worker and state == "failed" else None
+        # What the records say now: the person may have kept it open (or allowed it to close)
+        # while it started, whatever the start asked for.
+        kept = worker.get("release_state") == "retained" if worker else prepared.kept_open
         receipt: dict[str, Any] = {
             "dispatchId": dispatch_id, "taskId": task_id, "runId": prepared.run["id"],
             "run": {"id": prepared.run["id"], "created": prepared.run_created},
             "sessionId": prepared.session_id, "state": state, "agent": prepared.agent,
             "model": prepared.model, "effort": prepared.effort, "mode": prepared.mode,
-            "workspace": workspace, "branch": branch, "keptOpen": prepared.kept_open or None,
+            "workspace": workspace, "branch": branch, "keptOpen": kept or None,
+            # A worker in its own new workspace stays open unless someone says otherwise (REF 7.5).
+            "keepOpenByDefault": prepared.request.creates_worktree or None,
             "failedStage": failed_stage,
             "lastError": worker["last_error"] if worker and state in ("failed", "outcome_unknown") else None,
             "warning": warning,
@@ -771,6 +775,15 @@ class WorkerService:
         )
         if old_options.get("keep_open"):
             retain(unit.conn, dispatch["id"], KEPT_BY_REQUEST)
+        if not fresh and session_id:
+            # The conversation passes to the new Dispatch: what the old ones counted to close it
+            # no longer applies (the new one arms itself when it reports).
+            unit.conn.execute(
+                "UPDATE orch_workers SET release_state = NULL, auto_release_at = NULL"
+                " WHERE release_state = 'armed' AND dispatch_id IN"
+                " (SELECT id FROM orch_dispatches WHERE assignee_session_id = ? AND id <> ?)",
+                (session_id, dispatch["id"]),
+            )
         record = unit.conn.execute(
             "SELECT model, effort, permission_mode, cwd FROM sessions WHERE session_id = ?",
             (session_id,),
@@ -1158,10 +1171,15 @@ class WorkerService:
         }
 
     async def release(
-        self, caller_session_id: str | None, params: dict[str, Any], *, person: bool = False
+        self, caller_session_id: str | None, params: dict[str, Any], *, person: bool = False,
+        auto: bool = False,
     ) -> dict:
         """Close the conversation of a worker that is over, silently: no Entrega, no summary, no
-        mail to anyone. The records, the history and the worktree stay."""
+        mail to anyone. The records, the history and the worktree stay.
+
+        `auto` is the automatic closing (REF 7.6): it only closes a worker that is armed and due,
+        and looks once more at the conversation right before closing it, since a turn that began
+        meanwhile postpones it (`deferred`). Whatever else it finds is left as it is."""
         dispatch_id = arguments.required_text(params, "dispatch", "--dispatch")
 
         def begin(unit: "Unit") -> dict:
@@ -1177,11 +1195,36 @@ class WorkerService:
                 raise OrchestrationError(
                     "invalid_argument", texts.NEXT_RELEASE_NOT_SETTLED.format(dispatch_id=dispatch_id)
                 )
+            if auto:
+                due = worker["release_state"] == "armed" and worker["auto_release_at"] is not None
+                if due and not unit.settings.worker_auto_release:
+                    # Turned off since it was armed: the count stops, and starts again if turned on.
+                    unit.conn.execute(
+                        "UPDATE orch_workers SET auto_release_at = NULL WHERE dispatch_id = ?",
+                        (dispatch_id,),
+                    )
+                    due = False
+                if not due or worker["auto_release_at"] > int(unit.clock()):
+                    return {"result": "not_due"}
             if worker["release_state"] == "released":
                 return {"result": "already_released"}
             session_id = dispatch["assignee_session_id"]
             busy = active_dispatch_for_session(unit.conn, session_id) if session_id else None
-            if worker["retained_reason"] == KEPT_BY_PERSON or (busy and busy["id"] != dispatch_id):
+            kept_elsewhere = auto and session_id and unit.conn.execute(
+                "SELECT 1 FROM orch_workers w JOIN orch_dispatches d ON d.id = w.dispatch_id"
+                " WHERE d.assignee_session_id = ? AND w.dispatch_id <> ?"
+                " AND w.release_state = 'retained' LIMIT 1", (session_id, dispatch_id),
+            ).fetchone()
+            if (
+                worker["retained_reason"] == KEPT_BY_PERSON or kept_elsewhere
+                or (busy and busy["id"] != dispatch_id)
+            ):
+                if auto:
+                    # Another attempt works in the conversation: the next rest counts again.
+                    unit.conn.execute(
+                        "UPDATE orch_workers SET auto_release_at = NULL WHERE dispatch_id = ?",
+                        (dispatch_id,),
+                    )
                 return {"result": "retained"}
             unit.conn.execute(
                 "UPDATE orch_workers SET release_state = 'requested', auto_release_at = NULL,"
@@ -1193,9 +1236,20 @@ class WorkerService:
         result = step["result"]
         if result == "released":
             session_id = step.get("session_id")
+            if auto and self._turn_going(session_id):
+                # The last look: a turn began since the deadline was read.
+                await self.service.run(
+                    lambda unit: unit.conn.execute(
+                        "UPDATE orch_workers SET release_state = 'armed' WHERE dispatch_id = ?"
+                        " AND release_state = 'requested'", (dispatch_id,),
+                    )
+                )
+                return {"dispatchId": dispatch_id, "result": "deferred"}
             try:
                 if session_id:
                     await self.sessions.close_silently(session_id)
+            except SessionNotFoundError:
+                pass  # the conversation is gone: nothing is left to close
             except Exception as exc:
                 logger.exception("Falha ao fechar a sessão %s", session_id)
                 await self.service.run(
@@ -1222,6 +1276,10 @@ class WorkerService:
             receipt["next"] = texts.NEXT_RELEASE_RETAINED.format(dispatch_id=dispatch_id)
         return receipt
 
+    def _turn_going(self, session_id: str | None) -> bool:
+        facts = self.sessions.worker_facts(session_id) if session_id else None
+        return facts is not None and facts["state"] in ("connecting", "running", "awaiting_decision")
+
     async def keep_open(
         self, caller_session_id: str | None, params: dict[str, Any], *, person: bool = False
     ) -> dict:
@@ -1242,21 +1300,12 @@ class WorkerService:
                 "next": texts.NEXT_KEPT_OPEN.format(dispatch_id=dispatch_id),
             }
 
-        return await self.service.run(work)
+        receipt = await self.service.run(work)
+        await self.service.autorelease.changed()  # its count, if one was running, is cancelled
+        return receipt
 
 
 # --- Helpers ---------------------------------------------------------------------------------------------
-
-
-def retain(conn: Any, dispatch_id: str, reason: str) -> None:
-    """Keep the conversation of the worker open once it finishes (REF 7.5): the automatic closing
-    is cancelled. What the person chose (`user_kept`) is never weakened to a request."""
-    conn.execute(
-        "UPDATE orch_workers SET release_state = 'retained', auto_release_at = NULL,"
-        " retained_reason = CASE WHEN retained_reason = ? THEN retained_reason ELSE ? END"
-        " WHERE dispatch_id = ?",
-        (KEPT_BY_PERSON, reason, dispatch_id),
-    )
 
 
 def _operation(dispatch_id: str, step: str) -> str:

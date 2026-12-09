@@ -35,11 +35,13 @@ from claudio_maestro.orchestration.addressing import report_mailbox
 from claudio_maestro.orchestration.store.dispatches import (
     active_dispatch_for_session,
     fail_dispatch,
+    get_dispatch,
     get_worker,
 )
 from claudio_maestro.orchestration.store.messages import get_message, insert_message
 from claudio_maestro.orchestration.store.tasks import get_task
 from claudio_maestro.orchestration.store.workers import (
+    armed_for_session,
     last_sequence,
     mail_mark,
     mark_quiet,
@@ -239,16 +241,17 @@ class TurnStops:
         return await self.service.read(lambda unit: self._find(unit.conn, session_id))
 
     @staticmethod
-    def _names(info: dict, session_id: str) -> tuple[str, str]:
-        """How the reports call the worker and the task."""
+    def _names(info: dict, session_id: str | None) -> tuple[str, str]:
+        """How the reports call the worker and the task (by its Dispatch when the conversation
+        is gone)."""
         task = info["task"]
         return (
-            f"maestro_session_id:{session_id}",
+            f"maestro_session_id:{session_id}" if session_id else f"dispatch:{info['dispatch']['id']}",
             texts.task_label(task.get("task_title", ""), task.get("id", info["dispatch"]["task_id"])),
         )
 
     def _report(
-        self, unit: "Unit", info: dict, session_id: str, *, prefix: str, key: str | int,
+        self, unit: "Unit", info: dict, session_id: str | None, *, prefix: str, key: str | int,
         subject: str, body: str, reason: str, extra: dict | None = None,
     ) -> dict | None:
         """Write a report to whoever the Dispatch reports to: an escalation of high priority, with
@@ -288,9 +291,17 @@ class TurnStops:
             if watch is None:
                 return
 
-            # A look with no write transaction first: only a worker's turn is written down.
-            if await self._look(session_id) is None:
-                self._forget(session_id)
+            # A look with no write transaction first: only a worker's turn is written down. A
+            # worker that finished and is armed to close by itself works again: its count stops.
+            info, armed = await self.service.read(
+                lambda unit: (self._find(unit.conn, session_id), armed_for_session(unit.conn, session_id))
+            )
+            if armed:
+                await self.service.autorelease.suspend(armed)
+            if info is None:
+                if not armed:
+                    self._forget(session_id)
+                # Armed: it stays watched, because its rest is what starts the count again.
                 return
 
             def work(unit: "Unit") -> int | None:
@@ -329,7 +340,7 @@ class TurnStops:
                 return True
 
             if not await self.service.run(work):
-                self._forget(session_id)
+                await self._forget_unless_armed(session_id)
                 return
             watch.presence = "working"
             self._arm_stall(session_id, watch)
@@ -370,7 +381,7 @@ class TurnStops:
                 return True
 
             if not await self.service.run(work):
-                self._forget(session_id)
+                await self._forget_unless_armed(session_id)
                 return
             watch.presence = "prompt"
 
@@ -386,6 +397,11 @@ class TurnStops:
             facts = self.service.sessions.worker_facts(session_id)
             if facts is None or facts["state"] != "idle" or facts["finished"]:
                 return
+            # A worker that finished and is armed to close by itself starts its two minutes.
+            try:
+                await self.service.autorelease.on_session_rest(session_id)
+            except Exception:
+                logger.exception("Falha ao contar o repouso do worker da sessão %s", session_id)
 
             def work(unit: "Unit") -> bool:
                 info = self._find(unit.conn, session_id)
@@ -575,28 +591,77 @@ class TurnStops:
                 info = self._find(unit.conn, session_id)
                 if info is None:
                     return False
-                if info["worker"]["state"] not in ("ready", "start_unknown"):
-                    return True
-                dispatch = info["dispatch"]
-                failed = fail_dispatch(
-                    unit.conn, dispatch["id"], reason=texts.OPERATOR_CLOSE_FAILURE,
-                    termination_reason="operator_close", worker_process_exited=True,
-                    worker_stage="operator_close", clock=unit.clock,
-                )
-                worker, task = self._names(info, session_id)
-                self._report(
-                    unit, info, session_id, prefix="msg_stop", key="closed",
-                    subject=texts.SUBJECT_WORKER_LOST,
-                    body=texts.worker_closed(
-                        worker=worker, task=task, task_id=dispatch["task_id"],
-                        dispatch_id=dispatch["id"], breaker=failed["status"] == "circuit_broken",
-                    ),
-                    reason="lost",
-                )
-                return False
+                return self._operator_close(unit, info, session_id, cause=texts.OPERATOR_CLOSE_CAUSE)
 
             if not await self.service.run(work):
                 self._forget(session_id)
+
+    def _operator_close(self, unit: "Unit", info: dict, session_id: str | None, *, cause: str) -> bool:
+        """The conversation of a worker that had not reported was closed by the person: its
+        Dispatch fails (`operator_close`) and its coordinator is told. Returns whether the worker
+        is still watched (it is not once its Dispatch failed)."""
+        if info["worker"]["state"] not in ("ready", "start_unknown"):
+            return True
+        dispatch = info["dispatch"]
+        failed = fail_dispatch(
+            unit.conn, dispatch["id"], reason=texts.OPERATOR_CLOSE_FAILURE,
+            termination_reason="operator_close", worker_process_exited=True,
+            worker_stage="operator_close", clock=unit.clock,
+        )
+        worker, task = self._names(info, session_id)
+        self._report(
+            unit, info, session_id, prefix="msg_stop", key="closed",
+            subject=texts.SUBJECT_WORKER_LOST,
+            body=texts.worker_closed(
+                worker=worker, task=task, task_id=dispatch["task_id"],
+                dispatch_id=dispatch["id"], breaker=failed["status"] == "circuit_broken",
+                cause=cause,
+            ),
+            reason="lost",
+        )
+        return False
+
+    async def close_deleted(self) -> None:
+        """A worker whose conversation was deleted (the history sync dropped it, so its Dispatch
+        lost the session) fails its Dispatch like one the person finished, if it had not
+        reported. A settled one has nothing to fail."""
+
+        def look(unit: "Unit") -> list[str]:
+            rows = unit.conn.execute(
+                "SELECT d.id FROM orch_dispatches d JOIN orch_workers w ON w.dispatch_id = d.id"
+                " WHERE d.assignee_session_id IS NULL AND d.status IN ('pending', 'dispatched')"
+                " AND w.state IN ('ready', 'start_unknown') ORDER BY d.rowid"
+            ).fetchall()
+            return [row["id"] for row in rows]
+
+        for dispatch_id in await self.service.read(look):
+            # The conversation is named by what was seen of it while it lived, if anything was.
+            session_id = next(
+                (key for key, watch in self._watches.items() if watch.dispatch_id == dispatch_id), None
+            )
+
+            def work(unit: "Unit", dispatch_id: str = dispatch_id, name: str | None = session_id) -> bool:
+                dispatch = get_dispatch(unit.conn, dispatch_id)
+                worker = get_worker(unit.conn, dispatch_id)
+                if (
+                    dispatch is None or worker is None or dispatch["assignee_session_id"] is not None
+                    or dispatch["status"] not in ("pending", "dispatched")
+                ):
+                    return True
+                task = get_task(unit.conn, dispatch["task_id"]) or {}
+                info = {"dispatch": dispatch, "worker": worker, "task": task}
+                return self._operator_close(unit, info, name, cause=texts.DELETED_CAUSE)
+
+            async with self._lock(session_id or f"dispatch:{dispatch_id}"):
+                await self.service.run(work)
+            if session_id:
+                self._forget(session_id)
+
+    def watch_for_release(self, session_id: str) -> None:
+        """A worker that finished and is armed to close by itself is working as the backend starts:
+        its conversation is watched, so its rest is heard."""
+        watch = self._watches.setdefault(session_id, _Watch(last_activity=self.service.clock()))
+        watch.turn_open = True
 
     # --- No progress ---------------------------------------------------------------------------------
 
@@ -728,6 +793,11 @@ class TurnStops:
             await self.service.approvals.reconcile()
         except Exception:
             logger.exception("Falha ao conferir os pedidos de permissão dos workers")
+        try:
+            # A conversation deleted while the backend was down.
+            await self.close_deleted()
+        except Exception:
+            logger.exception("Falha ao conferir os workers de conversas apagadas")
 
     async def _reconcile(self, session_id: str, turn_open: bool, held: set[str] | None) -> None:
         # Alive = the conversation is attached again in memory, with its process (what
@@ -865,6 +935,13 @@ class TurnStops:
                     del self._locks[other]
             lock = self._locks[session_id] = asyncio.Lock()
         return lock
+
+    async def _forget_unless_armed(self, session_id: str) -> None:
+        """The conversation is not a worker at work, but one that finished and is armed to close
+        by itself is still watched: its rest is what starts the count."""
+        armed = await self.service.read(lambda unit: armed_for_session(unit.conn, session_id))
+        if not armed:
+            self._forget(session_id)
 
     def _forget(self, session_id: str) -> None:
         """The conversation is not a worker's (any more): drop what is known of it."""

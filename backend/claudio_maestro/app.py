@@ -324,6 +324,11 @@ def create_app(
             await app.state.orchestration.turnstops.start(agentd_held)
         except Exception:
             logger.exception("Falha ao conferir os workers da orquestração depois do reinício")
+        try:
+            # Workers that finished and close by themselves: the counts that were running go on.
+            await app.state.orchestration.autorelease.start()
+        except Exception:
+            logger.exception("Falha ao retomar o fechamento automático dos workers")
         # The socket and the `maestro` command; the app starts even when they cannot.
         app.state.runtime = RuntimeServer(
             app.state.settings.data_dir / SOCKET_FILENAME,
@@ -365,6 +370,10 @@ def create_app(
 
         def on_history_change(session_ids: set[str]) -> None:
             app.state.sessions.refresh_records(session_ids)
+            # A worker whose conversation was deleted is told to its coordinator.
+            orchestration = getattr(app.state, "orchestration", None)
+            if orchestration is not None:
+                orchestration.on_sessions_changed(session_ids)
             # New sessions are in the database now: index their text without waiting for the interval.
             app.state.textindex.kick()
 

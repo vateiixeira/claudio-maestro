@@ -882,6 +882,7 @@ WORKER_NOT_YOURS = (
 # Orca chat-worker-provider-death.ts:56-86 ("it was closed in Orca"), REF 5.4
 OPERATOR_CLOSE_CAUSE = "a pessoa finalizou a conversa dele no Maestro"
 OPERATOR_CLOSE_FAILURE = "A pessoa finalizou a conversa do worker no Maestro."
+DELETED_CAUSE = "a conversa dele foi apagada"
 # REF 5.4 and worker-teardown.md:19-26: `lost` proves nothing, so the guide says to check first
 WORKER_LOST_NEXT = (
     "O agente dele pode ainda estar rodando: confira com `maestro orchestration worker-show "
@@ -926,9 +927,11 @@ def worker_lost(*, worker: str, task: str, cause: str | None, dispatch_id: str) 
 
 
 def worker_closed(
-    *, worker: str, task: str, task_id: str, dispatch_id: str, breaker: bool
+    *, worker: str, task: str, task_id: str, dispatch_id: str, breaker: bool,
+    cause: str = OPERATOR_CLOSE_CAUSE,
 ) -> str:
-    """The report of a worker the person finished before it reported: its Dispatch is failed."""
+    """The report of a worker the person finished (or deleted) before it reported: its Dispatch
+    is failed."""
     follow = (
         DISPATCH_FAILED_BREAKER
         if breaker
@@ -938,7 +941,7 @@ def worker_closed(
     )
     return "\n".join(
         [
-            WORKER_LOST.format(worker=worker, task=task, cause=OPERATOR_CLOSE_CAUSE),
+            WORKER_LOST.format(worker=worker, task=task, cause=cause),
             follow,
         ]
     )

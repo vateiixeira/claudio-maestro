@@ -33,6 +33,7 @@ from claudio_maestro.orchestration.rpc import (
 from claudio_maestro.orchestration.store.dispatches import (
     ACTIVE_DISPATCH_STATES,
     get_dispatch,
+    get_worker,
     heartbeat,
     set_progress_note,
     settle_worker_report,
@@ -323,8 +324,14 @@ def _send_one(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[d
         lifecycle = settle_worker_report(
             unit.conn, task_id=task_id, dispatch_id=dispatch_id, sender_session_id=sender.session_id,
             outcome=outcome, body=send["body"], clock=unit.clock,  # type: ignore[arg-type]
+            auto_release=unit.settings.worker_auto_release,
         )
         answer["lifecycle"] = lifecycle
+        if lifecycle["action"] == "settled" and not lifecycle["duplicate"]:
+            worker = get_worker(unit.conn, dispatch_id)
+            if worker is not None and worker["release_state"] == "armed":
+                # Once it commits, the closing by itself is told whether the worker already rests.
+                unit.armed.append(dispatch_id)
         if lifecycle["action"] == "rejected":
             # The report stays recorded as mail; the caller is told why it did not settle.
             return answer, OrchestrationError(
