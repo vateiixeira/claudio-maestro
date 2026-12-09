@@ -1419,7 +1419,8 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
     with open_db(tmp_path / "fresh.db") as conn:
         db.migrate(conn)
         assert table_names(conn) == {
-            "app_state", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
+            "app_state", "bot_memory_history", "bot_pending_sends", "bot_requests",
+            "bot_session_context", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
             "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
@@ -1601,3 +1602,34 @@ def test_migration_42_adds_the_dock_and_card_columns(tmp_path: Path):
         assert "orch_chat_sends_card" in indexes
         columns = [row["name"] for row in conn.execute("PRAGMA index_info(orch_chat_sends_card)")]
         assert columns == ["session_id", "card_sha256"]
+
+
+def test_migration_44_creates_bot_tables(tmp_path: Path):
+    with open_db(tmp_path / "bots.db") as conn:
+        migrate_to(conn, 43)
+        assert "bots" not in table_names(conn)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at)"
+            " VALUES (1, 'p', '/p', '#fff', 0, 0)"
+        )
+        db.migrate(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION >= 44
+        assert {"bots", "bot_requests", "bot_session_context", "bot_memory_history",
+                "bot_pending_sends"} <= table_names(conn)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at, kind)"
+            " VALUES (2, 'b', '/b', '#fff', 0, 0, 'bot')"
+        )
+        assert conn.execute("SELECT kind FROM projects WHERE id = 2").fetchone()["kind"] == "bot"
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(bots)")}
+        assert {"id", "name", "name_key", "folder", "project_id", "mascot", "color", "paused", "model",
+                "effort", "permission_mode", "notifications", "sidebar_order", "chat_session_id",
+                "first_run", "kickoff_retried", "items_stale", "items_seen", "memory_snapshot",
+                "created_at", "updated_at"} == columns
+        indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {"bot_requests_session", "bot_memory_history_bot", "bot_pending_sends_session"} <= indexes
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO bot_requests (message_id, from_address, to_bot_id, to_session_id,"
+                " type, subject, state, created_at) VALUES ('m', 'a', 'b', 's', 'nope', 's', 'open', 1)"
+            )

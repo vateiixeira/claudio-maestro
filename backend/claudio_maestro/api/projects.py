@@ -133,7 +133,9 @@ async def delete_project(project_id: int, conn: DbDep, request: Request) -> Resp
     """Close the project's active sessions (pending prompts cancelled), then delete it."""
     manager = request.app.state.sessions
     try:
-        projects.refuse_scratch(projects.get_project(conn, project_id))
+        project = projects.get_project(conn, project_id)
+        projects.refuse_scratch(project)
+        projects.refuse_bot(project)
         await manager.close_project(project_id)
         # Their groups die with the project: remember who sat in them from other projects.
         released = groups.foreign_members(conn, project_id)

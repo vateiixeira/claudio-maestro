@@ -1723,6 +1723,90 @@ MIGRATIONS.append([
     """,
 ])
 
+# Bots (milestone 46): the registry of the bots and what hangs from them. A bot's folder is a hidden
+# project (`projects.kind = 'bot'`, no CHECK on the kind). Requests, context, memory history and
+# pending sends follow the Orca's model; a conversation's rows go with it (CASCADE).
+MIGRATIONS.append([
+    """
+    CREATE TABLE bots (
+      id               TEXT PRIMARY KEY,
+      name             TEXT NOT NULL,
+      name_key         TEXT NOT NULL UNIQUE,
+      folder           TEXT NOT NULL UNIQUE,
+      project_id       INTEGER NOT NULL UNIQUE REFERENCES projects(id),
+      mascot           TEXT NOT NULL,
+      color            TEXT NOT NULL,
+      paused           INTEGER NOT NULL DEFAULT 0,
+      model            TEXT,
+      effort           TEXT,
+      permission_mode  TEXT,
+      notifications    TEXT NOT NULL,
+      sidebar_order    INTEGER,
+      chat_session_id  TEXT,
+      first_run        INTEGER NOT NULL DEFAULT 1,
+      kickoff_retried  INTEGER NOT NULL DEFAULT 0,
+      items_stale      TEXT NOT NULL DEFAULT '5',
+      items_seen       INTEGER NOT NULL DEFAULT 0,
+      memory_snapshot  TEXT,
+      created_at       INTEGER NOT NULL,
+      updated_at       INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE bot_requests (
+      message_id       TEXT PRIMARY KEY,
+      run_id           TEXT,
+      from_address     TEXT NOT NULL,
+      from_session_id  TEXT,
+      to_bot_id        TEXT NOT NULL,
+      to_session_id    TEXT NOT NULL,
+      type             TEXT NOT NULL CHECK (type IN ('handoff', 'question', 'status')),
+      subject          TEXT NOT NULL,
+      state            TEXT NOT NULL
+        CHECK (state IN ('open', 'read', 'answered', 'unanswered', 'dropped', 'failed')),
+      reason           TEXT,
+      created_at       INTEGER NOT NULL,
+      read_at          INTEGER,
+      settled_at       INTEGER
+    )
+    """,
+    "CREATE INDEX bot_requests_session ON bot_requests(to_session_id, state)",
+    """
+    CREATE TABLE bot_session_context (
+      session_id   TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
+      bot_id       TEXT NOT NULL,
+      given        TEXT NOT NULL DEFAULT '{}',
+      pending      TEXT,
+      turns_ended  INTEGER NOT NULL DEFAULT 0,
+      updated_at   INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE bot_memory_history (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      bot_id      TEXT NOT NULL,
+      session_id  TEXT,
+      author      TEXT NOT NULL,
+      added       TEXT NOT NULL,
+      removed     TEXT NOT NULL,
+      files       TEXT NOT NULL DEFAULT '[]',
+      undone_at   INTEGER,
+      created_at  INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX bot_memory_history_bot ON bot_memory_history(bot_id, id DESC)",
+    """
+    CREATE TABLE bot_pending_sends (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id  TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+      text        TEXT NOT NULL,
+      images      TEXT NOT NULL DEFAULT '[]',
+      created_at  INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX bot_pending_sends_session ON bot_pending_sends(session_id, id)",
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

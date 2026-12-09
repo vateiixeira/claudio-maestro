@@ -313,7 +313,7 @@ async def session_changes(session_id: str, conn: DbDep, request: Request) -> dic
     files = _edited_files(items, cwd)
     codex_files = _codex_edited_files(items, cwd)
 
-    has_git = project.available and project.kind != projects.SCRATCH_KIND
+    has_git = project.available and project.kind not in (projects.SCRATCH_KIND, projects.BOT_KIND)
     repos = await gitinfo.project_repos(root) if has_git else []
     worktree_names: dict[str, str] = {}
     if has_git:
