@@ -9,8 +9,9 @@ for a conversation that works an open Dispatch with a supervised worker:
   and has not written since);
 - a request error, the usage limit (with reminders) or the process going away: the coordinator
   hears of it once per failure, and the Dispatch stays open (a message restarts the worker);
-- a prompt that needs a person, or 10 minutes with no activity: the coordinator is told, nothing
-  is stopped;
+- a prompt that needs a person (a question or a plan; a request for a tool goes to `approvals`,
+  which tells the coordinator by its own escalation), or 10 minutes with no activity: the
+  coordinator is told, nothing is stopped;
 - the person finishes the conversation of a worker that had not reported: its Dispatch fails;
 - a task left in the background ends while the session is idle: the worker is woken itself.
 
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The session events that matter here (the rest only counts as activity).
-OBSERVED = ("turn.started", "session.state", "session.updated")
+OBSERVED = ("turn.started", "session.state", "session.updated", "prompt.request", "prompt.resolved")
 # AGENT_DONE_QUIET_MS: how long a session stays idle before the worker counts as resting.
 REST_QUIET_SECONDS = 1.5
 # WORKER_MODEL_WAIT_MS: how long a running turn may be silent before it is reported.
@@ -145,7 +146,13 @@ class TurnStops:
         if kind not in OBSERVED:
             return
         data = envelope.get("data") or {}
-        if kind == "turn.started":
+        if kind == "prompt.request":
+            # What a worker asks permission for is taken to its coordinator (`approvals`).
+            if watch is not None:
+                self.service.approvals.on_request(session_id, data)
+        elif kind == "prompt.resolved":
+            self.service.approvals.on_resolved(session_id, data.get("prompt_id"), data.get("decision"))
+        elif kind == "turn.started":
             if watch is None:
                 # Not known to be a worker's yet: the first look decides, and drops it if not.
                 watch = self._watches[session_id] = _Watch(last_activity=self.service.clock())
@@ -242,11 +249,11 @@ class TurnStops:
 
     def _report(
         self, unit: "Unit", info: dict, session_id: str, *, prefix: str, key: str | int,
-        subject: str, body: str, reason: str,
+        subject: str, body: str, reason: str, extra: dict | None = None,
     ) -> dict | None:
         """Write a report to whoever the Dispatch reports to: an escalation of high priority, with
         an id that derives from `key`. Returns the message, or None when it already existed. The
-        delivery hears of it after the commit."""
+        delivery hears of it after the commit. `extra` adds to what the message carries."""
         dispatch = info["dispatch"]
         message_id = stable_report_id(prefix, dispatch["id"], key)
         if get_message(unit.conn, message_id) is not None:
@@ -263,7 +270,7 @@ class TurnStops:
             priority="high",
             payload={
                 "taskId": dispatch["task_id"], "dispatchId": dispatch["id"], "handle": worker,
-                "stopReason": reason,
+                "stopReason": reason, **(extra or {}),
             },
             message_id=message_id,
             clock=unit.clock,
@@ -334,6 +341,7 @@ class TurnStops:
             watch = self._watches.get(session_id)
             if watch is None:
                 return
+            asked = self.service.approvals.pending(session_id)
 
             def work(unit: "Unit") -> bool:
                 info = self._find(unit.conn, session_id)
@@ -344,6 +352,15 @@ class TurnStops:
                     generation = set_presence(unit.conn, dispatch_id, "prompt")
                 else:
                     generation = worker_presence(unit.conn, dispatch_id)["rest_generation"]
+                # A permission request of a tool is told by its own escalation (`approvals`); a
+                # question or a plan still needs a person, and says so here.
+                if asked and all(
+                    kind == "tool" and unit.conn.execute(
+                        "SELECT 1 FROM orch_approvals WHERE approval_id = ?", (prompt_id,)
+                    ).fetchone()
+                    for prompt_id, kind in asked.items()
+                ):
+                    return True
                 worker, task = self._names(info, session_id)
                 self._report(
                     unit, info, session_id, prefix="msg_stop", key=f"prompt:{generation}",
@@ -707,6 +724,10 @@ class TurnStops:
                 await self._reconcile(row["session_id"], bool(row["turn_open"]), held)
             except Exception:
                 logger.exception("Falha ao conferir o worker da sessão %s", row["session_id"])
+        try:
+            await self.service.approvals.reconcile()
+        except Exception:
+            logger.exception("Falha ao conferir os pedidos de permissão dos workers")
 
     async def _reconcile(self, session_id: str, turn_open: bool, held: set[str] | None) -> None:
         # Alive = the conversation is attached again in memory, with its process (what
@@ -851,6 +872,22 @@ class TurnStops:
         watch = self._watches.pop(session_id, None)
         if watch is not None:
             watch.limit = None
+
+    def spawn_in_order(self, session_id: str, step: Callable[[], Awaitable[None]]) -> None:
+        """Run `step` after what was started before it for the same conversation (the events of
+        one conversation are handled in order, one at a time)."""
+
+        self._spawn(self.run_in_order(session_id, step))
+
+    async def run_in_order(self, session_id: str, step: Callable[[], Awaitable[None]]) -> None:
+        """`step`, once what is running for this conversation has finished."""
+        async with self._lock(session_id):
+            await step()
+
+    def spawn(self, coroutine: Awaitable[None]) -> None:
+        """Run a step of the observation in the background (it is awaited by `settled` and cancelled
+        by `aclose`)."""
+        self._spawn(coroutine)
 
     def _spawn(self, coroutine: Awaitable[None]) -> None:
         if self._closed:

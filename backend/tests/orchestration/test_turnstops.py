@@ -508,7 +508,8 @@ async def test_finishing_a_settled_worker_is_only_closing(env):
 
 
 async def test_a_prompt_that_needs_a_person_is_reported_once(env):
-    env.queue(WORKER, tool_turn("s", tool_name="Bash", ask_permission=True))
+    # A plan: the request for a tool is escalated by `approvals` (test_approvals.py).
+    env.queue(WORKER, tool_turn("s", tool_name="ExitPlanMode", tool_input={"plan": "x"}, ask_permission=True))
     await env.sessions.send(WORKER, "rode ls")
     await wait_until(lambda: env.sessions.get(WORKER).state == "awaiting_decision")
     await env.settle()
@@ -522,7 +523,7 @@ async def test_a_prompt_that_needs_a_person_is_reported_once(env):
 
     session = env.sessions.get(WORKER)
     [prompt_id] = list(session.prompts)
-    session.resolve_prompt(prompt_id, "allow_once")
+    session.resolve_prompt(prompt_id, "approve")
     await env.until_idle()
     assert env.worker_row()["presence"] in ("working", "resting")
 

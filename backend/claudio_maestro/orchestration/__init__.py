@@ -19,6 +19,7 @@ from sqlite3 import Connection
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from claudio_maestro import db
+from claudio_maestro.orchestration.approvals import ApprovalService
 from claudio_maestro.orchestration.delivery import Delivery, queue_cards
 from claudio_maestro.orchestration.roles import Roles
 from claudio_maestro.orchestration.turnstops import TurnStops
@@ -133,6 +134,8 @@ class OrchestrationService:
         self.delivery = Delivery(self)
         # Watches the conversations of the workers and tells the coordinator when one stops.
         self.turnstops = TurnStops(self)
+        # Takes the permission requests of the workers to the coordinator, and answers them.
+        self.approvals = ApprovalService(self, sessions)
         self._workers: Any = None
         # Who is a worker or a coordinator: the sessions show it, and the workers stay out of
         # what asks for the person's attention.

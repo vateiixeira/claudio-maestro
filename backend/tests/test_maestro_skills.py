@@ -40,6 +40,8 @@ ORCHESTRATION_COMMANDS = {
     "task-create",
     "task-list",
     "task-update",
+    "deny",
+    "approve",
     "worker-start",
     "worker-show",
     "worker-read",

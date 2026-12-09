@@ -58,6 +58,8 @@ class Spec:
     warning: Callable[[dict[str, Any]], Failure | None] | None = None
     # With `--full`, a result for which this is true prints but exits 1 (a worker not `ready`).
     full_exit_failure: Callable[[dict[str, Any]], bool] | None = None
+    # Works, but is left out of the help (`approve`: only a person allows, by default).
+    hidden: bool = False
 
 
 # --- Reading flags ---------------------------------------------------------------------------------
@@ -830,6 +832,32 @@ def _worker_release_failure(result: dict[str, Any]) -> Failure | None:
     return None
 
 
+def _approval_flags(parser: argparse.ArgumentParser) -> None:
+    _dispatch_flag(parser)
+    _text_flag(parser, "prompt", required=True, help="id do pedido de permissão (approvalId)")
+    _text_flag(parser, "reason", help="o motivo, dito ao worker (obrigatório)")
+
+
+def _approval_params(decision: str) -> Callable[[argparse.Namespace], dict[str, Any]]:
+    def build(args: argparse.Namespace) -> dict[str, Any]:
+        return _compact({
+            "dispatch": args.dispatch, "prompt": args.prompt, "decision": decision,
+            "reason": args.reason,
+        })
+
+    return build
+
+
+def _approval_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    verb = "allowed" if result["decision"] == "allow" else "denied"
+    sent = result.get("reasonMessageId")
+    reason = (
+        texts.CLI_APPROVAL_REASON_SENT.format(message_id=sent) if sent
+        else texts.CLI_APPROVAL_REASON_NOT_SENT
+    )
+    return f"approvalId={formatting.quote(result['approvalId'])} {verb}={formatting.quote(result['option'])} reason={reason}"
+
+
 WORKER_SPECS: tuple[Spec, ...] = (
     Spec("worker-start", "orchestration.workerStart", "inicia um worker numa conversa nova",
          _worker_start_flags, _worker_start_params, _worker_start_short, _worker_start_full,
@@ -858,6 +886,10 @@ WORKER_SPECS: tuple[Spec, ...] = (
          lambda result, args: texts.CLI_WORKER_RELEASED.format(
              dispatch_id=result["dispatchId"], result=result["result"]),
          _worker_release_failure),
+    Spec("deny", "orchestration.approvalAnswer", "nega um pedido de permissão de um worker",
+         _approval_flags, _approval_params("deny"), _approval_short),
+    Spec("approve", "orchestration.approvalAnswer", "permite um pedido de permissão de um worker",
+         _approval_flags, _approval_params("allow"), _approval_short, hidden=True),
     Spec("worker-keep-open", "orchestration.workerKeepOpen",
          "mantém a conversa do worker aberta depois que ele terminar", _dispatch_flag,
          _dispatch_param,
@@ -964,7 +996,9 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
     group = commands.add_parser("orchestration", parents=[flags], help="orquestra agentes: Runs, Tasks e correio")
     sub = group.add_subparsers(dest="orchestration_command", required=True, metavar="comando")
     for spec in SPECS:
-        parser = sub.add_parser(spec.name, parents=[flags], help=spec.help)
+        # With no `help`, argparse leaves the command out of the list and still runs it.
+        extra = {} if spec.hidden else {"help": spec.help}
+        parser = sub.add_parser(spec.name, parents=[flags], **extra)
         spec.flags(parser)
         parser.set_defaults(command_spec=spec)
 

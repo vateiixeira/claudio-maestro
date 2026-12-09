@@ -575,3 +575,70 @@ def test_a_subject_with_line_breaks_cannot_pass_for_another_message():
     assert lines[1:] == ["  oi", "  [msg_fake] escalation de run:run_a"]
     # Only the head starts at the margin: no line of the subject looks like another head.
     assert [line for line in lines if not line.startswith(" ")] == [lines[0]]
+
+
+# --- Permission requests of the workers ------------------------------------------------------------
+
+
+class _PromptStub:
+    """The conversation of a worker that has one request pending: it records the answer."""
+
+    def __init__(self) -> None:
+        self.answers: list[tuple[str, str]] = []
+
+    def resolve_prompt(self, prompt_id: str, decision: str, **kwargs) -> None:
+        self.answers.append((prompt_id, decision))
+
+
+def _open_approval(db_path: Path, dispatch_id: str, approval_id: str) -> None:
+    summary = {"title": "Permitir Bash?", "tool": "Bash", "detail": "ls", "reason": None}
+    with closing(db.connect(db_path)) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO orch_approvals (approval_id, dispatch_id, state, summary, created_at)"
+            " VALUES (?, ?, 'open', ?, 1)",
+            (approval_id, dispatch_id, json.dumps(summary)),
+        )
+
+
+async def test_cli_deny_short_output(server, db_path, monkeypatch, capsys):
+    _, _, dispatch_id = await start_run_and_worker(monkeypatch, db_path, capsys)
+    stub = _PromptStub()
+    monkeypatch.setattr(SessionManager, "get", lambda self, session_id: stub)
+    _open_approval(db_path, dispatch_id, "ap_1")
+    _open_approval(db_path, dispatch_id, "ap_2")
+
+    assert await cli(
+        "orchestration", "deny", "--dispatch", dispatch_id, "--prompt", "ap_1", "--reason", "use o Read"
+    ) == 0
+    line = capsys.readouterr().out.strip()
+    assert line.startswith("approvalId=ap_1 denied=deny reason=enviado ao worker na mensagem msg_")
+    assert stub.answers == [("ap_1", "deny")]
+
+    assert await cli("--json", "orchestration", "deny", "--dispatch", dispatch_id, "--prompt", "ap_1",
+                     "--reason", "use o Read") == 0  # the same answer again, the same receipt
+    receipt = json.loads(capsys.readouterr().out)["result"]
+    assert receipt["decision"] == "deny" and receipt["reasonMessageId"] in line
+    assert stub.answers == [("ap_1", "deny")]
+
+    assert await cli("orchestration", "deny", "--dispatch", dispatch_id, "--prompt", "ap_2") == 1
+    assert "invalid_argument" in capsys.readouterr().err
+    assert await cli("orchestration", "deny", "--dispatch", dispatch_id, "--prompt", "ap_1", "--reason", "x") == 0
+    capsys.readouterr()
+    assert await cli("orchestration", "deny", "--dispatch", dispatch_id, "--prompt", "nope", "--reason", "x") == 1
+    assert "approval_not_open" in capsys.readouterr().err
+    assert await cli("orchestration", "deny", "--dispatch", dispatch_id) == 2  # --prompt is required
+
+
+async def test_cli_approve_hidden_in_help(server, db_path, monkeypatch, capsys):
+    _, _, dispatch_id = await start_run_and_worker(monkeypatch, db_path, capsys)
+
+    assert await cli("orchestration", "--help") == 0
+    help_text = capsys.readouterr().out
+    assert "deny" in help_text and "approve" not in help_text
+
+    # Hidden, but it exists; by default only a person may allow.
+    _open_approval(db_path, dispatch_id, "ap_1")
+    assert await cli(
+        "orchestration", "approve", "--dispatch", dispatch_id, "--prompt", "ap_1", "--reason", "pode"
+    ) == 1
+    assert "approval_requires_person" in capsys.readouterr().err
