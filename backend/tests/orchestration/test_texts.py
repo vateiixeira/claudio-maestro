@@ -212,3 +212,43 @@ def test_worker_error_lines_in_order():
         "Detalhes do agente: d\n"
         "A tarefa continua atribuída a esta conversa, que mantém o histórico."
     )
+
+
+def test_the_reports_of_the_observation_say_what_the_reference_says():
+    worker, task = "maestro_session_id:w1", '"Corrigir o login" (task_1)'
+
+    exited = texts.worker_exited(worker=worker, task=task, cause=None, dispatch_id="ctx_1")
+    assert exited.splitlines()[0] == (
+        f"O worker {worker} saiu (o processo terminou) sem mandar worker_done para a tarefa {task}."
+    )
+    assert "Uma mensagem a reinicia" in exited and "--to dispatch:ctx_1" in exited
+
+    closed = texts.worker_closed(
+        worker=worker, task=task, task_id="task_1", dispatch_id="ctx_1", breaker=False
+    )
+    assert texts.OPERATOR_CLOSE_CAUSE in closed
+    assert "maestro orchestration worker-start --task task_1 --retry-of ctx_1" in closed
+    assert texts.DISPATCH_FAILED_BREAKER in texts.worker_closed(
+        worker=worker, task=task, task_id="task_1", dispatch_id="ctx_1", breaker=True
+    )
+
+    assert texts.model_wait(worker=worker, task=task, minutes=10, last_line=None) == (
+        f"O worker {worker} está sem progresso na tarefa {task} há 10 min. Ele pode estar "
+        "esperando uma resposta lenta, preso numa ferramenta, ou a máquina pode estar ocupada. "
+        "Ele continua rodando; nada foi parado."
+    )
+    assert "Visto por último: Bash" in texts.model_wait(
+        worker=worker, task=task, minutes=10, last_line="Bash"
+    )
+    assert texts.background_finished().startswith(
+        "Maestro: a tarefa em segundo plano que você deixou rodando terminou."
+    )
+    assert texts.utc_time(1790000000) == "2026-09-21 14:13 UTC"
+    assert texts.task_label("Corrigir o login", "task_1") == task
+
+
+def test_the_unconfirmed_start_and_the_lost_worker_point_at_what_to_check():
+    unconfirmed = texts.start_unconfirmed(worker="w", task="t", dispatch_id="ctx_1")
+    assert "worker-show --dispatch ctx_1" in unconfirmed and "worker-stop --dispatch ctx_1" in unconfirmed
+    lost = texts.worker_lost(worker="w", task="t", cause=None, dispatch_id="ctx_1")
+    assert "sumiu (causa desconhecida)" in lost and "worker-show --dispatch ctx_1" in lost

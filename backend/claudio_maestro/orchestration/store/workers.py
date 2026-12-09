@@ -6,6 +6,7 @@ A worker is the `orch_workers` row of a Dispatch the Maestro started itself. It 
 Dispatch and the Task follow it; `dispatches.py` holds what they share.
 """
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -41,9 +42,15 @@ __all__ = [
     "fail_worker_start",
     "get_worker",
     "has_active_worker",
+    "last_sequence",
+    "mail_mark",
+    "mark_quiet",
     "mark_start_unknown",
     "mark_worker_ready",
+    "set_presence",
+    "stable_report_id",
     "stop_outcome",
+    "worker_presence",
 ]
 
 Clock = Callable[[], float]
@@ -351,3 +358,69 @@ def _release_without_worker(
         "worker": None,
         "dispatch": get_dispatch(conn, dispatch["id"]),
     }
+
+
+# --- Presence: what the observation of the session says the worker is doing ----------------------------
+
+PRESENCES = ("working", "resting", "prompt", "gone")
+# What is not mail from a person or an agent: notices the Maestro wrote itself.
+_SYSTEM_SENDER = "maestro:%"
+
+
+def worker_presence(conn: sqlite3.Connection, dispatch_id: str) -> dict:
+    """`presence`, `rest_generation`, `last_report_at` and `quiet_until_mail` of a worker."""
+    row = conn.execute(
+        "SELECT presence, rest_generation, last_report_at, quiet_until_mail FROM orch_workers"
+        " WHERE dispatch_id = ?",
+        (dispatch_id,),
+    ).fetchone()
+    return dict(row) if row else {
+        "presence": None, "rest_generation": 0, "last_report_at": None, "quiet_until_mail": 0,
+    }
+
+
+def set_presence(
+    conn: sqlite3.Connection, dispatch_id: str, presence: str, *, bump: bool = True
+) -> int:
+    """Record what the worker is doing and return its generation. The generation counts the
+    changes of presence and the turns, and the reports take their ids from it, so a change that
+    only repeats what is known (`bump=False`) must not move it."""
+    if presence not in PRESENCES:
+        raise ValueError(f"Unknown presence: {presence}")
+    conn.execute(
+        "UPDATE orch_workers SET presence = ?, rest_generation = rest_generation + ?"
+        " WHERE dispatch_id = ?",
+        (presence, 1 if bump else 0, dispatch_id),
+    )
+    return worker_presence(conn, dispatch_id)["rest_generation"]
+
+
+def last_sequence(conn: sqlite3.Connection) -> int:
+    """The sequence of the newest message (0 when there is none)."""
+    return conn.execute("SELECT COALESCE(MAX(sequence), 0) AS n FROM orch_messages").fetchone()["n"]
+
+
+def mail_mark(conn: sqlite3.Connection, dispatch_id: str, session_id: str) -> int:
+    """The sequence of the newest message written to the worker by someone (not by the Maestro
+    itself): the moment the coordinator last spoke to it."""
+    row = conn.execute(
+        "SELECT COALESCE(MAX(sequence), 0) AS n FROM orch_messages"
+        " WHERE to_address IN (?, ?) AND from_address NOT LIKE ?",
+        (f"dispatch:{dispatch_id}", f"maestro_session_id:{session_id}", _SYSTEM_SENDER),
+    ).fetchone()
+    return row["n"]
+
+
+def mark_quiet(conn: sqlite3.Connection, dispatch_id: str, *, clock: Clock = time.time) -> None:
+    """A rest was reported: the later ones stay silent until someone writes to the worker."""
+    conn.execute(
+        "UPDATE orch_workers SET quiet_until_mail = ?, last_report_at = ? WHERE dispatch_id = ?",
+        (last_sequence(conn), int(clock()), dispatch_id),
+    )
+
+
+def stable_report_id(prefix: str, dispatch_id: str, key: str | int) -> str:
+    """The id of a report the Maestro writes about a worker: `<prefix>_<12 hex>` derived from the
+    Dispatch and what is reported, so reporting it twice writes it once (REF 5.2)."""
+    digest = hashlib.sha256(f"{dispatch_id}:{key}".encode()).hexdigest()[:12]
+    return f"{prefix}_{digest}"

@@ -92,6 +92,15 @@ def test_insert_message_validates_run_type_and_priority(conn, run):
     )) == "run_not_found"
 
 
+def test_a_message_with_a_given_id_is_written_once(conn, run):
+    first = send(conn, run, message_id="msg_rest_0123456789ab", subject="one")
+    again = send(conn, run, message_id="msg_rest_0123456789ab", subject="two", body="other")
+
+    assert first["id"] == "msg_rest_0123456789ab"
+    assert again == first  # what was written first stays, and nothing new was written
+    assert conn.execute("SELECT COUNT(*) AS n FROM orch_messages").fetchone()["n"] == 1
+
+
 def test_heartbeat_born_read(conn, run):
     beat = send(conn, run, type="heartbeat")
     assert beat["read"] == 1 and beat["delivered_at"] == 100

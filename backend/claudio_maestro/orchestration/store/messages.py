@@ -56,11 +56,14 @@ def insert_message(
     thread_id: str | None = None,
     reply_to: str | None = None,
     payload: dict | list | str | None = None,
+    message_id: str | None = None,
     clock: Clock = time.time,
 ) -> dict:
     """Write a message. A `heartbeat` only records liveness, so it is born read and delivered.
 
     `payload` is stored as JSON text (a string is taken as already encoded). The Run must exist.
+    `message_id` is for the reports of the Maestro, whose id derives from what they report: a
+    message already written under it is returned as it is, so writing it again changes nothing.
     """
     if type not in MESSAGE_TYPES:
         raise OrchestrationError(
@@ -78,9 +81,13 @@ def insert_message(
         raise OrchestrationError(
             "run_not_found", texts.RUN_NOT_FOUND.format(run_id=run_id), {"run_id": run_id}
         )
+    if message_id is not None:
+        existing = get_message(conn, message_id)
+        if existing is not None:
+            return existing
     now = int(clock())
     heartbeat = type == "heartbeat"
-    message_id = new_id("msg")
+    message_id = message_id or new_id("msg")
     conn.execute(
         "INSERT INTO orch_messages (id, run_id, from_address, to_address, subject, body, type,"
         " priority, thread_id, reply_to, payload, read, created_at, delivered_at)"

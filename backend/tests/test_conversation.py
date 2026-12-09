@@ -327,6 +327,21 @@ def test_plain_user_echo_is_ignored():
     assert builder.items == []
 
 
+def test_last_assistant_text_is_what_the_main_agent_said_since_the_last_message_it_got():
+    builder = ConversationBuilder()
+    assert builder.last_assistant_text() is None
+
+    builder.add_user_message("leia o arquivo")
+    assert builder.last_assistant_text() is None  # nothing said since
+
+    for message in text_turn(SID, "Terminei a leitura."):
+        builder.handle(message)
+    assert builder.last_assistant_text() == "Terminei a leitura."
+
+    builder.add_user_message("e agora?")
+    assert builder.last_assistant_text() is None  # an old answer is not the answer to this
+
+
 def test_codex_image_only_replay_becomes_a_local_user_item():
     builder = ConversationBuilder()
     marker = {"type": "image", "media_type": "image/png", "size": 10}

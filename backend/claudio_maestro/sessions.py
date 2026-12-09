@@ -1313,8 +1313,14 @@ class ActiveSession:
         # the stream, and stops counting once the stream delivers it.
         self.foreign_candidates: set[str] = set()
         self.error: str | None = None
+        # What kind of failure `error` is, for whoever watches the conversation: `usage_limit`,
+        # `connect` (it could not start), `error` (the turn failed) or `exited` (the process went
+        # away with no turn running).
+        self.error_kind: str | None = None
         # The last turn stopped at the usage limit: orchestration mail waits until someone writes.
         self.usage_limited = False
+        # When the usage limit lifts (epoch seconds), when the agent said.
+        self.usage_resets_at: int | None = None
         self.seq = 0
 
         self._db_path = db_path
@@ -1660,13 +1666,28 @@ class ActiveSession:
         if current != self._published_state:
             before = self._published_state
             self._published_state = current
-            self._emit("session.state", {"state": current[0], "error": current[1]})
+            data: dict[str, Any] = {"state": current[0], "error": current[1]}
+            if current[0] == "error":
+                data["error_kind"] = self.error_kind
+                if self.error_kind == "usage_limit":
+                    data["resets_at"] = self.usage_resets_at
+            self._emit("session.state", data)
             if current[0] != before[0] and self.mail_ready_edge():
                 # A turn that worked (idle again after running) is a real change; the rest
                 # (closing, a failed connection) may be what an attempt to deliver caused.
                 self._announce_idle(
                     real=current[0] == "idle" and before[0] in ("running", "awaiting_decision")
                 )
+
+    def forgive_interrupted(self) -> bool:
+        """A closed conversation whose turn a restart cut stops counting as interrupted (whoever
+        watches it was told), so orchestration mail may start it again. True when it changed."""
+        if self.state != "closed" or not self.record.turn_open:
+            return False
+        self.save(turn_open=False)
+        self.emit_updated()
+        self._announce_idle()
+        return True
 
     def _announce_idle(self, *, real: bool = False) -> None:
         """Tell the manager this session can take its next card of mail. A failing listener
@@ -2157,6 +2178,7 @@ class ActiveSession:
             self.pending_turns += 1
             # A turn goes out again: the usage limit no longer holds the mail.
             self.usage_limited = False
+            self.usage_resets_at = None
             self._refresh_state()
             content: str | list[dict[str, Any]] = sent_text
             if images:
@@ -2273,6 +2295,7 @@ class ActiveSession:
         self._quiet_connect = quiet
         if not quiet:
             self.error = None
+            self.error_kind = None
         self._refresh_state()
         client: AgentClient | None = None
         self._last_admission_error = None
@@ -2334,12 +2357,13 @@ class ActiveSession:
             else:
                 logger.exception("Falha ao conectar a sessão %s", self.session_id)
                 message = f"Falha inesperada ao iniciar o agente: {error}"
-            await self._fail(message, client, notice=not quiet)
+            await self._fail(message, client, notice=not quiet, kind="connect")
             return False
         self._connecting = False
         self._quiet_connect = False
         if quiet:
             self.error = None
+            self.error_kind = None
         if generation != self._generation:
             # close() ran while connecting: discard the new client.
             await self._dispose(client, None)
@@ -2599,8 +2623,10 @@ class ActiveSession:
                     if self.client is client:
                         # Mail waits for someone to write to the conversation (not for a retry).
                         self.usage_limited = True
+                        self.usage_resets_at = message.rate_limit_info.resets_at
                         await self._fail(
-                            rate_limit_text(message.rate_limit_info.resets_at), notice=False
+                            rate_limit_text(message.rate_limit_info.resets_at),
+                            notice=False, kind="usage_limit",
                         )
                     return
                 if isinstance(message, SystemMessage) and message.subtype == "init":
@@ -3539,14 +3565,20 @@ class ActiveSession:
                 )
 
     async def _fail(
-        self, message: str, client: AgentClient | None = None, *, notice: bool = True
+        self, message: str, client: AgentClient | None = None, *, notice: bool = True,
+        kind: str | None = None,
     ) -> None:
+        """Move the session to `error`. `kind` names the failure (see `error_kind`); without one
+        it is `error` when a turn or a prompt was open and `exited` when the process went away
+        while idle."""
         client = client or self.client
         reader = self._reader
+        working = self.pending_turns > 0 or self._autonomous_turn or bool(self.prompts)
         self._generation += 1
         self.client = None
         self._reader = None
         self.error = message
+        self.error_kind = kind or ("error" if working else "exited")
         self.pending_turns = 0
         self._autonomous_turn = False
         self._clear_followup()
@@ -4819,6 +4851,42 @@ class SessionManager:
             session.emit_updated()
         finally:
             session.users -= 1
+
+    def worker_facts(self, session_id: str) -> dict[str, Any] | None:
+        """What the observation of a worker needs to know about a conversation held in memory (None
+        when it is not): state, error, background work, a tool or prompt that holds the turn, and
+        what it said last."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return None
+        return {
+            "state": session.state,
+            "error": session.error,
+            "error_kind": session.error_kind,
+            "usage_limited": session.usage_limited,
+            "resets_at": session.usage_resets_at,
+            "subagents_running": session.subagents_running,
+            "background_items": session.builder.background_items(),
+            "tool_running": session.builder.oldest_foreground_tool() is not None,
+            "prompts": bool(session.prompts),
+            "last_output": session.builder.last_assistant_text(),
+            "last_action": session.last_action,
+            "turn_open": bool(session.record.turn_open),
+            "finished": bool(session.record.finished),
+        }
+
+    def settle_interrupted(self, session_id: str) -> bool:
+        """A conversation closed in the middle of a turn that someone was told about stops counting
+        as interrupted, so mail may start it again. True when it changed."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            return session.forgive_interrupted()
+        with closing(db.connect(self._db_path)) as conn:
+            changed = conn.execute(
+                "UPDATE sessions SET turn_open = 0 WHERE session_id = ? AND turn_open = 1",
+                (session_id,),
+            ).rowcount
+        return changed > 0
 
     async def mail_state(self, session_id: str) -> str:
         """`parked`: finished, discarded or deleted (mail waits for the person to reopen it);

@@ -244,9 +244,16 @@ def create_app(
             # This gates automatic starts only, not project tools or manual sends.
             return app.state.settings.remote_reconnect
 
+        def publish_session_event(event: dict) -> None:
+            app.state.hub.publish(event)
+            # The orchestration watches what its workers do; it exists once the sessions do.
+            orchestration = getattr(app.state, "orchestration", None)
+            if orchestration is not None:
+                orchestration.on_session_event(event)
+
         app.state.sessions = SessionManager(
             app.state.settings.db_path,
-            app.state.hub.publish,
+            publish_session_event,
             agent_factory=factory,
             history_exists=history_exists,
             rename_session=rename_session,
@@ -304,6 +311,11 @@ def create_app(
             await app.state.orchestration.delivery.start()
         except Exception:
             logger.exception("Falha ao retomar a entrega do correio da orquestração")
+        try:
+            # Workers whose conversation did not come back from the restart are told to their coordinator.
+            await app.state.orchestration.turnstops.start(agentd_held)
+        except Exception:
+            logger.exception("Falha ao conferir os workers da orquestração depois do reinício")
         # The socket and the `maestro` command; the app starts even when they cannot.
         app.state.runtime = RuntimeServer(
             app.state.settings.data_dir / SOCKET_FILENAME,

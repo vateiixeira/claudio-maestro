@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from claudio_maestro import db
 from claudio_maestro.orchestration.delivery import Delivery
+from claudio_maestro.orchestration.turnstops import TurnStops
 
 if TYPE_CHECKING:
     from claudio_maestro.orchestration.workers import WorkerService
@@ -120,6 +121,8 @@ class OrchestrationService:
         self._by_session: dict[str, set[Listener]] = {}
         # Hands the mail to the conversations; it takes the next card whenever one goes idle.
         self.delivery = Delivery(self)
+        # Watches the conversations of the workers and tells the coordinator when one stops.
+        self.turnstops = TurnStops(self)
         self._workers: Any = None
         on_idle = getattr(sessions, "on_idle", None)
         if on_idle is not None:
@@ -179,7 +182,9 @@ class OrchestrationService:
         self.delivery.notify(message)
 
     async def aclose(self) -> None:
-        """Stop what the service has in flight (the delivery of mail, workers still starting)."""
+        """Stop what the service has in flight (the observation of the workers, the delivery of
+        mail, workers still starting)."""
+        await self.turnstops.aclose()
         await self.delivery.aclose()
         if self._workers is not None:
             await self._workers.aclose()
@@ -190,7 +195,13 @@ class OrchestrationService:
             listener.poke()
 
     def on_session_event(self, envelope: dict) -> None:
-        """A session event reached the backend. Nothing reacts to it yet."""
+        """A session event reached the backend: the workers' conversations are watched."""
+        self.turnstops.handle(envelope)
+
+    def is_waiting(self, session_id: str) -> bool:
+        """Whether the conversation is blocked in a `check --wait` or an `ask` (a worker that
+        rests while it waits is not stopped)."""
+        return bool(self._by_session.get(session_id))
 
     # --- Waiting for mail -----------------------------------------------------------------------
 

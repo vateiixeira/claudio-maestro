@@ -201,7 +201,13 @@ class Delivery:
     async def settled(self) -> None:
         """Wait until no delivery step is in flight (timers do not count)."""
         while self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            pending = [task for task in self._tasks if not task.done()]
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            else:
+                # Finished, but the loop has not yet run the callback that forgets them: awaiting
+                # a gather of finished tasks would not give it the chance.
+                await asyncio.sleep(0)
 
     async def aclose(self) -> None:
         for handle in self._timers.values():

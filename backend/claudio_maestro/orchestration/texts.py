@@ -8,6 +8,8 @@ Texts with `{name}` fields are templates for `str.format`. Only the constants an
 builders here are the source of what agents read; tests compare them with the literals.
 """
 
+from datetime import UTC, datetime
+
 # Last output of a worker quoted in a report: one screenful (Orca worker-turn-stop-wording.ts:9).
 LAST_OUTPUT_MAX_CHARS = 2_000
 
@@ -865,3 +867,100 @@ CLI_WORKER_WARNING = "aviso: {code}: {message}"
 WORKER_NOT_YOURS = (
     "Só o coordenador do Run, ou o worker que iniciou este worker, pode controlá-lo."
 )
+
+
+# --- The observation of the workers (Task 9) -----------------------------------------------------
+
+# Orca chat-worker-provider-death.ts:56-86 ("it was closed in Orca"), REF 5.4
+OPERATOR_CLOSE_CAUSE = "a pessoa finalizou a conversa dele no Maestro"
+OPERATOR_CLOSE_FAILURE = "A pessoa finalizou a conversa do worker no Maestro."
+# REF 5.4 and worker-teardown.md:19-26: `lost` proves nothing, so the guide says to check first
+WORKER_LOST_NEXT = (
+    "O agente dele pode ainda estar rodando: confira com `maestro orchestration worker-show "
+    "--dispatch {dispatch_id}` antes de agir. O Dispatch continua aberto."
+)
+WORKER_CLOSED_RETRY = (
+    "maestro orchestration worker-start --task {task_id} --retry-of {dispatch_id}"
+)
+
+
+def task_label(title: str, task_id: str) -> str:
+    """The task as the reports name it: `"<title>" (<task_id>)`."""
+    return f'"{title}" ({task_id})'
+
+
+def utc_time(epoch: float) -> str:
+    """A moment in UTC, as the usage-limit reports say it."""
+    return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def worker_exited(*, worker: str, task: str, cause: str | None, dispatch_id: str) -> str:
+    """The report of a worker whose process went away with no turn running: the Dispatch stays
+    open and a message restarts it (REF 5.4)."""
+    return "\n".join(
+        [
+            WORKER_EXITED.format(
+                worker=worker, task=task, cause=cause or WORKER_EXITED_DEFAULT_CAUSE
+            ),
+            WORKER_EXITED_NEXT.format(dispatch_id=dispatch_id),
+        ]
+    )
+
+
+def worker_lost(*, worker: str, task: str, cause: str | None, dispatch_id: str) -> str:
+    """The report of a worker that may still be running after a restart cut its turn (REF 5.9)."""
+    return "\n".join(
+        [
+            WORKER_LOST.format(worker=worker, task=task, cause=cause or WORKER_LOST_DEFAULT_CAUSE),
+            WORKER_LOST_NEXT.format(dispatch_id=dispatch_id),
+        ]
+    )
+
+
+def worker_closed(
+    *, worker: str, task: str, task_id: str, dispatch_id: str, breaker: bool
+) -> str:
+    """The report of a worker the person finished before it reported: its Dispatch is failed."""
+    follow = (
+        DISPATCH_FAILED_BREAKER
+        if breaker
+        else DISPATCH_FAILED.format(
+            start=WORKER_CLOSED_RETRY.format(task_id=task_id, dispatch_id=dispatch_id)
+        )
+    )
+    return "\n".join(
+        [
+            WORKER_LOST.format(worker=worker, task=task, cause=OPERATOR_CLOSE_CAUSE),
+            follow,
+        ]
+    )
+
+
+def needs_input(*, worker: str, task: str) -> str:
+    """The report of a worker stopped at a prompt that needs a person (REF 5.2)."""
+    return "\n".join(
+        [STOP_NEEDS_INPUT.format(worker=worker, task=task), STOP_NEEDS_INPUT_NEXT]
+    )
+
+
+def model_wait(*, worker: str, task: str, minutes: int, last_line: str | None) -> str:
+    """The report of a worker with no progress for `minutes` (REF 5.7)."""
+    seen = MODEL_WAIT_SEEN.format(line=last_line) if last_line else ""
+    return MODEL_WAIT.format(worker=worker, task=task, minutes=minutes, seen=seen)
+
+
+def background_finished() -> str:
+    """What the worker is told when the task it left in the background ended (REF 5.8)."""
+    return BACKGROUND_FINISHED.format(commands="")
+
+
+def start_unconfirmed(*, worker: str, task: str, dispatch_id: str) -> str:
+    """The report of a start the Maestro never saw happen (a restart cut it short)."""
+    return "\n".join(
+        [
+            START_UNCONFIRMED.format(worker=worker, task=task),
+            START_UNCONFIRMED_SHOW.format(dispatch_id=dispatch_id),
+            START_UNCONFIRMED_STOP.format(dispatch_id=dispatch_id),
+            START_UNCONFIRMED_SETTLES,
+        ]
+    )

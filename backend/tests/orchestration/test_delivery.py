@@ -56,10 +56,12 @@ class MailEnv(RpcEnv):
             conn.execute("UPDATE projects SET path = ?", (str(folder),))
             conn.execute("UPDATE sessions SET cwd = ?", (str(folder),))
         self.turns: list[list] = []
+        # What sees the events of the sessions (the observation of the workers, in its tests).
+        self.on_event: Callable[[dict], None] = lambda event: None
         self.factory = FakeAgentFactory(script=self._script)
         self.sessions = SessionManager(
             self.db_path,
-            lambda event: None,
+            lambda event: self.on_event(event),
             agent_factory=self.factory,
             history_exists=lambda session_id, cwd: any(
                 c.options.session_id == session_id and c.sent for c in self.factory.clients

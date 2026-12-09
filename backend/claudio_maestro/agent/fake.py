@@ -222,6 +222,11 @@ class FakeAgentClient:
         played like a sent turn, but without anything in `sent`."""
         self._turns.put_nowait(list(steps))
 
+    def die(self, message: str = DEFAULT_FAILURE) -> None:
+        """The process dies with no turn running: the stream raises and later sends fail."""
+        self.failed = True
+        self._out.put_nowait(_Failure(message))
+
     async def fire_stop(self, data: dict[str, Any]) -> None:
         """Deliver a Stop hook input, as the CLI does when a turn ends."""
         if self.options.on_stop is not None:

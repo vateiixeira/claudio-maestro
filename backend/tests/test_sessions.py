@@ -16,8 +16,10 @@ from claude_agent_sdk import (
     PermissionResultAllow,
     PermissionResultDeny,
     PermissionUpdate,
+    RateLimitEvent,
     TextBlock,
 )
+from claude_agent_sdk.types import RateLimitInfo
 from git_helpers import git, make_repo
 
 from claudio_maestro import db
@@ -616,13 +618,14 @@ async def test_failure_mid_turn_then_resend_resumes(make_env, env_cleanup):
     await wait_until(lambda: session.state == "error")
 
     assert session.error == DEFAULT_FAILURE
+    # An error carries what kind it is, for whoever watches the conversation (a turn was open: `error`).
     assert env.recorder.of(session.session_id, "session.state")[-1]["data"] == {
-        "state": "error", "error": DEFAULT_FAILURE,
+        "state": "error", "error": DEFAULT_FAILURE, "error_kind": "error",
     }
     notices = [i for i in session.snapshot()["items"] if i["type"] == "notice"]
     assert [(n["level"], n["text"]) for n in notices] == [("error", DEFAULT_FAILURE)]
     assert session.pending_turns == 0
-    assert env.factory.clients[0].closed is True
+    await wait_until(lambda: env.factory.clients[0].closed)  # the state is told before it is closed
 
     await session.send("de novo")
     await wait_until(lambda: session.state == "idle")
@@ -668,6 +671,98 @@ async def test_connect_failure(make_env, env_cleanup):
     assert [i["type"] for i in items] == ["user", "notice"]
     assert items[1]["level"] == "error"
     assert session.pending_turns == 0
+
+
+# What kind of failure the state event says (for whoever watches the conversation) --------------
+
+
+@pytest.mark.anyio
+async def test_error_state_says_what_kind_of_failure_it_is(make_env, env_cleanup):
+    limit = RateLimitEvent(
+        rate_limit_info=RateLimitInfo(status="rejected", resets_at=1790000000, rate_limit_type="five_hour"),
+        uuid="r", session_id="s",
+    )
+    script, ids = by_session(
+        lambda sid: [init_message(sid), limit],  # the usage limit
+        lambda sid: text_turn(sid, "voltei"),
+    )
+    env = make_env(script=script)
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    ids.append(session.session_id)
+
+    await session.send("comece")
+    await wait_until(lambda: session.state == "error")
+
+    [state] = [e for e in env.recorder.of(session.session_id, "session.state") if e["data"]["state"] == "error"]
+    assert state["data"]["error_kind"] == "usage_limit" and state["data"]["resets_at"] == 1790000000
+    facts = env.manager.worker_facts(session.session_id)
+    assert (facts["error_kind"], facts["usage_limited"], facts["resets_at"]) == ("usage_limit", True, 1790000000)
+
+    # Writing again starts a new turn: the error and what came with it are gone.
+    await session.send("de novo")
+    await wait_until(lambda: session.state == "idle")
+    facts = env.manager.worker_facts(session.session_id)
+    assert (facts["error_kind"], facts["usage_limited"], facts["resets_at"]) == (None, False, None)
+
+
+@pytest.mark.anyio
+async def test_a_process_that_dies_idle_is_exited_and_one_that_fails_to_start_is_connect(
+    make_env, env_cleanup
+):
+    env = make_env(script=lambda content: text_turn("s", "ok"))
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    await session.send("oi")
+    await wait_until(lambda: session.state == "idle")
+
+    env.factory.clients[0].die()
+    await wait_until(lambda: session.state == "error")
+    assert session.error_kind == "exited"
+    assert env.recorder.of(session.session_id, "session.state")[-1]["data"]["error_kind"] == "exited"
+
+    env.factory.connect_error = AgentError("Não foi possível conectar ao agente.")
+    await session.send("outra")
+    await wait_until(lambda: session.error_kind == "connect")
+    assert session.state == "error"
+
+
+@pytest.mark.anyio
+async def test_worker_facts_tell_what_holds_a_turn(make_env, env_cleanup):
+    env = make_env(script=lambda content: text_turn("s", "li tudo"))
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    assert env.manager.worker_facts(session.session_id)["state"] == "closed"
+    assert env.manager.worker_facts("nao-existe") is None
+
+    await session.send("leia")
+    await wait_until(lambda: session.state == "idle")
+
+    facts = env.manager.worker_facts(session.session_id)
+    assert facts["state"] == "idle" and facts["last_output"] == "li tudo"
+    assert (facts["tool_running"], facts["prompts"], facts["subagents_running"]) == (False, False, False)
+    assert facts["background_items"] == [] and facts["finished"] is False and facts["turn_open"] is False
+
+
+@pytest.mark.anyio
+async def test_an_interrupted_conversation_can_be_forgiven_so_mail_may_start_it(make_env, env_cleanup):
+    env = make_env(script=lambda content: text_turn("s", "ok"))
+    env_cleanup.append(env.manager)
+    session = env.new_session()
+    session.save(turn_open=True)  # a restart cut its turn
+
+    assert env.manager.settle_interrupted(session.session_id) is True
+    assert session.record.turn_open is False
+    assert env.manager.settle_interrupted(session.session_id) is False
+    assert session.mail_wait() is None  # nothing holds the mail any more
+
+    # A conversation the manager has not loaded is settled in the records.
+    other = env.manager.create_session(env.project)
+    with closing(db.connect(env.db_path)) as conn:
+        conn.execute("UPDATE sessions SET turn_open = 1 WHERE session_id = ?", (other.session_id,))
+        conn.commit()
+    assert env.manager.settle_interrupted(other.session_id) is True
+    assert session_row(env.db_path, other.session_id)["turn_open"] == 0
 
 
 # Snapshot, listing, shutdown ----------------------------------------------

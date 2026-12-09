@@ -284,6 +284,15 @@ class ConversationBuilder:
     def snapshot(self) -> list[dict[str, Any]]:
         return [asdict(item) for item in self.items]
 
+    def last_assistant_text(self) -> str | None:
+        """The last words of the main agent since the last message it was sent, or None."""
+        for item in reversed(self.items):
+            if isinstance(item, UserItem):
+                return None
+            if isinstance(item, TextItem) and item.parent_tool_use_id is None and item.text.strip():
+                return item.text
+        return None
+
     def add_user_message(
         self, text: str, images: list[dict[str, Any]] | None = None, *, message_id: str | None = None
     ) -> list[Event]:
