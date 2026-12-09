@@ -198,6 +198,21 @@ Você não precisa decorar os comandos: peça ao Claude para orquestrar a tarefa
 maestro skills get orchestration
 ```
 
+#### O que você vê e faz no app
+
+- **Dock de workers.** No chat do coordenador, acima do campo de mensagem, uma pílula resume os workers: "2 rodando", "1 precisa de você" ou "1 falhou" (o pior caso aparece primeiro). Ela abre a lista, com uma linha por worker: o ponto de estado, o título da Task, o agente e o que ele está fazendo. O título leva à conversa do worker. **Parar** encerra um worker (vale também para um que você mantém aberto) e **Limpar** tira da lista uma falha; "Limpar falhas" tira todas. Workers parados por você saem da lista, e as falhas ficam por 4 horas. A lista fecha com Esc ou com um clique fora dela.
+- **Aprovações.** Quando um worker pede permissão para uma ferramenta, o cartão aparece no chat do coordenador, com a ferramenta, o detalhe do pedido, a Task e o motivo, se houver. **Permitir** e **Negar** respondem ao worker sem você abrir a conversa dele. Vários pedidos viram uma fila: o mais antigo fica na frente e os outros esperam atrás de "n mais esperando você". Vale a primeira resposta: se o coordenador já respondeu (quando a opção abaixo está ligada) ou outra tela chegou antes, o cartão some com o aviso "Já respondido".
+- **Correio de agente.** As mensagens que os agentes trocam aparecem numa linha compacta, sem balão, com o remetente (o coordenador, um worker ou a Task) e as primeiras linhas; a seta abre o texto inteiro. Um aviso discreto marca o início de cada worker ("Worker iniciado", com um atalho para abrir a conversa) e cada aprovação ("Você permitiu Bash para Limpar a pasta" ou "O coordenador negou Bash para Limpar a pasta", com o motivo dele embaixo), no ponto da conversa em que aconteceram.
+- **Faixa do worker.** Na conversa de um worker, uma faixa no alto mostra de qual coordenador ele é e quando a conversa fecha. Por padrão o worker fecha sozinho 2 minutos depois de terminar, com a contagem regressiva à vista. **Manter aberta** cancela o fechamento e **Permitir fechar sozinha** o devolve. Se o worker voltar a trabalhar, a contagem recomeça quando ele terminar de novo.
+- **Barra lateral.** A conversa de um worker ganha uma marca ("Worker de orquestração"). Ela só chama a sua atenção, na lista "Precisa de você" e nas notificações, quando pede permissão para uma ferramenta; fim de turno, erro, pergunta ou plano de um worker ficam para o coordenador, que recebe o aviso.
+- **Preferências → Orquestração.** Reúne:
+  - a profundidade de workers aninhados (de 1 a 99; 1 mantém a árvore de agentes plana);
+  - fechar os workers que terminaram, depois de 2 minutos (ligado por padrão);
+  - deixar o coordenador aprovar permissões dos workers (desligado por padrão: o coordenador só pode negar, e você continua vendo Permitir e Negar);
+  - a skill de orquestração, que ensina os agentes a usar `maestro orchestration`: o botão instala ou reinstala em `~/.claude/skills/maestro-orchestration/SKILL.md` e a tela mostra o caminho.
+
+  As opções valem ao mudar, sem botão Salvar.
+
 ## Segurança
 
 O app executa comandos na sua máquina pelo Claude, então qualquer site aberto no seu navegador é uma ameaça a ele. Por isso ele escuta só em `127.0.0.1`, recusa `Host` e `Origin` de fora, não libera CORS, exige um cabeçalho próprio em toda chamada à API e só aceita caminhos dentro dos projetos cadastrados.
