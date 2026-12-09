@@ -356,10 +356,13 @@ def pending_chat_sends(conn: sqlite3.Connection, session_id: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def mark_chat_send(conn: sqlite3.Connection, operation_id: str, state: str) -> dict:
+def mark_chat_send(
+    conn: sqlite3.Connection, operation_id: str, state: str, *, card_sha256: str | None = None
+) -> dict:
     """Move a send to `queued`, `offered`, `delivered` or `retracted`.
 
     `delivered` and `retracted` are final: another state is a `lifecycle_conflict`.
+    `card_sha256` (the hash of the card's text, see `origin`) is saved with the move when given.
     """
     if state not in CHAT_SEND_STATES:
         raise OrchestrationError(
@@ -381,6 +384,11 @@ def mark_chat_send(conn: sqlite3.Connection, operation_id: str, state: str) -> d
             {"kind": "chat_send", "id": operation_id, "from": row["state"], "to": state},
         )
     conn.execute("UPDATE orch_chat_sends SET state = ? WHERE operation_id = ?", (state, operation_id))
+    if card_sha256 is not None:
+        conn.execute(
+            "UPDATE orch_chat_sends SET card_sha256 = ? WHERE operation_id = ?",
+            (card_sha256, operation_id),
+        )
     return dict(
         conn.execute("SELECT * FROM orch_chat_sends WHERE operation_id = ?", (operation_id,)).fetchone()
     )

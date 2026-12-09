@@ -65,6 +65,9 @@ class UserItem:
     # Terminal output attached to the message, one string per snippet; `text` is what the
     # user wrote after them.
     terminal_snippets: list[str] = field(default_factory=list)
+    # Set when the orchestration wrote the message (mail of agents, handed over as a card):
+    # `{kind: "orchestration", pointer, messages: [...]}`. None for what the person typed.
+    origin: dict[str, Any] | None = None
     type: Literal["user"] = field(default="user", init=False)
 
 
@@ -219,7 +222,20 @@ class _Stream:
 
 
 class ConversationBuilder:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        origin_of: Callable[[str], dict[str, Any] | None] | None = None,
+        origin_snapshot: Callable[[], Callable[[str], dict[str, Any] | None]] | None = None,
+    ) -> None:
+        # Says where a user message came from by its text (the orchestration's mail), for the
+        # messages loaded from the saved conversation; None marks none. `origin_snapshot` gives
+        # that lookup for a whole load at once (one read of what the lookup needs), and is
+        # preferred over `origin_of` there.
+        self._origin_of = origin_of
+        self._origin_snapshot = origin_snapshot
+        # The lookup of the load in progress: taken from `origin_snapshot` once, when a message
+        # first needs it.
+        self._load_origin: Callable[[str], dict[str, Any] | None] | None = None
         self.items: list[Item] = []
         self._positions: dict[str, int] = {}
         self._tools: dict[str, str] = {}  # tool_use_id -> item id
@@ -294,10 +310,13 @@ class ConversationBuilder:
         return None
 
     def add_user_message(
-        self, text: str, images: list[dict[str, Any]] | None = None, *, message_id: str | None = None
+        self, text: str, images: list[dict[str, Any]] | None = None, *,
+        message_id: str | None = None, origin: dict[str, Any] | None = None,
     ) -> list[Event]:
-        """`images` are light markers ({type, media_type, size}), never the base64."""
+        """`images` are light markers ({type, media_type, size}), never the base64. `origin`
+        says the message is mail of the orchestration (see `UserItem.origin`)."""
         item = _user_item(f"user-{message_id or uuid.uuid4().hex}", text, list(images or []))
+        item.origin = origin
         return [self._put(item)]
 
     def expect_local_echo(self, text: str) -> None:
@@ -381,6 +400,7 @@ class ConversationBuilder:
         compact_uuids = compact_uuids or set()
         self._live = self._live or live
         self._loading = True
+        self._load_origin = None
         # Live only: the output tokens the saved messages of the open turn already generated
         # (those after the last message of the user), by message id.
         saved_tokens: dict[str, int] = {}
@@ -420,6 +440,7 @@ class ConversationBuilder:
                         )
                     )
         self._loading = False
+        self._load_origin = None
         self._entry_time = None
         self.close_open_items()
         # After `close_open_items`, which zeroes the count. Limitation: a turn the CLI opened by
@@ -626,11 +647,13 @@ class ConversationBuilder:
         notices: list[str] = []
         terminal_run: dict[str, Any] | None = None
         snippets: list[str] = []
+        raw_texts: list[str] = []
         for raw in content:
             if not isinstance(raw, dict):
                 continue
             kind = raw.get("type")
             if kind == "text":
+                raw_texts.append(raw.get("text") or "")
                 # The terminal formats come first: their output may hold reserved tags
                 # (`<system-reminder>`...) that the classification would act on.
                 block_run, block_snippets, block_text = _split_terminal(raw.get("text") or "")
@@ -653,6 +676,11 @@ class ConversationBuilder:
             terminal_run=terminal_run,
             terminal_snippets=snippets,
         )
+        if len(raw_texts) == 1 and not terminal_run and not snippets:
+            # Plain text: a card of the orchestration is told by its exact text.
+            lookup = self._origin_for_load()
+            if lookup is not None:
+                item.origin = lookup(raw_texts[0])
         if item.text.strip() or images or item.terminal_run or item.terminal_snippets:
             self._put(item)
         for notice in notices:
@@ -670,6 +698,13 @@ class ConversationBuilder:
                 ),
                 None,
             )
+
+    def _origin_for_load(self) -> Callable[[str], dict[str, Any] | None] | None:
+        if self._origin_snapshot is None:
+            return self._origin_of
+        if self._load_origin is None:
+            self._load_origin = self._origin_snapshot()
+        return self._load_origin
 
     def handle(self, message: Any) -> list[Event]:
         if isinstance(message, (AssistantMessage, UserMessage)) and \

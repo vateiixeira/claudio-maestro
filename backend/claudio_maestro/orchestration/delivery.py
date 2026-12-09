@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from claudio_maestro.orchestration import addressing, formatting
 from claudio_maestro.orchestration.errors import OrchestrationError
+from claudio_maestro.orchestration.origin import card_sha
 from claudio_maestro.orchestration.store.messages import (
     mark_chat_send,
     queue_chat_send,
@@ -434,7 +435,9 @@ class Delivery:
                 self._later(("doubt", session_id), left, lambda: self._spawn(self.deliver(session_id)))
                 return "done"
 
-        offered = await self._mark(members, "offered")
+        # The hash of the text goes with the mark: the card is in the conversation once it is
+        # sent, and its message is told apart from what the person types by that hash.
+        offered = await self._mark(members, "offered", card_sha256=card_sha(text))
         if not offered:
             return "again"  # every card was taken back meanwhile
         members = offered
@@ -475,7 +478,7 @@ class Delivery:
 
     async def _mark(
         self, members: list[_Entry], state: str, *, only_unoffered: bool = False,
-        read: set[str] | None = None,
+        read: set[str] | None = None, card_sha256: str | None = None,
     ) -> list[_Entry]:
         """Move the cards to `state`. Returns the ones that moved (a card taken back by `check`
         in the meantime is final and left out). The messages in `read` are marked read in the
@@ -486,7 +489,7 @@ class Delivery:
             moved = []
             for member in targets:
                 try:
-                    mark_chat_send(unit.conn, member.operation_id, state)
+                    mark_chat_send(unit.conn, member.operation_id, state, card_sha256=card_sha256)
                 except OrchestrationError:
                     continue
                 moved.append(member.operation_id)

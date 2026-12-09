@@ -41,6 +41,7 @@ from claudio_maestro.gitmonitor import GitMonitor
 from claudio_maestro.orchestration import OrchestrationService
 from claudio_maestro.orchestration import load_settings as load_orchestration_settings
 from claudio_maestro.orchestration import retention as orchestration_retention
+from claudio_maestro.orchestration.origin import OriginResolver
 from claudio_maestro.picker import PickFolder
 from claudio_maestro.picker import pick_folder as system_pick_folder
 from claudio_maestro.runmode import RunMode
@@ -281,6 +282,12 @@ def create_app(
             close_terminal=lambda session_id: app.state.terminals.kill(
                 session_id, interrupted=True
             ),
+        )
+        # Before any conversation is loaded: the cards of the orchestration's mail in a history
+        # are shown as such.
+        origin_resolver = OriginResolver(app.state.settings.db_path)
+        app.state.sessions.set_origin_provider(
+            origin_resolver.resolve, origin_resolver.snapshot
         )
         # What the agentd may still hold, for the Remote Control reconnect below; `None`
         # when it could not be asked (nothing is reconnected then).

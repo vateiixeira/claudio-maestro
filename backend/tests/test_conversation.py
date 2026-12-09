@@ -777,7 +777,7 @@ def test_ordinary_user_message_has_no_terminal_data():
     assert item["terminal_snippets"] == []
 
 
-def _history_entry(text: str, uuid: str = "u1") -> Any:
+def _history_entry(text: Any, uuid: str = "u1") -> Any:
     from types import SimpleNamespace
 
     return SimpleNamespace(type="user", message={"content": text}, uuid=uuid)
@@ -856,3 +856,35 @@ def test_history_snippet_with_reserved_tags_keeps_snippet():
     ]
     assert item.text == "explica isso"
     assert not [i for i in builder.items if not isinstance(i, UserItem)]
+
+
+def test_user_item_origin_is_none_unless_given_and_is_serialized():
+    builder = ConversationBuilder()
+    mail = {"kind": "orchestration", "pointer": False, "messages": []}
+
+    builder.add_user_message("da pessoa")
+    builder.add_user_message("do correio", origin=mail)
+
+    first, second = builder.snapshot()
+    assert first["origin"] is None
+    assert second["origin"] == mail
+
+
+def test_history_origin_comes_from_the_text_of_a_plain_message_only():
+    asked: list[str] = []
+
+    def origin_of(text: str):
+        asked.append(text)
+        return {"kind": "orchestration", "pointer": False, "messages": []}
+
+    builder = ConversationBuilder(origin_of=origin_of)
+    builder.load_history([
+        _history_entry("um cartão", "u1"),
+        _history_entry([{"type": "text", "text": "outro cartão"}], "u2"),
+        _history_entry([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}], "u3"),
+        _history_entry("<!-- attach: Terminal -->\n> saída\n\nexplica", "u4"),
+    ])
+
+    origins = [item["origin"] for item in builder.snapshot()]
+    assert [o is not None for o in origins] == [True, True, False, False]
+    assert asked == ["um cartão", "outro cartão"]

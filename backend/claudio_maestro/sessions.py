@@ -1242,8 +1242,15 @@ class ActiveSession:
         on_idle: Callable[[str, bool], None] | None = None,
         question_denial: Callable[[str, str], str | None] | None = None,
         tool_denial: Callable[[str], list[str]] | None = None,
+        origin_of: Callable[[str, str], dict[str, Any] | None] | None = None,
+        origin_snapshot: Callable[[str], Callable[[str], dict[str, Any] | None]] | None = None,
     ) -> None:
         self.record = record
+        # Says where a user message came from (`origin_of(session_id, text)`: the orchestration's
+        # mail), for the messages loaded from the saved conversation and the cards sent to it.
+        self._origin_of = origin_of
+        # `origin_snapshot(session_id)` is the same lookup for a whole load, read at once.
+        self._origin_snapshot = origin_snapshot
         # Says why this session may not ask the person a question or open the plan (a worker
         # of the orchestration asks its coordinator instead); None allows it.
         self._question_denial = question_denial
@@ -1320,7 +1327,7 @@ class ActiveSession:
         # period (`_followup_task`), it answered them inside the autonomous one.
         self._followup_owed = 0
         self._followup_task: asyncio.Task[None] | None = None
-        self.builder = ConversationBuilder()
+        self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
         self.pending_turns = 0
         # A CronCreate or ScheduleWakeup came on the live stream after the last Stop hook
         # (which lists the crons and clears this).
@@ -1633,6 +1640,24 @@ class ActiveSession:
             or (self.state == "closed" and not self.record.turn_open)
         )
 
+    def _origin_for_text(self, text: str) -> dict[str, Any] | None:
+        if self._origin_of is None:
+            return None
+        try:
+            return self._origin_of(self.session_id, text)
+        except Exception:
+            logger.exception("Falha ao ler a origem de uma mensagem da sessão %s", self.session_id)
+            return None
+
+    def _origin_snapshot_for_load(self) -> Callable[[str], dict[str, Any] | None]:
+        if self._origin_snapshot is None:
+            return self._origin_for_text
+        try:
+            return self._origin_snapshot(self.session_id)
+        except Exception:
+            logger.exception("Falha ao ler a origem das mensagens da sessão %s", self.session_id)
+            return lambda text: None
+
     async def send_mail(
         self,
         text: str,
@@ -1656,7 +1681,10 @@ class ActiveSession:
                 await self._wait_disposal()
                 if self.client is None and not self._final and not await self._connect(quiet=True):
                     return "queued"
-            if not await self._send_message(text, images, reopen=False):
+            # The delivery saved the card's hash when it offered it: the item says it is mail.
+            if not await self._send_message(
+                text, images, reopen=False, origin=self._origin_for_text(text)
+            ):
                 return "queued"
             if self._send_failed:
                 # The card is in the conversation but the agent failed taking it: not done, and
@@ -1868,7 +1896,7 @@ class ActiveSession:
         async with self._history_lock:
             if self.active:
                 return
-            self.builder = ConversationBuilder()
+            self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
             self.history_truncated = False
             self._history_loaded = False
             self._has_connected = False
@@ -1901,7 +1929,7 @@ class ActiveSession:
                 return
             if self._history_failed and self._only_failure_notice():
                 # Drop the warning of the failed attempt and try again.
-                self.builder = ConversationBuilder()
+                self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
             if (
                 (self._get_session_messages is None and self._read_transcript is None)
                 or self._has_connected
@@ -2153,11 +2181,12 @@ class ActiveSession:
 
     async def _send_message(
         self, text: str, images: list[dict[str, Any]] | None = None, *,
-        dispatch_id: str | None = None, reopen: bool = True,
+        dispatch_id: str | None = None, reopen: bool = True, origin: dict[str, Any] | None = None,
     ) -> bool:
         """Record the message, connect if needed and send it.
 
-        `reopen` false (orchestration mail) leaves the person's mark on the conversation.
+        `reopen` false (orchestration mail) leaves the person's mark on the conversation, and
+        `origin` marks the item as that mail.
 
         `images` are `{media_type, data}` in base64; they go as content blocks and
         the item keeps only markers. Agent failures do not raise: they move the
@@ -2186,7 +2215,9 @@ class ActiveSession:
         if dispatch_id is None and self.record.provider == providers_module.CODEX:
             dispatch_id = str(uuid.uuid4())
         sent_text = text
-        self._emit_events(self.builder.add_user_message(sent_text, markers, message_id=dispatch_id))
+        self._emit_events(self.builder.add_user_message(
+            sent_text, markers, message_id=dispatch_id, origin=origin
+        ))
         self._touch()
         if reopen:
             self._reopen_if_finished()
@@ -3760,7 +3791,7 @@ class ActiveSession:
             started = await asyncio.to_thread(process_started_at, child.pid)
             if codex and self._history_from_disk:
                 # Attaching replays the whole conversation: start from an empty one.
-                self.builder = ConversationBuilder()
+                self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
                 self.history_truncated = False
                 self._history_from_disk = False
                 self._emit("conversation.reset", {})
@@ -4093,6 +4124,10 @@ class SessionManager:
         self._question_denial: Callable[[str, str], str | None] | None = None
         self._tool_denial: Callable[[str], list[str]] | None = None
         self._role_provider: Callable[[str], str | None] | None = None
+        self._origin_provider: Callable[[str, str], dict[str, Any] | None] | None = None
+        self._origin_snapshot_provider: (
+            Callable[[str], Callable[[str], dict[str, Any] | None]] | None
+        ) = None
         self._turn_callbacks: list[Callable[[str], None]] = []
         # Orchestration mail already sent, by operation id: repeating one sends nothing.
         self._mail_done: OrderedDict[str, None] = OrderedDict()
@@ -4528,6 +4563,8 @@ class SessionManager:
             on_idle=self._announce_idle,
             question_denial=self._deny_question,
             tool_denial=self._deny_tools,
+            origin_of=self._origin_of_message,
+            origin_snapshot=self._origin_snapshot_of_session,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -4843,6 +4880,29 @@ class SessionManager:
         "coordinator" or None). The orchestration sets it; a worker is left out of the person's
         attention."""
         self._role_provider = provider
+
+    def set_origin_provider(
+        self,
+        provider: Callable[[str, str], dict[str, Any] | None],
+        snapshot: Callable[[str], Callable[[str], dict[str, Any] | None]] | None = None,
+    ) -> None:
+        """`provider(session_id, text)` says whether a user message of a conversation is mail of
+        the orchestration (see `UserItem.origin`), or None. Read when a card is sent to it.
+        `snapshot(session_id)` gives the same answer for every text of a conversation with one
+        read: it is what loading a conversation from its file uses (`provider` when absent)."""
+        self._origin_provider = provider
+        self._origin_snapshot_provider = snapshot
+
+    def _origin_snapshot_of_session(self, session_id: str) -> Callable[[str], dict[str, Any] | None]:
+        snapshot = self._origin_snapshot_provider
+        if snapshot is None:
+            return lambda text: self._origin_of_message(session_id, text)
+        return snapshot(session_id)
+
+    def _origin_of_message(self, session_id: str, text: str) -> dict[str, Any] | None:
+        if self._origin_provider is None:
+            return None
+        return self._origin_provider(session_id, text)
 
     def orchestration_role(self, session_id: str) -> str | None:
         if self._role_provider is None:
