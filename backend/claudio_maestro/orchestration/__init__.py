@@ -18,6 +18,7 @@ from sqlite3 import Connection
 from typing import Any, TypeVar
 
 from claudio_maestro import db
+from claudio_maestro.orchestration.delivery import Delivery
 
 T = TypeVar("T")
 
@@ -114,6 +115,12 @@ class OrchestrationService:
         self.clock = clock
         self._by_mailbox: dict[str, set[Listener]] = {}
         self._by_session: dict[str, set[Listener]] = {}
+        # Hands the mail to the conversations; it takes the next card whenever one goes idle.
+        self.delivery = Delivery(self)
+        on_idle = getattr(sessions, "on_idle", None)
+        if on_idle is not None:
+            on_idle(self.delivery.on_idle)
+            sessions.on_real_idle(self.delivery.on_real_idle)
 
     @property
     def settings(self) -> OrchestrationSettings:
@@ -148,9 +155,14 @@ class OrchestrationService:
     # --- Mail that arrives ---------------------------------------------------------------------
 
     def notify_message(self, message: dict) -> None:
-        """A message was written: wake the readers waiting on its mailbox. (The delivery to a
-        conversation chat plugs in here later.)"""
+        """A message was written: wake the readers waiting on its mailbox, and queue its card
+        for the conversation that reads it."""
         self.poke(message["to_address"])
+        self.delivery.notify(message)
+
+    async def aclose(self) -> None:
+        """Stop what the service has in flight (the delivery of mail)."""
+        await self.delivery.aclose()
 
     def poke(self, mailbox: str) -> None:
         """Wake the readers of `mailbox` so they look again, though no message was written."""

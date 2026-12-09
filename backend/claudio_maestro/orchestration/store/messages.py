@@ -395,6 +395,8 @@ def _acknowledge(conn: sqlite3.Connection, delivery: dict, clock: Clock) -> None
             "UPDATE orch_deliveries SET status = 'acknowledged', acknowledged_at = ? WHERE id = ?",
             (int(clock()), delivery["id"]),
         )
+        # Read here, so the card still waiting to be handed to the chat is obsolete.
+        retract_for_messages(conn, ids)
 
 
 def _require_consumer(

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
+from claudio_maestro.orchestration.store.messages import retract_for_messages
 from claudio_maestro.orchestration.store.runs import get_run
 
 Clock = Callable[[], float]
@@ -137,6 +138,8 @@ def answer_question(
             {"message_id": message_id},
         )
     conn.execute("UPDATE orch_messages SET read = 1 WHERE id = ?", (message_id,))
+    # Answering reads the question, so the card still waiting for the chat is obsolete.
+    retract_for_messages(conn, [message_id])
     if question["status"] == "answered":
         if question["answer_body"] != body or not question["answer_message_id"]:
             raise OrchestrationError(

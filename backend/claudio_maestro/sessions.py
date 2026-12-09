@@ -268,6 +268,8 @@ AUTONOMOUS_FOLLOWUP_GRACE = 3.0  # seconds
 CONTEXT_CACHE_SIZE = 512
 # Last context breakdowns kept for sessions forgotten from memory (oldest dropped first).
 KEPT_BREAKDOWN_LIMIT = 200
+# Operations of orchestration mail remembered as sent (bounded; the database holds the rest).
+MAIL_DONE_LIMIT = 4096
 PERMISSION_SUMMARY_MAX = 200  # characters
 PLAN_EDITS_MAX = 64  # edit calls on plans waiting for their result, per session
 # A CLI turn signal older than this (since the last write of the session file or of a
@@ -1208,8 +1210,11 @@ class ActiveSession:
         remote_reconnect_allowed: Callable[[SessionRecord], bool] | None = None,
         scratch_root: Path | None = None,
         session_env: Callable[[str], dict[str, str]] | None = None,
+        on_idle: Callable[[str, bool], None] | None = None,
     ) -> None:
         self.record = record
+        # Told when the session becomes idle (the manager fans it out to whoever waits for it).
+        self._on_idle = on_idle
         # Environment of a process this session starts (its identity); None: none is added.
         self._session_env = session_env
         # Root of the folders of conversations without a project (see `scratch`).
@@ -1304,6 +1309,8 @@ class ActiveSession:
         # the stream, and stops counting once the stream delivers it.
         self.foreign_candidates: set[str] = set()
         self.error: str | None = None
+        # The last turn stopped at the usage limit: orchestration mail waits until someone writes.
+        self.usage_limited = False
         self.seq = 0
 
         self._db_path = db_path
@@ -1552,6 +1559,66 @@ class ActiveSession:
             and self._followup_owed == 0
         )
 
+    def mail_wait(self, *, holding_message_lock: bool = False) -> str | None:
+        """Why a card of orchestration mail could not open a turn of its own now (None: it can).
+
+        `edge`: something long holds it (a turn, a prompt, a connect, the usage limit, a turn left
+        open by a restart) and a state change will tell when it ends. `soon`: a short hold that
+        ends with no state change (a send in flight, a turn the CLI is about to open), so the
+        caller has to look again. Any error but the usage limit does not hold: the next message
+        restarts the conversation, as the person's would."""
+        if self._final or self.usage_limited:
+            return "edge"
+        if self.busy or (self.sending_message and not holding_message_lock):
+            return "soon"
+        if self._followup_owed or self._subagent_hold is not None:
+            return "soon"
+        state = self.state
+        if state == "closed":
+            return "edge" if self.record.turn_open else None
+        return None if state in ("idle", "error") else "edge"
+
+    def takes_mail(self, *, holding_message_lock: bool = False) -> bool:
+        """A card of orchestration mail would open a turn of its own now, not join one."""
+        return self.mail_wait(holding_message_lock=holding_message_lock) is None
+
+    def mail_ready_edge(self) -> bool:
+        """The state a session is in when it can take mail, as far as its state shows."""
+        return not self.usage_limited and (
+            self.state in ("idle", "error")
+            or (self.state == "closed" and not self.record.turn_open)
+        )
+
+    async def send_mail(
+        self,
+        text: str,
+        images: list[dict[str, Any]] | None,
+        operation_id: str,
+        done: OrderedDict[str, None],
+    ) -> str:
+        """Send a card of orchestration mail if it opens a turn of its own: `started`, or
+        `queued` when it would join the turn in progress (or the conversation is held). `done`
+        holds the operations already sent, so repeating one sends nothing."""
+        async with self._message_lock:
+            if operation_id in done:
+                return "started"
+            if not self.takes_mail(holding_message_lock=True):
+                return "queued"
+            # Connect before the card is written to the conversation: a connection that fails
+            # (a folder that is gone) leaves nothing behind, so trying again copies nothing, and
+            # quietly: the failure shows in the state, with no line in the chat per attempt.
+            await self.ensure_history()
+            async with self._lock:
+                await self._wait_disposal()
+                if self.client is None and not self._final and not await self._connect(quiet=True):
+                    return "queued"
+            if not await self._send_message(text, images, reopen=False):
+                return "queued"
+            done[operation_id] = None
+            while len(done) > MAIL_DONE_LIMIT:
+                done.popitem(last=False)
+            return "started"
+
     async def release_for_external(self) -> bool:
         """Another process continued this conversation: drop the idle client, so the
         next message resumes from the file. Does nothing if the app started working."""
@@ -1587,8 +1654,25 @@ class ActiveSession:
             self.idle_since = None
         current = (self.state, self.error)
         if current != self._published_state:
+            before = self._published_state
             self._published_state = current
             self._emit("session.state", {"state": current[0], "error": current[1]})
+            if current[0] != before[0] and self.mail_ready_edge():
+                # A turn that worked (idle again after running) is a real change; the rest
+                # (closing, a failed connection) may be what an attempt to deliver caused.
+                self._announce_idle(
+                    real=current[0] == "idle" and before[0] in ("running", "awaiting_decision")
+                )
+
+    def _announce_idle(self, *, real: bool = False) -> None:
+        """Tell the manager this session can take its next card of mail. A failing listener
+        never breaks the session."""
+        if self._on_idle is None:
+            return
+        try:
+            self._on_idle(self.session_id, real)
+        except Exception:
+            logger.exception("Falha ao avisar que a sessão %s está ociosa", self.session_id)
 
     # Events ----------------------------------------------------------------
 
@@ -2004,8 +2088,13 @@ class ActiveSession:
         async with self._message_lock:
             return await self._send_message(text, images, dispatch_id=dispatch_id)
 
-    async def _send_message(self, text: str, images: list[dict[str, Any]] | None = None, *, dispatch_id: str | None = None) -> bool:
+    async def _send_message(
+        self, text: str, images: list[dict[str, Any]] | None = None, *,
+        dispatch_id: str | None = None, reopen: bool = True,
+    ) -> bool:
         """Record the message, connect if needed and send it.
+
+        `reopen` false (orchestration mail) leaves the person's mark on the conversation.
 
         `images` are `{media_type, data}` in base64; they go as content blocks and
         the item keeps only markers. Agent failures do not raise: they move the
@@ -2036,7 +2125,8 @@ class ActiveSession:
         sent_text = text
         self._emit_events(self.builder.add_user_message(sent_text, markers, message_id=dispatch_id))
         self._touch()
-        self._reopen_if_finished()
+        if reopen:
+            self._reopen_if_finished()
         self.emit_updated()
         first = self._sent_messages == 0
         self._sent_messages += 1
@@ -2061,6 +2151,8 @@ class ActiveSession:
             client = self.client
             assert client is not None
             self.pending_turns += 1
+            # A turn goes out again: the usage limit no longer holds the mail.
+            self.usage_limited = False
             self._refresh_state()
             content: str | list[dict[str, Any]] = sent_text
             if images:
@@ -2501,6 +2593,8 @@ class ActiveSession:
                 ):
                     # The builder already showed the notice with the release time.
                     if self.client is client:
+                        # Mail waits for someone to write to the conversation (not for a retry).
+                        self.usage_limited = True
                         await self._fail(
                             rate_limit_text(message.rate_limit_info.resets_at), notice=False
                         )
@@ -3911,6 +4005,11 @@ class SessionManager:
         # the one it came from and is stale when they differ (None: not checked).
         self._cli_identity = cli_identity
         self._text_index = text_index
+        # Told when a session becomes idle (the orchestration delivers its mail then).
+        self._idle_callbacks: list[Callable[[str], None]] = []
+        self._turn_callbacks: list[Callable[[str], None]] = []
+        # Orchestration mail already sent, by operation id: repeating one sends nothing.
+        self._mail_done: OrderedDict[str, None] = OrderedDict()
         # Keeps `claude` processes across restarts; None runs them as children of this process.
         self._agentd = agentd
         self._agentd_new_sessions = agentd_new_sessions
@@ -4340,6 +4439,7 @@ class SessionManager:
             remote_reconnect_allowed=self._remote_reconnect_allowed,
             scratch_root=self._scratch_root,
             session_env=self._session_env,
+            on_idle=self._announce_idle,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -4586,21 +4686,102 @@ class SessionManager:
         session = self.get(session_id)
         session.users += 1
         try:
-            await self._note_foreign_writes(session)
-            if session.foreign_pending and session.client is not None:
-                # Another process continued the conversation while the app was busy:
-                # this client's view is stale and a send would fork the history.
-                if session.subagents_running:
-                    raise ContinuedElsewhereError(CONTINUED_ELSEWHERE_TEXT)
-                await session.release_for_external()
-            external = False
-            if not session.active:
-                await session.reload_if_modified()
-                await self.refresh_file_info(session)
-                external = session.external_activity
+            external = await self._prepare_send(session)
             send_started = (await session.send(text, images, dispatch_id=dispatch_id)
                             if dispatch_id is not None else await session.send(text, images))
             return {"state": session.state, "external_activity": external, "send_started": send_started}
+        finally:
+            session.users -= 1
+
+    async def _prepare_send(self, session: ActiveSession) -> bool:
+        """What comes before any send: settle writes another process made to the conversation.
+        Returns whether the resumed history was modified in the last minute by another process."""
+        await self._note_foreign_writes(session)
+        if session.foreign_pending and session.client is not None:
+            # Another process continued the conversation while the app was busy:
+            # this client's view is stale and a send would fork the history.
+            if session.subagents_running:
+                raise ContinuedElsewhereError(CONTINUED_ELSEWHERE_TEXT)
+            await session.release_for_external()
+        external = False
+        if not session.active:
+            await session.reload_if_modified()
+            await self.refresh_file_info(session)
+            external = session.external_activity
+        return external
+
+    # Mail ------------------------------------------------------------------
+
+    def on_idle(self, callback: Callable[[str], None]) -> None:
+        """Call `callback(session_id)` whenever a conversation becomes idle (a turn ended with
+        nothing pending, a prompt was answered after its turn, the person reopened it)."""
+        self._idle_callbacks.append(callback)
+
+    def on_real_idle(self, callback: Callable[[str], None]) -> None:
+        """Call `callback(session_id)` first when the idle is a real change: a turn that worked
+        ended, or the person reopened the conversation (not a failure or a close)."""
+        self._turn_callbacks.append(callback)
+
+    def _announce_idle(self, session_id: str, real: bool = False) -> None:
+        for callback in list(self._turn_callbacks if real else ()):
+            try:
+                callback(session_id)
+            except Exception:
+                logger.exception("Falha ao avisar que a sessão %s está ociosa", session_id)
+        for callback in list(self._idle_callbacks):
+            try:
+                callback(session_id)
+            except Exception:
+                logger.exception("Falha ao avisar que a sessão %s está ociosa", session_id)
+
+    async def mail_state(self, session_id: str) -> str:
+        """`parked`: finished, discarded or deleted (mail waits for the person to reopen it);
+        `idle`: a card would open a turn now; `busy`: a turn, prompt or the usage limit holds it
+        and a change of state will say when it ends; `soon`: a short hold that ends silently."""
+        try:
+            record = self.loaded_record(session_id) or await asyncio.to_thread(
+                self.read_record, session_id
+            )
+        except SessionNotFoundError:
+            return "parked"
+        if record.finished or record.mark == "discarded":
+            return "parked"
+        if self._cli_running(session_id):
+            return "soon"
+        session = self._sessions.get(session_id)
+        if session is None:
+            return "busy" if record.turn_open else "idle"
+        return {None: "idle", "soon": "soon"}.get(session.mail_wait(), "busy")
+
+    async def send_mail(
+        self, session_id: str, text: str, *, operation_id: str,
+        images: list[dict[str, Any]] | None = None,
+    ) -> str:
+        """Hand a card of orchestration mail to a conversation, as a message of its own.
+
+        `started`: the conversation was idle (or closed with no turn open; it resumes) and the
+        card opened a turn through the normal send. `queued`: a turn, a prompt or an error holds
+        it, so nothing was sent: the mail never joins the turn in progress. `parked`: finished,
+        discarded or deleted, which the mail does not reopen. Repeating an `operation_id` that
+        started sends nothing again.
+        """
+        if operation_id in self._mail_done:
+            return "started"
+        if await self.mail_state(session_id) == "parked":
+            return "parked"
+        try:
+            session = self.get(session_id)
+        except SessionNotFoundError:
+            return "parked"
+        session.users += 1
+        try:
+            if self._cli_running(session_id):
+                return "queued"
+            await self._prepare_send(session)
+            return await session.send_mail(text, images, operation_id, self._mail_done)
+        except SessionError as error:
+            logger.warning("Correio para a sessão %s não saiu: %s", session_id, error)
+            return "queued"
         finally:
             session.users -= 1
 
@@ -5269,6 +5450,12 @@ class SessionManager:
         if finished is True:
             await session.close()
         session.emit_updated()
+        if finished is not True and (
+            changes.get("finished") is False
+            or ("mark" in changes and changes["mark"] != "discarded")
+        ):
+            # Mail parked while it was finished or discarded can go out now.
+            self._announce_idle(session_id, real=True)
         return session.summary()
 
     async def mark_seen(self, session_id: str) -> dict[str, Any]:

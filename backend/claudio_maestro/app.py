@@ -299,6 +299,11 @@ def create_app(
             app.state.sessions,
             lambda: load_orchestration_settings(app.state.settings.db_path),
         )
+        try:
+            # Mail the queue kept across the restart goes to its conversations now.
+            await app.state.orchestration.delivery.start()
+        except Exception:
+            logger.exception("Falha ao retomar a entrega do correio da orquestração")
         # The socket and the `maestro` command; the app starts even when they cannot.
         app.state.runtime = RuntimeServer(
             app.state.settings.data_dir / SOCKET_FILENAME,
@@ -458,6 +463,7 @@ def create_app(
             for task in list(app.state.background):
                 with suppress(asyncio.CancelledError):
                     await task
+            await app.state.orchestration.aclose()
             await app.state.runtime.stop()
             await app.state.commands.aclose()
             await app.state.terminals.aclose()

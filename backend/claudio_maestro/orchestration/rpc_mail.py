@@ -44,6 +44,7 @@ from claudio_maestro.orchestration.store.messages import (
     inbox,
     insert_message,
     peek,
+    retract_for_messages,
     take_delivery,
 )
 from claudio_maestro.orchestration.store.questions import (
@@ -561,6 +562,7 @@ def _ask_state(
         unit.conn.execute(
             "UPDATE orch_messages SET read = 1 WHERE id = ?", (question["answer_message_id"],)
         )
+        retract_for_messages(unit.conn, [question["answer_message_id"]])
         return {**base, "answer": question["answer_body"], "answerMessageId": question["answer_message_id"]}
     if question["status"] == "closed":
         return {**base, "told": "unanswered", "notice": texts.ASK_CLOSED}
