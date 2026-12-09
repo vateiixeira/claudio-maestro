@@ -360,6 +360,65 @@ async def test_worker_session_denies_ask_user_question(env):
     assert env.service.workers.question_denial(receipt["sessionId"]) is None
 
 
+async def test_worker_session_denies_enter_plan_mode_in_the_fallback(env):
+    await env.start_run()
+    receipt = await env.start()
+    context = SimpleNamespace(
+        display_name=None, description=None, title=None, tool_use_id="toolu_1", suggestions=[]
+    )
+    session = env.sessions.get(receipt["sessionId"])
+    denial = await session._can_use_tool("EnterPlanMode", {}, context)
+    assert denial.message == texts.WORKER_PLAN_DENIED
+    assert not session.prompts
+
+
+WORKER_TOOLS_OFF = ["AskUserQuestion", "EnterPlanMode"]
+
+
+def tools_off(env, session_id: str) -> list[list[str]]:
+    """`disallowed_tools` of every process started for the conversation, oldest first."""
+    return [
+        client.options.disallowed_tools
+        for client in env.factory.clients
+        if client.options.session_id == session_id
+    ]
+
+
+async def test_the_process_of_a_worker_starts_without_the_question_and_plan_tools(env):
+    # In `bypassPermissions` the CLI never calls `can_use_tool`, so the tools are taken away.
+    await env.start_run()
+    receipt = await env.start()
+    assert tools_off(env, receipt["sessionId"]) == [WORKER_TOOLS_OFF]
+    # The coordinator is no worker: its process keeps them.
+    await env.sessions.send(COORD, "oi")
+    assert tools_off(env, COORD) == [[]]
+
+
+async def test_a_fresh_follow_up_conversation_starts_without_the_tools(env):
+    await env.start_run()
+    receipt = await env.start()
+    await env.report(receipt)
+    await env.call("workerRelease", env.coord(), dispatch=receipt["dispatchId"])
+
+    async def gone(session_id: str) -> bool:
+        return False
+
+    env.sessions.can_resume = gone
+    result = await follow_up(env, receipt)
+    assert result["delivery"] == "started_fresh"
+    assert tools_off(env, result["sessionId"]) == [WORKER_TOOLS_OFF]
+
+
+async def test_the_process_made_again_for_a_worker_keeps_the_tools_off(env):
+    await env.start_run()
+    receipt = await env.start()
+    session_id = receipt["sessionId"]
+    await env.sessions.get(session_id).close()
+    await env.sessions.send(session_id, "continue")  # the person reopens and resumes it
+    await settle(lambda: len(tools_off(env, session_id)) == 2)
+    assert tools_off(env, session_id) == [WORKER_TOOLS_OFF, WORKER_TOOLS_OFF]
+
+
 # --- Retry, depth and helpers ------------------------------------------------------------------------
 
 

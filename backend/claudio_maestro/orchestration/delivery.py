@@ -11,8 +11,9 @@ What goes in a card:
 - one message is its banner (plus the agent-mail paragraph when an agent wrote it);
 - an idle conversation takes the ready messages in one card, oldest first, under the batch
   header; a message with an image goes alone, and so does one that was queued behind a running turn;
-- a message too big for a card becomes a pointer to `check` and stays unread; one already offered
-  whole in a send that is in doubt only comes back as a pointer;
+- a message the chat took whole is read once its card is delivered; one too big for a card
+  becomes a pointer to `check` and stays unread; one already offered whole in a send that is in
+  doubt (or whose send the agent failed) only comes back as a pointer;
 - FYI status for a coordinator waits 2 s for the rest of its burst; anything asking for action
   starts the turn at once and takes the waiting messages along.
 """
@@ -146,6 +147,23 @@ def resolve_session(conn: sqlite3.Connection, mailbox: str) -> str | None:
     return row["session_id"] if row else None
 
 
+def queue_cards(conn: sqlite3.Connection, messages: list[dict]) -> dict[str, tuple[str, str]]:
+    """Queue the card of each message for the conversation that reads its mailbox, in the
+    transaction that wrote the messages. Returns message id -> (conversation, operation) for the
+    ones that have a reader; heartbeats open no turn and have no card."""
+    cards: dict[str, tuple[str, str]] = {}
+    for message in messages:
+        if message["type"] == "heartbeat":
+            continue
+        session_id = resolve_session(conn, message["to_address"])
+        if session_id is not None:
+            cards[message["id"]] = (
+                session_id,
+                queue_chat_send(conn, message["to_address"], message["id"], session_id),
+            )
+    return cards
+
+
 class Delivery:
     def __init__(self, service: "OrchestrationService") -> None:
         self.service = service
@@ -168,11 +186,18 @@ class Delivery:
 
     # --- What wakes the delivery ------------------------------------------------------------
 
-    def notify(self, message: dict) -> None:
-        """A message was written (after its commit): queue its card and try to hand it over."""
+    def notify(self, message: dict, card: tuple[str, str] | None = None) -> None:
+        """A message was written (after its commit): try to hand its card over. `card` is the one
+        the writing transaction queued; a message written elsewhere has its card queued now."""
         if message["type"] == "heartbeat":
             return
-        self._spawn(self._accept(message))
+        self._spawn(self._accept(message, card))
+
+    def wake(self, session_id: str) -> None:
+        """Cards were queued for this conversation with no message written now: look at it."""
+        self._maybe.add(session_id)
+        self._failures.pop(session_id, None)  # new mail: another try
+        self._spawn(self.deliver(session_id))
 
     def on_real_idle(self, session_id: str) -> None:
         """A turn that worked ended or the person reopened the conversation: failures to hand
@@ -220,18 +245,16 @@ class Delivery:
 
     # --- Queueing ---------------------------------------------------------------------------------
 
-    async def _accept(self, message: dict) -> None:
-        def queue(unit: "Unit") -> tuple[str, str] | None:
-            session_id = resolve_session(unit.conn, message["to_address"])
-            if session_id is None:
-                return None
-            operation_id = queue_chat_send(unit.conn, message["to_address"], message["id"], session_id)
-            return session_id, operation_id
+    async def _accept(self, message: dict, card: tuple[str, str] | None = None) -> None:
+        if card is None:
+            def queue(unit: "Unit") -> list[tuple[str, str]]:
+                return list(queue_cards(unit.conn, [message]).values())
 
-        queued = await self.service.run(queue)
-        if queued is None:
-            return
-        session_id, operation_id = queued
+            queued = await self.service.run(queue)
+            if not queued:
+                return
+            card = queued[0]
+        session_id, operation_id = card
         self._maybe.add(session_id)
         self._failures.pop(session_id, None)  # new mail: another try
         if await self.service.sessions.mail_state(session_id) == "busy":
@@ -276,9 +299,9 @@ class Delivery:
             return "done"
         if self._waiting(session_id, entries):
             return "done"
-        members, text, images = self._card(entries)
+        members, text, images, whole = self._card(entries)
         self._end_burst(session_id)
-        return await self._hand_over(session_id, members, text, images)
+        return await self._hand_over(session_id, members, text, images, whole)
 
     @staticmethod
     def _load(conn: sqlite3.Connection, session_id: str) -> tuple[list[_Entry], list[str]]:
@@ -330,9 +353,10 @@ class Delivery:
         if self._bursts.pop(session_id, None) is not None:
             self._cancel_timer(("burst", session_id))
 
-    def _card(self, entries: list[_Entry]) -> tuple[list[_Entry], str, list[dict]]:
-        """The members of the next card and its text. The head always goes; the following
-        ready messages fold into it when the card is one that opens a turn."""
+    def _card(self, entries: list[_Entry]) -> tuple[list[_Entry], str, list[dict], set[str]]:
+        """The members of the next card, its text, its images and the operations whose message
+        went whole (not as a pointer). The head always goes; the following ready messages fold
+        into it when the card is one that opens a turn."""
         head = entries[0]
         if head.offered:
             # Offered whole in a send that is in doubt: only pointed at, never offered again.
@@ -353,12 +377,15 @@ class Delivery:
 
     def _fitting(
         self, members: list[_Entry], render: Callable[[_Entry], str]
-    ) -> tuple[list[_Entry], str, list[dict]]:
+    ) -> tuple[list[_Entry], str, list[dict], set[str]]:
         """The longest start of `members` whose batch fits a card (the head alone at least:
-        one that is too big becomes a pointer to `check`)."""
+        one that is too big becomes a pointer to `check`). The last item is the operations
+        whose message went in whole: a pointer leaves its message unread."""
         texts = [render(members[0])]
+        whole = set() if render == self._pointer else {members[0].operation_id}
         if not formatting.fits_card(texts[0]):
             texts = [self._pointer(members[0])]
+            whole = set()
         taken = [members[0]]
         for entry in members[1:]:
             text = render(entry)
@@ -368,8 +395,10 @@ class Delivery:
                 break
             texts.append(text)
             taken.append(entry)
+            if render != self._pointer:
+                whole.add(entry.operation_id)
         card = texts[0] if len(texts) == 1 else formatting.batch(texts)
-        return taken, card, taken[0].images
+        return taken, card, taken[0].images, whole
 
     def _banner(self, entry: _Entry) -> str:
         message = entry.message
@@ -390,7 +419,8 @@ class Delivery:
         return formatting.pointer(entry.message["id"], run_id)
 
     async def _hand_over(
-        self, session_id: str, members: list[_Entry], text: str, images: list[dict]
+        self, session_id: str, members: list[_Entry], text: str, images: list[dict],
+        whole: set[str],
     ) -> str:
         sessions = self.service.sessions
         now = self.service.clock()
@@ -418,13 +448,16 @@ class Delivery:
                 session_id, text, operation_id=operation, images=images or None
             )
         except Exception:
-            # Whether it arrived is not known: the cards stay `offered`, which makes them a
-            # send in doubt (they only come back as pointers).
+            # Whether it arrived is not known (the send raised, or the agent failed while taking
+            # it): the cards stay `offered`, which makes them a send in doubt (they only come
+            # back as pointers) and their messages stay unread.
             logger.exception("Falha ao entregar o correio à sessão %s", session_id)
             self._failed(session_id)
             return "done"
         if result == "started":
-            await self._mark(members, "delivered")
+            # The chat took the card: the messages that went in whole are read (REF 4.3), the
+            # one that became a pointer stays unread for `check`.
+            await self._mark(members, "delivered", read={m.message["id"] for m in members if m.operation_id in whole})
             self._failures.pop(session_id, None)
             for member in members:
                 self._offered_seen.pop(member.operation_id, None)
@@ -441,10 +474,12 @@ class Delivery:
         return "done"
 
     async def _mark(
-        self, members: list[_Entry], state: str, *, only_unoffered: bool = False
+        self, members: list[_Entry], state: str, *, only_unoffered: bool = False,
+        read: set[str] | None = None,
     ) -> list[_Entry]:
         """Move the cards to `state`. Returns the ones that moved (a card taken back by `check`
-        in the meantime is final and left out)."""
+        in the meantime is final and left out). The messages in `read` are marked read in the
+        same transaction as their card."""
         targets = [m for m in members if not (only_unoffered and m.offered)]
 
         def mark(unit: "Unit") -> list[str]:
@@ -455,6 +490,10 @@ class Delivery:
                 except OrchestrationError:
                     continue
                 moved.append(member.operation_id)
+                if read and member.message["id"] in read:
+                    unit.conn.execute(
+                        "UPDATE orch_messages SET read = 1 WHERE id = ?", (member.message["id"],)
+                    )
             return moved
 
         moved = set(await self.service.run(mark))

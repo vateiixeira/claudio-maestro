@@ -156,6 +156,7 @@ KIND_DECISIONS: dict[str, tuple[str, ...]] = {
     "plan": ("approve", "reject"),
 }
 QUESTION_TOOL = "AskUserQuestion"
+ENTER_PLAN_TOOL = "EnterPlanMode"
 PLAN_TOOL = "ExitPlanMode"
 # How a multiSelect answer (a list of labels) is sent to the model.
 MULTI_ANSWER_SEPARATOR = ", "
@@ -288,6 +289,12 @@ ReadContext = Callable[[str, str], dict[str, Any] | None]
 
 class SessionError(Exception):
     """Base error. The message is shown to the user."""
+
+
+class MailInDoubtError(Exception):
+    """The agent failed while taking a card of orchestration mail: the card is in the
+    conversation, but whether the agent got it is not known. Deliberately not a
+    `SessionError`: the delivery keeps the card in doubt instead of putting it back in the queue."""
 
 
 class ProcessAdmissionDenied(SessionError):
@@ -1211,12 +1218,15 @@ class ActiveSession:
         scratch_root: Path | None = None,
         session_env: Callable[[str], dict[str, str]] | None = None,
         on_idle: Callable[[str, bool], None] | None = None,
-        question_denial: Callable[[str], str | None] | None = None,
+        question_denial: Callable[[str, str], str | None] | None = None,
+        tool_denial: Callable[[str], list[str]] | None = None,
     ) -> None:
         self.record = record
-        # Says why this session may not ask the person a question (a worker of the
-        # orchestration asks its coordinator instead); None allows it.
+        # Says why this session may not ask the person a question or open the plan (a worker
+        # of the orchestration asks its coordinator instead); None allows it.
         self._question_denial = question_denial
+        # The tools a process of this session starts without (read at every start).
+        self._tool_denial = tool_denial
         # Told when the session becomes idle (the manager fans it out to whoever waits for it).
         self._on_idle = on_idle
         # Environment of a process this session starts (its identity); None: none is added.
@@ -1335,6 +1345,8 @@ class ActiveSession:
         self._lock = asyncio.Lock()
         self._message_lock = asyncio.Lock()
         self._sent_messages = 0
+        # Whether the last `_send_message` hit an agent error in `client.send`.
+        self._send_failed = False
         self._title_task: asyncio.Task[None] | None = None
         # True once a client connected: the conversation then exists on disk.
         self._has_connected = False
@@ -1624,6 +1636,10 @@ class ActiveSession:
                     return "queued"
             if not await self._send_message(text, images, reopen=False):
                 return "queued"
+            if self._send_failed:
+                # The card is in the conversation but the agent failed taking it: not done, and
+                # not to be sent again whole.
+                raise MailInDoubtError(operation_id)
             done[operation_id] = None
             while len(done) > MAIL_DONE_LIMIT:
                 done.popitem(last=False)
@@ -2194,6 +2210,7 @@ class ActiveSession:
                     }
                     for image in images
                 ]
+            self._send_failed = False
             try:
                 if dispatch_id is None:
                     await client.send(content)
@@ -2208,6 +2225,7 @@ class ActiveSession:
                         self._generate_title(generate_title, title_source, self.record.title)
                     )
             except AgentError as error:
+                self._send_failed = True
                 # If close() discarded this client meanwhile, the error is expected.
                 if self.client is client:
                     await self._fail(error.message_pt)
@@ -2499,6 +2517,7 @@ class ActiveSession:
         # Only a new process gets an identity (and a new token): one the agentd kept keeps
         # the environment, and so the token, it was started with.
         env = self._session_env(self.session_id) if attach is None and self._session_env else {}
+        disallowed = self._tool_denial(self.session_id) if attach is None and self._tool_denial else []
         return self._agent_factory(
             AgentOptions(
                 cwd=Path(self.record.work_dir()),
@@ -2523,6 +2542,7 @@ class ActiveSession:
                 ),
                 system_prompt_append=scratch_prompt,
                 env=env,
+                disallowed_tools=disallowed,
             )
         )
 
@@ -3894,8 +3914,8 @@ class ActiveSession:
     async def _can_use_tool(
         self, tool_name: str, tool_input: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
-        if tool_name == QUESTION_TOOL and self._question_denial is not None:
-            reason = self._question_denial(self.session_id)
+        if tool_name in (QUESTION_TOOL, ENTER_PLAN_TOOL) and self._question_denial is not None:
+            reason = self._question_denial(self.session_id, tool_name)
             if reason:
                 return PermissionResultDeny(message=reason)
         prompt = PendingPrompt(
@@ -4048,7 +4068,8 @@ class SessionManager:
         # Told when a session becomes idle (the orchestration delivers its mail then).
         self._idle_callbacks: list[Callable[[str], None]] = []
         # Why a session may not use AskUserQuestion (the orchestration sets it for workers).
-        self._question_denial: Callable[[str], str | None] | None = None
+        self._question_denial: Callable[[str, str], str | None] | None = None
+        self._tool_denial: Callable[[str], list[str]] | None = None
         self._turn_callbacks: list[Callable[[str], None]] = []
         # Orchestration mail already sent, by operation id: repeating one sends nothing.
         self._mail_done: OrderedDict[str, None] = OrderedDict()
@@ -4483,6 +4504,7 @@ class SessionManager:
             session_env=self._session_env,
             on_idle=self._announce_idle,
             question_denial=self._deny_question,
+            tool_denial=self._deny_tools,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -4777,20 +4799,36 @@ class SessionManager:
             except Exception:
                 logger.exception("Falha ao avisar que a sessão %s está ociosa", session_id)
 
-    def set_question_denial(self, policy: Callable[[str], str | None]) -> None:
-        """`policy(session_id)` is the reason a session may not use AskUserQuestion (it then gets
-        a refusal carrying that text), or None to let the person be asked. The orchestration sets
-        it: a worker asks its coordinator, not the person."""
+    def set_question_denial(self, policy: Callable[[str, str], str | None]) -> None:
+        """`policy(session_id, tool_name)` is the reason a session may not use AskUserQuestion or
+        EnterPlanMode (it then gets a refusal carrying that text), or None to let the person be
+        asked. The orchestration sets it: a worker asks its coordinator, not the person. It is
+        the fallback of `set_tool_denial`, for a process already running."""
         self._question_denial = policy
 
-    def _deny_question(self, session_id: str) -> str | None:
+    def _deny_question(self, session_id: str, tool_name: str = QUESTION_TOOL) -> str | None:
         if self._question_denial is None:
             return None
         try:
-            return self._question_denial(session_id)
+            return self._question_denial(session_id, tool_name)
         except Exception:
             logger.exception("Falha ao decidir se a sessão %s pode perguntar", session_id)
             return None
+
+    def set_tool_denial(self, policy: Callable[[str], list[str]]) -> None:
+        """`policy(session_id)` lists the tools a process of the session starts without (the
+        `disallowed_tools` of the agent options). In `bypassPermissions` the CLI does not call
+        `can_use_tool`, so only a tool taken away at the process cannot reach the person."""
+        self._tool_denial = policy
+
+    def _deny_tools(self, session_id: str) -> list[str]:
+        if self._tool_denial is None:
+            return []
+        try:
+            return list(self._tool_denial(session_id))
+        except Exception:
+            logger.exception("Falha ao decidir as ferramentas da sessão %s", session_id)
+            return []
 
     def relocate_new_session(self, session_id: str, project: Project, cwd: str) -> SessionRecord:
         """Move a session that has not started to `cwd`, the folder of a worktree just made for

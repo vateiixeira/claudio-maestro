@@ -876,6 +876,21 @@ async def test_restart_evaluates_the_rest_of_a_worker_that_finished_meanwhile(en
     assert env.worker_row()["presence"] == "resting"
 
 
+async def test_restart_remembers_that_the_worker_already_reported(env, restarted):
+    await attach_worker(env, restarted, hold=False, presence="working")
+    with closing(env.conn()) as conn, db.transaction(conn):
+        insert_message(
+            conn, run_id="run_a", from_address="dispatch:ctx_w", to_address="run:run_a",
+            subject="parcial", body="falta pouco", type="status",
+        )
+
+    await restarted.start(held=set())
+    await restarted.timers.advance(2, restarted.service.turnstops.settled)
+
+    # It said where it was before the restart: the rest is not "stopped without reporting".
+    assert env.reports() == []
+
+
 async def test_restart_does_not_trust_a_held_session_nobody_drives(env, restarted):
     cut_worker(env)
 
@@ -949,6 +964,26 @@ async def test_restart_finds_a_start_whose_turn_is_there(env, restarted):
 
 
 # --- Delivery of the reports ---------------------------------------------------------------------
+
+
+async def test_a_turn_of_a_conversation_that_is_no_worker_opens_no_write_transaction(env):
+    writes = []
+    real = env.service.run
+
+    async def counting(work):
+        writes.append(work)
+        return await real(work)
+
+    env.service.run = counting
+    env.event(COORD, "turn.started")
+    await env.settle()
+
+    assert writes == []
+    assert COORD not in env.service.turnstops._watches
+    # A worker's turn still records its presence.
+    env.event(WORKER, "turn.started")
+    await env.settle()
+    assert len(writes) == 1 and env.worker_row()["presence"] == "working"
 
 
 async def test_a_report_that_reaches_the_delivery_twice_arrives_once(env):

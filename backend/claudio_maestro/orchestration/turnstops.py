@@ -281,6 +281,11 @@ class TurnStops:
             if watch is None:
                 return
 
+            # A look with no write transaction first: only a worker's turn is written down.
+            if await self._look(session_id) is None:
+                self._forget(session_id)
+                return
+
             def work(unit: "Unit") -> int | None:
                 info = self._find(unit.conn, session_id)
                 if info is None:
@@ -776,6 +781,13 @@ class TurnStops:
         turn still running is recorded as work and watched for silence, one that ended while the
         Maestro was away is looked at as a rest."""
         watch.background = bool(facts["subagents_running"] or facts["background_items"])
+        if watch.mark is None:
+            # No event of this turn was seen, so where it began is not known: the reports the
+            # worker wrote since the coordinator last spoke to it count as its report.
+            dispatch_id = watch.dispatch_id
+            watch.mark = await self.service.read(
+                lambda unit: mail_mark(unit.conn, dispatch_id, session_id) if dispatch_id else None
+            )
         if facts["state"] == "running":
             watch.turn_open = True
             async with self._lock(session_id):

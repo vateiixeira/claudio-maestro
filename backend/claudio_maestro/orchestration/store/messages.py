@@ -326,6 +326,25 @@ def queue_chat_send(
     return operation_id
 
 
+def queue_unread_cards(conn: sqlite3.Connection, mailbox: str, session_id: str) -> int:
+    """Queue, for the conversation `session_id` that now reads `mailbox`, a card for each unread
+    message there (heartbeats open no turn). What the conversation was owed before is its to read
+    now, as new mail would be: a send it had taken back (`retracted`, because the mailbox was not
+    its own then) is queued again. Returns how many messages have a card waiting."""
+    rows = conn.execute(
+        "SELECT id FROM orch_messages WHERE to_address = ? AND read = 0 AND type <> 'heartbeat'"
+        " ORDER BY sequence",
+        (mailbox,),
+    ).fetchall()
+    for row in rows:
+        operation_id = queue_chat_send(conn, mailbox, row["id"], session_id)
+        conn.execute(
+            "UPDATE orch_chat_sends SET state = 'queued' WHERE operation_id = ? AND state = 'retracted'",
+            (operation_id,),
+        )
+    return len(rows)
+
+
 def pending_chat_sends(conn: sqlite3.Connection, session_id: str) -> list[dict]:
     """The sends of a session that have not reached the chat yet (`queued` or `offered`), in mail
     order."""

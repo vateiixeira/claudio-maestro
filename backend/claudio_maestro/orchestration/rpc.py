@@ -51,7 +51,10 @@ from claudio_maestro.orchestration.store.gates import (
     list_gates,
     resolve_gate,
 )
-from claudio_maestro.orchestration.store.messages import insert_message
+from claudio_maestro.orchestration.store.messages import (
+    insert_message,
+    queue_unread_cards,
+)
 from claudio_maestro.orchestration.store.runs import bound_runs, create_run, use_run
 from claudio_maestro.orchestration.store.tasks import (
     create_task,
@@ -78,7 +81,7 @@ PASSTHROUGH_CODES = frozenset({
     "retry_not_replayable", "mutation_ledger_full", "worker_cannot_coordinate_own_run",
     "worker_cannot_take_over_run", "nested_worker_depth_exceeded", "no_active_sender_terminal",
     "request_mismatch", "check_connection_closed", "ask_connection_closed",
-    "unsupported_capability",
+    "unsupported_capability", "stale_delivery", "task_run_mismatch", "recipient_run_mismatch",
 })
 
 
@@ -193,7 +196,12 @@ async def run_use(context: Any, params: dict[str, Any]) -> dict:
         if session_id is None:
             coordinated_run(unit.conn, sender, None)
         _worker_run_refusal(unit, sender, run_id)
-        return {"run": views.run(use_run(unit.conn, run_id, session_id or "", clock=unit.clock))}
+        run = use_run(unit.conn, run_id, session_id or "", clock=unit.clock)
+        if session_id and queue_unread_cards(unit.conn, run_address(run_id), session_id):
+            # The mail the Run's mailbox owes is the new coordinator's now, as new mail would be
+            # (Orca: "the former coordinator's waiting report cards are the new one's mail now").
+            unit.deliver.append(session_id)
+        return {"run": views.run(run)}
 
     answer = await service.run(work)
     service.cancel_waits(session_id or "")

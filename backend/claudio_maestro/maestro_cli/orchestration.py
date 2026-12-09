@@ -452,7 +452,8 @@ def _message_text(message: dict[str, Any], *, flag_unread: bool) -> str:
     )
     if flag_unread and message.get("read") == 0:
         head += texts.CLI_MAIL_TAG_UNREAD
-    lines = [head, f"  {message['subject']}"]
+    # A subject with a line break is indented as the body is: no line of it looks like a head.
+    lines = [head, *(f"  {line}" for line in (message["subject"].splitlines() or [""]))]
     if message.get("body"):
         lines.extend(f"  {line}" for line in message["body"].splitlines())
     pairs = _payload_pairs(message.get("payload"))

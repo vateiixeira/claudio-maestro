@@ -819,6 +819,10 @@ READ_CURSOR_INVALID = "--cursor precisa ser um número maior ou igual a 0 ou um 
 READ_NEVER_STARTED = "O worker do Dispatch {dispatch_id} nunca chegou a abrir uma conversa."
 WORKER_NO_WORKER = "O Dispatch {dispatch_id} não tem worker supervisionado."
 WORKER_QUESTION_DENIED = "Use `maestro orchestration ask` para perguntar ao coordenador."
+WORKER_PLAN_DENIED = (
+    "Um worker não abre o modo de plano. Trabalhe direto na tarefa, ou use"
+    " `maestro orchestration ask` para combinar o rumo com o coordenador."
+)
 
 # Follow-up and interrupt (REF 4.5, 7.6)
 FOLLOW_UP_NEXT = (

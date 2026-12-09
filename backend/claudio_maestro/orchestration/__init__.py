@@ -18,7 +18,7 @@ from sqlite3 import Connection
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from claudio_maestro import db
-from claudio_maestro.orchestration.delivery import Delivery
+from claudio_maestro.orchestration.delivery import Delivery, queue_cards
 from claudio_maestro.orchestration.turnstops import TurnStops
 
 if TYPE_CHECKING:
@@ -72,6 +72,12 @@ class Unit:
     wake: list[dict] = field(default_factory=list)
     # Mailboxes to wake with no message behind it (a question closed when its Task ended).
     poke: list[str] = field(default_factory=list)
+    # The cards of those messages, queued in the same transaction: message id -> (conversation,
+    # operation). A message with no reader (or a heartbeat) has none.
+    cards: dict[str, tuple[str, str]] = field(default_factory=dict)
+    # Conversations that were queued mail without a message written now (a Run they took over):
+    # the delivery looks at them after the commit.
+    deliver: list[str] = field(default_factory=list)
 
 
 class Listener:
@@ -131,7 +137,11 @@ class OrchestrationService:
         # A worker asks its coordinator, not the person (SPEC 4.5).
         deny = getattr(sessions, "set_question_denial", None)
         if deny is not None:
-            deny(lambda session_id: self.workers.question_denial(session_id))
+            deny(lambda session_id, tool_name: self.workers.question_denial(session_id, tool_name))
+        # ... and its process starts without the tools that would reach the person.
+        take_away = getattr(sessions, "set_tool_denial", None)
+        if take_away is not None:
+            take_away(lambda session_id: self.workers.disallowed_tools(session_id))
 
     @property
     def settings(self) -> OrchestrationSettings:
@@ -150,16 +160,22 @@ class OrchestrationService:
     # --- Transactions ---------------------------------------------------------------------------
 
     async def run(self, work: Callable[[Unit], T]) -> T:
-        """Run `work` in a thread inside one transaction, then wake what it wrote to."""
+        """Run `work` in a thread inside one transaction, then wake what it wrote to. The cards
+        of the mail it wrote are queued in that same transaction, so a crash right after the
+        commit leaves the mail with its card (`Delivery.start` hands it over)."""
 
         def job() -> tuple[T, Unit]:
             with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
                 unit = Unit(conn, self.clock, self.settings)
-                return work(unit), unit
+                result = work(unit)
+                unit.cards = queue_cards(conn, unit.wake)
+                return result, unit
 
         result, unit = await asyncio.to_thread(job)
         for message in unit.wake:
-            self.notify_message(message)
+            self.notify_message(message, unit.cards.get(message["id"]))
+        for session_id in unit.deliver:
+            self.delivery.wake(session_id)
         for mailbox in unit.poke:
             self.poke(mailbox)
         return result
@@ -175,11 +191,12 @@ class OrchestrationService:
 
     # --- Mail that arrives ---------------------------------------------------------------------
 
-    def notify_message(self, message: dict) -> None:
-        """A message was written: wake the readers waiting on its mailbox, and queue its card
-        for the conversation that reads it."""
+    def notify_message(self, message: dict, card: tuple[str, str] | None = None) -> None:
+        """A message was written: wake the readers waiting on its mailbox, and hand its card to
+        the conversation that reads it (`card` is the queued one; without it the card is queued
+        now)."""
         self.poke(message["to_address"])
-        self.delivery.notify(message)
+        self.delivery.notify(message, card)
 
     async def aclose(self) -> None:
         """Stop what the service has in flight (the observation of the workers, the delivery of

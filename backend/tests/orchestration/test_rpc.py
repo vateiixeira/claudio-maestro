@@ -353,6 +353,26 @@ async def test_a_worker_answers_the_question_of_its_own_helper(env):
     assert error.code == "question_not_found"
 
 
+@pytest.mark.parametrize("kind", ["worker_done", "heartbeat"])
+async def test_a_helpers_report_goes_to_its_parent_even_with_to(env, kind):
+    # Orca (send-methods.ts): worker_done and heartbeat of a Dispatch go to its report mailbox,
+    # whatever `--to` says.
+    run, task, dispatch = await ready_worker(env)
+    helper_task = await env.add_task(run["id"], spec="Helper job")
+    helper_id = "44444444-4444-4444-8444-444444444444"
+    env.add_session(helper_id)
+    env.dispatch(helper_task["id"], helper_id, creator_dispatch_id=dispatch["id"])
+    fields = {"outcome": "succeeded"} if kind == "worker_done" else {}
+
+    await env.call(
+        "send", SessionCaller(helper_id), to=f"run:{run['id']}", type=kind, subject="oi",
+        body="feito", payload=json.dumps(fields) if fields else None,
+    )
+
+    [row] = env.rows("SELECT to_address FROM orch_messages WHERE type = ?", kind)
+    assert row["to_address"] == f"dispatch:{dispatch['id']}"
+
+
 # --- gates, reset, run-use, dispatch -------------------------------------------------------------
 
 
@@ -550,3 +570,15 @@ async def test_two_workers_finishing_together_promote_the_common_dependent_once(
             row["id"]: row["status"] for row in env.rows("SELECT id, status FROM orch_tasks")
         }
         assert status[a["id"]] == status[b["id"]] == "completed" and status[c["id"]] == "ready"
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["stale_delivery", "task_run_mismatch", "recipient_run_mismatch", "nested_worker_depth_exceeded"],
+)
+def test_the_codes_orca_lets_reach_the_cli_keep_their_name(code):
+    from claudio_maestro.orchestration.errors import OrchestrationError
+    from claudio_maestro.orchestration.rpc import to_rpc_error
+
+    assert to_rpc_error(OrchestrationError(code, "texto", {"a": 1})).code == code
+    assert to_rpc_error(OrchestrationError("coisa_nova", "texto")).code == "runtime_error"

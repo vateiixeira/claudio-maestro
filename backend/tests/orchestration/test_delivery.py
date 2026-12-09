@@ -29,6 +29,7 @@ from claudio_maestro.orchestration import (
     delivery,
     texts,
 )
+from claudio_maestro.orchestration.store.dispatches import mark_unread_follow_up_mail
 from claudio_maestro.orchestration.store.messages import (
     insert_message,
     mark_chat_send,
@@ -175,9 +176,49 @@ async def test_idle_session_gets_card_as_new_turn(env):
     assert "maestro orchestration send --to dispatch:ctx_w" in card
     assert texts.AGENT_MAIL_PARAGRAPH in card
     await wait_until(lambda: env.send_states() == ["delivered"])
-    # The card is not the message being read: `check` still has it.
+    # A card the chat took whole is the message read (Orca: "proven-whole accepted marks M read").
+    [row] = env.rows("SELECT read FROM orch_messages WHERE id = ?", message["id"])
+    assert row["read"] == 1
+    await quiet(env)
+    answer = await env.call("check", env.as_session(COORD), run="run_a")
+    assert answer["messages"] == []
+
+
+async def test_a_batch_delivered_whole_marks_every_message_read(env):
+    first = env.post_quietly("run:run_a", "um")
+    second = env.post_quietly("run:run_a", "dois")
+
+    await env.service.delivery.deliver(COORD)
+    await wait_until(lambda: env.send_states() == ["delivered"] * 2)
+
+    rows = env.rows("SELECT read FROM orch_messages WHERE id IN (?, ?)", first["id"], second["id"])
+    assert [row["read"] for row in rows] == [1, 1]
+
+
+async def test_a_card_for_a_worker_leaves_no_follow_up_stamp(env):
+    await env.post("dispatch:ctx_w", "Mude", from_address="run:run_a", type="handoff")
+    await wait_until(lambda: env.send_states(WORKER) == ["delivered"])
+
+    with closing(env.conn()) as conn, db.transaction(conn):
+        mark_unread_follow_up_mail(conn, "ctx_w")
+    [row] = env.rows("SELECT follow_up_mail_at FROM orch_dispatches WHERE id = 'ctx_w'")
+    assert row["follow_up_mail_at"] is None
+
+
+async def test_a_send_the_agent_failed_leaves_the_card_in_doubt_and_unread(env):
+    await env.sessions.send(COORD, "oi")
+    await wait_until(lambda: env.sessions.get(COORD).state == "idle")
+    env.factory.clients[-1].failed = True  # the process is gone: `client.send` raises AgentError
+
+    message = await env.post("run:run_a", "talvez nao chegou")
+    await wait_until(lambda: env.send_states() == ["offered"])
+    await quiet(env)
+
+    assert env.send_states() == ["offered"]
     [row] = env.rows("SELECT read FROM orch_messages WHERE id = ?", message["id"])
     assert row["read"] == 0
+    # Doubt is not forgotten as done: the same operation goes out again, as a pointer.
+    assert not env.sessions._mail_done
 
 
 async def test_reply_line_for_other_mail_and_none_for_the_systems_own(env):
@@ -430,6 +471,66 @@ async def test_discarded_coordinator_parks_until_the_discard_is_taken_off(env):
     await env.sessions.update(COORD, mark=None)
     await wait_until(lambda: env.sent())
     assert "Assunto: estacionada" in env.sent()[0]
+
+
+async def test_a_message_whose_wake_was_lost_still_has_its_card_after_a_restart(env):
+    # The backend dies after the commit and before `_accept` ran: the card was queued with the
+    # message, so the next start hands it over.
+    delivery_ = env.service.delivery
+    delivery_.notify = lambda message, card=None: None
+    message = await env.post("run:run_a", "escrita antes da queda", type="escalation")
+    del delivery_.notify
+    assert env.rows("SELECT state FROM orch_chat_sends WHERE message_id = ?", message["id"]) == [
+        {"state": "queued"}
+    ]
+    assert env.sent() == []
+
+    await delivery_.start()
+    await wait_until(lambda: env.sent())
+
+    assert "Assunto: escrita antes da queda" in env.sent()[0]
+    await wait_until(lambda: env.send_states() == ["delivered"])
+
+
+async def test_a_message_with_no_reader_or_a_heartbeat_queues_no_card(env):
+    await env.post("run:run_nope", "perdido", run_id="run_a")
+    await env.post("run:run_a", "ping", type="heartbeat")
+    assert env.rows("SELECT * FROM orch_chat_sends") == []
+
+
+async def test_run_use_by_another_session_hands_it_the_unread_mail(env):
+    await env.sessions.update(COORD, finished=True)  # the old coordinator keeps its cards parked
+    first = await env.post("run:run_a", "ainda nao lida", type="escalation")
+    await quiet(env)
+    assert env.send_states() == ["queued"] and env.sent(OTHER) == []
+
+    await env.call("runUse", env.as_session(OTHER), id="run_a")
+
+    await wait_until(lambda: env.sent(OTHER))
+    assert "Assunto: ainda nao lida" in env.sent(OTHER)[0]
+    await wait_until(lambda: env.send_states(OTHER) == ["delivered"])
+    # The old coordinator's card is taken back and the message is the new one's.
+    assert env.rows(
+        "SELECT state FROM orch_chat_sends WHERE session_id = ? AND message_id = ?", COORD, first["id"]
+    ) in ([{"state": "retracted"}], [{"state": "queued"}])
+    assert env.sent(COORD) == []
+    [row] = env.rows("SELECT read FROM orch_messages WHERE id = ?", first["id"])
+    assert row["read"] == 1
+
+
+async def test_run_use_does_not_queue_mail_that_was_read_or_a_heartbeat(env):
+    await env.post("run:run_a", "ping", type="heartbeat")
+    done = await env.post("run:run_a", "lida", type="escalation")
+    await wait_until(lambda: env.send_states() == ["delivered"])
+    await quiet(env)
+
+    await env.call("runUse", env.as_session(OTHER), id="run_a")
+    await quiet(env)
+
+    assert env.sent(OTHER) == [] and env.rows(
+        "SELECT * FROM orch_chat_sends WHERE session_id = ?", OTHER
+    ) == []
+    assert done["id"]
 
 
 # --- check retracts, restart resumes ---------------------------------------------------------------

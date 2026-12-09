@@ -74,6 +74,9 @@ WORKTREE_MODES = ("current", "new-child", "new-top-level")
 SPEC_MAX_BYTES = 1_214_464
 # How long the agent of a worker has to start before `worker-start` answers (REF 2.3).
 READINESS_MS = 60_000
+# The tools a worker's process starts without (SPEC 4.5): it asks its coordinator, and the plan
+# is not its to open.
+WORKER_DISALLOWED_TOOLS = ("AskUserQuestion", "EnterPlanMode")
 # `--timeout-ms` may not pass the timer limit minus the client's grace (REF 2.3).
 TIMEOUT_MAX_MS = 2**31 - 1 - 50_000
 # How long a start that missed its wait keeps trying before it counts as failed.
@@ -269,12 +272,24 @@ class WorkerService:
 
     # --- The session of a worker may not ask the person --------------------------------------------
 
-    def question_denial(self, session_id: str) -> str | None:
-        """The refusal an `AskUserQuestion` of this conversation gets: it is working a Dispatch,
-        so it asks its coordinator (SPEC 4.5)."""
+    def question_denial(self, session_id: str, tool_name: str = "AskUserQuestion") -> str | None:
+        """The refusal a tool of this conversation gets when it asks the person: it is working a
+        Dispatch, so it asks its coordinator (SPEC 4.5) and never opens the plan. It is the
+        fallback for a conversation whose process was not started as a worker's."""
         with closing(db.connect(self.service.db_path)) as conn:
             busy = active_dispatch_for_session(conn, session_id)
-        return texts.WORKER_QUESTION_DENIED if busy else None
+        if not busy:
+            return None
+        return texts.WORKER_PLAN_DENIED if tool_name == "EnterPlanMode" else texts.WORKER_QUESTION_DENIED
+
+    def disallowed_tools(self, session_id: str) -> list[str]:
+        """The tools the process of this conversation starts without: a worker's do not ask the
+        person or open the plan. Taken away at the process, because in `bypassPermissions` the
+        CLI never calls `can_use_tool`. Read when a process starts, so the conversation of a
+        worker that is reopened or resumed gets them back."""
+        with closing(db.connect(self.service.db_path)) as conn:
+            busy = active_dispatch_for_session(conn, session_id)
+        return list(WORKER_DISALLOWED_TOOLS) if busy else []
 
     # --- Start -----------------------------------------------------------------------------------------
 

@@ -199,6 +199,12 @@ def lineage_latest(conn: Any, dispatch: dict) -> dict:
 
 def _resolve_recipient(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[str, str]:
     """`(address, run_id)` of the one recipient; the refusals of REF 2.7."""
+    if to and send["type"] in ("worker_done", "heartbeat"):
+        # A report of a Dispatch goes to its report mailbox whatever `--to` says (Orca's
+        # send-methods.ts); with no Dispatch behind it `--to` stands.
+        named = get_dispatch(unit.conn, _report_ids(send, sender)[1] or "") or sender.dispatch
+        if named is not None:
+            to = report_mailbox(unit.conn, named)
     if not to:
         named = None
         if send["type"] in ("worker_done", "heartbeat"):
