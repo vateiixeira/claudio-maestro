@@ -15,7 +15,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from claudio_maestro.api.deps import DbDep, SettingsDep
-from claudio_maestro.bots import store
+from claudio_maestro.bots import chats, store
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.service import BotService
 
@@ -23,6 +23,9 @@ router = APIRouter(prefix="/api/bots")
 
 MAX_BODY_BYTES = 64 * 1024
 CREATE_FIELDS = ("name", "identity", "mascot", "color", "model", "effort")
+CHAT_FIELDS = ("title", "first_message")
+INCLUDE_CLOSED_INVALID = "include_closed precisa ser true ou false."
+CHAT_FIELD_NOT_TEXT = "{name} precisa ser um texto."
 BODY_INVALID = "O corpo precisa ser um objeto JSON."
 
 
@@ -60,6 +63,13 @@ async def json_object(request: Request) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise bad_request(BODY_INVALID)
     return parsed
+
+
+async def optional_json_object(request: Request) -> dict[str, Any]:
+    """Like `json_object`, but a request with no body is an empty object."""
+    if not (await request.body()).strip():
+        return {}
+    return await json_object(request)
 
 
 # --- Settings of the section (before `/{bot_id}`, which would take the word) ------------------------
@@ -173,3 +183,62 @@ async def delete_bot(bot_id: str, request: Request) -> Response:
     except BotError as error:
         raise refusal(error) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Chats -----------------------------------------------------------------------------------------
+
+
+@router.get("/{bot_id}/chats")
+async def list_bot_chats(
+    bot_id: str, request: Request, include_closed: str | None = None
+) -> list[dict]:
+    """The bot's chats, the Home Chat first and then the newest; the closed ones (side chats the
+    person finished, earlier Home Chats) only with `include_closed` (true, false, 1 or 0)."""
+    if include_closed is None:
+        closed = False
+    elif include_closed.lower() in ("true", "1"):
+        closed = True
+    elif include_closed.lower() in ("false", "0"):
+        closed = False
+    else:
+        raise bad_request(INCLUDE_CLOSED_INVALID)
+    service = get_service(request)
+    try:
+        bot = await asyncio.to_thread(service.get, bot_id)
+        return await chats.chat_rows(service, bot, include_closed=closed)
+    except BotError as error:
+        raise refusal(error) from None
+
+
+@router.post("/{bot_id}/chats", status_code=status.HTTP_201_CREATED)
+async def start_bot_chat(bot_id: str, request: Request) -> dict:
+    """A new side chat, with a `title` and a `first_message` if given (both optional)."""
+    body = await optional_json_object(request)
+    unknown = sorted(set(body) - set(CHAT_FIELDS))
+    if unknown:
+        raise bad_request(f"Campo que não existe: {', '.join(unknown)}.")
+    for name in CHAT_FIELDS:
+        if body.get(name) is not None and not isinstance(body[name], str):
+            raise bad_request(CHAT_FIELD_NOT_TEXT.format(name=name))
+    service = get_service(request)
+    try:
+        bot = await asyncio.to_thread(service.get, bot_id)
+        session_id = await chats.start_side_chat(
+            service, bot, title=body.get("title"), first_message=body.get("first_message")
+        )
+    except BotError as error:
+        raise refusal(error) from None
+    return {"id": f"{chats.CHAT_ID_PREFIX}{session_id}", "session_id": session_id}
+
+
+@router.post("/{bot_id}/home-chat", status_code=status.HTTP_201_CREATED)
+async def new_bot_home_chat(bot_id: str, request: Request) -> dict:
+    """"Novo Home Chat": the bot forgets this conversation (it stays in the history, as a closed
+    chat) and keeps its soul and memory."""
+    service = get_service(request)
+    try:
+        bot = await asyncio.to_thread(service.get, bot_id)
+        session_id = await chats.new_home_chat(service, bot)
+    except BotError as error:
+        raise refusal(error) from None
+    return {"id": f"{chats.CHAT_ID_PREFIX}{session_id}", "session_id": session_id}

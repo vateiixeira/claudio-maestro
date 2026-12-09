@@ -185,3 +185,84 @@ def test_requests_without_the_maestro_header_are_refused(api):
     assert bare.get("/api/bots").status_code == 403
     assert bare.post("/api/bots", json={}).status_code == 403
     assert bare.get("/api/bots/settings").status_code == 403
+
+
+# --- Chats -----------------------------------------------------------------------------------------
+
+
+def test_chats_list_the_home_chat_first(api):
+    bot = create(api, name="Ana")
+    listed = api.get(f"/api/bots/{bot['id']}/chats")
+    assert listed.status_code == 200
+    rows_ = listed.json()
+    assert [(r["id"], r["home"], r["title"], r["closed"]) for r in rows_] == [
+        (f"chat:{bot['chat_session_id']}", True, "Home Chat", False)
+    ]
+    missing = api.get("/api/bots/bot_nope/chats")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "bot_not_found"
+
+
+def test_start_a_side_chat_and_list_it(api):
+    bot = create(api, name="Ana")
+    response = api.post(
+        f"/api/bots/{bot['id']}/chats", json={"title": "Revisar", "first_message": "oi"}
+    )
+    assert response.status_code == 201
+    chat = response.json()["session_id"]
+    assert response.json()["id"] == f"chat:{chat}" and chat != bot["chat_session_id"]
+    wait_for(lambda: any("oi" in c.sent for c in api.factory.clients if c.options.session_id == chat))
+    titles = {r["id"]: r["title"] for r in api.get(f"/api/bots/{bot['id']}/chats").json()}
+    assert titles[f"chat:{chat}"] == "Revisar"
+    # With no body at all: an empty chat.
+    assert api.post(f"/api/bots/{bot['id']}/chats").status_code == 201
+
+
+def test_start_a_side_chat_refusals(api):
+    bot = create(api, name="Ana")
+    url = f"/api/bots/{bot['id']}/chats"
+    assert api.post(url, json={"titulo": "x"}).status_code == 400
+    assert api.post(url, json={"title": 3}).status_code == 400
+    assert api.post(url, json=[1]).status_code == 400
+    assert api.post("/api/bots/bot_nope/chats", json={}).status_code == 404
+    api.post(f"/api/bots/{bot['id']}/pause")
+    paused = api.post(url, json={})
+    assert paused.status_code == 409 and paused.json()["detail"]["code"] == "bot_paused"
+
+
+def test_new_home_chat_closes_the_old_one(api):
+    bot = create(api, name="Ana")
+    old = bot["chat_session_id"]
+    response = api.post(f"/api/bots/{bot['id']}/home-chat")
+    assert response.status_code == 201
+    new = response.json()["session_id"]
+    assert new != old and api.get(f"/api/bots/{bot['id']}").json()["chat_session_id"] == new
+    assert [r["id"] for r in api.get(f"/api/bots/{bot['id']}/chats").json()] == [f"chat:{new}"]
+    everything = {
+        r["id"]: r for r in api.get(f"/api/bots/{bot['id']}/chats?include_closed=true").json()
+    }
+    assert everything[f"chat:{old}"]["closed"] is True and everything[f"chat:{old}"]["home"] is False
+    assert api.post("/api/bots/bot_nope/home-chat").status_code == 404
+    api.put("/api/bots/settings", json={"enabled": False})
+    assert api.post(f"/api/bots/{bot['id']}/home-chat").status_code == 409
+
+
+def test_chats_include_closed_must_be_a_boolean(api):
+    bot = create(api, name="Ana")
+    url = f"/api/bots/{bot['id']}/chats"
+    for value in ("true", "1", "false", "0"):
+        assert api.get(url, params={"include_closed": value}).status_code == 200
+    bad = api.get(url, params={"include_closed": "talvez"})
+    assert bad.status_code == 400
+    assert bad.json()["detail"]["code"] == "invalid_argument" and bad.json()["detail"]["message"]
+
+
+def test_a_failed_first_message_is_a_400_that_names_the_chat(api, monkeypatch):
+    bot = create(api, name="Ana")
+
+    async def broken(session_id, text, *args, **kwargs):
+        raise RuntimeError("falhou")
+
+    monkeypatch.setattr(api.app_state.state.sessions, "send", broken)
+    response = api.post(f"/api/bots/{bot['id']}/chats", json={"first_message": "oi"})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "bot_chat_first_message_failed"

@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, projects
+from claudio_maestro.bots import chats, preamble, store, texts
 from claudio_maestro.bots import home as bot_home
-from claudio_maestro.bots import preamble, store, texts
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
@@ -172,6 +172,11 @@ class BotService:
 
     def on_session_event(self, envelope: dict) -> None:
         """A session event reached the backend (what the bots do with it comes in later tasks)."""
+
+    async def notify_dropped_requests(self, rows: list[dict[str, Any]]) -> None:
+        """Requests to a bot's chat that nobody read were dropped (`bot_requests` rows, now
+        `dropped` with their `reason`): their senders must be told. The notice comes with the
+        requests between bots (Task 9); until then nobody is told."""
 
     # --- Reading --------------------------------------------------------------------------------
 
@@ -373,10 +378,7 @@ class BotService:
                     )
                     self._write_home(bot, home)
                     # Born with the bot's model, effort and mode (`launch_policy`).
-                    record = self.sessions.create_session_in_transaction(
-                        conn, projects.get_project(conn, project_id), None,
-                        model=model, effort=effort,
-                    )
+                    record = chats.create_chat_session(self, conn, bot)
                     return store.update_bot(
                         conn, bot.id, clock=self.clock, chat_session_id=record.session_id
                     )

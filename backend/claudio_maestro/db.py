@@ -1780,6 +1780,9 @@ MIGRATIONS.append([
       -- What the bot changed (model, effort, permission_mode: JSON of field -> value) while this
       -- conversation had a process: its record takes it at the next process.
       config_pending TEXT,
+      -- When the chat became a closed chat that takes no mail: an earlier Home Chat, after a new
+      -- one started. (A side chat is closed when the person finishes it: `sessions.finished`.)
+      closed_at    INTEGER,
       turns_ended  INTEGER NOT NULL DEFAULT 0,
       updated_at   INTEGER NOT NULL
     )
