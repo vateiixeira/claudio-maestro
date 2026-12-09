@@ -92,6 +92,24 @@ describe('corpo da conversa', () => {
     expect(dock).toHaveBeenCalledTimes(1)
   })
 
+  it('as aprovações dos workers ficam acima do dock, só no coordenador e só com pedido aberto', async () => {
+    const approvals = [{ approvalId: 'a1', dispatchId: 'ctx_1', title: 'Permitir Bash?', detail: 'ls', reason: null, tool: 'Bash', taskTitle: 'Listar', workerSessionId: 'w1', createdAt: 1 }]
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ state: 'idle' })),
+      'GET /api/orchestration/sessions/s1/coordinator': () => jsonResponse({ rows: [makeDockRow({ sessionId: null, dispatchStatus: 'pending', workerState: null })], approvals, timeline: [] }),
+    }))
+    useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', orchestration_role: 'coordinator' })] }
+    const w = await mountView()
+    const kids = Array.from(w.get('[data-test="chat-composer-column"]').element.children)
+    const block = kids.indexOf(w.get('[data-test="worker-approvals"]').element)
+    expect(block).toBeGreaterThanOrEqual(0)
+    expect(block).toBeLessThan(kids.indexOf(w.get('[data-test="worker-dock"]').element))
+
+    useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', orchestration_role: null })] }
+    await flushPromises()
+    expect(w.find('[data-test="worker-approvals"]').exists()).toBe(false)
+  })
+
   it('avisa quando a conversa não existe (404)', async () => {
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/sessions/s1': () => jsonResponse({ detail: 'Sessão não encontrada.' }, 404) }))
     const w = await mountView()

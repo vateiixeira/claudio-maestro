@@ -8,6 +8,7 @@ import PromptCards from './PromptCards.vue'
 import TurnEntries from './TurnEntries.vue'
 import SubagentStrip from './SubagentStrip.vue'
 import StalledNotice from './StalledNotice.vue'
+import WorkerApprovals from '../orchestration/WorkerApprovals.vue'
 import WorkerDock from '../orchestration/WorkerDock.vue'
 import TurnLiveLine from './TurnLiveLine.vue'
 import TurnTasks from './TurnTasks.vue'
@@ -635,6 +636,7 @@ function resolvePrompt(promptId: string) {
           >A mensagem buscada não está no trecho carregado da conversa.</p>
           <p v-if="loadError" role="alert" class="m-0 rounded-md border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg">{{ loadError }}</p>
           <StalledNotice v-if="listedSession" :session="listedSession" />
+          <WorkerApprovals v-if="listedSession?.orchestration_role === 'coordinator'" :session-id="composerSession" />
           <WorkerDock v-if="listedSession?.orchestration_role === 'coordinator'" :session-id="composerSession" />
           <MessageComposer ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>

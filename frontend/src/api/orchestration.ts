@@ -22,3 +22,17 @@ export function clearDispatch(dispatchId: string): Promise<{ cleared: boolean }>
 export function clearFailedDispatches(sessionId: string): Promise<{ cleared: number }> {
   return request('POST', `${base}/sessions/${encodeURIComponent(sessionId)}/clear-failed`)
 }
+
+/** What the backend says after the person answered a worker's permission request. */
+export interface ApprovalReceipt {
+  approvalId: string
+  dispatchId: string
+  decision: 'allow' | 'deny'
+  option: string
+  reasonMessageId: string | null
+}
+
+/** The person answers a permission request of a worker. A 409 means somebody (or the worker's end) answered first. */
+export function answerApproval(approvalId: string, decision: 'allow' | 'deny'): Promise<ApprovalReceipt> {
+  return request('POST', `${base}/approvals/${encodeURIComponent(approvalId)}`, { decision })
+}

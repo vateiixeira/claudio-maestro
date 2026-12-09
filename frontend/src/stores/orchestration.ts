@@ -63,6 +63,15 @@ export const useOrchestrationStore = defineStore('orchestration', () => {
     }
   }
 
+  /** The person answers a permission request. The dock is read again either way: a 409 means it is already closed. */
+  async function answerApproval(sessionId: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void> {
+    try {
+      await api.answerApproval(approvalId, decision)
+    } finally {
+      await load(sessionId)
+    }
+  }
+
   async function clearFailed(sessionId: string): Promise<void> {
     try {
       await api.clearFailedDispatches(sessionId)
@@ -71,5 +80,5 @@ export const useOrchestrationStore = defineStore('orchestration', () => {
     }
   }
 
-  return { docks, load, watch, reloadWatched, stop, clear, clearFailed }
+  return { docks, load, watch, reloadWatched, stop, clear, clearFailed, answerApproval }
 })
