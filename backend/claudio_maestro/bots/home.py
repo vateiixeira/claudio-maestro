@@ -15,6 +15,7 @@ import unicodedata
 from pathlib import Path
 
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.bots.memory import MEMORY_INTRO
 from claudio_maestro.security import is_within
 
 BOTS_DIRNAME = "bots"
@@ -40,7 +41,7 @@ AGENTS_MD = (
 CLAUDE_MD = "@AGENTS.md\n"
 STARTER_SOUL = "# {name}\n\nDescreva {name} aqui: para que serve, como fala e o que nunca deve fazer.\n"
 MEMORY_SEED = (
-    "# Memória\n\nUm fato por linha, o mais novo primeiro. Notas mais longas vão em memory/<tópico>.md.\n"
+    f"# Memória\n\n{MEMORY_INTRO}\n"
 )
 
 _TEMPLATE_LINE = re.compile(r"^Descreva .+ aqui: para que serve, como fala e o que nunca deve fazer\.$")
