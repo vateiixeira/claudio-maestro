@@ -361,6 +361,15 @@ CLI_FLAG_NOT_BOOLEAN = "{name} precisa ser verdadeiro ou falso."
 CLI_FLAG_NOT_TEXT = "{name} precisa ser um texto."
 CLI_SINCE_INVALID = "--since precisa ser uma duração, como 7d, 24h ou 30m."
 
+# What the person's edits of the soul and the memory refuse (the screens of the bot's settings).
+MEMORY_FACT_GONE = (
+    "Essa linha já não está na memória: ela mudou enquanto você olhava. Abra a memória de novo."
+)  # decisão do Claude: a RB não dá o texto
+SOUL_CHANGED_ON_DISK = "O SOUL.md mudou no disco."  # decisão do Claude: a RB não dá o texto
+HOME_FILE_UNSAFE = (
+    "O {file} é um link ou não é um arquivo comum, então o Maestro não escreve nele."
+)  # decisão do Claude: a RB não dá o texto
+
 # What the commands print.
 CLI_NEW_CHAT_DONE = "Novo Home Chat começou. O antigo fica no histórico."
 CLI_FORGOT = "Esquecido: {line}"

@@ -7,6 +7,7 @@ from claudio_maestro.api import (
     agentd,
     app_state,
     artifacts,
+    bot_home,
     bot_items,
     bots,
     claude_cli,
@@ -50,6 +51,7 @@ router.include_router(activity.router)
 router.include_router(orchestration.router)
 router.include_router(bots.router)
 router.include_router(bot_items.router)
+router.include_router(bot_home.router)
 router.include_router(app_state.router)
 router.include_router(git.router)
 router.include_router(gitcompare.router)

@@ -52,9 +52,9 @@ def bad_request(message: str) -> HTTPException:
     )
 
 
-async def json_object(request: Request) -> dict[str, Any]:
+async def json_object(request: Request, limit: int = MAX_BODY_BYTES) -> dict[str, Any]:
     body = await request.body()
-    if len(body) > MAX_BODY_BYTES:
+    if len(body) > limit:
         raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Conteúdo grande demais.")
     try:
         parsed = json.loads(body)

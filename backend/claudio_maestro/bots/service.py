@@ -25,6 +25,7 @@ from typing import Any
 from claudio_maestro import db, projects
 from claudio_maestro.bots import (
     chats,
+    home_edit,
     items_mail,
     items_notes,
     memory,
@@ -625,6 +626,131 @@ class BotService:
         """The lock of the bot's memory files: whoever changes MEMORY.md and the record of what
         the Maestro last saw of it (`bots.memory_snapshot`) does both holding it."""
         return self._memory_locks.setdefault(bot_id, threading.Lock())
+
+    # --- What the person edits in the bot's home ---------------------------------------------------
+    # The person's reads and writes of the soul, the memory and the skills. They act on the folder,
+    # so they work for a paused bot and with the bots turned off. All blocking (a thread).
+
+    def soul_view(self, bot_id: str) -> dict[str, str]:
+        """The text of the bot's SOUL.md and its version."""
+        home = self.home_of(self.get(bot_id))
+        text, version = home_edit.read_soul(home)
+        return {"text": text, "version": version}
+
+    def save_soul(self, bot_id: str, text: str, base_version: str) -> dict[str, str]:
+        """Save the person's SOUL.md unless the file changed since they read it (`soul_conflict`).
+        Under the bot's memory lock, so two saves do not cross. It runs in a thread, so it does not
+        announce `bots.changed` (the description is the soul's first paragraph): the route does, in
+        the loop."""
+        bot = self.get(bot_id)
+        home = self.home_of(bot)
+        with self.memory_lock(bot.id):
+            saved, version = home_edit.write_soul(home, text, base_version)
+        return {"text": saved, "version": version}
+
+    def memory_view(self, bot_id: str) -> dict[str, Any]:
+        return home_edit.memory_view(self.home_of(self.get(bot_id)))
+
+    def memory_history(self, bot_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """The bot's memory changes, newest first, each with `at` (milliseconds)."""
+        bot = self.get(bot_id)
+        with closing(db.connect(self.db_path)) as conn:
+            rows = memory.list_history(conn, bot.id, limit)
+        return [{**row, "at": row["created_at"] * 1000} for row in rows]
+
+    def own_skills(self, bot_id: str) -> list[dict[str, str]]:
+        return home_edit.own_skills(self.home_of(self.get(bot_id)))
+
+    def person_remember(self, bot_id: str, text: str) -> dict[str, Any]:
+        """The person adds a fact to the memory, dated today."""
+        today = date.fromtimestamp(self.clock())
+        return self._person_memory(
+            bot_id, lambda conn, current: memory.add_fact(current, text, today)
+        )
+
+    def person_edit_fact(self, bot_id: str, line: str, text: str) -> dict[str, Any]:
+        """The person rewrites the fact `line` (as the screen read it); `memory_fact_gone` when it is
+        not in the file any more."""
+
+        def change(conn: sqlite3.Connection, current: str) -> str:
+            self._require_fact(current, line)
+            return memory.edit_fact(current, line, text)
+
+        return self._person_memory(bot_id, change)
+
+    def person_forget(self, bot_id: str, line: str) -> dict[str, Any]:
+        """The person takes the fact `line` out of the memory; `memory_fact_gone` when it is not in
+        the file any more. The open turns do not put it back."""
+
+        def change(conn: sqlite3.Connection, current: str) -> str:
+            self._require_fact(current, line)
+            return memory.forget(current, line)[0]
+
+        return self._person_memory(bot_id, change)
+
+    def person_undo(self, bot_id: str, entry_id: int) -> dict[str, Any]:
+        """The person undoes one entry of the history (refused when its lines changed since). The
+        entry is marked undone; no entry of the person's is written for it."""
+        home = self.home_of(self.get(bot_id))
+
+        def undo(conn: sqlite3.Connection, current: str) -> str:
+            path = home / "MEMORY.md"
+            if not path.exists():
+                memory._write_atomic(path, current)  # the seed: the undo reads the file itself
+            return memory.undo(conn, home, bot_id, entry_id, self.clock)
+
+        return self._person_memory(bot_id, undo, writes_itself=True)
+
+    @staticmethod
+    def _require_fact(text: str, line: str) -> None:
+        if line.strip() not in memory.facts(text):
+            raise BotError("memory_fact_gone", texts.MEMORY_FACT_GONE)
+
+    def _person_memory(
+        self,
+        bot_id: str,
+        change: Callable[[sqlite3.Connection, str], str],
+        *,
+        writes_itself: bool = False,
+    ) -> dict[str, Any]:
+        """Change the MEMORY.md as the person, under the memory lock, and the records that go with it
+        in one transaction (the file is written inside it, so a failed write leaves them as they
+        were): what the Maestro last saw of the file (`bots.memory_snapshot`) takes the same change,
+        so the end of a turn neither credits it to a chat nor puts a line the person took out back;
+        the lines taken out are also noted as forgotten in every turn still unsettled (as the
+        agent's own `forget` does); and the history says the person did it. The next turn of each
+        chat is told by the usual comparison of the file (RB A.3.5). `writes_itself`: `change`
+        writes the file (the undo), and writes no history entry of the person's."""
+        bot = self.get(bot_id)
+        home = self.home_of(bot)
+        with self.memory_lock(bot.id), closing(db.connect(self.db_path)) as conn:
+            text = home_edit.read_memory_for_edit(home)
+            with db.transaction(conn):
+                new_text = change(conn, text)
+                found = memory.diff(text, new_text)
+                current = store.get_bot(conn, bot.id)
+                base = current.memory_snapshot if current is not None else None
+                if base is None:
+                    base = turns.memory_floor(conn, bot.id)
+                if base is None:
+                    base = text
+                conn.execute(
+                    "UPDATE bots SET memory_snapshot = ? WHERE id = ?",
+                    (memory.apply_change(base, found), bot.id),
+                )
+                now = self.clock()
+                for row in conn.execute(
+                    "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ?", (bot.id,)
+                ).fetchall():
+                    for line in found.removed:
+                        turn_context.note_forgotten(conn, bot.id, row["session_id"], line, now)
+                if not writes_itself:
+                    memory.record_history(
+                        conn, bot_id=bot.id, session_id=None, author={"kind": "person"},
+                        change=found, files=["MEMORY.md"], clock=self.clock,
+                    )
+                    memory._write_atomic(home / "MEMORY.md", new_text)
+        return home_edit.memory_view(home)
 
     def note_forgotten(self, session_id: str, line: str) -> None:
         """The agent of the conversation took `line` out of its MEMORY.md with `forget`: the end of

@@ -53,6 +53,7 @@ NO_FACT = "Escreva o que lembrar."
 DUPLICATE = "Esse fato já está na memória."
 UNDO_STALE = "Nada a desfazer: essas linhas mudaram desde então."
 EDIT_STALE = "Essa memória mudou enquanto isso. Abra de novo para editar."
+MEMORY_FULL = "A memória está cheia ({cap} linhas). Esqueça algo antes de lembrar mais."
 HISTORY_NOT_FOUND = "Essa mudança não existe mais."
 JOURNAL_LINK = "O diário não segue link simbólico: "
 
@@ -142,6 +143,17 @@ def _fact_text(line: str) -> str:
 
 def _one_line(text: str) -> str:
     return " ".join(text.split())
+
+
+def display_text(line: str) -> str:
+    """A fact line as the person reads it: no ` · from:` mark and no list marker (the date stays)."""
+    return _LIST_MARKER.sub("", _unmarked(line))
+
+
+def source_of(line: str) -> str | None:
+    """What a fact line says about where it came from (the text after ` · from:`), or None."""
+    found = re.search(r"\s*·\s*from:(.*)$", line.strip())
+    return (found.group(1).strip() or None) if found else None
 
 
 WORK_TEXT_LIMIT = 120
@@ -336,6 +348,8 @@ def add_fact(text: str, fact: str, today: date) -> str:
     if any(_fact_text(line) == wanted for line in facts(text)):
         raise BotError("bot_memory_duplicate", DUPLICATE)
     lines = text.splitlines()
+    if len(text.rstrip().splitlines()) >= CAP:
+        raise BotError("bot_memory_full", MEMORY_FULL.format(cap=CAP))
     at = _top_index(lines)
     lines.insert(at, f"- {today.isoformat()} {body}")
     return _join(lines, trailing_newline=True)
@@ -360,12 +374,43 @@ def edit_fact(text: str, old: str, new: str) -> str:
         raise BotError("bot_memory_no_fact", NO_FACT)
     if _LIST_MARKER.match(lines[target].strip()) and not _LIST_MARKER.match(line):
         line = "- " + line
+    if not _is_fact_line(line):  # a heading, a table row, a comment: no longer a fact
+        raise BotError("bot_memory_no_fact", NO_FACT)
     wanted = _fact_text(line)
     for index, (other, is_one) in enumerate(zip(lines, mask, strict=True)):
         if is_one and index != target and _fact_text(other) == wanted:
             raise BotError("bot_memory_duplicate", DUPLICATE)
     lines[target] = line
     return _join(lines, trailing_newline=text.endswith("\n"))
+
+
+def apply_change(text: str, change: Change) -> str:
+    """`text` with a change made to another text done to it: the facts `change` removed go (one line
+    each, when `text` has them) and the ones it added come in at the top (unless `text` has them).
+
+    For the record of what the Maestro last saw of the file, when the person changes the file.
+    """
+    lines = text.splitlines()
+    mask, _ = _fact_mask(lines)
+    to_drop = Counter(change.removed)
+    kept: list[str] = []
+    for line, is_one in zip(lines, mask, strict=True):
+        key = _unmarked(line)
+        if is_one and to_drop[key] > 0:
+            to_drop[key] -= 1
+            continue
+        kept.append(line)
+    kept_mask, _ = _fact_mask(kept)
+    present = Counter(_unmarked(line) for line, is_one in zip(kept, kept_mask, strict=True) if is_one)
+    new: list[str] = []
+    for entry in change.added:
+        if present[entry] > 0:
+            present[entry] -= 1
+        else:
+            new.append(entry)
+    at = _top_index(kept)
+    kept[at:at] = new
+    return _join(kept, trailing_newline=_wants_trailing_newline(text))
 
 
 # --- History and undo ---------------------------------------------------------------------------
