@@ -1818,6 +1818,28 @@ MIGRATIONS.append([
     )
     """,
     "CREATE INDEX bot_pending_sends_session ON bot_pending_sends(session_id, id)",
+    # The turns of a bot's chats from the moment the agent takes the message that opens one until
+    # its end is settled (`bots/turns.py`): who opened it and the memory files at its start, so a
+    # restart in the middle loses neither; how it ended and the requests it read.
+    """
+    CREATE TABLE bot_turns (
+      id            TEXT PRIMARY KEY,
+      session_id    TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+      bot_id        TEXT NOT NULL,
+      -- 'owner', 'kickoff' or 'agent'; NULL when nobody recorded it (it counts as outside).
+      source        TEXT,
+      memory_start  TEXT,
+      topics_start  TEXT,
+      state         TEXT NOT NULL CHECK (state IN ('open', 'ended')),
+      failed        INTEGER NOT NULL DEFAULT 0,
+      reason        TEXT,
+      requests      TEXT,
+      created_at    INTEGER NOT NULL,
+      ended_at      INTEGER
+    )
+    """,
+    "CREATE INDEX bot_turns_session ON bot_turns(session_id, state)",
+    "CREATE INDEX bot_turns_bot ON bot_turns(bot_id)",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

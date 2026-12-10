@@ -324,7 +324,7 @@ def record_answer(conn: sqlite3.Connection, original_id: str, now: int) -> dict 
     purpose = row["type"]
     view = {
         "from": row["to_bot_name"],
-        "answers": texts.REQUEST_ANSWER_ANSWERS.format(purpose=purpose),
+        "answers": texts.REQUEST_ANSWER_ANSWERS.get(purpose, texts.REQUEST_YOUR.get(purpose, purpose)),
         "next": texts.REQUEST_ANSWER_NEXT.get(purpose, "").format(asker=texts.ASKER_OWNER),
     }
     return {"requestId": original_id, "botAnswer": view}
@@ -389,8 +389,16 @@ def _failed_text(conn: sqlite3.Connection, row: sqlite3.Row | dict, reason: str 
     else:
         failed = texts.REQUEST_FAILED_TURN_NO_REASON.format(bot=bot)
     return texts.REQUEST_FAILED.format(
-        failed=failed, purpose=row["type"], who=_who(conn, row), bot=bot
+        failed=failed, to_your=_to_your(row["type"]), who=_who(conn, row), bot=bot
     )
+
+
+def _your(purpose: str) -> str:
+    return texts.REQUEST_YOUR.get(purpose, purpose)
+
+
+def _to_your(purpose: str) -> str:
+    return texts.REQUEST_TO_YOUR.get(purpose, purpose)
 
 
 def finish_drops(conn: sqlite3.Connection, rows: list[dict]) -> None:
@@ -417,7 +425,7 @@ def tell_dropped(
         if template is None or row["type"] == "status":
             continue
         text = template.format(
-            bot=row["to_bot_name"], purpose=row["type"], who=_who(conn, row)
+            bot=row["to_bot_name"], your=_your(row["type"]), who=_who(conn, row)
         )
         message = _notice(conn, row, text, "dropped", now, clock)
         if message is not None:
@@ -485,6 +493,27 @@ def _live_workers(conn: sqlite3.Connection, session_id: str) -> bool:
     ).fetchone() is not None
 
 
+# The requests the end of a turn of the chat settles: read (their card reached the chat whole, or was
+# handed to it and the delivery has not marked it yet), and either never settled or a handoff its
+# workers still kept open.
+_TURN_READ = (
+    "SELECT b.* FROM bot_requests b JOIN orch_messages m ON m.id = b.message_id"
+    " WHERE b.to_session_id = ?"
+    " AND (m.read = 1 OR EXISTS (SELECT 1 FROM orch_chat_sends s WHERE s.message_id = b.message_id"
+    " AND s.session_id = b.to_session_id AND s.state = 'offered'))"
+    " AND (b.state = 'open' OR (b.state = 'read' AND b.type = 'handoff'))"
+)
+
+
+def read_by_turn(conn: sqlite3.Connection, session_id: str) -> list[str]:
+    """The message ids of the requests the turn of the chat that just ended read: what its end
+    settles (`settle_turn(only=...)`), and nothing a later turn reads."""
+    return [
+        row["message_id"]
+        for row in conn.execute(_TURN_READ + " ORDER BY b.created_at, b.message_id", (session_id,))
+    ]
+
+
 def settle_turn(
     conn: sqlite3.Connection,
     session_id: str,
@@ -493,21 +522,26 @@ def settle_turn(
     reason: str | None = None,
     now: int,
     clock: Any,
+    only: list[str] | None = None,
 ) -> list[dict]:
     """The turn of a bot's chat ended: the requests it read (their messages are read, and no reply
     answered them) end, and their senders are told (RB `settleBotRequests`). A handoff the bot
     read and did not answer is `unanswered`: the job is still the bot's. A question it did not
     answer is left `read`: whether it went unanswered is for the reconciler of questions (RB D.3.2),
     which comes with the items. A turn that `failed` makes both `failed` (with `reason`, as the
-    chat words it), but only the ones it read itself. While the chat has workers running nothing
-    ends: they report to it, still on these requests. The notices written are returned: the caller
-    wakes them."""
+    chat words it), but only the ones it read itself. `only` (from `read_by_turn` at the end of the
+    turn) keeps it to what that turn read: a later turn's reading is that turn's to settle. While the
+    chat has workers running nothing ends: they report to it, still on these requests. The notices
+    written are returned: the caller wakes them."""
+    if only is not None and not only:
+        return []
+    restrict = ""
+    params: list[Any] = [session_id]
+    if only is not None:
+        restrict = " AND b.message_id IN (%s)" % ",".join("?" for _ in only)
+        params += only
     rows = conn.execute(
-        "SELECT b.* FROM bot_requests b JOIN orch_messages m ON m.id = b.message_id"
-        " WHERE b.to_session_id = ? AND m.read = 1"
-        " AND (b.state = 'open' OR (b.state = 'read' AND b.type = 'handoff'))"
-        " ORDER BY b.created_at, b.message_id",
-        (session_id,),
+        _TURN_READ + restrict + " ORDER BY b.created_at, b.message_id", params
     ).fetchall()
     if not rows:
         return []

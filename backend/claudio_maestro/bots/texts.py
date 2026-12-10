@@ -269,8 +269,12 @@ REQUEST_ANSWER_APPEARS = {
     "handoff": "a conversa do remetente ({sender}), onde o dono dele a lê",
 }
 
-# What the sender reads beside the receiving bot's answer (RB `botAnswerView`).
-REQUEST_ANSWER_ANSWERS = "seu {purpose}"
+# A request by its kind, as the texts to its sender name it ("your question", "to your handoff").
+REQUEST_YOUR = {"question": "a sua pergunta", "handoff": "o seu handoff", "status": "o seu status"}
+REQUEST_TO_YOUR = {"question": "à sua pergunta", "handoff": "ao seu handoff", "status": "ao seu status"}
+
+# What the sender reads beside the receiving bot's answer (RB `botAnswerView`: "your <purpose>").
+REQUEST_ANSWER_ANSWERS = {"question": REQUEST_YOUR["question"], "handoff": REQUEST_YOUR["handoff"]}
 REQUEST_ANSWER_NEXT = {
     "question": "Termine o trabalho com esta resposta.",
     "handoff": "Repasse esta resposta a {asker} como sua mensagem final.",
@@ -280,10 +284,10 @@ REQUEST_ANSWER_NEXT = {
 REQUEST_SENT = {
     "question": (
         "{bot} responde a você por correio, o que acorda você; depois termine o trabalho com a "
-        "resposta dele."
+        "resposta de {bot}."
     ),
     "handoff": (
-        "{bot} está com isso no correio dele; a resposta dele volta a você por correio, e você a "
+        "{bot} está com isso no correio; a resposta de {bot} volta a você por correio, e você a "
         "repassa. Diga a quem pediu, numa linha, que {bot} está com isso."
     ),
 }
@@ -291,8 +295,8 @@ REQUEST_SENT = {
 # continue: the Maestro has none, so only the owner continues the chat).
 REQUEST_HELD_USAGE_LIMIT = (
     "{chat} de {bot} parou no limite de uso, então isto ficou na fila dele e ainda não começou. "
-    "Roda quando o chat continuar: quando o dono de {bot} o continuar. A resposta dele volta como "
-    "de costume quando rodar. Diga a quem pediu, numa linha, que está esperando isso."
+    "Roda quando o chat continuar: quando o dono de {bot} o continuar. A resposta de {bot} volta "
+    "como de costume quando rodar. Diga a quem pediu, numa linha, que está esperando isso."
 )
 REQUEST_HELD_HOME_CHAT = "O Home Chat"
 REQUEST_HELD_CHAT = "O chat {chat}"
@@ -303,17 +307,18 @@ REQUEST_UNANSWERED = (
     "{bot} leu o seu handoff e terminou o turno sem uma resposta; o trabalho continua sendo de "
     "{bot}, então não o refaça nem o considere abandonado."
 )
+# `{to_your}` is `REQUEST_TO_YOUR[purpose]`, `{your}` is `REQUEST_YOUR[purpose]`.
 REQUEST_QUESTION_UNANSWERED = (
-    "{bot} terminou o turno sem responder ao seu {purpose}" + REQUEST_NOT_TAKEN
+    "{bot} terminou o turno sem responder {to_your}" + REQUEST_NOT_TAKEN
 )
 REQUEST_FAILED_TURN = "O turno de {bot} falhou: {reason}."
 REQUEST_FAILED_TURN_NO_REASON = "O turno de {bot} falhou com um erro."
-REQUEST_FAILED = "{failed} Ele terminou sem responder ao seu {purpose}" + REQUEST_NOT_TAKEN
-REQUEST_DROPPED_PAUSED = "{bot} foi pausado antes de ler o seu {purpose}" + REQUEST_NOT_TAKEN
+REQUEST_FAILED = "{failed} Ele terminou sem responder {to_your}" + REQUEST_NOT_TAKEN
+REQUEST_DROPPED_PAUSED = "{bot} foi pausado antes de ler {your}" + REQUEST_NOT_TAKEN
 REQUEST_DROPPED_NEW_CHAT = (
-    "{bot} começou um novo Home Chat antes de ler o seu {purpose}" + REQUEST_NOT_TAKEN
+    "{bot} começou um novo Home Chat antes de ler {your}" + REQUEST_NOT_TAKEN
 )
-REQUEST_DROPPED_DELETED = "{bot} foi apagado antes de ler o seu {purpose}" + REQUEST_NOT_TAKEN
+REQUEST_DROPPED_DELETED = "{bot} foi apagado antes de ler {your}" + REQUEST_NOT_TAKEN
 # `bot_requests.reason` -> text.
 REQUEST_DROPPED = {
     "paused": REQUEST_DROPPED_PAUSED,

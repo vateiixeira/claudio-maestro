@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 
 from claudio_maestro.orchestration import texts
+from claudio_maestro.orchestration.addressing import SESSION_PREFIX
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.store.savepoint import savepoint
@@ -496,6 +497,26 @@ def _marks(values: Sequence) -> str:
 
 def _clamp(limit: int, ceiling: int) -> int:
     return max(1, min(int(limit), ceiling))
+
+
+def sender_names(conn: sqlite3.Connection, addresses: list[str]) -> dict[str, str]:
+    """The names the Maestro knows for these senders, by address: a conversation of a bot's folder
+    (`maestro_session_id:<id>` of a bot's chat) is that bot (RB `homeBotName`). From the database
+    only: the address is the Maestro's own record of who wrote, never what the message says."""
+    ids = {
+        address[len(SESSION_PREFIX):]: address
+        for address in set(addresses)
+        if isinstance(address, str) and address.startswith(SESSION_PREFIX)
+    }
+    if not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        "SELECT s.session_id, b.name FROM sessions s JOIN bots b ON b.project_id = s.project_id"
+        f" WHERE s.session_id IN ({marks})",
+        list(ids),
+    ).fetchall()
+    return {ids[row["session_id"]]: row["name"] for row in rows}
 
 
 def bot_request_ids(conn: sqlite3.Connection, message_ids: list[str]) -> set[str]:

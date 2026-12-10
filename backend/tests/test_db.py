@@ -1420,7 +1420,7 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
         db.migrate(conn)
         assert table_names(conn) == {
             "app_state", "bot_memory_history", "bot_pending_sends", "bot_requests",
-            "bot_session_context", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
+            "bot_session_context", "bot_turns", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
             "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
@@ -1615,7 +1615,7 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
         db.migrate(conn)
         assert db.schema_version(conn) == db.SCHEMA_VERSION >= 44
         assert {"bots", "bot_requests", "bot_session_context", "bot_memory_history",
-                "bot_pending_sends"} <= table_names(conn)
+                "bot_pending_sends", "bot_turns"} <= table_names(conn)
         conn.execute(
             "INSERT INTO projects (id, name, path, color, position, created_at, kind)"
             " VALUES (2, 'b', '/b', '#fff', 0, 0, 'bot')"
@@ -1629,7 +1629,16 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
                 "first_run", "kickoff_retried", "items_stale", "items_seen", "memory_snapshot",
                 "created_at", "updated_at"} == columns
         indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
-        assert {"bot_requests_session", "bot_memory_history_bot", "bot_pending_sends_session"} <= indexes
+        assert {"bot_requests_session", "bot_memory_history_bot", "bot_pending_sends_session",
+                "bot_turns_session", "bot_turns_bot"} <= indexes
+        turn_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_turns)")}
+        assert {"id", "session_id", "bot_id", "source", "memory_start", "topics_start", "state",
+                "failed", "reason", "requests", "created_at", "ended_at"} == turn_columns
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                "INSERT INTO bot_turns (id, session_id, bot_id, state, created_at)"
+                " VALUES ('t', 's', 'b', 'nope', 1)"
+            )
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
                 "INSERT INTO bot_requests (message_id, from_address, to_bot_id, to_session_id,"

@@ -675,7 +675,8 @@ async def test_the_requests_of_the_turn_are_settled_after_the_memory(bot_env, mo
     bot = await ready_bot(env)
     seen = []
     monkeypatch.setattr(
-        env.service, "_settle_requests", lambda session_id: seen.append((session_id, memory_text(env, bot)))
+        env.service, "_settle_requests",
+        lambda session_id, turn_id: seen.append((session_id, memory_text(env, bot))),
     )
     set_script(env, writing(env, bot, memory_with(FACT)))
     await mail_turn(env, bot)

@@ -34,7 +34,7 @@ from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.store import Bot
 
 __all__ = [
-    "NOTES_CLOSE", "NOTES_OPEN", "Plan", "clear_forgotten", "drop_pending", "forgotten_lines", "hold",
+    "NOTES_CLOSE", "NOTES_OPEN", "TURN_START", "Plan", "clear_forgotten", "drop_pending", "forgotten_lines", "hold",
     "mark_memory_known", "mark_memory_written", "mark_topics_known", "note_forgotten", "plan", "promote", "record_spawn",
     "turn_ended", "wrap",
 ]
@@ -50,6 +50,9 @@ OWNER_TURN = "owner_turn_open"
 ENDED_BEFORE = "ended_before_acceptance"
 # In `given`: the lines `forget` took out during the open turn.
 FORGOTTEN = "forgotten"
+# In `pending`: who opens the turn and the memory files when it begins (`turns.start_of`). It never
+# reaches `given`: the acceptance makes it the turn's row (`turns.open_turn`).
+TURN_START = "turn_start"
 
 LastTexts = chats.LastTexts
 
@@ -136,20 +139,25 @@ def hold(
     )
 
 
-def promote(conn: sqlite3.Connection, session_id: str, now: float) -> None:
-    """The agent took the message: what it carried is given now, and if the message was the person's, the turn it opens is theirs."""
+def promote(conn: sqlite3.Connection, session_id: str, now: float) -> dict | None:
+    """The agent took the message: what it carried is given now, and if the message was the person's,
+    the turn it opens is theirs. Returns the start of that turn (`TURN_START`), or None when there is
+    none to open."""
     row = conn.execute(
         "SELECT bot_id, given, pending FROM bot_session_context WHERE session_id = ?", (session_id,)
     ).fetchone()
     if row is None:
-        return
+        return None
     given = _loads(row["given"])
     pending = _loads(row["pending"])
     owner = bool(pending.pop(OWNER_TURN, False))
+    start = pending.pop(TURN_START, None)
     # A turn ended before this message was taken: the one that ends next may be that turn's, not
-    # the message's, so the mark is not set (the first run then ends at a later turn of the person).
+    # the message's, so the mark is not set (the first run then ends at a later turn of the person),
+    # and no turn is opened (its end, with no row, counts as outside).
     if pending.pop(ENDED_BEFORE, False):
         owner = False
+        start = None
     given.update(pending)
     # Only an acceptance sets the mark; the end of a turn consumes it. A message that is not the
     # person's leaves alone a mark that a turn still running holds.
@@ -159,13 +167,16 @@ def promote(conn: sqlite3.Connection, session_id: str, now: float) -> None:
         "UPDATE bot_session_context SET given = ?, pending = NULL, updated_at = ? WHERE session_id = ?",
         (json.dumps(given, ensure_ascii=False), int(now), session_id),
     )
+    return start if isinstance(start, dict) else None
 
 
 def turn_ended(
-    conn: sqlite3.Connection, bot_id: str, session_id: str, *, good: bool, now: float
+    conn: sqlite3.Connection, bot_id: str, session_id: str, *, good: bool, now: float,
+    mark_held: bool = True,
 ) -> bool:
     """A turn of the conversation ended (`good`: it did not fail). Counts it and returns whether it
-    was a good turn the person opened."""
+    was a good turn the person opened. `mark_held` false leaves alone a message held meanwhile: it is
+    known not to be this turn's (a turn found open when the next message was taken)."""
     row = conn.execute(
         "SELECT given FROM bot_session_context WHERE session_id = ?", (session_id,)
     ).fetchone()
@@ -174,7 +185,7 @@ def turn_ended(
     pending_row = conn.execute(
         "SELECT pending FROM bot_session_context WHERE session_id = ?", (session_id,)
     ).fetchone()
-    if pending_row is not None and pending_row["pending"] is not None:
+    if mark_held and pending_row is not None and pending_row["pending"] is not None:
         # A message is held and not taken yet: this turn is not the one it opens.
         marked = {**_loads(pending_row["pending"]), ENDED_BEFORE: True}
         conn.execute(

@@ -413,7 +413,7 @@ async def test_forget_leaves_the_history_and_the_snapshot_at_once(bot_env):
     ]
     assert FACT not in fresh(env, ana).memory_snapshot and OTHER in fresh(env, ana).memory_snapshot
     # The end of the turn sees nothing to record: the change is not written twice.
-    env.service._settle_memory(ana, chat, None, None, None, None)
+    env.service._settle_memory(ana, chat, None)
     with closing(env.conn()) as conn:
         assert len(memory.list_history(conn, ana.id)) == 1
     assert FACT not in memory_text(env, ana)
@@ -429,9 +429,9 @@ async def test_forget_of_a_side_chat_survives_the_end_of_another_chats_turn(bot_
     await call(env, as_session(side), "bots.memory.forget", fact="curtas")
     assert FACT not in memory_text(env, ana)
     # The Home Chat's turn ends before the side chat's: it does not bring the line back.
-    env.service._settle_memory(ana, ana.chat_session_id, None, None, None, None)
+    env.service._settle_memory(ana, ana.chat_session_id, None)
     assert FACT not in memory_text(env, ana)
-    env.service._settle_memory(ana, side, None, None, None, None)
+    env.service._settle_memory(ana, side, None)
     assert FACT not in memory_text(env, ana) and OTHER in memory_text(env, ana)
     with closing(env.conn()) as conn:
         entries = memory.list_history(conn, ana.id)

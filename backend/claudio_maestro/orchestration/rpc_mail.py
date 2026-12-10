@@ -50,6 +50,7 @@ from claudio_maestro.orchestration.store.messages import (
     insert_message,
     peek,
     retract_for_messages,
+    sender_names,
     take_delivery,
 )
 from claudio_maestro.orchestration.store.questions import (
@@ -353,15 +354,19 @@ def _send_one(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[d
     return answer, None
 
 
+# The keys of a payload only the Maestro writes: the view of a request between bots (the sender it
+# names is the one the banner shows) and the view of its answer.
+MAESTRO_PAYLOAD_KEYS = ("botRequest", "requestId", "botAnswer")
+
+
 def _without_bot_request(
     payload: str | None, payload_object: dict[str, Any] | None
 ) -> tuple[str | None, dict[str, Any] | None]:
-    """The agent's `--payload` without `botRequest`: that key is the view of a request between
-    bots, which only the Maestro writes (the sender it names is the one the banner shows). A
-    payload with no such key is left exactly as it came."""
-    if not payload_object or "botRequest" not in payload_object:
+    """The agent's `--payload` without the keys only the Maestro writes (`MAESTRO_PAYLOAD_KEYS`). A
+    payload with none of them is left exactly as it came."""
+    if not payload_object or not any(key in payload_object for key in MAESTRO_PAYLOAD_KEYS):
         return payload, payload_object
-    kept = {key: value for key, value in payload_object.items() if key != "botRequest"}
+    kept = {key: value for key, value in payload_object.items() if key not in MAESTRO_PAYLOAD_KEYS}
     return (json.dumps(kept, ensure_ascii=False) if kept else None), (kept or None)
 
 
@@ -663,7 +668,8 @@ def _check_once(
     }
     if messages:
         answer["formatted"] = views.formatted_mail(
-            messages, bot_request_ids(unit.conn, [item["id"] for item in messages])
+            messages, bot_request_ids(unit.conn, [item["id"] for item in messages]),
+            sender_names(unit.conn, [item["from_address"] for item in messages]),
         )
     next_hint = None if check["peek"] or check["all"] else _check_next(unit, sender, box["mailbox"], messages)
     if next_hint:
