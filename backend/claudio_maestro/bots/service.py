@@ -1025,6 +1025,8 @@ class BotService:
             "mascot": bot.mascot,
             "color": bot.color,
             "home": bot.chat_session_id == session_id,
+            "first_run": bot.first_run,
+            "paused": bot.paused,
             # The screen filters the notifications of the browser by them (see `turn_unread`).
             "notifications": dict(bot.notifications),
         }

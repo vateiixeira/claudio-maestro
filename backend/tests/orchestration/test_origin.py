@@ -62,7 +62,7 @@ async def test_delivered_card_has_origin(env):
         "pointer": False,
         "messages": [{
             "id": message["id"], "from": "dispatch:ctx_w", "type": "worker_done",
-            "priority": "high", "subject": "Parsing done", "first_line": "tudo certo",
+            "priority": "high", "subject": "Parsing done", "first_line": "tudo certo", "bot_request": None,
         }],
     }
     reloaded = reload(env, card)

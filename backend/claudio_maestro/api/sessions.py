@@ -113,6 +113,9 @@ class SessionBotOut(BaseModel):
     mascot: str
     color: str
     home: bool
+    # The bot is still in its first run (the setup the kickoff starts), and is paused.
+    first_run: bool = False
+    paused: bool = False
     # The three switches and the mute of the bot, so the screen filters its notifications.
     notifications: dict[str, bool] = {}
 

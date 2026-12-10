@@ -72,7 +72,12 @@ class UserItem:
     origin: dict[str, Any] | None = None
     # The notes a bot's turn carried before the words (`botnotes`), which are never shown: only
     # the kinds the screen may mention, `soul` and `memory`. Set when a saved conversation is read.
+    # Set live too: when the notes are wrapped for the agent, the item names their kinds.
     bot_notes: list[str] = field(default_factory=list)
+    # The message the Maestro sends to a bot's Home Chat to start the setup (`bots.texts.KICKOFF`),
+    # when the bot is created and again when the setup is retried: the screen shows it as a line of
+    # its own, not as the person's. The first one marked is the creation, the next ones a restart.
+    kickoff: bool = False
     # A message of the person to a bot's chat that waits for the chat to be idle (it leaves in a
     # turn of its own); the item is replaced, with the same id, when it is sent.
     pending: bool = False
@@ -243,7 +248,12 @@ class ConversationBuilder:
         origin_of: Callable[[str], dict[str, Any] | None] | None = None,
         origin_snapshot: Callable[[], Callable[[str], dict[str, Any] | None]] | None = None,
         quiet_replies: Callable[[], bool] | None = None,
+        bot_chat: Callable[[], bool] | None = None,
     ) -> None:
+        # Whether the conversation is a bot's (the Home Chat it had, too: the one a new Home Chat
+        # replaced is still the bot's): a message with the text of the kickoff there is the
+        # kickoff. None: no conversation here is.
+        self._bot_chat = bot_chat
         # Whether the conversation is a bot's, whose final reply may end in `NO_REPLY` (the marker
         # is then never shown). None: no conversation here is.
         self._quiet_replies = quiet_replies
@@ -349,6 +359,7 @@ class ConversationBuilder:
         item = _user_item(f"user-{message_id or uuid.uuid4().hex}", text, list(images or []))
         item.origin = origin
         item.pending = pending
+        item.kickoff = not pending and origin is None and self._is_kickoff(item.text)
         events: list[Event] = []
         if not pending:
             # A message that waited in the queue is sent now: it takes its place at the end, where
@@ -356,6 +367,26 @@ class ConversationBuilder:
             events += self.remove_pending_message(message_id)
         events.append(self._put(item))
         return events
+
+    def _is_kickoff(self, text: str) -> bool:
+        """Whether a user message with this text is a kickoff: the exact text of
+        `bots.texts.KICKOFF` in a bot's conversation, live and read back alike. The kickoff sent
+        again (a retry) is marked too; the first one marked is the creation, the rest start over."""
+        if self._bot_chat is None:
+            return False
+        from claudio_maestro.bots import texts
+
+        return text == texts.KICKOFF and self._bot_chat()
+
+    def set_user_notes(self, item_id: str, kinds: list[str]) -> list[Event]:
+        """The notes wrapped for the agent with a message already shown (`botnotes.kinds_of`): the
+        item names their kinds, as it does when the saved conversation is read back. No event when
+        there is nothing to say."""
+        item = self.get(item_id)
+        if not isinstance(item, UserItem) or not kinds or item.bot_notes == kinds:
+            return []
+        item.bot_notes = list(kinds)
+        return [self._put(item)]
 
     def remove_pending_message(self, message_id: str | None) -> list[Event]:
         """Take a pending message (see `add_user_message`) out of the conversation: the event that
@@ -775,6 +806,8 @@ class ConversationBuilder:
             if lookup is not None:
                 item.origin = lookup(raw_texts[0])
         if item.text.strip() or images or item.terminal_run or item.terminal_snippets:
+            if item.origin is None and not terminal_run and not snippets:
+                item.kickoff = self._is_kickoff(item.text)
             self._put(item)
         for notice in notices:
             self.add_notice("info", notice)

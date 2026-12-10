@@ -609,7 +609,7 @@ async def test_a_session_summary_says_which_bot_it_belongs_to(bot_env):
     summary = env.sessions.describe_record(env.sessions.read_record(bot.chat_session_id))
     assert summary["bot"] == {
         "id": bot.id, "name": "Ana", "mascot": "B1", "color": bot.color, "home": True,
-        "notifications": store.DEFAULT_NOTIFICATIONS,
+        "first_run": True, "paused": False, "notifications": store.DEFAULT_NOTIFICATIONS,
     }
     side = env.sessions.create_session(
         projects_get(env, bot.project_id)

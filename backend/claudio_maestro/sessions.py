@@ -1772,7 +1772,8 @@ class ActiveSession:
 
     def _new_builder(self) -> ConversationBuilder:
         return ConversationBuilder(
-            self._origin_for_text, self._origin_snapshot_for_load, self._is_bot_conversation
+            self._origin_for_text, self._origin_snapshot_for_load, self._is_bot_conversation,
+            bot_chat=self._is_bot_conversation,
         )
 
     def _is_read(self) -> bool:
@@ -2443,9 +2444,11 @@ class ActiveSession:
         if dispatch_id is None and self.record.provider == providers_module.CODEX:
             dispatch_id = str(uuid.uuid4())
         sent_text = text
-        self._emit_events(self.builder.add_user_message(
+        added = self.builder.add_user_message(
             sent_text, markers, message_id=dispatch_id or item_id, origin=origin
-        ))
+        )
+        self._emit_events(added)
+        user_item_id = next((e.data["id"] for e in added if e.type == "item.upsert"), None)
         if self.pending_turns == 0 and not self._autonomous_turn:
             # The turn this message opens: was the conversation seen before it?
             self._read_before_turn = self._is_read()
@@ -2480,6 +2483,12 @@ class ActiveSession:
             notes_asked = self._turn_notes is not None and self._is_bot_conversation()
             notes = await self._take_turn_notes(carried)
             agent_text = botnotes_module.wrap(notes, sent_text) if notes else sent_text
+            if notes and user_item_id is not None:
+                # The words stay on the screen; the item says which notes went with them (as it
+                # does when the saved conversation is read back).
+                self._emit_events(
+                    self.builder.set_user_notes(user_item_id, botnotes_module.kinds_of(notes))
+                )
             self.pending_turns += 1
             # A turn goes out again: the usage limit no longer holds the mail.
             self.usage_limited = False
