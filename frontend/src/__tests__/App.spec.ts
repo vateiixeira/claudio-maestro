@@ -10,6 +10,7 @@ vi.mock('../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resol
 import App from '../App.vue'
 import AppSidebar from '../components/sidebar/AppSidebar.vue'
 import { createAppRouter } from '../router'
+import { useNewBotStore } from '../stores/newBot'
 import { useNewConversationStore } from '../stores/newConversation'
 import { useSessionsStore } from '../stores/sessions'
 import { useProjectsStore } from '../stores/projects'
@@ -94,6 +95,25 @@ describe('estrutura do app', () => {
     mount(App, { global: { plugins: [pinia, router] } })
     await flushPromises()
     expect(document.title).toBe('(1) Cláudio Maestro')
+  })
+
+  it('o diálogo Novo bot monta quando a store abre e some quando fecha, e o atalho C não abre outro por cima', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/preferencias')
+    const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.find('[data-test="new-bot-dialog"]').exists()).toBe(false)
+
+    useNewBotStore(pinia).open()
+    await flushPromises()
+    expect(wrapper.find('[data-test="new-bot-dialog"]').exists()).toBe(true)
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+    expect(useNewConversationStore(pinia).isOpen).toBe(false)
+
+    useNewBotStore(pinia).close()
+    await flushPromises()
+    expect(wrapper.find('[data-test="new-bot-dialog"]').exists()).toBe(false)
   })
 
   it('o atalho C numa conversa abre o modal no projeto e no agrupador dela', async () => {

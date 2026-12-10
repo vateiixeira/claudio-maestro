@@ -9,11 +9,13 @@ import { isDiscarded } from './conversation/marks'
 import { needsYou } from './conversation/needsYou'
 import { documentTitle } from './documentTitle'
 import { useSessionsStore } from './stores/sessions'
+import NewBotDialog from './components/bots/NewBotDialog.vue'
 import NewConversationModal from './components/NewConversationModal.vue'
 import UpdateModal from './components/updates/UpdateModal.vue'
 import { shouldOpenNewConversation } from './newConversationShortcut'
 import { nextNeedsYou } from './nextNeedsYou'
 import { shouldGoToNextNeedsYou } from './nextNeedsYouShortcut'
+import { useNewBotStore } from './stores/newBot'
 import { useNewConversationStore } from './stores/newConversation'
 import { useUpdatesStore } from './stores/updates'
 
@@ -54,6 +56,7 @@ const bare = computed(() => route.meta.bare === true)
 watchEffect(() => { if (ready.value && !bare.value) document.title = documentTitle(waiting.value) })
 
 const newConversation = useNewConversationStore()
+const newBot = useNewBotStore()
 const updates = useUpdatesStore()
 // The project in view: a project page, or the project of the open conversation.
 function currentProjectId(): number | null {
@@ -86,7 +89,7 @@ function onKey(event: KeyboardEvent) {
     return
   }
   if (bare.value) return
-  if (newConversation.isOpen) return
+  if (newConversation.isOpen || newBot.isOpen) return
   if (shouldOpenNewConversation(event)) {
     event.preventDefault()
     newConversation.open(currentProjectId(), currentGroupId())
@@ -124,6 +127,7 @@ onMounted(async () => {
       <RouterView />
     </main>
     <NewConversationModal v-if="newConversation.isOpen" />
+    <NewBotDialog v-if="newBot.isOpen" />
     <UpdateModal v-if="updates.modalOpen" />
   </div>
 </template>
