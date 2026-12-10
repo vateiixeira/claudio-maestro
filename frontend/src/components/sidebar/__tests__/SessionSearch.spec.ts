@@ -4,6 +4,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, type Router } from 'vue-router'
 import AppSidebar from '../AppSidebar.vue'
 import { createAppRouter } from '../../../router'
+import { useBotsStore } from '../../../stores/bots'
 import { useLabelsStore } from '../../../stores/labels'
 import { useProjectsStore } from '../../../stores/projects'
 import { jsonResponse, makeLabel, makeProject, makeSession } from '../../../test/factories'
@@ -21,6 +22,8 @@ beforeEach(() => {
   const projects = useProjectsStore(pinia)
   projects.projects = [makeProject({ id: 1, name: 'loja-online', color: '#B28CFF' })]
   projects.loaded = true
+  // The route guard of a conversation asks for the bots; with them read it does not call the (answer-everything) fake fetch.
+  useBotsStore(pinia).loaded = true
 })
 afterEach(() => {
   vi.useRealTimers()

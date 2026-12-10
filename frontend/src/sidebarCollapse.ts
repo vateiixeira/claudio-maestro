@@ -2,8 +2,10 @@ import { ref } from 'vue'
 
 const KEY = 'maestro:sidebar-collapsed'
 
-type Kind = 'project' | 'group'
-type State = Record<Kind, number[]> & { section: string[] }
+type Kind = 'project' | 'group' | 'bot'
+// Projects and groups have numeric ids; a bot's id is text.
+type IdOf<K extends Kind> = K extends 'bot' ? string : number
+type State = { project: number[]; group: number[]; bot: string[]; section: string[] }
 
 function ids(value: unknown): number[] {
   return Array.isArray(value) ? value.filter((v): v is number => Number.isInteger(v)) : []
@@ -17,13 +19,13 @@ function read(): State {
   try {
     const raw = localStorage.getItem(KEY)
     const value = raw ? (JSON.parse(raw) as Partial<State>) : {}
-    return { project: ids(value?.project), group: ids(value?.group), section: names(value?.section) }
+    return { project: ids(value?.project), group: ids(value?.group), bot: names(value?.bot), section: names(value?.section) }
   } catch {
-    return { project: [], group: [], section: [] }
+    return { project: [], group: [], bot: [], section: [] }
   }
 }
 
-/** Projects, groups and sections the user collapsed in the sidebar. Everything else is open. */
+/** Projects, groups and sections the user collapsed in the sidebar, and the bots the user unfolded. Everything else is as it starts. */
 export const collapsed = ref<State>(read())
 
 function save(): void {
@@ -34,14 +36,23 @@ function save(): void {
   }
 }
 
-export function isCollapsed(kind: Kind, id: number): boolean {
-  return collapsed.value[kind].includes(id)
+export function isCollapsed<K extends Kind>(kind: K, id: IdOf<K>): boolean {
+  return (collapsed.value[kind] as IdOf<K>[]).includes(id)
 }
 
-export function setCollapsed(kind: Kind, id: number, value: boolean): void {
-  const rest = collapsed.value[kind].filter((v) => v !== id)
+export function setCollapsed<K extends Kind>(kind: K, id: IdOf<K>, value: boolean): void {
+  const rest = (collapsed.value[kind] as IdOf<K>[]).filter((v) => v !== id)
   collapsed.value = { ...collapsed.value, [kind]: value ? [...rest, id] : rest }
   save()
+}
+
+/** Unlike a project, a bot starts folded: the list of kind `bot` holds the ones the person unfolded. */
+export function isBotUnfolded(botId: string): boolean {
+  return isCollapsed('bot', botId)
+}
+
+export function setBotUnfolded(botId: string, value: boolean): void {
+  setCollapsed('bot', botId, value)
 }
 
 /** A named sidebar section ("review", the "Para revisar" lane). */

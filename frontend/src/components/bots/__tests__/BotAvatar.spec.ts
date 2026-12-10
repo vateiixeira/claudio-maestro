@@ -58,4 +58,10 @@ describe('BotAvatar', () => {
     const triangle = avatar({ badge: 'needs_you' }).get('[data-test="bot-badge"] svg')
     expect(triangle.html()).toMatch(/secondary/)
   })
+
+  it('decorativo: a imagem tem alt vazio e o nome não é repetido', () => {
+    const wrapper = avatar({ decorative: true })
+    expect(wrapper.get('img').attributes('alt')).toBe('')
+    expect(wrapper.get('[data-test="bot-avatar"]').text()).toBe('')
+  })
 })

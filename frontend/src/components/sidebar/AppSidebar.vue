@@ -4,6 +4,8 @@ import { RouterLink, useRoute } from 'vue-router'
 import BrandMark from '../BrandMark.vue'
 import ConnectionIndicator from '../ConnectionIndicator.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
+import SidebarBotSessions from '../bots/SidebarBotSessions.vue'
+import SidebarBots from '../bots/SidebarBots.vue'
 import SessionSearch from './SessionSearch.vue'
 import SidebarGroups from './SidebarGroups.vue'
 import SidebarLane from './SidebarLane.vue'
@@ -12,7 +14,7 @@ import UsageMeter from './UsageMeter.vue'
 import AgentdNotice from '../updates/AgentdNotice.vue'
 import ClaudeUpdateNotice from '../updates/ClaudeUpdateNotice.vue'
 import UpdatedNotice from '../updates/UpdatedNotice.vue'
-import { looseOpenSessions } from './openList'
+import { looseOpenSessions, openSessions } from './openList'
 import { sidebarItemClass } from './itemClass'
 import { isActive } from '../../groupList'
 import { isDiscarded } from '../../conversation/marks'
@@ -96,7 +98,8 @@ function runningIn(projectId: number): number {
 const FILTERS: SidebarFilter[] = ['running', 'waiting', 'unread']
 const filterCounts = computed<Record<SidebarFilter, number>>(() => {
   const counts = { running: 0, waiting: 0, unread: 0 }
-  for (const s of sessions.all) {
+  // The conversations of the bots are listed too (grouped by bot), so the chips count them.
+  for (const s of sessions.withBots) {
     if (!isActive(s)) continue
     for (const f of FILTERS) if (matchesSidebarFilter(s, f)) counts[f]++
   }
@@ -137,6 +140,8 @@ const looseByProject = computed(() => {
 function hasChildren(projectId: number): boolean {
   return (listedGroupsByProject.value.get(projectId) ?? 0) > 0 || (looseByProject.value.get(projectId)?.length ?? 0) > 0
 }
+// The open conversations of the bots show in "Conversas abertas" too, each group in place of a project's row.
+const hasOpenBotSessions = computed(() => openSessions(sessions.withBots.filter((s) => s.bot)).length > 0)
 // "Conversas abertas": projects with an open conversation. "Outros projetos": the rest, kept in one folded line.
 const split = computed(() => splitProjects(projects.projects, sessions.all))
 // With a filter on, a collapsed project still shows the conversations that match: they are what was asked for.
@@ -284,6 +289,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
       </div>
 
       <div data-test="sidebar-sections" class="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1.5 pt-1 pb-2">
+        <SidebarBots />
+
         <section aria-labelledby="sidebar-active-title" class="flex flex-col gap-px">
           <div class="flex min-h-8 items-center gap-0.5 px-0.5">
             <h2 id="sidebar-active-title" data-test="section-title" title="Conversas abertas" class="min-w-0 grow truncate text-xs font-medium text-fg">Conversas abertas</h2>
@@ -309,7 +316,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
           </div>
           <p v-if="projects.loadError" class="px-2.5 py-2 text-xs text-diff-del-fg" role="alert">Não foi possível carregar os projetos. {{ projects.loadError }}</p>
           <p v-else-if="projects.loaded && projects.regular.length === 0" class="px-2.5 py-2 text-xs text-fg-muted">Nenhum projeto ainda.</p>
-          <p v-else-if="projects.projects.length > 0 && split.active.length === 0" data-test="no-open" class="px-2.5 py-1 text-xs text-fg-subtle">Nenhuma conversa aberta</p>
+          <p v-else-if="projects.projects.length > 0 && split.active.length === 0 && !hasOpenBotSessions" data-test="no-open" class="px-2.5 py-1 text-xs text-fg-subtle">Nenhuma conversa aberta</p>
           <template v-for="(project, index) in listedActive" :key="project.id">
             <div class="flex items-center" :class="{ 'mt-1.5': index > 0 }">
               <RouterLink
@@ -364,6 +371,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
               <SidebarGroups v-if="listedGroupsByProject.get(project.id)" :project-id="project.id" />
             </template>
           </template>
+          <SidebarBotSessions />
         </section>
 
         <section v-if="split.others.length" aria-labelledby="sidebar-others-title" class="flex flex-col gap-px">

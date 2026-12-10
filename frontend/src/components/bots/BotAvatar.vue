@@ -14,6 +14,8 @@ const props = defineProps<{
   bot: Pick<Bot, 'mascot' | 'color' | 'name'>
   size: 16 | 20 | 24 | 32 | 48 | 96
   badge?: BotBadge | null
+  /** The name is written beside the face: the picture adds nothing for a screen reader (empty `alt`). */
+  decorative?: boolean
 }>()
 
 const BADGES: Record<BotBadge, { shape: string; label: string }> = {
@@ -38,8 +40,8 @@ const badgeSize = computed(() => Math.max(9, Math.round(props.size * 0.42)))
       class="flex h-full w-full items-center justify-center overflow-hidden rounded-[24%] ring-1 ring-inset ring-black/10"
       :style="{ backgroundColor: bot.color }"
     >
-      <img v-if="url" :src="url" :alt="bot.name" draggable="false" class="h-full w-full object-contain" />
-      <span v-else class="sr-only">{{ bot.name }}</span>
+      <img v-if="url" :src="url" :alt="decorative ? '' : bot.name" draggable="false" class="h-full w-full object-contain" />
+      <span v-else-if="!decorative" class="sr-only">{{ bot.name }}</span>
     </span>
     <span
       v-if="badge"

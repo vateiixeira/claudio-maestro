@@ -73,4 +73,32 @@ describe('estado recolhido do menu', () => {
     mod.setSectionOpened('later', false)
     expect(mod.isSectionOpened('later')).toBe(false)
   })
+
+  it('guarda e relê os bots desdobrados, que começam dobrados', async () => {
+    const first = await import('../sidebarCollapse')
+    expect(first.isBotUnfolded('b1')).toBe(false)
+    first.setBotUnfolded('b1', true)
+    first.setBotUnfolded('b2', true)
+    vi.resetModules()
+    const again = await import('../sidebarCollapse')
+    expect(again.isBotUnfolded('b1')).toBe(true)
+    expect(again.isCollapsed('bot', 'b2')).toBe(true)
+    again.setBotUnfolded('b1', false)
+    expect(again.isBotUnfolded('b1')).toBe(false)
+    expect(again.isBotUnfolded('b2')).toBe(true)
+  })
+
+  it('os bots desdobrados não mexem em projetos nem em grupos', async () => {
+    const mod = await import('../sidebarCollapse')
+    mod.setBotUnfolded('7', true)
+    expect(mod.isCollapsed('project', 7)).toBe(false)
+    expect(mod.isCollapsed('group', 7)).toBe(false)
+  })
+
+  it('ignora bots inválidos guardados', async () => {
+    localStorage.setItem('maestro:sidebar-collapsed', '{"bot":[1,"b3",null]}')
+    const mod = await import('../sidebarCollapse')
+    expect(mod.isBotUnfolded('b3')).toBe(true)
+    expect(mod.collapsed.value.bot).toEqual(['b3'])
+  })
 })

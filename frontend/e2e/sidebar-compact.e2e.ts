@@ -1,7 +1,11 @@
 import { expect, test } from './fixtures'
 
 test('o trilho libera o topo, mantém os estados na linha e dá acesso à busca por teclado', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('maestro:sidebar-width', '240'))
+  await page.addInitScript(() => {
+    localStorage.setItem('maestro:sidebar-width', '240')
+    // Without bots the Bots section shows an invitation card, which would push the conversations down: dismiss it ("Pular").
+    localStorage.setItem('maestro:sidebar-bots-skip', '1')
+  })
   await page.route(/\/api\/projects\/\d+\/sessions(?:\?.*)?$/, async (route) => {
     const response = await route.fetch()
     const sessions = await response.json()
@@ -29,7 +33,8 @@ test('o trilho libera o topo, mantém os estados na linha e dá acesso à busca 
   await expect(row.getByTestId('row-activity')).toHaveCount(0)
   expect((await row.boundingBox())!.height).toBeLessThanOrEqual(30)
   const first = sidebar.getByTestId('project-session').first()
-  expect((await first.boundingBox())!.y).toBeLessThan(125)
+  // The Bots section header (about 32 px, by design) sits above the first conversation.
+  expect((await first.boundingBox())!.y).toBeLessThan(160)
   const heading = (await sidebar.getByRole('heading', { name: 'Conversas abertas' }).boundingBox())!
   const addProject = (await sidebar.getByRole('link', { name: 'Novo projeto' }).boundingBox())!
   expect(Math.abs(heading.y + heading.height / 2 - (addProject.y + addProject.height / 2))).toBeLessThan(2)

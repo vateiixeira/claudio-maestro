@@ -156,6 +156,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     botSessions.value = next
   }
 
+  /** A bot was deleted: its conversations leave the lists (the backend forgets them with it). */
+  function forgetBot(botId: string): void {
+    for (const [id, session] of Object.entries(botSessions.value)) {
+      if (session.bot?.id === botId) delete botSessions.value[id]
+    }
+  }
+
   /** Puts a whole session in place (new ones go to the top of their project). */
   function upsert(session: Session): void {
     if (session.bot) {
@@ -285,7 +292,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   return {
-    byProject, botSessions, loaded, complete, all, withBots, forProject, find, setForProject, forgetProject,
+    byProject, botSessions, loaded, complete, all, withBots, forProject, find, setForProject, forgetProject, forgetBot,
     loadForProject, loadAll, sync, create, upsert, setFinished, rename, setGroup, setLabels, setMark, setPriority, applyEvent,
   }
 })

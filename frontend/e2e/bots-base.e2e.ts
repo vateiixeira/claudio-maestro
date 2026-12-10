@@ -14,7 +14,8 @@ test('a conversa de um bot aparece no Início com o nome do bot e abre a tela do
 
     // Início: a linha mostra o nome do bot e leva a /bots/:id?chat=...
     await page.goto('/')
-    const row = page.locator(`a[href="/bots/${bot.id}?chat=${chatId}"]`)
+    // A barra lateral também lista o chat do bot: a linha do Início é a do bloco "Com você".
+    const row = page.getByTestId('start-with-you').locator(`a[href="/bots/${bot.id}?chat=${chatId}"]`)
     await expect(row).toBeVisible()
     await expect(row).toContainText('Bot de Teste Base')
     // O mascote fica escondido dos leitores de tela (o nome ao lado já o diz): confere pelo atributo de teste.
@@ -22,16 +23,16 @@ test('a conversa de um bot aparece no Início com o nome do bot e abre a tela do
 
     await row.click()
     await expect(page).toHaveURL(new RegExp(`/bots/${bot.id}\\?chat=${chatId}$`))
-    await expect(page.getByRole('heading', { level: 1, name: 'Bot de Teste Base' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Abrir a página de Bot de Teste Base' })).toBeVisible()
 
     // A Inbox também mostra a conversa do bot.
     await page.goto('/inbox?aba=todas')
-    await expect(page.locator(`a[href="/bots/${bot.id}?chat=${chatId}"]`)).toBeVisible()
+    await expect(page.locator(`a[data-test="row-link"][href="/bots/${bot.id}?chat=${chatId}"]`)).toBeVisible()
 
     // /sessions/<id> de uma sessão de bot redireciona para a tela do bot.
     await page.goto(`/sessions/${chatId}`)
     await expect(page).toHaveURL(new RegExp(`/bots/${bot.id}\\?chat=${chatId}$`))
-    await expect(page.getByRole('heading', { level: 1, name: 'Bot de Teste Base' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Abrir a página de Bot de Teste Base' })).toBeVisible()
 
     // Nenhum projeto lista a conversa do bot.
     const projects = (await (await page.request.get('/api/projects', { headers })).json()) as Array<{ id: number; name: string }>
@@ -39,8 +40,9 @@ test('a conversa de um bot aparece no Início com o nome do bot e abre a tela do
     for (const project of projects) {
       await page.goto(`/projects/${project.id}`)
       await expect(page.getByRole('heading', { name: project.name }).first()).toBeVisible()
-      await expect(page.locator(`a[href*="${chatId}"]`)).toHaveCount(0)
-      await expect(page.getByText('Bot de Teste Base')).toHaveCount(0)
+      // Só a área principal: a barra lateral lista o bot na seção Bots, como deve.
+      await expect(page.getByRole('main').locator(`a[href*="${chatId}"]`)).toHaveCount(0)
+      await expect(page.getByRole('main').getByText('Bot de Teste Base')).toHaveCount(0)
     }
   } finally {
     await page.request.delete(`/api/bots/${bot.id}`, { headers })

@@ -206,3 +206,101 @@ describe('store dos bots: eventos do socket', () => {
     expect(calls).toContain('settings')
   })
 })
+
+describe('store dos bots: bot que some da lista', () => {
+  const botSession = (id: string, botId: string) =>
+    makeSession({ session_id: id, project_id: botId === 'b1' ? 90 : 91, bot: { id: botId, name: botId, mascot: 'A1', color: '#b3dbf4', home: true } })
+
+  async function withTwoBots() {
+    const store = useBotsStore()
+    await store.load()
+    await store.loadChats('b1')
+    await store.loadChats('b2')
+    const sessions = useSessionsStore()
+    sessions.upsert(botSession('home1', 'b1'))
+    sessions.upsert(botSession('side1', 'b1'))
+    sessions.upsert(botSession('home2', 'b2'))
+    return { store, sessions }
+  }
+
+  it('ao sumir da lista, descarta os chats e o resumo dele e as sessões dele; o outro bot fica', async () => {
+    const { store, sessions } = await withTwoBots()
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots': () => jsonResponse([beto]),
+      'GET /api/bots/overview': () => jsonResponse([makeBotOverview({ botId: 'b2' })]),
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+      'GET /api/bots/b2/chats': () => jsonResponse([makeBotChat({ sessionId: 'home2' })]),
+    }))
+    await store.load()
+    expect(store.chats.b1).toBeUndefined()
+    expect(store.overview.b1).toBeUndefined()
+    expect(Object.keys(sessions.botSessions)).toEqual(['home2'])
+    expect(sessions.withBots.map((s) => s.session_id)).toEqual(['home2'])
+    expect(store.chats.b2).toHaveLength(1)
+  })
+
+  it('o evento bots.changed de fora faz o mesmo e não relê os chats do bot apagado', async () => {
+    const { store, sessions } = await withTwoBots()
+    const { send } = connect()
+    const asked: string[] = []
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots': () => { asked.push('bots'); return jsonResponse([beto]) },
+      'GET /api/bots/overview': () => jsonResponse([makeBotOverview({ botId: 'b2' })]),
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+      'GET /api/bots/b1/chats': () => { asked.push('chats:b1'); return jsonResponse({ detail: { code: 'bot_not_found', message: 'x' } }, 404) },
+      'GET /api/bots/b2/chats': () => { asked.push('chats:b2'); return jsonResponse([makeBotChat({ sessionId: 'home2' })]) },
+    }))
+    send('bots.changed', {})
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(asked).toContain('chats:b2')
+    expect(asked).not.toContain('chats:b1')
+    expect(store.chats.b1).toBeUndefined()
+    expect(sessions.withBots.map((s) => s.session_id)).toEqual(['home2'])
+  })
+
+  it('um evento de um bot apagado (items_changed) não relê os chats dele', async () => {
+    const { store } = await withTwoBots()
+    const { send } = connect()
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots': () => jsonResponse([beto]),
+      'GET /api/bots/overview': () => jsonResponse([makeBotOverview({ botId: 'b2' })]),
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+    }))
+    await store.load()
+    const fetchMock = vi.fn(async (_url: string) => jsonResponse([]))
+    vi.stubGlobal('fetch', fetchMock)
+    send('bots.items_changed', { botId: 'b1' })
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(fetchMock.mock.calls.map((c) => String(c[0])).filter((url) => url.includes('/b1/'))).toEqual([])
+  })
+
+  it('um 404 de bot_not_found ao ler os chats não vira erro: o bot sai da store', async () => {
+    const store = useBotsStore()
+    await store.load()
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/b1/chats': () => jsonResponse({ detail: { code: 'bot_not_found', message: 'Bot não encontrado.' } }, 404),
+    }))
+    await expect(store.loadChats('b1')).resolves.toBeUndefined()
+    expect(store.chats.b1).toBeUndefined()
+  })
+
+  it('uma leitura de chats que volta depois de o bot sumir não o traz de volta', async () => {
+    const store = useBotsStore()
+    await store.load()
+    let release!: () => void
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/b1/chats': () => new Promise<Response>((resolve) => { release = () => resolve(jsonResponse([makeBotChat({ sessionId: 'home1' })])) }),
+      'GET /api/bots': () => jsonResponse([beto]),
+      'GET /api/bots/overview': () => jsonResponse([makeBotOverview({ botId: 'b2' })]),
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+    }))
+    const reading = store.loadChats('b1')
+    await store.load()
+    release()
+    await reading
+    expect(store.chats.b1).toBeUndefined()
+  })
+})
+

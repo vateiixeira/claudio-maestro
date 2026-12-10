@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import * as api from '../api/bots'
+import { ApiError } from '../api/http'
 import type { Bot, BotChat, BotOverview, BotsSettings } from '../types/api'
 import { useSessionsStore } from './sessions'
 
@@ -60,6 +61,15 @@ export const useBotsStore = defineStore('bots', () => {
     return botId ? byId(botId) : undefined
   }
 
+  /** A bot that left the list (deleted here, by another tab or by the CLI): nothing of it stays, not even a reading on its way. */
+  function forget(botId: string): void {
+    delete chats.value[botId]
+    delete overview.value[botId]
+    withClosed.delete(botId)
+    chatTicket.set(botId, (chatTicket.get(botId) ?? 0) + 1)
+    useSessionsStore().forgetBot(botId)
+  }
+
   /** Reads the bots, their summary and the switches. The parts that arrive are kept even when another fails; the first failure is thrown. */
   function load(): Promise<void> {
     const reading = read().finally(() => { if (loading === reading) loading = null })
@@ -73,6 +83,8 @@ export const useBotsStore = defineStore('bots', () => {
     const [list, summary, switches] = await Promise.allSettled([api.listBots(), api.getBotsOverview(), api.getBotsSettings()])
     if (mineList === listTicket) {
       if (list.status === 'fulfilled') {
+        const kept = new Set(list.value.map((bot) => bot.id))
+        for (const gone of bots.value.filter((bot) => !kept.has(bot.id))) forget(gone.id)
         bots.value = list.value
         loaded.value = true
       }
@@ -104,8 +116,17 @@ export const useBotsStore = defineStore('bots', () => {
     chatTicket.set(botId, mine)
     if (includeClosed) withClosed.add(botId)
     else withClosed.delete(botId)
-    const list = await api.listBotChats(botId, includeClosed)
-    if (chatTicket.get(botId) === mine) chats.value[botId] = list
+    try {
+      const list = await api.listBotChats(botId, includeClosed)
+      if (chatTicket.get(botId) === mine) chats.value[botId] = list
+    } catch (failure) {
+      // The bot is gone: that is not a failure of the screen, the next reading of the list drops it.
+      if (failure instanceof ApiError && failure.status === 404 && failure.data?.code === 'bot_not_found') {
+        if (chatTicket.get(botId) === mine) forget(botId)
+        return
+      }
+      throw failure
+    }
   }
 
   // --- Coalesced reading ---------------------------------------------------------------------------------
@@ -145,9 +166,10 @@ export const useBotsStore = defineStore('bots', () => {
     timer = null
     try {
       const reads: Promise<unknown>[] = []
-      if (job.all) reads.push(load())
+      // The list is read first: only the chats of the bots that are still there are read again.
+      if (job.all) await load().catch(() => {})
       else if (job.overview) reads.push(loadOverview())
-      const botIds = job.all ? Object.keys(chats.value) : [...job.chatsOf].filter((id) => id in chats.value)
+      const botIds = (job.all ? Object.keys(chats.value) : [...job.chatsOf]).filter((id) => id in chats.value && byId(id))
       for (const botId of botIds) reads.push(loadChats(botId, withClosed.has(botId)))
       await Promise.allSettled(reads)
     } finally {

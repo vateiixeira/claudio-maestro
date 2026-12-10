@@ -19,16 +19,24 @@ import { useMinuteClock } from '../../minuteClock'
 import { useLabelsStore } from '../../stores/labels'
 import { useProjectsStore } from '../../stores/projects'
 import { worktreeLabel } from '../../worktree'
+import { botRoute } from '../../bots/routes'
 import type { Session } from '../../types/api'
 
 const WORKER_LABEL = 'Worker de orquestração'
-const props = withDefaults(defineProps<{ session: Session; hideProject?: boolean; nested?: boolean }>(), { hideProject: false, nested: false })
+// `botId`: the row belongs to the conversations of a bot, which open on the page of the bot instead of their own page.
+const props = withDefaults(defineProps<{ session: Session; hideProject?: boolean; nested?: boolean; botId?: string }>(), { hideProject: false, nested: false, botId: undefined })
 const route = useRoute()
 const projects = useProjectsStore()
 const labels = useLabelsStore()
 const project = computed(() => projects.byId(props.session.project_id))
 const worktree = computed(() => worktreeLabel(props.session))
-const active = computed(() => route.name === 'session' && route.params.id === props.session.session_id)
+const target = computed(() => (props.botId ? botRoute(props.botId, props.session.session_id) : { name: 'session', params: { id: props.session.session_id } }))
+const active = computed(() => {
+  if (!props.botId) return route.name === 'session' && route.params.id === props.session.session_id
+  if (route.name !== 'bot' || route.params.id !== props.botId) return false
+  const open = route.query.chat
+  return open === props.session.session_id || (!open && props.session.bot?.home === true)
+})
 const prominent = computed(() => isWorking(props.session) || (props.session.display_state === 'waiting' && !isQuietSession(props.session)))
 const now = useMinuteClock()
 const age = computed(() => formatElapsedShort(props.session.last_activity_at, now.value))
@@ -79,7 +87,7 @@ const titleClass = computed(() => [
 
 <template>
   <RouterLink
-    :to="{ name: 'session', params: { id: session.session_id } }"
+    :to="target"
     :class="[rowClass, 'sidebar-session-row min-w-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary']"
     :aria-current="active ? 'page' : undefined"
     @contextmenu.prevent="menuAt = contextPoint($event)"
