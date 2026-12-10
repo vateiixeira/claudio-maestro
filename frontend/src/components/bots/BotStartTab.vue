@@ -9,7 +9,7 @@ import { botRoute } from '../../bots/routes'
 import { secondLine } from '../../bots/secondLine'
 import { fill } from '../../bots/texts'
 import {
-  ERR_GENERIC, ITEMS_ALL_CLEAR, MENU_COPY_PATH, MENU_PATH_COPIED, MENU_PAUSE, MENU_RESUME, MENU_SETTINGS, NEEDS_ACTION_FOR,
+  ERR_GENERIC, MENU_COPY_PATH, MENU_PATH_COPIED, MENU_PAUSE, MENU_RESUME, MENU_SETTINGS, NEEDS_ACTION_FOR,
   NEEDS_CHAT, NEEDS_OPEN, NEEDS_PERMISSION, NEEDS_PERMISSION_TOOL, NEEDS_TITLE, NEEDS_WAITING, NEEDS_WORKER, PANEL_MORE,
   PANEL_SETTINGS_TITLE, ROW_IDLE, ROW_RENAME_ARIA, SETTINGS_EDIT_PICTURE,
 } from '../../bots/textsPage'
@@ -18,10 +18,11 @@ import type { Bot, BotPending } from '../../types/api'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import MoreMenu from '../ui/MoreMenu.vue'
 import BotAvatar from './BotAvatar.vue'
+import BotItemsBoard from './items/BotItemsBoard.vue'
 import MascotPicker from './MascotPicker.vue'
 
-// The "Início" tab of the panel: the bot (picture, name, state, settings, "Mais"), what needs the person, and the room where the
-// items of the next milestone will come.
+// The "Início" tab of the panel: the bot (picture, name, state, settings, "Mais"), what needs the person (the pendings of the chats
+// here, then the board of items with its Needs you group right under them).
 const props = defineProps<{ bot: Bot }>()
 
 const route = useRoute()
@@ -255,33 +256,33 @@ function openLabel(item: BotPending): string {
     <p v-if="error" data-test="bot-start-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
     <p v-if="status" data-test="bot-start-status" role="status" class="m-0 text-sm text-fg-muted">{{ status }}</p>
 
-    <section aria-labelledby="bot-needs-title" class="flex flex-col gap-2">
-      <h3 id="bot-needs-title" class="m-0 text-xs font-semibold tracking-wide text-fg-muted uppercase">{{ NEEDS_TITLE }}</h3>
-      <p v-if="!overview || overview.pending.length === 0" data-test="needs-clear" class="m-0 text-sm text-fg-muted">{{ ITEMS_ALL_CLEAR }}</p>
-      <ul v-else class="m-0 flex list-none flex-col gap-1.5 p-0">
-        <li
-          v-for="(item, index) in overview.pending"
-          :key="`${item.sessionId}-${item.kind}-${index}`"
-          data-test="needs-row"
-          class="flex items-center gap-2.5 rounded-lg border border-line bg-card px-3 py-2"
-        >
-          <DisplayStateIcon display="waiting" :size="14" />
-          <div class="flex min-w-0 grow flex-col">
-            <span data-test="needs-what" class="truncate text-sm font-medium text-fg">{{ whatLine(item) }}</span>
-            <span data-test="needs-where" class="truncate text-xs text-fg-muted">{{ whereLine(item) }}</span>
-          </div>
-          <RouterLink
-            :to="openTarget(item)"
-            data-test="needs-open"
-            :aria-label="openLabel(item)"
-            :title="openLabel(item)"
-            class="flex h-7 shrink-0 items-center rounded-md border border-line-strong px-2.5 text-sm font-medium text-fg no-underline hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
-          >{{ NEEDS_OPEN }}</RouterLink>
-        </li>
-      </ul>
-    </section>
-
-    <!-- Room for the items of the bot (needs-you items and the groups): they come with milestone 49. -->
-    <div data-test="bot-items-slot" />
+    <BotItemsBoard :bot="current" :pending-count="overview ? overview.pending.length : null">
+      <template #pending>
+        <section v-if="overview && overview.pending.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col gap-2">
+          <h3 id="bot-needs-title" class="m-0 text-xs font-semibold tracking-wide text-fg-muted uppercase">{{ NEEDS_TITLE }}</h3>
+          <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+            <li
+              v-for="(item, index) in overview.pending"
+              :key="`${item.sessionId}-${item.kind}-${index}`"
+              data-test="needs-row"
+              class="flex items-center gap-2.5 rounded-lg border border-line bg-card px-3 py-2"
+            >
+              <DisplayStateIcon display="waiting" :size="14" />
+              <div class="flex min-w-0 grow flex-col">
+                <span data-test="needs-what" class="truncate text-sm font-medium text-fg">{{ whatLine(item) }}</span>
+                <span data-test="needs-where" class="truncate text-xs text-fg-muted">{{ whereLine(item) }}</span>
+              </div>
+              <RouterLink
+                :to="openTarget(item)"
+                data-test="needs-open"
+                :aria-label="openLabel(item)"
+                :title="openLabel(item)"
+                class="flex h-7 shrink-0 items-center rounded-md border border-line-strong px-2.5 text-sm font-medium text-fg no-underline hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+              >{{ NEEDS_OPEN }}</RouterLink>
+            </li>
+          </ul>
+        </section>
+      </template>
+    </BotItemsBoard>
   </div>
 </template>

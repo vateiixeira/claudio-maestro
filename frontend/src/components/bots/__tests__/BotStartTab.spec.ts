@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router'
 import BotStartTab from '../BotStartTab.vue'
 import { createAppRouter } from '../../../router'
 import { useBotsStore } from '../../../stores/bots'
-import { jsonResponse, makeBot, makeBotOverview, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, routeFetch } from '../../../test/factories'
 import type { BotPending } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -14,6 +14,7 @@ let pinia: Pinia
 let bot = makeBot({ id: 'b1', name: 'Ana' })
 let calls: Array<{ key: string; body: unknown }> = []
 let extra: Record<string, () => Response> = {}
+let itemGroups = makeBotItemGroups()
 
 function pending(overrides: Partial<BotPending>): BotPending {
   return { sessionId: 'home1', kind: 'permission', tool: 'Bash', plan: false, title: 'Home Chat', source: 'chat', chatId: 'home1', ...overrides }
@@ -29,6 +30,8 @@ function stubBackend() {
     'PATCH /api/bots/b1': note('patch', (body) => jsonResponse({ ...bot, ...(body as object) })),
     'POST /api/bots/b1/pause': note('pause', () => jsonResponse({ ...bot, paused: true })),
     'POST /api/bots/b1/resume': note('resume', () => jsonResponse({ ...bot, paused: false })),
+    'GET /api/bots/b1/items': () => jsonResponse(itemGroups),
+    'POST /api/bots/b1/items/opened': () => jsonResponse({ cursor: 1 }),
     ...Object.fromEntries(Object.entries(extra).map(([key, make]) => [key, note(key, () => make())])),
   }))
 }
@@ -52,16 +55,45 @@ beforeEach(() => {
   bot = makeBot({ id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4' })
   calls = []
   extra = {}
+  itemGroups = makeBotItemGroups()
+  localStorage.clear()
   stubBackend()
 })
 afterEach(() => vi.unstubAllGlobals())
 
 describe('painel Início: Precisa de você', () => {
-  it('sem pendências mostra "Nada precisa de você" e o espaço dos itens', async () => {
+  it('sem pendências nem itens mostra "Nada precisa de você" e o quadro dos itens', async () => {
     const { wrapper } = await mountTab()
     expect(wrapper.text()).toContain('Nada precisa de você')
     expect(wrapper.find('[data-test="needs-row"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="bot-items-slot"]').text()).toBe('')
+    expect(wrapper.find('[data-test="bot-items-slot"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="bot-items-board"]').exists()).toBe(true)
+  })
+
+  it('com pendências o título "Precisa de você" fica no topo e o "Nada precisa de você" some', async () => {
+    const { wrapper } = await mountTab(makeBotOverview({ botId: 'b1', needsYou: 1, pending: [pending({})] }))
+    expect(wrapper.get('#bot-needs-title').text()).toBe('Precisa de você')
+    expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
+  })
+
+  it('antes de o resumo do bot chegar não diz "Nada precisa de você"', async () => {
+    const { wrapper, store } = await mountTab()
+    store.overview = {}
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+    expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
+  })
+
+  it('os itens Precisa de você vêm logo abaixo das pendências, no quadro', async () => {
+    itemGroups = makeBotItemGroups({ needs_you: [makeBotItem({ uid: 'u1', number: 1, title: 'Decidir o preço', status: 'needs_you' })] })
+    const { wrapper } = await mountTab(makeBotOverview({ botId: 'b1', needsYou: 1, pending: [pending({})] }))
+    const html = wrapper.html()
+    expect(html.indexOf('data-test="needs-row"')).toBeLessThan(html.indexOf('Decidir o preço'))
+    expect(wrapper.get('[data-test="bot-items-board"]').text()).toContain('Decidir o preço')
+    // One section: the title of the pendings, no second header for the items.
+    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual(['Precisa de você'])
+    expect(wrapper.findAll('[data-test="group-toggle"]')).toHaveLength(0)
+    expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
   })
 
   it('monta a linha de uma permissão com a ferramenta, no chat do bot, e abre o chat', async () => {
