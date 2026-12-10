@@ -460,19 +460,32 @@ def groups(conn: sqlite3.Connection, bot: Any, *, now: int, closed_limit: int | 
     return result
 
 
-def needs_you_inbox(conn: sqlite3.Connection, *, now: int) -> list[dict]:
-    """The Needs you items of every bot that are neither stale nor snoozed, the oldest first. The
-    items of a bot that was deleted are left out: nobody is left to answer them (as in the Orca)."""
+def _needs_you_items(conn: sqlite3.Connection, *, now: int) -> list[dict]:
+    """The Needs you items of every bot that are neither stale nor snoozed (unsorted). The items of a
+    bot that was deleted are left out: nobody is left to answer them (as in the Orca)."""
     periods = {row["id"]: row["items_stale"] for row in conn.execute("SELECT id, items_stale FROM bots")}
-    items = [
+    return [
         item
         for item in _items_of(conn, "status = 'needs_you'", [])
         if item["owner_bot_id"] in periods
         and not is_snoozed(item, now)
         and not is_stale(item, periods[item["owner_bot_id"]], now=now, live_worker=False)
     ]
+
+
+def needs_you_inbox(conn: sqlite3.Connection, *, now: int) -> list[dict]:
+    """The Needs you items of every bot that are neither stale nor snoozed, the oldest first."""
+    items = _needs_you_items(conn, now=now)
     items.sort(key=lambda item: (activity_at(item, now), item["number"]))
     return _views(conn, items, now=now, summary=True)
+
+
+def needs_you_counts(conn: sqlite3.Connection, *, now: int) -> dict[str, int]:
+    """How many of the inbox's items each bot owns, in two queries whatever the number of items."""
+    counts: dict[str, int] = {}
+    for item in _needs_you_items(conn, now=now):
+        counts[item["owner_bot_id"]] = counts.get(item["owner_bot_id"], 0) + 1
+    return counts
 
 
 # --- Lists and show -----------------------------------------------------------------------------------

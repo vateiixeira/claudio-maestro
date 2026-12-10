@@ -66,6 +66,12 @@ _STARTING = ("starting", "start_unknown")
 _ALIVE = ("working", "idle", "out_of_contact", UNKNOWN)
 
 
+def is_alive(state: str) -> bool:
+    """Whether a worker in this `state` (as `list_work` says it) still lives: it works, rests, is out
+    of contact, or could not be read."""
+    return state in _ALIVE
+
+
 # --- What the orchestration says now ------------------------------------------------------------------------
 
 

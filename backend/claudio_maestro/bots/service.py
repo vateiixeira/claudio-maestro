@@ -45,6 +45,7 @@ from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.conversation import RESULT_ERROR_TEXT
 from claudio_maestro.orchestration.delivery import queue_cards
+from claudio_maestro.orchestration.store.dispatches import BOT_ITEM_ORIGIN
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
 from claudio_maestro.security import is_within
 from claudio_maestro.sessions import (
@@ -211,6 +212,10 @@ class BotService:
         self._kickoffs: dict[str, asyncio.Task[None]] = {}
         # Bots whose delete is running.
         self._deleting: set[str] = set()
+        # What each bot's items' workers last looked like (`_item_worker_marks`), to tell the screens
+        # when it changes; None until the first look.
+        self._item_workers: dict[str, tuple] | None = None
+        self._item_workers_lock = asyncio.Lock()
         # One change at a time per bot, so their values reach the conversations in order.
         self._locks: dict[str, asyncio.Lock] = {}
         # Conversations whose kickoff is being handed to the agent (read by `turn_notes`, in a
@@ -299,6 +304,11 @@ class BotService:
         await self.flush_item_mail()
         # A question the chat read before the restart, left open for a worker that is gone, is decided now.
         self._spawn(self.reconcile_questions())
+        # The workers of the items as they are now: only what changes from here on is announced.
+        try:
+            self._item_workers = await asyncio.to_thread(self._item_worker_marks)
+        except Exception:
+            logger.exception("Falha ao ler os workers dos itens dos bots")
 
     def _close_turns_left(self, agentd_held: Collection[str] | None = frozenset()) -> None:
         """What a restart left of the turns of the bots' chats: an end that was not settled is
@@ -992,6 +1002,7 @@ class BotService:
             "notifications": bot.notifications,
             "sidebar_order": bot.sidebar_order,
             "chat_session_id": bot.chat_session_id,
+            "first_run": bot.first_run,
             "items_stale": bot.items_stale,
             "project_id": bot.project_id,
             "folder": bot.folder,
@@ -1382,6 +1393,43 @@ class BotService:
         except RuntimeError:
             return
         self._spawn(self.reconcile_questions())
+        self._spawn(self._announce_item_workers())
+
+    def _item_worker_marks(self) -> dict[str, tuple]:
+        """Per bot, what the item views read of the workers started for its items (`bot-item:<uid>`)
+        that only an end changes: for each Dispatch, whether it ended (`completed`, `failed` or
+        `circuit_broken`), whether its worker was stopped or abandoned, and whether it was released.
+        A worker going from working to resting and back is no change. Blocking."""
+        marks: dict[str, list[tuple]] = {}
+        with closing(db.connect(self.db_path)) as conn:
+            for row in conn.execute(
+                "SELECT i.owner_bot_id, d.id,"
+                " CASE WHEN d.status IN ('completed', 'failed', 'circuit_broken') THEN d.status END,"
+                " CASE WHEN w.state IN ('stopped', 'abandoned') THEN w.state END,"
+                " w.release_state = 'released'"
+                " FROM orch_dispatches d JOIN bot_items i ON i.uid = substr(d.origin_ref, ?)"
+                " LEFT JOIN orch_workers w ON w.dispatch_id = d.id"
+                " WHERE d.origin_ref LIKE ?",
+                (len(BOT_ITEM_ORIGIN) + 1, f"{BOT_ITEM_ORIGIN}%"),
+            ):
+                marks.setdefault(row[0], []).append(tuple(row[1:]))
+        return {bot_id: tuple(sorted(rows, key=repr)) for bot_id, rows in marks.items()}
+
+    async def _announce_item_workers(self) -> None:
+        """A worker tied to an item ended, failed or was stopped (the orchestration committed it): the
+        screens read the items of its owner again, once per bot for a batch of commits. One look at a
+        time, so two overlapping ones never write back an older picture. Never raises."""
+        async with self._item_workers_lock:
+            try:
+                marks = await asyncio.to_thread(self._item_worker_marks)
+            except Exception:
+                logger.exception("Falha ao ler os workers dos itens dos bots")
+                return
+            before, self._item_workers = self._item_workers or {}, marks
+            # In the loop, after the read: the hub is not thread-safe.
+            for bot_id in sorted(marks.keys() | before.keys()):
+                if marks.get(bot_id) != before.get(bot_id):
+                    self.announce("bots.items_changed", {"botId": bot_id})
 
     async def person_send(
         self, session_id: str, text: str, images: list[dict[str, Any]]

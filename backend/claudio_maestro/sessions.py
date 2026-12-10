@@ -18,7 +18,7 @@ import time
 import unicodedata
 import uuid
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from contextlib import ExitStack, closing, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -6184,7 +6184,26 @@ class SessionManager:
         query += " ORDER BY last_activity_at DESC, created_at DESC"
         with closing(db.connect(self._db_path)) as conn:
             rows = conn.execute(query, params).fetchall()
-        finished_after = self.finished_after()
+        return self.describe_rows(rows, finished_after=self.finished_after(), display_state=display_state)
+
+    @staticmethod
+    def read_rows(conn: sqlite3.Connection, project_ids: Collection[int]) -> list[sqlite3.Row]:
+        """The sessions of these projects, newest activity first, as `describe_rows` takes them.
+        Blocking: run it in a thread, on the caller's connection."""
+        ids = list(project_ids)
+        if not ids:
+            return []
+        return conn.execute(
+            f"SELECT {_COLUMNS} FROM sessions WHERE project_id IN ({','.join('?' * len(ids))})"
+            " ORDER BY last_activity_at DESC, created_at DESC",
+            ids,
+        ).fetchall()
+
+    def describe_rows(
+        self, rows: Iterable[sqlite3.Row], *, finished_after: float, display_state: str | None = None
+    ) -> list[dict[str, Any]]:
+        """The summaries of rows read from `sessions`: from memory for a session that is loaded (it may
+        be ahead of the database), from the row otherwise. Reads nothing from the database."""
         now = time.time()
         result = []
         for row in rows:
@@ -6205,6 +6224,16 @@ class SessionManager:
             if display_state is None or item["display_state"] == display_state:
                 result.append(item)
         return result
+
+    def pending_prompt(self, session_id: str) -> tuple[str, str] | None:
+        """The oldest prompt a loaded session waits on, as `(kind, tool_name)` with kind `tool`,
+        `question` or `plan`; None when it waits on nothing. Memory only: for the event loop."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return None
+        for prompt in session.prompts.values():
+            return prompt.kind, prompt.tool_name
+        return None
 
     # Plans -------------------------------------------------------------------
 
@@ -6454,6 +6483,13 @@ class SessionManager:
     async def mark_seen(self, session_id: str) -> dict[str, Any]:
         session = self.get(session_id)
         session.save(last_seen_at=max(_now(), session.record.last_activity_at))
+        session.emit_updated()
+        return session.summary()
+
+    async def mark_unread(self, session_id: str) -> dict[str, Any]:
+        """Show the session as unread again: seen just before its last activity."""
+        session = self.get(session_id)
+        session.save(last_seen_at=max(0, session.record.last_activity_at - 1))
         session.emit_updated()
         return session.summary()
 

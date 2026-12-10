@@ -15,9 +15,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from claudio_maestro.api.deps import DbDep, SettingsDep
-from claudio_maestro.bots import chats, store
+from claudio_maestro.bots import chats, overview, store
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.service import BotService
+from claudio_maestro.sessions import SessionNotFoundError
 
 router = APIRouter(prefix="/api/bots")
 
@@ -101,6 +102,16 @@ async def put_bots_settings(request: Request, conn: DbDep) -> dict:
         raise bad_request(str(error)) from None
     get_service(request).changed()
     return saved
+
+
+# --- Summary of every bot (before `/{bot_id}`, which would take the word) -------------------------------
+
+
+@router.get("/overview")
+async def bots_overview(request: Request) -> list[dict]:
+    """What the sidebar and the panel show of each bot, in the sidebar order: `{botId, unread,
+    lastActivityAt, replying, needsYou, working, pending}`."""
+    return await overview.overview(get_service(request))
 
 
 # --- Bots ------------------------------------------------------------------------------------------
@@ -193,7 +204,8 @@ async def list_bot_chats(
     bot_id: str, request: Request, include_closed: str | None = None
 ) -> list[dict]:
     """The bot's chats, the Home Chat first and then the newest; the closed ones (side chats the
-    person finished, earlier Home Chats) only with `include_closed` (true, false, 1 or 0)."""
+    person finished, earlier Home Chats) only with `include_closed` (true, false, 1 or 0). Each has
+    its `state`, whether it is `unread` and the `workers` it started."""
     if include_closed is None:
         closed = False
     elif include_closed.lower() in ("true", "1"):
@@ -205,7 +217,7 @@ async def list_bot_chats(
     service = get_service(request)
     try:
         bot = await asyncio.to_thread(service.get, bot_id)
-        return await chats.chat_rows(service, bot, include_closed=closed)
+        return await overview.chats(service, bot, include_closed=closed)
     except BotError as error:
         raise refusal(error) from None
 
@@ -229,6 +241,30 @@ async def start_bot_chat(bot_id: str, request: Request) -> dict:
     except BotError as error:
         raise refusal(error) from None
     return {"id": f"{chats.CHAT_ID_PREFIX}{session_id}", "session_id": session_id}
+
+
+@router.post("/{bot_id}/unread")
+async def mark_bot_unread(bot_id: str, request: Request) -> dict:
+    """"Marcar como não lido": the Home Chat reads as unread again (the sidebar of conversations
+    shows it, and `session.updated` tells the screens)."""
+    service = get_service(request)
+    try:
+        bot = await asyncio.to_thread(service.get, bot_id)
+        if not bot.chat_session_id:
+            raise BotError("bot_chat_not_found", chats.NO_HOME_CHAT.format(name=bot.name), {"bot": bot.id})
+        try:
+            summary = await service.sessions.mark_unread(bot.chat_session_id)
+        except SessionNotFoundError:
+            raise BotError(
+                "bot_chat_not_found", chats.NO_HOME_CHAT.format(name=bot.name), {"bot": bot.id}
+            ) from None
+    except BotError as error:
+        raise refusal(error) from None
+    return {
+        "id": f"{chats.CHAT_ID_PREFIX}{bot.chat_session_id}",
+        "session_id": bot.chat_session_id,
+        "unread": summary["unread"],
+    }
 
 
 @router.post("/{bot_id}/home-chat", status_code=status.HTTP_201_CREATED)
