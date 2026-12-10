@@ -2,6 +2,7 @@ import type { EventSocket } from '../api/socket'
 import type { AgentProvider } from '../types/api'
 import type { WsEvent } from '../types/events'
 import { useBotsStore } from './bots'
+import { useBotItemsStore } from './botItems'
 import { useClaudeCliStore } from './claudeCli'
 import { useClosureStore } from './closure'
 import { useDeliveriesStore } from './deliveries'
@@ -60,10 +61,13 @@ export function bindRealtime(socket: EventSocket): () => void {
     socket.on('session.updated', (event) => { sessions.applyEvent(event); touchBot(event) }),
     // A bot was created, changed, paused or removed, or the section's switches changed (global events).
     socket.on('bots.changed', () => void useBotsStore().reload()),
-    // An item of a bot changed: its summary (Needs you, pending) changes with it.
+    // An item of a bot changed: its summary (Needs you, pending) changes with it, and so do the groups already on screen and the Inbox.
     socket.on('bots.items_changed', (event) => {
       const botId = (event.data as { botId?: unknown } | null)?.botId
       void useBotsStore().reload(typeof botId === 'string' ? { botId } : { overviewOnly: true })
+      const items = useBotItemsStore()
+      if (typeof botId === 'string' && items.tracks(botId)) void items.reload(botId)
+      void items.reloadNeedsYou()
     }),
     // The index was reread from the CLI history: sessions and hidden counts changed.
     socket.on('project.synced', (event) => {

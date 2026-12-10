@@ -158,6 +158,11 @@ export async function fetchToolImage(sessionId: string, toolUseId: string, index
   return (await checkedFetch('GET', url)).blob()
 }
 
+/** Bytes of any route of the API: `fetch`, not `<img src>`, because every `/api` route needs `X-Maestro`. */
+export async function fetchBlob(url: string, signal?: AbortSignal): Promise<Blob> {
+  return (await checkedFetch('GET', url, undefined, signal)).blob()
+}
+
 async function artifactKey(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')

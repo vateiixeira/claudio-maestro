@@ -916,6 +916,8 @@ export interface Bot {
   chat_session_id: string | null
   first_run: boolean
   items_stale: BotItemsStale
+  /** Id of the newest item event the person has seen (`bots.items_seen`); what is newer reads as new. */
+  items_seen: number
   project_id: number
   folder: string
   /** Absolute path of the bot's folder. */
@@ -924,6 +926,119 @@ export interface Bot {
   description: string | null
   created_at: number
   updated_at: number
+}
+
+// --- Items of the bots (`/api/bots/{id}/items`, `/api/bot-items`) ---------------------------------------
+
+/** The status of an item on the wire: `in_progress` is the stored `working`. */
+export type BotItemStatus = 'planned' | 'in_progress' | 'waiting' | 'needs_you' | 'done' | 'canceled'
+
+/** The groups of the Items tab, in the order the screen shows them. Snoozed and stale are derived, never a status. */
+export type BotItemGroupId = 'needs_you' | 'working' | 'waiting' | 'planned' | 'snoozed' | 'stale' | 'closed'
+
+/** One decision of a question the bot asked (`question.decisions`). `recommended` is an index into `options`. */
+export interface BotItemDecision {
+  prompt: string
+  options: { label: string; detail?: string }[]
+  recommended?: number
+  multi?: true
+}
+
+/** The question an item in Needs you waits on. Not `BotItemQuestion`: that is the component. */
+export interface BotItemQuestionView {
+  eventId: string
+  text: string
+  /** First line of `text`. */
+  gist: string
+  decisions?: BotItemDecision[]
+  /** Indices of the decisions with no answer yet; only the full view (`showItem`) has it. */
+  open?: number[]
+}
+
+export type BotItemDispatchState = 'working' | 'completed' | 'failed' | 'stopped' | 'unknown' | 'missing'
+
+/** A link to a worker. One per chain of follow-ups: `latest` is the newest of the chain when it is not `ref`. */
+export interface BotItemDispatchLink {
+  kind: 'dispatch'
+  ref: string
+  latest: string | null
+  title: string | null
+  state: BotItemDispatchState
+  /** Session of the worker; null when it has none (yet). */
+  sessionId: string | null
+  startedAt: number | null
+  settledAt: number | null
+  report: { subject: string; body: string | null } | null
+  reason: string | null
+}
+
+export interface BotItemPlainLink {
+  kind: 'pr' | 'url' | 'file'
+  ref: string
+}
+
+export type BotItemLink = BotItemPlainLink | BotItemDispatchLink
+
+/** An item as the lists show it (`description`, `doneMeans` and `closeNote` are null in the summaries). Times are in milliseconds. */
+export interface BotItem {
+  uid: string
+  number: number
+  owner: { botId: string; name: string | null }
+  title: string
+  description: string | null
+  doneMeans: string | null
+  status: BotItemStatus
+  chat: { id: string; kind: 'home' | 'chat'; title: string | null; gone?: true }
+  madeBy: { botId: string; name: string | null; chatId: string } | null
+  question: BotItemQuestionView | null
+  closeNote: string | null
+  wait: { text: string; at: number } | null
+  links: BotItemLink[]
+  version: number
+  /** `e41`: the id of the newest event, and of the newest one that is not the person's. */
+  lastEventId: string
+  othersLastEventId: string
+  snoozedUntil: number | null
+  snoozed: boolean
+  lastActivityAt: number
+  createdAt: number
+  updatedAt: number
+  closedAt: number | null
+}
+
+export type BotItemEventKind = 'made' | 'edited' | 'status' | 'commented' | 'linked' | 'snoozed' | 'unsnoozed'
+
+export interface BotItemActor {
+  kind: 'bot' | 'owner' | 'maestro'
+  botId?: string
+  chatId?: string
+  sessionId?: string
+  why?: string
+}
+
+/** One line of the activity of an item. `id` is `e41`; `data` depends on `kind` (a comment has `text`, `images`, `ask`...). */
+export interface BotItemEvent {
+  id: string
+  kind: BotItemEventKind
+  actor: BotItemActor
+  data: Record<string, unknown>
+  at: number
+}
+
+export type BotItemGroups = Record<BotItemGroupId, { items: BotItem[]; count: number }>
+
+/** `GET /api/bot-items/{ref}`: the full item and its events (at most 50); `more_after` is the last one shown when more follow. */
+export interface BotItemShow {
+  item: BotItem
+  events: BotItemEvent[]
+  more_after: string | null
+}
+
+/** What a write answers: `unchanged` is true when the write changed nothing. */
+export interface BotItemWrite {
+  item: BotItem
+  events: BotItemEvent[]
+  unchanged: boolean
 }
 
 /** What a bot waits on from the person (`BotOverview.pending`). */

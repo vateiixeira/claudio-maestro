@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { Bot, BotChat, BotOverview, Delivery, Label, Project, Session, SessionGroup } from '../types/api'
+import type { Bot, BotChat, BotItem, BotItemGroupId, BotItemGroups, BotOverview, Delivery, Label, Project, Session, SessionGroup } from '../types/api'
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
   return {
@@ -51,6 +51,7 @@ export function makeBot(overrides: Partial<Bot> = {}): Bot {
     chat_session_id: 'home1',
     first_run: false,
     items_stale: '7',
+    items_seen: 0,
     project_id: 90,
     folder: 'ana-1a2b',
     home: '/home/vi/.local/share/claudio-maestro/bots/ana-1a2b',
@@ -72,6 +73,40 @@ export function makeBotOverview(overrides: Partial<BotOverview> = {}): BotOvervi
     pending: [],
     ...overrides,
   }
+}
+
+export function makeBotItem(overrides: Partial<BotItem> = {}): BotItem {
+  return {
+    uid: 'it1',
+    number: 1,
+    owner: { botId: 'b1', name: 'Ana' },
+    title: 'Revisar o orçamento',
+    description: null,
+    doneMeans: null,
+    status: 'in_progress',
+    chat: { id: 'chat:home1', kind: 'home', title: null },
+    madeBy: null,
+    question: null,
+    closeNote: null,
+    wait: null,
+    links: [],
+    version: 1,
+    lastEventId: 'e1',
+    othersLastEventId: 'e1',
+    snoozedUntil: null,
+    snoozed: false,
+    lastActivityAt: 1_790_000_000_000,
+    createdAt: 1_790_000_000_000,
+    updatedAt: 1_790_000_000_000,
+    closedAt: null,
+    ...overrides,
+  }
+}
+
+/** The groups of a bot: each one with the items given (and their count); the others empty. */
+export function makeBotItemGroups(items: Partial<Record<BotItemGroupId, BotItem[]>> = {}): BotItemGroups {
+  const ids: BotItemGroupId[] = ['needs_you', 'working', 'waiting', 'planned', 'snoozed', 'stale', 'closed']
+  return Object.fromEntries(ids.map((id) => [id, { items: items[id] ?? [], count: (items[id] ?? []).length }])) as BotItemGroups
 }
 
 export function makeBotChat(overrides: Partial<BotChat> = {}): BotChat {
