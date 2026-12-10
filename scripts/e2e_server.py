@@ -757,14 +757,16 @@ def mount_bot_item_seed(app: FastAPI) -> None:
     `/api/` for `X-Maestro` and a write for the Origin of the app.
 
     Body: `{bot_id, title, status?: planned|in_progress|waiting|needs_you, description?, done_means?,
-    wait?, question?: {text, ask?}}`. `ask` is `{prompt, options: [{label, detail?}], recommended?,
-    multi?}`. Answers `{uid, number}` with 201; a refusal is `detail: {code, message}`.
+    wait?, question?: {text, ask? | asks?}}`. `asks` is 1 to 5 decisions, `ask` one; not both. Each is
+    `{prompt, options: [{label, detail?}], recommended?, multi?}`.
+    Answers `{uid, number}` with 201; a refusal is `detail: {code, message}`.
     """
     from fastapi import HTTPException, Request
     from fastapi.responses import JSONResponse
 
     from claudio_maestro.bots import chats, items, store
     from claudio_maestro.bots.errors import BotError
+    from claudio_maestro.bots.items_store import ASK_QUESTIONS_MAX
     from claudio_maestro.runtime_rpc.methods import METHODS, MethodContext
     from claudio_maestro.runtime_rpc.protocol import RpcError, SessionCaller
 
@@ -797,9 +799,19 @@ def mount_bot_item_seed(app: FastAPI) -> None:
             raise refuse(400, "invalid_argument", f"status precisa ser um de: {', '.join(BOT_ITEM_STATUSES)}.")
         if question is not None and (
             not isinstance(question, dict) or not isinstance(question.get("text"), str)
-            or not set(question) <= {"text", "ask"}
+            or not set(question) <= {"text", "ask", "asks"}
         ):
-            raise refuse(400, "invalid_argument", "question precisa ser {text, ask?}.")
+            raise refuse(400, "invalid_argument", "question precisa ser {text, ask? | asks?}.")
+        if question is not None and "ask" in question and "asks" in question:
+            raise refuse(400, "invalid_argument", "question leva ask ou asks, não os dois.")
+        if question is not None and "ask" in question and (
+            not isinstance(question["ask"], dict) or not question["ask"]
+        ):
+            raise refuse(400, "invalid_argument", "ask precisa ser uma decisão {prompt, options}.")
+        if question is not None and "asks" in question and (
+            not isinstance(question["asks"], list) or not 1 <= len(question["asks"]) <= ASK_QUESTIONS_MAX
+        ):
+            raise refuse(400, "invalid_argument", f"asks precisa ter de 1 a {ASK_QUESTIONS_MAX} decisões.")
         if wait is not None and status != "waiting":
             raise refuse(400, "invalid_argument", "wait só vale com o status waiting.")
         if question is not None and status != "needs_you":
@@ -830,7 +842,8 @@ def mount_bot_item_seed(app: FastAPI) -> None:
                 raise refuse(code, error.code, error.message) from None
 
         # What the move needs is checked before the item is made, so a refusal leaves nothing behind.
-        ask = question.get("ask") if question else None
+        # One decision (`ask`) or several (`asks`), as the `--ask` flags of the bot give them.
+        asks = ([question["ask"]] if "ask" in question else question.get("asks")) if question else None
         try:
             if status == "waiting":
                 items._wait_text(wait)
@@ -838,7 +851,7 @@ def mount_bot_item_seed(app: FastAPI) -> None:
                 items._check_set_input(
                     title=None, description=None, done_means=None, target="needs_you",
                     comment=question["text"] if question else None, files=None,
-                    asks=[ask] if ask else None, note=None, reason=None,
+                    asks=asks, note=None, reason=None,
                 )
         except BotError as error:
             raise refuse(400, error.code, error.message) from None
@@ -854,7 +867,7 @@ def mount_bot_item_seed(app: FastAPI) -> None:
         elif status == "needs_you":
             await call(
                 "bots.items.set", id=number, status="needs-you",
-                comment=question["text"] if question else None, asks=[ask] if ask else None,
+                comment=question["text"] if question else None, asks=asks,
             )
         return JSONResponse({"uid": added["item"]["uid"], "number": number}, status_code=201)
 

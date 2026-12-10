@@ -897,3 +897,62 @@ def test_seed_route_refuses_fields_that_do_not_fit_the_status(seeded_app, extra)
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["code"] == "invalid_argument"
     assert _seeded_items(client) == 0
+
+
+SECOND_ASK = {"prompt": "Avisar o time?", "options": [{"label": "Sim"}, {"label": "Não"}], "multi": False}
+
+
+def test_seed_route_takes_several_decisions(seeded_app):
+    client = seeded_app
+
+    response = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Duas decisões", "status": "needs_you",
+        "question": {"text": "O revisor saiu.", "asks": [SEED_ASK, SECOND_ASK]},
+    })
+
+    assert response.status_code == 201, response.text
+    question = client.get(f"/api/bot-items/{response.json()['uid']}").json()["item"]["question"]
+    assert len(question["decisions"]) == 2
+    assert question["decisions"][0]["prompt"] == SEED_ASK["prompt"]
+    assert question["decisions"][1]["prompt"] == SECOND_ASK["prompt"]
+    assert question["open"] == [0, 1]
+
+
+def test_seed_route_refuses_ask_and_asks_together(seeded_app):
+    client = seeded_app
+
+    response = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Os dois", "status": "needs_you",
+        "question": {"text": "x", "ask": SEED_ASK, "asks": [SEED_ASK]},
+    })
+
+    assert response.status_code == 400, response.text
+    assert _seeded_items(client) == 0
+
+
+@pytest.mark.parametrize("asks", [[], [SEED_ASK] * 6, "não é lista", [{"options": [{"label": "a"}]}, SEED_ASK]])
+def test_seed_route_refuses_a_bad_list_of_decisions_and_leaves_no_item(seeded_app, asks):
+    client = seeded_app
+
+    response = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Não nasce", "status": "needs_you",
+        "question": {"text": "x", "asks": asks},
+    })
+
+    assert response.status_code == 400, response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+    assert _seeded_items(client) == 0
+
+
+@pytest.mark.parametrize("ask", [{}, None, "texto", []])
+def test_seed_route_refuses_an_empty_or_odd_ask_and_leaves_no_item(seeded_app, ask):
+    client = seeded_app
+
+    response = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Não nasce", "status": "needs_you",
+        "question": {"text": "x", "ask": ask},
+    })
+
+    assert response.status_code == 400, response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+    assert _seeded_items(client) == 0
