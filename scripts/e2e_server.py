@@ -743,6 +743,122 @@ async def _refuse_picker(initial: Path) -> str | None:
     return None
 
 
+BOT_ITEM_STATUSES = ("planned", "in_progress", "waiting", "needs_you")
+BOT_ITEM_FIELDS = ("bot_id", "title", "status", "description", "done_means", "wait", "question")
+
+
+def mount_bot_item_seed(app: FastAPI) -> None:
+    """`POST /api/e2e/bot-items`: a bot's item for the specs to find, made as the bot makes it.
+
+    Only `build_app` calls this, so the real app has no such route. The item goes through the same
+    functions `maestro bot item add` and `set` run (`bots.items.add`, `bots.items.set`), as a call
+    from the bot's Home Chat, so the notes in the chat, `bots.items_changed`, `bots.item_asked` (for
+    Needs you) and the journal come out as in a real write. The middleware of the app already asks
+    `/api/` for `X-Maestro` and a write for the Origin of the app.
+
+    Body: `{bot_id, title, status?: planned|in_progress|waiting|needs_you, description?, done_means?,
+    wait?, question?: {text, ask?}}`. `ask` is `{prompt, options: [{label, detail?}], recommended?,
+    multi?}`. Answers `{uid, number}` with 201; a refusal is `detail: {code, message}`.
+    """
+    from fastapi import HTTPException, Request
+    from fastapi.responses import JSONResponse
+
+    from claudio_maestro.bots import chats, items, store
+    from claudio_maestro.bots.errors import BotError
+    from claudio_maestro.runtime_rpc.methods import METHODS, MethodContext
+    from claudio_maestro.runtime_rpc.protocol import RpcError, SessionCaller
+
+    def refuse(status_code: int, code: str, message: str) -> HTTPException:
+        return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+    def text_of(body: dict, name: str) -> str | None:
+        value = body.get(name)
+        if value is not None and not isinstance(value, str):
+            raise refuse(400, "invalid_argument", f"{name} precisa ser um texto.")
+        return value
+
+    @app.post("/api/e2e/bot-items", status_code=201)
+    async def seed_bot_item(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise refuse(400, "invalid_argument", "O corpo precisa ser um objeto JSON.")
+        unknown = sorted(set(body) - set(BOT_ITEM_FIELDS))
+        if unknown:
+            raise refuse(400, "invalid_argument", f"Campo que não existe: {', '.join(unknown)}.")
+        bot_id, title = text_of(body, "bot_id"), text_of(body, "title")
+        description, done_means = text_of(body, "description"), text_of(body, "done_means")
+        wait = text_of(body, "wait")
+        status = body.get("status", "planned")
+        question = body.get("question")
+        if not isinstance(status, str) or status not in BOT_ITEM_STATUSES:
+            raise refuse(400, "invalid_argument", f"status precisa ser um de: {', '.join(BOT_ITEM_STATUSES)}.")
+        if question is not None and (
+            not isinstance(question, dict) or not isinstance(question.get("text"), str)
+            or not set(question) <= {"text", "ask"}
+        ):
+            raise refuse(400, "invalid_argument", "question precisa ser {text, ask?}.")
+        if wait is not None and status != "waiting":
+            raise refuse(400, "invalid_argument", "wait só vale com o status waiting.")
+        if question is not None and status != "needs_you":
+            raise refuse(400, "invalid_argument", "question só vale com o status needs_you.")
+        if not bot_id:
+            raise refuse(400, "invalid_argument", "bot_id é obrigatório.")
+
+        service = request.app.state.bots
+        db_path = request.app.state.settings.db_path
+
+        def read_bot() -> object:
+            with closing(db.connect(db_path)) as conn:
+                return store.get_bot(conn, bot_id)
+
+        bot = await asyncio.to_thread(read_bot)
+        if bot is None:
+            raise refuse(404, "bot_not_found", store.BOT_NOT_FOUND)
+        chat_id = bot.chat_session_id or await chats.ensure_home_chat(service, bot)
+        context = MethodContext(SessionCaller(chat_id), request.app.state, "e2e-seed", db_path)
+
+        async def call(method: str, **params: object) -> dict:
+            try:
+                return await METHODS[method](context, params)
+            except RpcError as error:
+                code = 404 if error.code in ("bot_not_found", "not_found") else (
+                    409 if error.code in ("item_closed", "item_changed", "bots_disabled", "bot_paused") else 400
+                )
+                raise refuse(code, error.code, error.message) from None
+
+        # What the move needs is checked before the item is made, so a refusal leaves nothing behind.
+        ask = question.get("ask") if question else None
+        try:
+            if status == "waiting":
+                items._wait_text(wait)
+            elif status == "needs_you":
+                items._check_set_input(
+                    title=None, description=None, done_means=None, target="needs_you",
+                    comment=question["text"] if question else None, files=None,
+                    asks=[ask] if ask else None, note=None, reason=None,
+                )
+        except BotError as error:
+            raise refuse(400, error.code, error.message) from None
+
+        # An item is born Planned or In progress; Waiting and Needs you are moves of an item that exists.
+        added = await call(
+            "bots.items.add", title=title or "", description=description, doneMeans=done_means,
+            status="in-progress" if status == "in_progress" else None,
+        )
+        number = added["item"]["number"]
+        if status == "waiting":
+            await call("bots.items.set", id=number, status="waiting", note=wait)
+        elif status == "needs_you":
+            await call(
+                "bots.items.set", id=number, status="needs-you",
+                comment=question["text"] if question else None, asks=[ask] if ask else None,
+            )
+        return JSONResponse({"uid": added["item"]["uid"], "number": number}, status_code=201)
+
+
 def build_app(port: int) -> FastAPI:
     """The app on top of the real frontend build, with every way out switched off.
 
@@ -809,6 +925,7 @@ def build_app(port: int) -> FastAPI:
         claude_cli=inert_claude_resolver(),
         fetch_codex_version=lambda: "0.173.0",
     )
+    mount_bot_item_seed(app)
     return app
 
 

@@ -696,3 +696,204 @@ def test_codex_native_session_replays_after_backend_restart(tmp_path, monkeypatc
         restored = wait_for_reply(client, route)
         assert restored["codex_thread_id"] == original["codex_thread_id"]
         assert [item.get("text") for item in restored["items"]].count(reply) == 1
+
+
+# bot item seed route -----------------------------------------------------------
+
+
+SEED_URL = "/api/e2e/bot-items"
+SEED_ASK = {
+    "prompt": "Mesclar sem a revisão?",
+    "options": [{"label": "Mesclar"}, {"label": "Esperar", "detail": "até segunda"}],
+    "recommended": 1,
+}
+
+
+@pytest.fixture
+def seeded_app(tmp_path, monkeypatch):
+    """The E2E app, started, with a bot whose Home Chat exists; the screens' events are recorded."""
+    apply_env(monkeypatch, e2e.isolated_env({}, tmp_path, 6620))
+    e2e.seed(tmp_path)
+    with TestClient(
+        e2e.build_app(6620),
+        base_url="http://127.0.0.1:6620",
+        headers={"origin": "http://localhost:6620", "x-maestro": "1"},
+    ) as client:
+        created = client.post("/api/bots", json={"name": "Bot de Semente"})
+        assert created.status_code == 201, created.text
+        client.bot = created.json()
+        client.published = []
+        hub = client.app.state.hub
+        original = hub.publish
+
+        def record(event):
+            client.published.append(event)
+            return original(event)
+
+        hub.publish = record
+        yield client
+
+
+def test_seed_route_creates_needs_you_with_ask(seeded_app):
+    client = seeded_app
+    response = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Decidir a mesclagem", "status": "needs_you",
+        "description": "A revisão atrasou.", "done_means": "PR mesclado ou adiado",
+        "question": {"text": "O revisor saiu.", "ask": SEED_ASK},
+    })
+
+    assert response.status_code == 201, response.text
+    made = response.json()
+    assert made["number"] == 1 and made["uid"]
+    groups = client.get(f"/api/bots/{client.bot['id']}/items").json()
+    assert groups["needs_you"]["count"] == 1
+    item = groups["needs_you"]["items"][0]
+    assert item["uid"] == made["uid"] and item["title"] == "Decidir a mesclagem"
+    assert item["status"] == "needs_you"
+    assert item["question"]["decisions"] == [SEED_ASK]
+    shown = client.get(f"/api/bot-items/{made['uid']}").json()
+    assert shown["item"]["description"] == "A revisão atrasou."
+    assert shown["item"]["doneMeans"] == "PR mesclado ou adiado"
+    assert shown["item"]["chat"]["id"] == client.bot["chat_session_id"]
+    assert shown["events"][0]["actor"]["kind"] == "bot"
+    assert shown["events"][0]["actor"]["botId"] == client.bot["id"]
+
+
+@pytest.mark.parametrize("status", ["planned", "in_progress", "waiting"])
+def test_seed_route_makes_the_other_statuses(seeded_app, status):
+    client = seeded_app
+    body = {"bot_id": client.bot["id"], "title": f"Item {status}", "status": status}
+    if status == "waiting":
+        body["wait"] = "o deploy de sexta"
+
+    response = client.post(SEED_URL, json=body)
+
+    assert response.status_code == 201, response.text
+    shown = client.get(f"/api/bot-items/{response.json()['uid']}").json()["item"]
+    assert shown["status"] == status
+    if status == "waiting":
+        assert shown["wait"]["text"] == "o deploy de sexta"
+
+
+def test_seed_route_defaults_to_planned_and_asks_without_a_decision_list(seeded_app):
+    client = seeded_app
+    plain = client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "Simples"}).json()
+    asked = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Pergunta livre", "status": "needs_you",
+        "question": {"text": "Posso apagar a pasta?"},
+    })
+
+    assert client.get(f"/api/bot-items/{plain['uid']}").json()["item"]["status"] == "planned"
+    assert asked.status_code == 201, asked.text
+    question = client.get(f"/api/bot-items/{asked.json()['uid']}").json()["item"]["question"]
+    assert "Posso apagar a pasta?" in question["text"]
+
+
+def test_seed_route_announces(seeded_app):
+    client = seeded_app
+    client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "Quieto"})
+    assert [e["data"] for e in client.published if e["type"] == "bots.items_changed"] == [
+        {"botId": client.bot["id"]}
+    ]
+    assert not [e for e in client.published if e["type"] == "bots.item_asked"]
+
+    made = client.post(SEED_URL, json={
+        "bot_id": client.bot["id"], "title": "Decidir", "status": "needs_you",
+        "question": {"text": "Mesclar?", "ask": SEED_ASK},
+    }).json()
+
+    asked = [e["data"] for e in client.published if e["type"] == "bots.item_asked"]
+    assert len(asked) == 1
+    assert asked[0]["botId"] == client.bot["id"] and asked[0]["uid"] == made["uid"]
+    assert asked[0]["number"] == made["number"] and asked[0]["title"] == "Decidir"
+    assert len([e for e in client.published if e["type"] == "bots.items_changed"]) >= 2
+
+
+def test_seed_route_refusals_are_the_items_own(seeded_app):
+    client = seeded_app
+
+    missing_bot = client.post(SEED_URL, json={"bot_id": "bot_nope", "title": "x"})
+    empty_title = client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "  "})
+    bad_status = client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "x", "status": "done"})
+    unknown = client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "x", "nope": 1})
+    not_object = client.post(SEED_URL, json=["x"])
+
+    assert missing_bot.status_code == 404
+    assert missing_bot.json()["detail"]["code"] == "bot_not_found"
+    for refused in (empty_title, bad_status, unknown, not_object):
+        assert refused.status_code == 400
+        assert set(refused.json()["detail"]) == {"code", "message"}
+
+
+def test_seed_route_absent_from_real_app(tmp_path, monkeypatch):
+    from claudio_maestro.app import create_app
+    from claudio_maestro.config import Settings
+
+    app = create_app(settings=Settings(home_dir=tmp_path / "plain-home", data_dir=tmp_path / "plain-data"))
+
+    assert SEED_URL not in {getattr(route, "path", None) for route in app.routes}
+    with TestClient(
+        app, base_url="http://127.0.0.1:6660",
+        headers={"origin": "http://localhost:6660", "x-maestro": "1"},
+    ) as client:
+        assert client.post(SEED_URL, json={"bot_id": "x", "title": "y"}).status_code in (404, 405)
+
+
+def test_seed_route_needs_header_and_origin(seeded_app):
+    client = seeded_app
+    body = {"bot_id": client.bot["id"], "title": "Sem cabeçalho"}
+
+    no_header = client.post(SEED_URL, json=body, headers={"x-maestro": ""})
+    no_origin = client.post(SEED_URL, json=body, headers={"origin": ""})
+    foreign = client.post(SEED_URL, json=body, headers={"origin": "http://evil.example"})
+
+    assert no_header.status_code == 403
+    assert no_origin.status_code == 403
+    assert foreign.status_code == 403
+    assert client.get(f"/api/bots/{client.bot['id']}/items").json()["planned"]["count"] == 0
+
+
+def _seeded_items(client) -> int:
+    return sum(group["count"] for group in client.get(f"/api/bots/{client.bot['id']}/items").json().values())
+
+
+@pytest.mark.parametrize("move", [
+    {"status": "needs_you", "question": {"text": "Mesclar?", "ask": {"options": [{"label": "a"}]}}},
+    {"status": "needs_you", "question": {"text": "Mesclar?", "ask": "não é um objeto"}},
+    {"status": "needs_you", "question": {"text": "x" * 9000}},
+    {"status": "waiting"},
+    {"status": "waiting", "wait": "duas\nlinhas"},
+    {"status": "waiting", "wait": "y" * 201},
+])
+def test_seed_route_refused_move_leaves_no_item(seeded_app, move):
+    client = seeded_app
+
+    response = client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "Não nasce", **move})
+
+    assert response.status_code == 400, response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+    assert _seeded_items(client) == 0
+    assert not [e for e in client.published if e["type"] == "bots.items_changed"]
+
+
+@pytest.mark.parametrize("extra", [
+    {"status": "planned", "wait": "o deploy"},
+    {"status": "in_progress", "wait": "o deploy"},
+    {"wait": "o deploy"},
+    {"status": "waiting", "wait": "o deploy", "question": {"text": "Mesclar?"}},
+    {"status": "planned", "question": {"text": "Mesclar?"}},
+    {"question": {"text": "Mesclar?"}},
+    {"status": None},
+    {"status": ""},
+    {"status": 0},
+    {"status": False},
+    {"status": ["needs_you"]},
+])
+def test_seed_route_refuses_fields_that_do_not_fit_the_status(seeded_app, extra):
+    client = seeded_app
+
+    response = client.post(SEED_URL, json={"bot_id": client.bot["id"], "title": "x", **extra})
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"]["code"] == "invalid_argument"
+    assert _seeded_items(client) == 0
