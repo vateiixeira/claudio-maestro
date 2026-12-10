@@ -11,6 +11,7 @@ import { documentTitle } from './documentTitle'
 import { useSessionsStore } from './stores/sessions'
 import NewBotDialog from './components/bots/NewBotDialog.vue'
 import NewConversationModal from './components/NewConversationModal.vue'
+import NoticeBar from './components/ui/NoticeBar.vue'
 import UpdateModal from './components/updates/UpdateModal.vue'
 import { shouldOpenNewConversation } from './newConversationShortcut'
 import { nextNeedsYou } from './nextNeedsYou'
@@ -129,6 +130,7 @@ onMounted(async () => {
     <NewConversationModal v-if="newConversation.isOpen" />
     <NewBotDialog v-if="newBot.isOpen" />
     <UpdateModal v-if="updates.modalOpen" />
+    <NoticeBar />
   </div>
 </template>
 

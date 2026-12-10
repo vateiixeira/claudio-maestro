@@ -1,17 +1,217 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getBot } from '../api/bots'
+import { adoptBot, isBotGone } from '../bots/botActions'
+import { readPanelOpen, readPanelTab, writePanelOpen, writePanelTab, type BotPanelTab } from '../bots/botPanelPref'
+import { botRoute } from '../bots/routes'
+import { ERR_BOT_GONE } from '../bots/texts'
+import { CHATS_SEARCH_RETRY, ERR_GENERIC, ERR_HOME_DID_NOT_LOAD } from '../bots/textsPage'
+import BotHeader from '../components/bots/BotHeader.vue'
+import BotSidePanel from '../components/bots/BotSidePanel.vue'
+import ConversationThread from '../components/conversation/ConversationThread.vue'
 import { useBotsStore } from '../stores/bots'
+import { useNoticeStore } from '../stores/notice'
+import { useMediaQuery } from '../useMediaQuery'
 
-// Skeleton of the bot's page: its name. The chat and the side panel come with the screens that follow.
+// The page of a bot: the conversation of the chat chosen (`?chat=<session id>`, the Home Chat by default) under the header with
+// its tabs, and the side panel to the right. A bot that is no longer there (deleted from another tab or by the CLI) sends the
+// person back to the start, with a notice.
 const props = defineProps<{ id: string }>()
-const bots = useBotsStore()
-const bot = computed(() => bots.byId(props.id))
+
+const route = useRoute()
+const router = useRouter()
+const store = useBotsStore()
+const notice = useNoticeStore()
+
+const bot = computed(() => store.byId(props.id))
+const overview = computed(() => store.overview[props.id] ?? null)
+const chats = computed(() => store.chats[props.id] ?? [])
+
+const chatQuery = computed(() => (typeof route.query.chat === 'string' && route.query.chat ? route.query.chat : null))
+const chatId = computed(() => chatQuery.value ?? bot.value?.chat_session_id ?? null)
+const settingsOpen = computed(() => route.query.panel === 'settings')
+
+// --- A bot that is gone --------------------------------------------------------------------------------
+
+let leaving = false
+
+function gone() {
+  if (leaving) return
+  leaving = true
+  notice.show(ERR_BOT_GONE)
+  void router.replace('/inicio')
+}
+
+// The bot could not be read and is not in the list either (the backend is out, not "gone"): the page says so and offers to retry.
+const loadFailed = ref(false)
+// Each reading is numbered: a late answer (the person already left the page or went to another bot) is dropped.
+let attempt = 0
+
+async function resolve() {
+  const mine = ++attempt
+  const id = props.id
+  const current = () => mine === attempt && props.id === id
+  leaving = false
+  loadFailed.value = false
+  try {
+    await store.ensureLoaded()
+  } catch {
+    // The list did not load: the bot may still be readable alone, below.
+  }
+  if (!current() || bot.value) return
+  try {
+    const found = await getBot(id)
+    if (current()) adoptBot(store, found)
+  } catch (e) {
+    if (!current()) return
+    if (isBotGone(e)) gone()
+    else loadFailed.value = true
+  }
+}
+
+onBeforeUnmount(() => { attempt++ })
+
+async function readChats() {
+  try {
+    await store.loadChats(props.id)
+  } catch {
+    // The tabs stay as they were; the "Conversas" tab says why when it is opened.
+  }
+}
+
+onMounted(() => {
+  void resolve()
+  void readChats()
+})
+watch(() => props.id, () => {
+  void resolve()
+  void readChats()
+})
+// The bot was there and is not any more (a reading of the list without it).
+watch(() => [props.id, bot.value] as const, ([id, now], [before, previous]) => {
+  if (id === before && previous && !now) gone()
+})
+
+// --- Side panel ----------------------------------------------------------------------------------------
+
+// Wide screens: a panel beside the page, open or not as the person left it. Narrow: a drawer, closed at first.
+const wideScreen = useMediaQuery('(min-width: 1200px)')
+const sideOpen = ref(readPanelOpen())
+const drawerOpen = ref(false)
+const panelOpen = computed(() => (wideScreen.value ? sideOpen.value : drawerOpen.value))
+
+const panelTab = ref<BotPanelTab>(readPanelTab(props.id))
+watch(() => props.id, (id) => { panelTab.value = readPanelTab(id) })
+
+// `persist: false` opens the panel without changing what the person chose to leave open.
+function setPanel(open: boolean, persist = true) {
+  if (wideScreen.value) {
+    sideOpen.value = open
+    if (persist) writePanelOpen(open)
+  } else {
+    drawerOpen.value = open
+  }
+}
+
+function chooseTab(tab: BotPanelTab) {
+  panelTab.value = tab
+  writePanelTab(props.id, tab)
+  // Picking a tab leaves the settings.
+  if (settingsOpen.value) {
+    const { panel: _panel, ...rest } = route.query
+    void router.replace({ query: rest })
+  }
+}
+
+// The pill opens the panel on "Início".
+function openStart() {
+  chooseTab('home')
+  setPanel(true)
+}
+
+// The settings (`?panel=settings`) open the panel on "Início".
+watch(settingsOpen, (open) => {
+  if (!open) return
+  panelTab.value = 'home'
+  setPanel(true, false)
+}, { immediate: true })
+
+// The drawer takes focus when it opens; Esc closes it. The listener is on `window`, after the ones of menus and dialogs,
+// which call `preventDefault()` on the Esc they consume.
+const drawer = ref<HTMLElement | null>(null)
+const page = ref<HTMLElement | null>(null)
+// Who had the focus when the drawer opened (the pill or the panel button), to give it back on closing.
+let opener: HTMLElement | null = null
+function onDrawerKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  event.preventDefault()
+  drawerOpen.value = false
+}
+watch(drawerOpen, async (open) => {
+  window.removeEventListener('keydown', onDrawerKey)
+  if (!open) {
+    // Without a focus to give back (a browser that does not focus buttons on click), the button that shows the panel.
+    const back = opener?.isConnected ? opener : page.value?.querySelector<HTMLElement>('[data-test="panel-toggle"]')
+    opener = null
+    await nextTick()
+    back?.focus()
+    return
+  }
+  opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
+  window.addEventListener('keydown', onDrawerKey)
+  await nextTick()
+  // The first control to use: the tab in view (not the handle that resizes the panel, which comes first in the markup).
+  drawer.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onDrawerKey))
+
+// --- The conversation ----------------------------------------------------------------------------------
+
+const chatMissing = ref(false)
+watch(chatId, () => { chatMissing.value = false })
+
+// A side chat that is gone goes back to the Home Chat; a Home Chat that is gone is said.
+function onMissing() {
+  if (chatQuery.value && chatQuery.value !== bot.value?.chat_session_id) void router.replace(botRoute(props.id))
+  else chatMissing.value = true
+}
 </script>
 
 <template>
-  <div class="h-full min-w-0 overflow-y-auto bg-surface">
-    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 lg:px-10 lg:py-9">
-      <h1 data-test="bot-name" class="m-0 min-w-0 text-2xl font-semibold tracking-tight">{{ bot?.name ?? '' }}</h1>
+  <div ref="page" data-test="bot-page" class="relative flex h-full min-w-0 overflow-hidden">
+    <div v-if="bot" class="flex min-w-0 grow flex-col">
+      <BotHeader
+        :key="bot.id"
+        :bot="bot"
+        :overview="overview"
+        :chats="chats"
+        :active-chat="chatId"
+        :panel-open="panelOpen"
+        @open-panel="openStart"
+        @toggle-panel="setPanel(!panelOpen)"
+      />
+      <p v-if="!chatId || chatMissing" data-test="bot-home-missing" role="alert" class="m-0 px-6 py-8 text-sm text-fg-muted">{{ ERR_HOME_DID_NOT_LOAD }}</p>
+      <ConversationThread v-else :key="chatId" :id="chatId" @missing="onMissing" />
+    </div>
+    <div v-else-if="loadFailed" data-test="bot-load-failed" role="alert" class="flex grow flex-col items-start gap-3 px-6 py-8">
+      <p class="m-0 text-sm text-fg-muted">{{ ERR_GENERIC }}</p>
+      <button
+        type="button"
+        data-test="bot-retry"
+        class="h-8 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+        @click="resolve"
+      >{{ CHATS_SEARCH_RETRY }}</button>
+    </div>
+    <BotSidePanel
+      v-if="bot && wideScreen && sideOpen"
+      :bot="bot"
+      :tab="panelTab"
+      :settings="settingsOpen"
+      @update:tab="chooseTab"
+    />
+    <div v-if="bot && !wideScreen && drawerOpen" ref="drawer" data-test="bot-drawer" role="dialog" aria-modal="true" :aria-label="bot.name" class="absolute inset-y-0 right-0 z-30 flex max-w-full shadow-2xl">
+      <BotSidePanel :bot="bot" :tab="panelTab" :settings="settingsOpen" drawer @close="drawerOpen = false" @update:tab="chooseTab" />
     </div>
   </div>
 </template>
