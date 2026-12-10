@@ -9,7 +9,12 @@ import json
 from contextlib import closing
 
 import pytest
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 from orchestration.helpers import insert_message as insert_orch_message
 
 from bots.test_requests import (
@@ -797,6 +802,7 @@ async def test_add_for_makes_no_home_chat_it_will_not_need(bot_env, monkeypatch)
             conn, "ctx_w", "run_w", "task_w", status="dispatched", assignee_session_id=side,
             creator_session_id=ana.chat_session_id,
         )
+        insert_worker(conn, "ctx_w")
     error = await refuse_add(env, side, "Para a Bia", **{"for": "bot:bia"})
     assert error.code == "forbidden"
     assert made_for == []
@@ -815,6 +821,8 @@ async def test_add_for_makes_no_home_chat_it_will_not_need(bot_env, monkeypatch)
             conn, "ctx_stray", "run_o", "task_o", status="dispatched", assignee_session_id=stray,
             creator_session_id=env.regular_session(),
         )
+        insert_worker(conn, "ctx_over")
+        insert_worker(conn, "ctx_stray")
     for chat in (over, stray):
         error = await refuse_add(env, chat, "Para a Bia", **{"for": "bot:bia"})
         assert error.code == "forbidden", chat

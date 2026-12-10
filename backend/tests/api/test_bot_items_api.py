@@ -279,6 +279,50 @@ def test_comment_with_a_bad_image_writes_nothing(api, data_dir):
     )
 
 
+def _big_image(megabytes: int) -> dict:
+    """An image of that many MB once decoded (the check looks at the format and the size only)."""
+    return {"media_type": "image/png", "data": base64.b64encode(bytes(megabytes * 1024 * 1024)).decode()}
+
+
+def test_a_comment_takes_up_to_twenty_images_of_fifty_mb(api, data_dir):
+    """RB C.1.5: the person's comment has a larger limit than a message (10 images, 5 MB each)."""
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    url = f"/api/bot-items/{item['number']}/comments"
+    twenty = api.post(url, json={"text": "", "images": [{"media_type": "image/png", "data": PNG}] * 20})
+    assert twenty.status_code == 200, twenty.text
+    assert len(twenty.json()["events"][0]["data"]["images"]) == 20
+    too_many = api.post(url, json={"text": "oi", "images": [{"media_type": "image/png", "data": PNG}] * 21})
+    assert too_many.status_code == 400 and detail_of(too_many)["code"] == "invalid_argument"
+    assert "20" in detail_of(too_many)["message"]
+    # Past the 5 MB of a message, up to the 50 MB of the comment (the body past the 60 MB of the others).
+    large = api.post(url, json={"text": "grande", "images": [_big_image(46)]})
+    assert large.status_code == 200, large.text
+    assert large.json()["events"][0]["data"]["images"][0]["bytes"] == 46 * 1024 * 1024
+    too_large = api.post(url, json={"text": "maior", "images": [_big_image(51)]})
+    assert too_large.status_code == 400 and "50 MB" in detail_of(too_large)["message"]
+    # Whatever the images add up to is bounded too.
+    heavy = api.post(url, json={"text": "soma", "images": [_big_image(33), _big_image(32)]})
+    assert heavy.status_code == 400 and "64 MB" in detail_of(heavy)["message"]
+
+
+def test_the_body_of_a_comment_has_its_own_limit(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    body = b'{"text": "' + b"a" * (91 * 1024 * 1024) + b'"}'
+    response = api.post(
+        f"/api/bot-items/{item['number']}/comments", content=body,
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 413
+    # The other routes keep the 60 MB limit.
+    other = api.post(
+        f"/api/bot-items/{item['number']}/snooze", content=b'{"until": "' + b"a" * (61 * 1024 * 1024) + b'"}',
+        headers={"content-type": "application/json"},
+    )
+    assert other.status_code == 413
+
+
 def test_a_refused_comment_leaves_no_file(api, data_dir):
     bot = make_bot(api)
     item = make_item(api, bot, "Pagar", move="working")

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -113,6 +114,10 @@ class HostOriginMiddleware:
 
 MAX_BODY_BYTES = 60 * 1024 * 1024  # messages with images
 BODY_TOO_LARGE = "A requisição passa do limite de 60 MB."
+# The person's comment on a bot's item carries up to 20 images (64 MB together, base64 and JSON on top).
+MAX_COMMENT_BODY_BYTES = 90 * 1024 * 1024
+COMMENT_BODY_TOO_LARGE = "A requisição passa do limite de 90 MB."
+_COMMENT_PATH = re.compile(r"^/api/bot-items/[^/]+/comments$")
 
 
 class BodySizeLimitMiddleware:
@@ -128,7 +133,11 @@ class BodySizeLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = self.max_bytes if self.max_bytes is not None else MAX_BODY_BYTES
+        limit, too_large = MAX_BODY_BYTES, BODY_TOO_LARGE
+        if self.max_bytes is not None:
+            limit = self.max_bytes
+        elif scope["method"] == "POST" and _COMMENT_PATH.match(scope["path"]):
+            limit, too_large = MAX_COMMENT_BODY_BYTES, COMMENT_BODY_TOO_LARGE
         length = Headers(scope=scope).get("content-length")
         if length is not None:
             try:
@@ -136,7 +145,7 @@ class BodySizeLimitMiddleware:
             except ValueError:
                 too_big = True
             if too_big:
-                await HostOriginMiddleware._reject(scope, send, 413, BODY_TOO_LARGE)
+                await HostOriginMiddleware._reject(scope, send, 413, too_large)
                 return
             await self.app(scope, receive, send)
             return
@@ -153,7 +162,7 @@ class BodySizeLimitMiddleware:
                 received += len(message.get("body", b""))
                 if received > limit:
                     rejected = True
-                    await HostOriginMiddleware._reject(scope, send, 413, BODY_TOO_LARGE)
+                    await HostOriginMiddleware._reject(scope, send, 413, too_large)
                     return {"type": "http.disconnect"}
             return message
 

@@ -15,6 +15,7 @@ from orchestration.helpers import (
     insert_message,
     insert_run,
     insert_task,
+    insert_worker,
 )
 
 from bots.test_pending_sends import ready_bot, set_script, wait_idle
@@ -135,6 +136,7 @@ def add_worker(env, creator_chat: str, dispatch_id: str = "ctx_w") -> str:
             conn, dispatch_id, f"run_{dispatch_id}", f"task_{dispatch_id}", status="dispatched",
             assignee_session_id=worker, creator_session_id=creator_chat,
         )
+        insert_worker(conn, dispatch_id)  # what `worker-start` adds
     return worker
 
 
@@ -836,6 +838,7 @@ async def test_acting_sender_follows_the_creators_up_to_a_chat(bot_env):
             conn, "ctx_2", "run_h", "task_h", status="dispatched", assignee_session_id=helper,
             creator_session_id=worker, creator_dispatch_id="ctx_1",
         )
+        insert_worker(conn, "ctx_2")
     with closing(env.conn()) as conn:
         assert requests.acting_sender(conn, helper) == requests.Acting(bia.chat_session_id, bia.id, True)
         assert requests.acting_sender(conn, worker) == requests.Acting(bia.chat_session_id, bia.id, True)

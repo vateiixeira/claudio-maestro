@@ -40,8 +40,8 @@ from claudio_maestro.orchestration.ids import new_id
 from claudio_maestro.orchestration.store.dispatches import (
     ACTIVE_DISPATCH_STATES,
     CREATOR_HOPS,
-    active_dispatch_for_session,
     creator_line,
+    latest_worker_dispatch,
 )
 from claudio_maestro.orchestration.store.messages import (
     insert_message,
@@ -97,9 +97,15 @@ class Recipient:
 
 def dispatch_chain(conn: sqlite3.Connection, session_id: str) -> list[dict]:
     """The Dispatches of a worker conversation, from its own up through the Dispatches that started
-    them (`creator_line`); empty for a conversation that is no worker."""
-    dispatch = active_dispatch_for_session(conn, session_id)
-    return creator_line(conn, dispatch).dispatches if dispatch is not None else []
+    them (`creator_line`); empty for a conversation that is no worker. Only Dispatches `worker-start`
+    made count (the `orch_workers` row), at the start and up the line: one sent to an existing chat
+    (`dispatch --to session:`) makes it no worker, and the chat that holds it acts by itself, as in
+    Orca, where only a structured worker acts for the bot that started it (`isBotOwnChat`, as
+    `items.writer` and `items._was_worker` read it)."""
+    dispatch = latest_worker_dispatch(conn, session_id, active=True)
+    if dispatch is None:
+        return []
+    return creator_line(conn, dispatch, workers_only=True).dispatches
 
 
 def acting_sender(conn: sqlite3.Connection, session_id: str | None) -> Acting:

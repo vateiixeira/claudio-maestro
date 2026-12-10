@@ -40,6 +40,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     creator_line,
     get_worker,
     latest_dispatch,
+    latest_worker_dispatch,
     max_depth_check,
     require_dispatch,
     takes_follow_up,
@@ -258,23 +259,24 @@ class Prepared:
 def started_for_bot(conn: "sqlite3.Connection", origin: dict[str, Any] | str | None) -> "Bot | None":
     """The bot whose chat started the work of `origin`, a Dispatch row or a conversation: following
     the creators up (a worker that starts a worker is still the bot's), at most `CREATOR_HOPS`
-    levels. A conversation that is no worker's and lives in the folder of a bot is that bot's own
+    levels, through the Dispatches `worker-start` made only (the line of `acting_sender`). A conversation that is no worker's and lives in the folder of a bot is that bot's own
     chat. `None` for any other line (a coordinator of the person's, an unknown session)."""
     from claudio_maestro.bots import store  # local: `bots` imports this package
 
     if origin is None:
         return None
     if isinstance(origin, str):
-        row = conn.execute(
-            "SELECT * FROM orch_dispatches WHERE assignee_session_id = ? ORDER BY rowid DESC LIMIT 1",
-            (origin,),
-        ).fetchone()
-        if row is None:
+        dispatch = latest_worker_dispatch(conn, origin)
+        if dispatch is None:
             return store.bot_of_session(conn, origin)
-        dispatch: dict[str, Any] = dict(row)
-    else:
+    elif conn.execute(
+        "SELECT 1 FROM orch_workers WHERE dispatch_id = ?", (origin["id"],)
+    ).fetchone():
         dispatch = origin
-    line = creator_line(conn, dispatch)
+    else:
+        # A Dispatch sent to a chat: the chat acts by itself, and it is the bot's own when it lives there.
+        return store.bot_of_session(conn, origin["assignee_session_id"])
+    line = creator_line(conn, dispatch, workers_only=True)
     if line.end != "root":
         return None
     session_id = line.dispatches[-1].get("creator_session_id")

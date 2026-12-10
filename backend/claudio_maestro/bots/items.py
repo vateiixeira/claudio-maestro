@@ -36,18 +36,22 @@ CLOSED = istore.CLOSED_STATUSES
 def writer(conn: sqlite3.Connection, session_id: str) -> tuple[Bot, str]:
     """The bot and the chat a write comes from. Only a chat of the bot's own: a conversation of any
     other project is refused, and so is a worker, even one in the bot's folder (`--worktree current`)
-    whose Dispatch is over: a conversation that is, or ever was, the assignee of a Dispatch."""
+    whose Dispatch is over: a conversation that is, or ever was, a worker the `worker-start` made.
+    A chat that only received a low-level `dispatch --to session:` is still the bot's own chat, as
+    in Orca, where only a structured worker (one with a terminal) is not (`isBotOwnChat`)."""
     bot = store.bot_of_session(conn, session_id)
-    acting = requests.acting_sender(conn, session_id)
-    if bot is None or acting.worker or acting.bot_id != bot.id or _was_worker(conn, session_id):
+    if bot is None or _was_worker(conn, session_id):
         raise BotError("forbidden", T.WRITER_ONLY_CHAT)
     return bot, session_id
 
 
 def _was_worker(conn: sqlite3.Connection, session_id: str) -> bool:
-    """Whether the conversation is, or ever was, the assignee of a Dispatch, in any state."""
+    """Whether the conversation is, or ever was, the worker of a Dispatch `worker-start` made (the
+    `orch_workers` row), in any state. A Dispatch sent to an existing chat has no such row."""
     row = conn.execute(
-        "SELECT 1 FROM orch_dispatches WHERE assignee_session_id = ? LIMIT 1", (session_id,)
+        "SELECT 1 FROM orch_dispatches d JOIN orch_workers w ON w.dispatch_id = d.id"
+        " WHERE d.assignee_session_id = ? LIMIT 1",
+        (session_id,),
     ).fetchone()
     return row is not None
 
@@ -525,7 +529,7 @@ def _starter_bot_id(conn: sqlite3.Connection, dispatch_id: str) -> str | None:
     ).fetchone()
     creator = row["creator_session_id"] if row else None
     owner = store.bot_of_session(conn, creator) if creator else None
-    if owner is None or _was_worker(conn, creator) or requests.acting_sender(conn, creator).worker:
+    if owner is None or _was_worker(conn, creator):
         return None
     return owner.id
 

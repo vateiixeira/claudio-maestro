@@ -371,6 +371,10 @@ async def test_started_for_bot_gives_up_after_one_hundred_levels(env):
                 " 'pending', 1, 1, ?, ?)",
                 (f"chain_{number}", parent, env.chat if number == 0 else None),
             )
+            conn.execute(
+                "INSERT INTO orch_workers (dispatch_id, state) VALUES (?, 'starting')",
+                (f"chain_{number}",),
+            )
     with closing(env.conn()) as conn:
         def row(number: int) -> dict:
             return dict(conn.execute(

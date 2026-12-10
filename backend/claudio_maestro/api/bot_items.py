@@ -23,7 +23,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
 
-from claudio_maestro import db, sessions
+from claudio_maestro import db, security, sessions
 from claudio_maestro.api.deps import DbDep, SettingsDep
 from claudio_maestro.bots import items_mail
 from claudio_maestro.bots import items_owner as owner
@@ -38,7 +38,13 @@ from claudio_maestro.config import Settings
 router = APIRouter(prefix="/api")
 
 MAX_BODY_BYTES = 64 * 1024
-MAX_COMMENT_BODY_BYTES = 60 * 1024 * 1024  # a comment with its images, like a message
+# The person's comment takes more images than a message does (RB C.1.5, as Orca's chat attachments):
+# 20 of up to 50 MB each, 64 MB together. Its body, base64 and JSON included, goes up with them; the
+# middleware of the app knows the route (`security.MAX_COMMENT_BODY_BYTES`).
+MAX_COMMENT_IMAGES = 20
+MAX_COMMENT_IMAGE_BYTES = 50 * 1024 * 1024
+MAX_COMMENT_IMAGES_TOTAL_BYTES = 64 * 1024 * 1024
+MAX_COMMENT_BODY_BYTES = security.MAX_COMMENT_BODY_BYTES
 COMMENT_FIELDS = ("text", "images", "plain", "answers", "skipped", "request_id")
 STATUS_FIELDS = ("numbers", "status", "note", "reason", "comment")
 SNOOZE_FIELDS = ("until", "seen_event")
@@ -329,7 +335,10 @@ async def comment_item(ref: str, request: Request, conn: DbDep, settings: Settin
     def write() -> tuple[store.WriteResult, dict]:
         if images:
             try:
-                sessions.validate_images(images)
+                sessions.validate_images(
+                    images, max_count=MAX_COMMENT_IMAGES, max_bytes=MAX_COMMENT_IMAGE_BYTES,
+                    max_total_bytes=MAX_COMMENT_IMAGES_TOTAL_BYTES, what="comentário",
+                )
             except sessions.SessionError as error:
                 raise BotError("invalid_argument", str(error)) from None
         item = store.resolve(conn, ref)

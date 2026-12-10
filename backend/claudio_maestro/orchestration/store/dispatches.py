@@ -108,10 +108,31 @@ class CreatorLine:
     again: dict | None = None
 
 
-def creator_line(conn: sqlite3.Connection, first: dict, *, hops: int = CREATOR_HOPS) -> CreatorLine:
+def latest_worker_dispatch(
+    conn: sqlite3.Connection, session_id: str, *, active: bool = False
+) -> dict | None:
+    """The newest Dispatch of the conversation that `worker-start` made (it has an `orch_workers`
+    row), the active one when `active`. A Dispatch sent to an existing chat (`dispatch --to
+    session:`) makes it no worker and is not counted: the bots' lines of workers start here."""
+    states = ", ".join("?" for _ in ACTIVE_DISPATCH_STATES)
+    row = conn.execute(
+        "SELECT d.* FROM orch_dispatches d JOIN orch_workers w ON w.dispatch_id = d.id"
+        " WHERE d.assignee_session_id = ?"
+        + (f" AND d.status IN ({states})" if active else "")
+        + " ORDER BY d.rowid DESC LIMIT 1",
+        (session_id, *(ACTIVE_DISPATCH_STATES if active else ())),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def creator_line(
+    conn: sqlite3.Connection, first: dict, *, hops: int = CREATOR_HOPS, workers_only: bool = False
+) -> CreatorLine:
     """Climbs from `first` through `creator_dispatch_id`, each Dispatch once, at most `hops` of them.
-    The one climb the bots' lines of workers share (`started_for_bot`, `acting_sender` and the
-    `worktree ps` bot of a conversation)."""
+    The one climb the bots' lines of workers share (`started_for_bot`, `acting_sender`, the
+    `worktree ps` bot of a conversation and `bots.rpc`). With `workers_only` the climb stops, as at
+    a root, before a Dispatch no `worker-start` made: the chat that holds it acted by itself, and
+    the `creator_session_id` of the Dispatch below is that chat."""
     line = [first]
     seen = {first["id"]}
     while True:
@@ -125,6 +146,10 @@ def creator_line(conn: sqlite3.Connection, first: dict, *, hops: int = CREATOR_H
         row = conn.execute("SELECT * FROM orch_dispatches WHERE id = ?", (creator,)).fetchone()
         if row is None:
             return CreatorLine(line, "gone")
+        if workers_only and not conn.execute(
+            "SELECT 1 FROM orch_workers WHERE dispatch_id = ?", (creator,)
+        ).fetchone():
+            return CreatorLine(line, "root")
         line.append(dict(row))
         seen.add(creator)
 

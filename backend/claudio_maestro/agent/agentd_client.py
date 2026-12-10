@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -76,6 +77,8 @@ class AgentdClient:
         self.instance_id: str | None = None
         self.codex_stdio = False
         self._child_instances: dict[str, str | None] = {}
+        # Called (no arguments, must not raise) each time a connection to the agentd is made.
+        self.connect_listeners: list[Callable[[], None]] = []
 
     @property
     def connected(self) -> bool:
@@ -146,6 +149,11 @@ class AgentdClient:
         self.server_pid = reply.get("pid")
         self.instance_id = reply.get("instance_id") if isinstance(reply.get("instance_id"), str) else None
         self.codex_stdio = reply.get("codex_stdio") is True
+        for listener in list(self.connect_listeners):
+            try:
+                listener()
+            except Exception:
+                logger.exception("Falha ao avisar da conexão com o agentd")
         return True
 
     async def _read_loop(self, reader: asyncio.StreamReader,

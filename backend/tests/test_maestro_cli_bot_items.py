@@ -13,7 +13,12 @@ from types import SimpleNamespace
 import pytest
 from bots.conftest import bot_env  # noqa: F401
 from bots.test_rpc import ready_bot, side_chat
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 from test_maestro_cli_bots import as_session, cli, server  # noqa: F401
 
 from claudio_maestro.bots import items_texts as T
@@ -550,6 +555,7 @@ async def test_a_worker_cannot_write_but_reads(server, bot_env, monkeypatch, cap
             conn, "ctx_w", "run_w", "task_w", status="dispatched", assignee_session_id=worker,
             creator_session_id=ana.chat_session_id,
         )
+        insert_worker(conn, "ctx_w")
     as_session(monkeypatch, env, worker)
     assert await cli("bot", "item", "add", "--title", "do worker") == 1
     assert capsys.readouterr().err.strip() == f"erro: forbidden: {T.WRITER_ONLY_CHAT}"

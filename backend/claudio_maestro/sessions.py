@@ -204,6 +204,7 @@ FALLBACK_MODELS: list[dict[str, Any]] = [
 ]
 
 IMAGE_MEDIA_TYPES: tuple[str, ...] = ("image/png", "image/jpeg", "image/gif", "image/webp")
+MEGABYTE = 1024 * 1024
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGES = 10
 MAX_IMAGES_TOTAL_BYTES = 30 * 1024 * 1024
@@ -866,11 +867,19 @@ class PendingPrompt:
         }
 
 
-def validate_images(images: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def validate_images(
+    images: list[dict[str, Any]],
+    *,
+    max_count: int = MAX_IMAGES,
+    max_bytes: int = MAX_IMAGE_BYTES,
+    max_total_bytes: int = MAX_IMAGES_TOTAL_BYTES,
+    what: str = "mensagem",
+) -> list[dict[str, Any]]:
     """Check format, size and count of base64 images. Returns their markers
-    ({type, media_type, size}); raises InvalidImageError with a pt-BR message."""
-    if len(images) > MAX_IMAGES:
-        raise InvalidImageError(f"Envie no máximo {MAX_IMAGES} imagens por mensagem.")
+    ({type, media_type, size}); raises InvalidImageError with a pt-BR message. The limits are a
+    message's unless the caller gives its own (`what` names the thing that carries them)."""
+    if len(images) > max_count:
+        raise InvalidImageError(f"Envie no máximo {max_count} imagens por {what}.")
     markers = []
     for position, image in enumerate(images, start=1):
         media_type = image.get("media_type")
@@ -885,11 +894,13 @@ def validate_images(images: list[dict[str, Any]]) -> list[dict[str, Any]]:
             size = len(base64.b64decode(data, validate=True))
         except (ValueError, binascii.Error):
             raise InvalidImageError(f"Imagem {position}: conteúdo inválido.") from None
-        if size > MAX_IMAGE_BYTES:
-            raise InvalidImageError(f"Imagem {position}: maior que 5 MB.")
+        if size > max_bytes:
+            raise InvalidImageError(f"Imagem {position}: maior que {max_bytes // MEGABYTE} MB.")
         markers.append({"type": "image", "media_type": media_type, "size": size})
-    if sum(marker["size"] for marker in markers) > MAX_IMAGES_TOTAL_BYTES:
-        raise InvalidImageError("As imagens somam mais de 30 MB. Envie menos imagens.")
+    if sum(marker["size"] for marker in markers) > max_total_bytes:
+        raise InvalidImageError(
+            f"As imagens somam mais de {max_total_bytes // MEGABYTE} MB. Envie menos imagens."
+        )
     return markers
 
 
@@ -1865,13 +1876,15 @@ class ActiveSession:
         operation_id: str,
         done: OrderedDict[str, None],
         *,
-        resume_finished: bool = False,
+        resume_finished: bool | Callable[[], bool] = False,
     ) -> str:
         """Send a card of orchestration mail if it opens a turn of its own: `started`, or
         `queued` when it would join the turn in progress (or the conversation is held). `done`
         holds the operations already sent, so repeating one sends nothing. `resume_finished` (the
         Home Chat of a bot): a conversation the person finished reopens with the mail; any other
-        stays finished, whatever the mail did meanwhile."""
+        stays finished, whatever the mail did meanwhile. A function is asked again inside the
+        lock, right before the reopening: connecting takes seconds, and a new Home Chat made
+        meanwhile must not have the old one reopened."""
         async with self._message_lock:
             if operation_id in done:
                 return "started"
@@ -1881,13 +1894,32 @@ class ActiveSession:
             # (a folder that is gone) leaves nothing behind, so trying again copies nothing, and
             # quietly: the failure shows in the state, with no line in the chat per attempt.
             await self.ensure_history()
+
+            def finished_for_mail() -> bool:
+                """Finished and not a conversation that mail reopens (the question is asked again at
+                each step: connecting takes seconds, and a new Home Chat may be made meanwhile)."""
+                if not self.record.finished:
+                    return False
+                return not (resume_finished() if callable(resume_finished) else resume_finished)
+
+            if finished_for_mail():
+                return "queued"
+            connected_here = False
             async with self._lock:
                 await self._wait_disposal()
-                if self.client is None and not self._final and not await self._connect(quiet=True):
-                    return "queued"
+                if self.client is None and not self._final:
+                    connected_here = await self._connect(quiet=True)
+                    if not connected_here:
+                        return "queued"
+            if finished_for_mail():
+                # No longer to be reopened: the card stays out of it, queued, and its next look
+                # sends it to the conversation that takes it. The process this mail started closes.
+                if connected_here:
+                    await self.close()
+                return "queued"
             # The Home Chat of a bot, finished by the person, takes mail anyway: the mail resumes
             # it, but leaves the mark as it is.
-            if resume_finished and self.record.finished:
+            if self.record.finished:
                 self.save(finished=False, finished_at=None)
             # The delivery saved the card's hash when it offered it: the item says it is mail.
             if not await self._send_message(
@@ -5753,9 +5785,10 @@ class SessionManager:
 
         `started`: the conversation was idle (or closed with no turn open; it resumes) and the
         card opened a turn through the normal send. `queued`: a turn, a prompt or an error holds
-        it, so nothing was sent: the mail never joins the turn in progress. `parked`: finished,
-        discarded or deleted, which the mail does not reopen. Repeating an `operation_id` that
-        started sends nothing again.
+        it, so nothing was sent: the mail never joins the turn in progress. `parked`: discarded or
+        deleted, or finished, which the mail does not reopen, except the current Home Chat of a
+        bot: finished by the person, it still takes the mail, which reopens it (SPEC 8.1).
+        Repeating an `operation_id` that started sends nothing again.
         """
         if operation_id in self._mail_done:
             return "started"
@@ -5774,7 +5807,7 @@ class SessionManager:
             await self._prepare_send(session)
             return await session.send_mail(
                 text, images, operation_id, self._mail_done,
-                resume_finished=self._resumes_finished(session.record),
+                resume_finished=lambda: self._resumes_finished(session.record),
             )
         except SessionError as error:
             logger.warning("Correio para a sessão %s não saiu: %s", session_id, error)
@@ -6900,6 +6933,29 @@ class SessionManager:
             except Exception:
                 logger.exception("Falha na varredura dos turnos do CLI")
             await sleep(interval)
+
+    def on_agentd_connect(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """`callback()` runs each time the backend connects to the agentd (never when there is no
+        agentd): a turn left in doubt because the agentd did not answer is looked at again then.
+        Gives the function that takes the callback back out."""
+        listeners = getattr(self._agentd, "connect_listeners", None)
+        if listeners is None:
+            return lambda: None
+        listeners.append(callback)
+
+        def remove() -> None:
+            with suppress(ValueError):
+                listeners.remove(callback)
+
+        return remove
+
+    async def agentd_held_now(self) -> set[str] | None:
+        """The sessions whose process the agentd holds now: empty when there is no agentd (or none
+        runs), None when one runs and does not answer, so nothing is confirmed gone."""
+        try:
+            return await self._agentd_session_ids()
+        except AgentdUnavailable:
+            return None
 
     async def _agentd_session_ids(self) -> set[str]:
         """Sessions whose process the agentd holds now. Empty when no agentd exists or none

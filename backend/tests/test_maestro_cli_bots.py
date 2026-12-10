@@ -20,7 +20,12 @@ from bots.test_rpc import (
     side_chat,
     write_memory,
 )
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 
 from claudio_maestro.bots import chats, store, texts
 from claudio_maestro.maestro_cli import skills
@@ -365,6 +370,7 @@ async def test_worktree_ps_prints_one_line_per_conversation(
             conn, "ctx_a", "run_a", "task_a", "dispatched",
             assignee_session_id=worker, creator_session_id=ana.chat_session_id,
         )
+        insert_worker(conn, "ctx_a")
     assert await cli("worktree", "ps") == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines == [

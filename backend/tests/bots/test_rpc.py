@@ -9,7 +9,12 @@ from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 
 from claudio_maestro import projects
 from claudio_maestro.agent.fake import PauseStep, text_turn
@@ -497,6 +502,7 @@ async def test_worktree_ps_lists_open_conversations(bot_env, monkeypatch):
             conn, "ctx_a", "run_a", "task_a", "dispatched",
             assignee_session_id=worker, creator_session_id=ana.chat_session_id,
         )
+        insert_worker(conn, "ctx_a")
     listed = await call(env, PersonCaller(), "worktree.ps")
     rows = {row["sessionId"]: row for row in listed["rows"]}
     # The bot's own chats and the scratch folder never show; the two conversations do.
@@ -530,6 +536,8 @@ async def test_worktree_ps_marks_a_worker_of_a_worker_of_a_bot(bot_env):
             conn, "ctx_b", "run_a", "task_b", "completed",
             assignee_session_id=second, creator_session_id=first, creator_dispatch_id="ctx_a",
         )
+        insert_worker(conn, "ctx_a")
+        insert_worker(conn, "ctx_b")
     listed = await call(env, PersonCaller(), "worktree.ps")
     assert {row["sessionId"]: row["worker"] for row in listed["rows"]} == {
         first: "bot:Ana", second: "bot:Ana",

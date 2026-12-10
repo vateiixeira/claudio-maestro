@@ -7,7 +7,12 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 
 from claudio_maestro import db
 from claudio_maestro.bots import items, store
@@ -126,6 +131,7 @@ def _worker(conn, session_id: str, creator: str | None, project_id: int, dispatc
         conn, dispatch, f"run_{dispatch}", f"task_{dispatch}", status="dispatched",
         assignee_session_id=session_id, creator_session_id=creator,
     )
+    insert_worker(conn, dispatch)  # what `worker-start` adds: a Dispatch sent to a chat has no such row
 
 
 def test_writer_refuses_worker_in_bot_folder(conn, w):

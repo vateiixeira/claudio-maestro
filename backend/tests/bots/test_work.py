@@ -600,6 +600,7 @@ async def test_rpc_only_own(bot_env, tmp_path):  # noqa: F811
             conn, "d", "r", "t", status="dispatched", assignee_session_id=worker_conversation,
             creator_session_id=ana.chat_session_id,
         )
+        insert_worker(conn, "d")
     error = await refused(env, as_session(worker_conversation), "bots.work.forget")
     assert error.code == "forbidden"
     assert work_rows(env, "closed_at IS NOT NULL") == []

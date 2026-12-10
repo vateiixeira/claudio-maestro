@@ -9,7 +9,12 @@ import time
 from contextlib import closing
 
 import pytest
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 
 from bots.conftest import bot_env  # noqa: F401
 from bots.test_rpc import call, conversation, project, ready_bot, refused, side_chat
@@ -68,6 +73,7 @@ def worker_of(env, bot, creator: str) -> str:
             conn, "ctx_w", "run_w", "task_w", status="dispatched",
             assignee_session_id=session, creator_session_id=creator,
         )
+        insert_worker(conn, "ctx_w")
     return session
 
 

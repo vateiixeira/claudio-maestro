@@ -78,6 +78,8 @@ PENDING_SEND_ATTEMPTS = 5
 LOOP_BUSY_MS = 50
 # How long closing the service waits for the turn writes in line (seconds).
 DRAIN_SECONDS = 2.0
+# How long after a start that could not ask the agentd the turns left open are looked at again.
+TURN_RECHECK_SECONDS = 60.0
 IDENTITY_MAX_LENGTH = 1000
 IDENTITY_TOO_LONG = "A identidade vai até 1 000 caracteres."
 IDENTITY_NOT_TEXT = "A identidade precisa ser um texto."
@@ -252,6 +254,11 @@ class BotService:
         # settles what the turns left).
         self._closed = False
         self._polls: dict[str, asyncio.TimerHandle] = {}
+        # The turns a start left open because the agentd did not answer (nothing said their process
+        # is gone), and the timer that looks at them again. The agentd connecting again looks too.
+        self._doubtful_turns: set[str] = set()
+        self._recheck_handle: asyncio.TimerHandle | None = None
+        self._rechecking = False
         self._poll_delay: dict[str, float] = {}
         listeners = getattr(orchestration, "commit_listeners", None)
         if listeners is not None:
@@ -275,6 +282,12 @@ class BotService:
             setter = getattr(sessions, hook, None)
             if setter is not None:
                 setter(*args)
+        # The agentd connecting again looks at the turns left in doubt; given back when the service closes.
+        self._unsubscribe_agentd = self._subscribe_agentd()
+
+    def _subscribe_agentd(self) -> Callable[[], None]:
+        subscribe = getattr(self.sessions, "on_agentd_connect", None)
+        return subscribe(self._agentd_connected) if subscribe is not None else (lambda: None)
 
     # --- Start, stop ----------------------------------------------------------------------------
 
@@ -292,7 +305,8 @@ class BotService:
                     logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
 
         await asyncio.to_thread(work)
-        self._close_turns_left(agentd_held)
+        self._doubtful_turns |= await self._close_turns_left(agentd_held)
+        self._arm_recheck()
         self._paused_sessions = await asyncio.to_thread(self._read_paused)
         # What the person queued before the Maestro stopped goes out now (or at the next idle moment).
         owed = await asyncio.to_thread(self._read_owed)
@@ -310,23 +324,40 @@ class BotService:
         except Exception:
             logger.exception("Falha ao ler os workers dos itens dos bots")
 
-    def _close_turns_left(self, agentd_held: Collection[str] | None = frozenset()) -> None:
+    def _read_turns_left(
+        self, only: Collection[str] | None
+    ) -> tuple[list[turns.Turn], list[turns.Turn], dict[str, Bot | None]]:
+        """The ended and the open turns, and the bot of each one's conversation. Blocking."""
+        with closing(db.connect(self.db_path)) as conn:
+            ended, opened = turns.every(conn, turns.ENDED), turns.every(conn, turns.OPEN)
+            if only is not None:
+                ended, opened = [], [turn for turn in opened if turn.id in only]
+            bots = {
+                turn.session_id: store.bot_of_session(conn, turn.session_id)
+                for turn in [*ended, *opened]
+            }
+        return ended, opened, bots
+
+    async def _close_turns_left(
+        self, agentd_held: Collection[str] | None = frozenset(), only: Collection[str] | None = None
+    ) -> set[str]:
         """What a restart left of the turns of the bots' chats: an end that was not settled is
         settled now; a turn still open whose conversation runs no turn now (its process is gone,
         or it ended while nobody listened) is closed, as one that failed unless its process is
         there and idle. Only a process the agentd confirmed gone counts as gone: one it may still
         hold (`agentd_held`, or every one when the agentd could not be asked) keeps its turn open,
-        and its end comes as usual."""
+        and its end comes as usual. Gives the open turns left only because nothing confirms their
+        process gone (the agentd could not be asked, or still holds it): they are looked at again
+        (`_recheck_turns`) until the agentd says it is gone, or the conversation runs again. The
+        reading is in a thread; the closing, which publishes, is here. `only` (turn ids)
+        leaves every other turn alone: that look is not a start, and a turn that just opened must
+        not be taken for one a restart left."""
+        doubtful: set[str] = set()
         try:
-            with closing(db.connect(self.db_path)) as conn:
-                ended, opened = turns.every(conn, turns.ENDED), turns.every(conn, turns.OPEN)
-                bots = {
-                    turn.session_id: store.bot_of_session(conn, turn.session_id)
-                    for turn in [*ended, *opened]
-                }
+            ended, opened, bots = await asyncio.to_thread(self._read_turns_left, only)
         except sqlite3.Error:
             logger.exception("Falha ao ler os turnos dos bots")
-            return
+            return set(only or ())  # nothing was looked at: what was in doubt still is
         for turn in ended:
             bot = bots.get(turn.session_id)
             if bot is None:
@@ -339,7 +370,9 @@ class BotService:
             if state in ("running", "awaiting_decision", "connecting"):
                 continue  # the agentd kept its process: its end comes as usual
             if state != "idle" and (agentd_held is None or turn.session_id in agentd_held):
-                continue  # nothing says its process is gone: in doubt the turn stays open
+                # Nothing says its process is gone: in doubt the turn stays open.
+                doubtful.add(turn.id)
+                continue
             try:
                 self._end_turn(
                     turn.session_id, good=state == "idle", reason=None, require_open=True,
@@ -347,9 +380,57 @@ class BotService:
                 )
             except Exception:
                 logger.exception("Falha ao fechar o turno deixado aberto na sessão %s", turn.session_id)
+        return doubtful
+
+    def _arm_recheck(self) -> None:
+        if not self._doubtful_turns or self._closed or self._recheck_handle is not None:
+            return
+        self._recheck_handle = asyncio.get_running_loop().call_later(
+            TURN_RECHECK_SECONDS, self._recheck_due
+        )
+
+    def _recheck_due(self) -> None:
+        self._recheck_handle = None
+        if not self._closed and self._doubtful_turns:
+            self._spawn(self._recheck_turns())
+
+    def _agentd_connected(self) -> None:
+        """The backend connected to the agentd (a new one, or the same after a lost connection)."""
+        if self._doubtful_turns and not self._closed and not self._rechecking:
+            self._spawn(self._recheck_turns())
+
+    async def _recheck_turns(self) -> None:
+        """Look again at the turns a start left open because nothing confirmed their process gone:
+        now that the agentd answers, the turns whose process it does not hold are closed, as the
+        start would have. While it still does not answer nothing is closed, and the look comes again
+        after the delay. A turn whose process it still holds without the backend attached stays on
+        the list (looked at again later); one that runs again keeps its own end and leaves it."""
+        if self._rechecking or not self._doubtful_turns:
+            return
+        self._rechecking = True
+        try:
+            held = await self.sessions.agentd_held_now()
+            if self._closed:
+                return
+            if held is None:
+                self._arm_recheck()
+                return
+            looked, self._doubtful_turns = self._doubtful_turns, set()
+            try:
+                self._doubtful_turns |= await self._close_turns_left(held, only=looked)
+            except BaseException:
+                self._doubtful_turns |= looked
+                raise
+            self._arm_recheck()  # what the agentd still holds is looked at again
+        except Exception:
+            logger.exception("Falha ao conferir de novo os turnos dos bots")
+            self._arm_recheck()
+        finally:
+            self._rechecking = False
 
     async def aclose(self) -> None:
         self._closed = True
+        self._unsubscribe_agentd()
         # The turn writes already in line get a moment to land (the shutdown never waits for more):
         # what does not is settled at the next start.
         lines = [task for task in self._writes.values() if not task.done()]
@@ -358,6 +439,9 @@ class BotService:
         for handle in self._polls.values():
             handle.cancel()
         self._polls.clear()
+        if self._recheck_handle is not None:
+            self._recheck_handle.cancel()
+            self._recheck_handle = None
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)

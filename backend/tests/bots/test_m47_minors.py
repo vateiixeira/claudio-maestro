@@ -4,7 +4,12 @@ that started workers, which `started_for_bot`, `acting_sender` and the `worktree
 from contextlib import closing
 
 import pytest
-from orchestration.helpers import insert_dispatch, insert_run, insert_task
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
 
 from bots.test_m46_minors import hold_lock
 from bots.test_turn_end import fresh, ready_bot
@@ -30,6 +35,7 @@ def chain(conn, size: int, *, root_session: str | None = "chat-root") -> None:
             creator_session_id=root_session if number == 0 else None,
             assignee_session_id=f"worker-{number}",
         )
+        insert_worker(conn, f"chain_{number}")
 
 
 def row(conn, dispatch_id: str) -> dict:

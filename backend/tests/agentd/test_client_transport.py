@@ -63,6 +63,27 @@ async def test_ensure_running_starts_agentd_detached(tmp_path):
 
 
 @pytest.mark.anyio
+async def test_each_connection_calls_the_connect_listeners(tmp_path):
+    client = AgentdClient(tmp_path, idle_exit=5, orphan_timeout=5)
+    calls = []
+
+    def broken() -> None:
+        raise RuntimeError("a listener that fails")
+
+    client.connect_listeners.extend([broken, lambda: calls.append(client.instance_id)])
+    await client.ensure_running()
+    assert client.connected  # the failing listener did not undo the connection
+    assert calls == [client.instance_id] and calls[0] is not None  # called once the hello answered
+    await client.ensure_running()
+    assert len(calls) == 1  # already connected: no new connection
+    await client._close_connection()
+    await client.ensure_running()  # connects again to the same agentd
+    assert len(calls) == 2
+    await client.shutdown_server()
+    await client.aclose()
+
+
+@pytest.mark.anyio
 async def test_ensure_running_twice_starts_one_agentd(tmp_path):
     a = AgentdClient(tmp_path, idle_exit=5)
     b = AgentdClient(tmp_path, idle_exit=5)

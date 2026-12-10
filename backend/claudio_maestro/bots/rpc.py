@@ -29,7 +29,10 @@ from claudio_maestro.bots import chats, memory, store, texts, turns
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
-from claudio_maestro.orchestration.store.dispatches import creator_line
+from claudio_maestro.orchestration.store.dispatches import (
+    creator_line,
+    latest_worker_dispatch,
+)
 from claudio_maestro.runtime_rpc.protocol import RpcError, SessionCaller
 
 Handler = Callable[[Any, dict[str, Any]], Awaitable[Any]]
@@ -401,13 +404,10 @@ def _parse_since(value: Any) -> int | None:
 def _starting_bot(conn: sqlite3.Connection, session_id: str) -> Bot | None:
     """The bot whose chat started the work of the conversation (it is, or was, a worker), following
     the workers that started workers: the same line `bots.requests.acting_sender` follows."""
-    row = conn.execute(
-        "SELECT * FROM orch_dispatches WHERE assignee_session_id = ? ORDER BY rowid DESC LIMIT 1",
-        (session_id,),
-    ).fetchone()
-    if row is None:
+    dispatch = latest_worker_dispatch(conn, session_id)
+    if dispatch is None:
         return None
-    line = creator_line(conn, dict(row))
+    line = creator_line(conn, dispatch, workers_only=True)
     started = {"root": line.dispatches[-1], "loop": line.again}.get(line.end)
     creator_session = started["creator_session_id"] if started else None
     return store.bot_of_session(conn, creator_session) if creator_session else None
