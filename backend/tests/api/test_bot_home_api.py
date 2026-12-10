@@ -461,9 +461,12 @@ def test_undo_with_no_memory_file_keeps_the_seed(api):
     api.post(url(bot, "memory/facts"), json={"text": "um fato"})
     entry = api.get(url(bot, "memory/history")).json()[0]
     memory_file(bot).unlink()
-    # The fact the entry added is gone with the file: the undo is stale, and no file is made...
+    # The fact the entry added is gone with the file: the undo is stale (409). It writes the seed
+    # before it checks (the file is made, and it is nothing but the seed the reading already
+    # supposes)...
     stale = api.post(url(bot, f"memory/history/{entry['id']}/undo"))
     assert stale.status_code == 409
+    assert memory_file(bot).read_text(encoding="utf-8") == bot_home.MEMORY_SEED
     # ...and one that can be undone starts from the seed, not from nothing.
     api.post(url(bot, "memory/facts"), json={"text": "outro"})
     api.post(url(bot, "memory/forget"), json={"line": api.get(url(bot, "memory")).json()["facts"][0]["line"]})

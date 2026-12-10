@@ -214,6 +214,22 @@ def test_item_view_owner_made_by_and_chat(conn):
     }
 
 
+def test_item_view_of_an_earlier_home_chat_has_no_kickoff_title(conn):
+    from claudio_maestro.bots import texts
+
+    bot = make_bot(conn, "Revisor")
+    conn.execute("INSERT INTO projects (name, path, color, position, created_at) VALUES ('p', '/tmp/p', 'c', 0, 0)")
+    project_id = conn.execute("SELECT id FROM projects WHERE path = '/tmp/p'").fetchone()[0]
+    conn.execute(
+        "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at)"
+        " VALUES ('sess-old', ?, '/tmp/p', ?, 0, 0)",
+        (project_id, texts.KICKOFF),
+    )
+    item = make(conn, bot=bot.id, chat="sess-old", source={"kind": "chat", "title": None})
+    # An earlier Home Chat is an ordinary chat with no title of its own, never the kickoff text.
+    assert views.item_view(conn, item, now=NOW)["chat"] == {"id": "sess-old", "kind": "chat", "title": None}
+
+
 def test_item_view_question_wait_close_note_and_snooze(conn):
     ask = {"context": "ctx", "questions": [{"prompt": "Qual?", "options": [{"label": "A"}, {"label": "B"}]}]}
     item = make(conn, status="working")

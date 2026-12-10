@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from claudio_maestro import db
-from claudio_maestro.bots import items, store
+from claudio_maestro.bots import items, store, titles
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.items_views import (
@@ -211,7 +211,9 @@ def _observe(conn: sqlite3.Connection, rows: list[dict[str, Any]], *, detail: bo
         if detail:
             item.prs = _unique(ref for dispatch in item.chain for ref in prs.get(dispatch, ()))[-PRS_SHOWN:]
             chat = sessions.get(item.row["external_id"])
-            item.chat_title = chat["title"] if chat is not None else None
+            item.chat_title = (
+                titles.session_title(chat["title"], home=False) or None if chat is not None else None
+            )
     return seen
 
 

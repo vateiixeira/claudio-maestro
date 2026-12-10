@@ -20,7 +20,7 @@ import sqlite3
 import uuid
 from typing import Any
 
-from claudio_maestro.bots import items_mail, requests, store
+from claudio_maestro.bots import items_mail, requests, store, titles
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots.errors import BotError
@@ -673,8 +673,8 @@ def chat_title(conn: sqlite3.Connection, item: dict) -> str:
     if item["source"].get("kind") == "home":
         return T.CLI_HOME_CHAT
     row = conn.execute("SELECT title FROM sessions WHERE session_id = ?", (item["chat_id"],)).fetchone()
-    title = row["title"] if row and row["title"] else item["source"].get("title")
-    return title or item["chat_id"]
+    title = titles.session_title(row["title"], home=False) if row else ""
+    return title or item["source"].get("title") or item["chat_id"]
 
 
 def report_hint(conn: sqlite3.Connection, dispatch_id: str) -> str | None:

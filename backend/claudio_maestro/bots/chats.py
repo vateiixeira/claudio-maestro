@@ -21,6 +21,7 @@ Every change of the bot's chats is serialized per bot with the lock of the bot's
 """
 
 import asyncio
+import itertools
 import json
 import logging
 import sqlite3
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from claudio_maestro import db, history, projects
-from claudio_maestro.bots import store, work
+from claudio_maestro.bots import store, texts, titles, work
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-HOME_CHAT_TITLE = "Home Chat"
+HOME_CHAT_TITLE = titles.HOME_CHAT_TITLE
 CHAT_ID_PREFIX = "chat:"
 # What `bot_requests.reason` says about a request that was not read when a new Home Chat started.
 NEW_CHAT_REASON = "new-chat"
@@ -55,6 +56,8 @@ RECENT_MAX = 10
 RECENT_WINDOW_SECONDS = 48 * 3600
 TITLE_MAX_LENGTH = 80
 LAST_TEXT_MAX_LENGTH = 200
+# How many lines of a transcript are read for the first words of the person (a Home Chat that lost its name).
+EARNED_TITLE_MAX_LINES = 2000
 # What the turn context shows of a recent chat (RB A.3.8): the reply and the title are cut.
 RECENT_REPLY_MAX_LENGTH = 150
 
@@ -94,11 +97,18 @@ def _is_closed(row: sqlite3.Row, bot: Bot) -> bool:
     return bool(row["finished"]) or row["mark"] == "discarded" or row["closed_at"] is not None
 
 
-def _title(row: sqlite3.Row, bot: Bot) -> str | None:
-    if row["session_id"] == bot.chat_session_id:
-        return HOME_CHAT_TITLE
-    title = (row["title"] or "").strip()
+def display_title(bot: Bot, session_id: str, raw_title: str | None) -> str | None:
+    """What the screens call the chat `session_id` of the bot, whose stored title is `raw_title`:
+    "Home Chat" for the current Home Chat, the stored title for any other chat, None for a chat that
+    has none (yet): an earlier Home Chat that was not titled by its content has none either, its
+    stored title being the kickoff. Every screen, notice and history entry that names a chat uses it
+    (`titles.session_title`), never the stored title."""
+    title = titles.session_title(raw_title, home=session_id == bot.chat_session_id)
     return None if not title or title == history.DEFAULT_APP_TITLE else title
+
+
+def _title(row: sqlite3.Row, bot: Bot) -> str | None:
+    return display_title(bot, row["session_id"], row["title"])
 
 
 def _directory(row: sqlite3.Row) -> str:
@@ -487,12 +497,20 @@ async def new_home_chat(service: "BotService", bot: Bot) -> str:
                     raise BotError(
                         "bot_chat_close_failed", CLOSE_FAILED.format(reason=error), {"bot": bot.id}
                     ) from error
-            new, dropped, updated = await asyncio.to_thread(_replace_blocking, service, bot.id, old)
+            new, dropped, updated, earned = await asyncio.to_thread(
+                _replace_blocking, service, bot.id, old
+            )
         finally:
             if old is not None:
                 service.release_queue(old)
     service._remember(updated)
     service.changed()
+    if old is not None:
+        loaded = service.sessions.loaded_record(old)
+        if loaded is not None and not loaded.title_custom:
+            loaded.title = earned or history.DEFAULT_APP_TITLE
+    if old is not None:
+        service._closed_chats.add(old)  # for good: its summary says it is closed
     # What the person queued for the old chat is the new one's now (the rows moved above).
     await service.requeue(new, old)
     await _announce(service, *(session_id for session_id in (old, new) if session_id))
@@ -511,10 +529,11 @@ def _read_home(service: "BotService", bot_id: str) -> str | None:
 
 def _replace_blocking(
     service: "BotService", bot_id: str, old: str | None
-) -> tuple[str, list[dict[str, Any]], Bot]:
+) -> tuple[str, list[dict[str, Any]], Bot, str | None]:
     """Steps 2 to 6, in one transaction: either the new Home Chat is the bot's with everything that
     goes with it, or nothing changed."""
     now = int(service.clock())
+    earned = _earned_title(service, old) if old is not None else None
     with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
         bot = _current(conn, service, bot_id)
         record = create_chat_session(service, conn, bot)
@@ -530,6 +549,11 @@ def _replace_blocking(
             dropped = _drop_unread_requests(conn, old, NEW_CHAT_REASON, now)
             # The old conversation is closed to the person: what it started is forgotten with it.
             work.forget(conn, old, int(service.clock() * 1000))
+            # ...and it loses the name: it is titled by its content, as any chat is (or has none).
+            conn.execute(
+                "UPDATE sessions SET title = ? WHERE session_id = ? AND title_custom = 0",
+                (earned or history.DEFAULT_APP_TITLE, old),
+            )
             conn.execute(
                 "INSERT INTO bot_session_context (session_id, bot_id, updated_at, closed_at)"
                 " SELECT session_id, ?, ?, ? FROM sessions WHERE session_id = ?"
@@ -537,7 +561,43 @@ def _replace_blocking(
                 " closed_at = excluded.closed_at, updated_at = excluded.updated_at",
                 (bot.id, now, now, old),
             )
-        return record.session_id, dropped, updated
+        return record.session_id, dropped, updated, earned
+
+
+def _earned_title(service: "BotService", session_id: str) -> str | None:
+    """The title the conversation earns from its content once it is not the Home Chat any more: what
+    a chat that begins with its first message is called, here the first message of the person after
+    the kickoff (RB D.1.4; the cards of agents' mail are not the person's). None when there is none,
+    when the person named it, or when its transcript cannot be read. Blocking."""
+    from claudio_maestro.orchestration.origin import OriginResolver
+    from claudio_maestro.termformat import terminal_title_text
+
+    try:
+        with closing(db.connect(service.db_path)) as conn:
+            row = conn.execute(
+                "SELECT cwd, history_dir, title_custom FROM sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+        if row is None or row["title_custom"]:
+            return None
+        path = history.sdk_session_file(session_id, _directory(row))
+        if path is None:
+            return None
+        card_of = OriginResolver(service.db_path).snapshot(session_id)
+        with open(path, "rb") as file:
+            for raw in itertools.islice(file, EARNED_TITLE_MAX_LINES):
+                found = _entry_texts(raw)
+                if found is None or found[0] != "user":
+                    continue
+                text = found[1]
+                if text.strip() == texts.KICKOFF or card_of(text) is not None:
+                    continue
+                title = history.truncate_title(terminal_title_text(text))
+                if title:
+                    return title
+    except Exception:
+        logger.exception("Falha ao ler o início do chat %s", session_id)
+    return None
 
 
 def _drop_unread_requests(

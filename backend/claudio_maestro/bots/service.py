@@ -210,6 +210,17 @@ class BotService:
         self._mail_lock = asyncio.Lock()
         # The bot of each hidden project, in memory: every listing of conversations asks it.
         self._by_project: dict[int, Bot] = {}
+        # The project of each bot, by id (`acting_for_bot` looks the bot up for every summary).
+        self._project_of: dict[str, int] = {}
+        # The bot each worker acts for, in memory (`acting_for_bot` of every summary): session id ->
+        # bot id, only for the workers a bot's chat started (`started_for_bot`); and the newest worker
+        # Dispatch each worker was read at, so a pass reads again only the ones that changed. One pass
+        # at a time (`refresh_acting`).
+        self._acting: dict[str, str] = {}
+        self._acting_at: dict[str, str] = {}
+        self._acting_lock = asyncio.Lock()
+        # The earlier Home Chats (a new Home Chat closed them for good), in memory like the bot.
+        self._closed_chats: set[str] = set()
         # The first message of each new bot's Home Chat, in flight (not waited for).
         self._kickoffs: dict[str, asyncio.Task[None]] = {}
         # Bots whose delete is running.
@@ -263,7 +274,13 @@ class BotService:
         listeners = getattr(orchestration, "commit_listeners", None)
         if listeners is not None:
             listeners.append(self._orchestration_committed)
+        # A conversation became a worker: its bot is known before the sessions are announced.
+        role_listeners = getattr(orchestration, "role_listeners", None)
+        if role_listeners is not None:
+            role_listeners.append(self._roles_changed)
         self._load()
+        self._acting_at, self._acting = self._read_acting({}, {})
+        self._closed_chats = self._read_closed_chats()
         self._paused_sessions = self._read_paused()
         self._owed = self._read_owed()
         for hook, args in (
@@ -271,6 +288,7 @@ class BotService:
             ("set_turn_notes", (self.turn_notes, self.turn_notes_refused, self.turn_notes_accepted)),
             ("set_launch_policy", (self.launch_policy,)),
             ("set_bot_provider", (self.bot_of_conversation,)),
+            ("set_acting_provider", (self.acting_for_bot,)),
             ("add_question_denial", (self.question_denial,)),
             ("add_tool_denial", (self.disallowed_tools,)),
             ("set_turn_unread", (self.turn_unread,)),
@@ -970,7 +988,11 @@ class BotService:
             title_row = conn.execute(
                 "SELECT title FROM sessions WHERE session_id = ?", (session_id,)
             ).fetchone()
-            title = title_row["title"] if title_row is not None else None
+            title = (
+                chats.display_title(current, session_id, title_row["title"])
+                if title_row is not None else None
+            )
+            home_chat = session_id == current.chat_session_id
             # The memory as the Maestro last saw it. A bot with no record of it (an older one, or
             # the first turn) has the file as it was when the turn began, else as it is now: what
             # was there before is nobody's new fact.
@@ -1005,7 +1027,10 @@ class BotService:
                 turn_context.clear_forgotten(conn, bot.id, session_id, now)
                 memory.record_history(
                     conn, bot_id=bot.id, session_id=session_id,
-                    author={"kind": "chat", "sessionId": session_id, "title": title},
+                    author={
+                        "kind": "chat", "sessionId": session_id, "title": title,
+                        **({"home": True} if home_chat else {}),
+                    },
                     change=change, files=files, clock=self.clock,
                 )
         return (change, files, len(touched)) if files else None
@@ -1098,22 +1123,145 @@ class BotService:
 
     # --- The hooks of the session manager ---------------------------------------------------------
 
-    def bot_of_conversation(self, session_id: str, project_id: int) -> dict[str, Any] | None:
-        """Which bot a conversation belongs to (in memory), for its summary."""
+    def bot_of_conversation(
+        self, session_id: str, project_id: int, record: Any = None
+    ) -> dict[str, Any] | None:
+        """Which bot a conversation belongs to (in memory), for its summary. `record` (the
+        conversation's, when the caller has it) tells whether the chat is closed."""
         bot = self._by_project.get(project_id)
         if bot is None:
             return None
+        home = bot.chat_session_id == session_id
+        if record is None:
+            record = self.sessions.loaded_record(session_id)
+        # The rule of `chats._is_closed`, from memory: the Home Chat is never closed; a side chat the
+        # person finished or discarded is, until reopened; an earlier Home Chat is for good.
+        closed = not home and (
+            session_id in self._closed_chats
+            or (record is not None and (bool(record.finished) or record.mark == "discarded"))
+        )
         return {
             "id": bot.id,
             "name": bot.name,
             "mascot": bot.mascot,
             "color": bot.color,
-            "home": bot.chat_session_id == session_id,
+            "home": home,
+            "closed": closed,
             "first_run": bot.first_run,
             "paused": bot.paused,
             # The screen filters the notifications of the browser by them (see `turn_unread`).
             "notifications": dict(bot.notifications),
         }
+
+    def acting_for_bot(self, session_id: str) -> dict[str, Any] | None:
+        """The bot a worker acts for (in memory), for its summary: only a worker `worker-start` made,
+        started by a bot's chat or by a worker that was (`orchestration.workers.started_for_bot`)."""
+        bot_id = self._acting.get(session_id)
+        project_id = None if bot_id is None else self._project_of.get(bot_id)
+        bot = None if project_id is None else self._by_project.get(project_id)
+        if bot is None:
+            return None
+        return {
+            "id": bot.id, "name": bot.name, "mascot": bot.mascot, "color": bot.color,
+            "notifications": dict(bot.notifications),
+        }
+
+    def _read_acting(
+        self, at: dict[str, str], acting: dict[str, str]
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """The newest worker Dispatch of each conversation, and the bot each worker acts for: the
+        ones whose newest Dispatch is the one they were read at keep what they had, the others are
+        read through `started_for_bot` (the chain of creators, through the Dispatches `worker-start`
+        made only). Blocking."""
+        from claudio_maestro.orchestration.store.dispatches import (
+            latest_worker_dispatch,
+        )
+        from claudio_maestro.orchestration.workers import started_for_bot
+
+        newest: dict[str, str] = {}
+        found: dict[str, str] = {}
+        try:
+            with closing(db.connect(self.db_path)) as conn:
+                for row in conn.execute(
+                    "SELECT d.assignee_session_id AS session_id, d.id AS id FROM orch_dispatches d"
+                    " JOIN orch_workers w ON w.dispatch_id = d.id"
+                    " WHERE d.assignee_session_id IS NOT NULL ORDER BY d.rowid"
+                ):
+                    newest[row["session_id"]] = row["id"]
+                for session_id, dispatch_id in newest.items():
+                    if at.get(session_id) == dispatch_id:
+                        if session_id in acting:
+                            found[session_id] = acting[session_id]
+                        continue
+                    dispatch = latest_worker_dispatch(conn, session_id)
+                    bot = None if dispatch is None else started_for_bot(conn, dispatch)
+                    if bot is not None:
+                        found[session_id] = bot.id
+        except sqlite3.Error:
+            logger.exception("Falha ao ler os bots a quem os workers servem")
+            return at, acting
+        return newest, found
+
+    def _read_closed_chats(self) -> set[str]:
+        try:
+            with closing(db.connect(self.db_path)) as conn:
+                return {
+                    row["session_id"]
+                    for row in conn.execute(
+                        "SELECT session_id FROM bot_session_context WHERE closed_at IS NOT NULL"
+                    )
+                }
+        except sqlite3.Error:
+            logger.exception("Falha ao ler os chats antigos dos bots")
+            return set()
+
+    async def refresh_acting(self, *, announce: bool = True) -> set[str]:
+        """Read again which bot each worker acts for (a worker started, or a new Dispatch made a
+        worker's newest one) and announce the sessions whose bot changed (`session.updated`, in the
+        loop). Returns them. Never raises."""
+        async with self._acting_lock:
+            try:
+                # Copies: the thread must not see what the loop changes meanwhile (`delete`).
+                at, acting = await asyncio.to_thread(
+                    self._read_acting, dict(self._acting_at), dict(self._acting)
+                )
+            except Exception:
+                logger.exception("Falha ao ler os bots a quem os workers servem")
+                return set()
+            # A bot deleted while the pass read: its workers do not come back.
+            acting = {
+                session_id: bot_id for session_id, bot_id in acting.items()
+                if bot_id in self._project_of
+            }
+            changed = {
+                session_id
+                for session_id in self._acting.keys() | acting.keys()
+                if self._acting.get(session_id) != acting.get(session_id)
+            }
+            self._acting_at, self._acting = at, acting
+        if announce:
+            await self._announce_sessions(sorted(changed))
+        return changed
+
+    async def _announce_sessions(self, session_ids: Collection[str]) -> None:
+        announce = getattr(self.sessions, "announce_session", None)
+        if announce is None:
+            return
+        for session_id in session_ids:
+            try:
+                await announce(session_id)
+            except Exception:
+                logger.exception("Falha ao anunciar a sessão %s", session_id)
+
+    async def _roles_changed(self, session_ids: set[str]) -> None:
+        """A conversation took a role in the orchestration (before the screens are told): a new
+        worker's bot is known by then, and its announcement carries it."""
+        changed = await self.refresh_acting(announce=False)
+        # The ones whose role changed are announced by the caller, with this already in the summary.
+        await self._announce_sessions(sorted(changed - set(session_ids)))
+
+    def _workers_of(self, bot_id: str) -> list[str]:
+        return sorted(session_id for session_id, owner in self._acting.items() if owner == bot_id)
 
     def _is_bot_session(self, session_id: str) -> bool:
         """Memory only: the conversation is loaded (it is about to start or run a process) and its
@@ -1480,6 +1628,7 @@ class BotService:
             return
         self._spawn(self.reconcile_questions())
         self._spawn(self._announce_item_workers())
+        self._spawn(self.refresh_acting())
 
     def _item_worker_marks(self) -> dict[str, tuple]:
         """Per bot, what the item views read of the workers started for its items (`bot-item:<uid>`)
@@ -2049,6 +2198,12 @@ class BotService:
         finally:
             self.sessions.end_project_removal(bot.project_id)
         self._by_project.pop(bot.project_id, None)
+        self._project_of.pop(bot.id, None)
+        workers = self._workers_of(bot.id)
+        for session_id in workers:
+            self._acting.pop(session_id, None)
+        self._closed_chats.difference_update(session_ids)
+        await self._announce_sessions(workers)
         self._paused_sessions.pop(bot.project_id, None)
         self._locks.pop(bot_id, None)
         try:
@@ -2094,11 +2249,13 @@ class BotService:
     def _load(self) -> None:
         try:
             self._by_project = {bot.project_id: bot for bot in self.bots()}
+            self._project_of = {bot.id: bot.project_id for bot in self._by_project.values()}
         except sqlite3.Error:
             logger.exception("Falha ao ler os bots")
 
     def _remember(self, bot: Bot) -> None:
         self._by_project[bot.project_id] = bot
+        self._project_of[bot.id] = bot.project_id
 
     def announce(self, type_: str, data: dict) -> None:
         """Tell whoever listens to the Maestro's events (`bots.items_changed`...). Never raises."""
@@ -2273,7 +2430,8 @@ class BotService:
         if announce is None:
             return
         ids = await asyncio.to_thread(self._conversations, bot.project_id)
-        for session_id in ids:
+        # The workers that act for it show its name, mascot and switches too.
+        for session_id in [*ids, *self._workers_of(bot.id)]:
             try:
                 await announce(session_id)
             except Exception:

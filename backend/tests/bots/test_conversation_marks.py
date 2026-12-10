@@ -151,6 +151,19 @@ async def test_bot_notes_event_reaches_the_screen(bot_env):
 # --- The request between bots on the card ---------------------------------------------------------------
 
 
+async def settle_after_timer(env) -> None:
+    """Everything is over, the timer of the orchestration's commits (`CHANGED_DELAY`) too: it runs
+    `reconcile_questions`, which changes the state of the requests, so a read before it and a read
+    after it would disagree."""
+    for _ in range(3):
+        async with asyncio.timeout(5):
+            while env.orchestration._changed_timer is not None:
+                await asyncio.sleep(0.02)
+        await settle(env)
+        if env.orchestration._changed_timer is None:
+            return
+
+
 async def test_origin_has_bot_request(bot_env):
     env = bot_env
     resolver = OriginResolver(env.db_path)
@@ -165,7 +178,7 @@ async def test_origin_has_bot_request(bot_env):
         env, "send", bia.chat_session_id, to="bot:ana", type="handoff", subject="Fazer",
     )
     await env.sent(ana.chat_session_id, 3)
-    await settle(env)
+    await settle_after_timer(env)
 
     def view(bot):
         return {"id": bot.id, "name": bot.name, "mascot": bot.mascot, "color": bot.color}

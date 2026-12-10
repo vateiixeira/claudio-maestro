@@ -178,8 +178,22 @@ def test_sessions_of_a_bot_carry_it_in_the_listing(api):
     listed = api.get(f"/api/projects/{bot['project_id']}/sessions").json()
     assert listed[0]["bot"] == {
         "id": bot["id"], "name": "Ana", "mascot": "B1", "color": bot["color"], "home": True,
-        "first_run": True, "paused": False, "notifications": store.DEFAULT_NOTIFICATIONS,
+        "closed": False, "first_run": True, "paused": False, "notifications": store.DEFAULT_NOTIFICATIONS,
     }
+
+
+def test_a_fresh_home_chat_is_titled_home_chat_in_every_listing(api):
+    bot = create(api, name="Ana")
+    home = bot["chat_session_id"]
+    # The conversation of the bot stores the kickoff as its title; no listing says so.
+    with closing(db.connect(api.app_state.state.settings.db_path)) as conn, conn:
+        conn.execute("UPDATE sessions SET title = ? WHERE session_id = ?", (texts.KICKOFF, home))
+    api.app_state.state.sessions.get(home).record.title = texts.KICKOFF
+    everything = {row["session_id"]: row for row in api.get("/api/sessions").json()}
+    assert everything[home]["title"] == "Home Chat"
+    listed = api.get(f"/api/projects/{bot['project_id']}/sessions").json()
+    assert [row["title"] for row in listed if row["session_id"] == home] == ["Home Chat"]
+    assert api.get("/api/bots/overview").status_code == 200
 
 
 def test_requests_without_the_maestro_header_are_refused(api):

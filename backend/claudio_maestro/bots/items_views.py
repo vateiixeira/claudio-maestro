@@ -29,7 +29,7 @@ from typing import Any
 from claudio_maestro.bots import items_store as store
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots import store as bots_store
-from claudio_maestro.bots import texts
+from claudio_maestro.bots import texts, titles
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.memory import clean_work_text
 
@@ -293,7 +293,7 @@ class _Context:
         chat_ids = list({item["chat_id"] for item in items})
         self.chat_titles: dict[str, str] = {}
         for row in by_key(conn, "SELECT session_id, title FROM sessions WHERE session_id IN (%s)", chat_ids):
-            self.chat_titles[row["session_id"]] = row["title"]
+            self.chat_titles[row["session_id"]] = titles.session_title(row["title"], home=False)
         quoted = list({
             event_id
             for item in items
@@ -325,7 +325,7 @@ class _Context:
         kind = "home" if source.get("kind") == "home" else "chat"
         live = self.chat_titles.get(item["chat_id"])
         # A Home Chat has no title of its own: the screens call it "Home Chat".
-        title = None if kind == "home" else (live if live is not None else source.get("title"))
+        title = None if kind == "home" else ((live or None) if live is not None else source.get("title"))
         chat = {"id": item["chat_id"], "kind": kind, "title": title}
         if live is None:
             chat["gone"] = True

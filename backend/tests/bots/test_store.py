@@ -55,7 +55,7 @@ def test_name_taken_casefold(conn):
     with pytest.raises(BotError) as raised:
         make_bot(conn, "revisor")
     assert raised.value.code == "invalid_argument"
-    assert raised.value.message == "Outro bot já tem esse nome."
+    assert raised.value.message == "Já existe outro bot com esse nome."
 
 
 def test_validate_name():
@@ -163,7 +163,7 @@ def test_update_bot_rejects_bad_input(conn):
     other = make_bot(conn, "Outro")
     with pytest.raises(ValueError):
         store.update_bot(conn, bot.id, folder="/x")
-    with pytest.raises(BotError, match="Outro bot já tem esse nome."):
+    with pytest.raises(BotError, match="Já existe outro bot com esse nome."):
         store.update_bot(conn, bot.id, name="outro")
     # A bot keeps its own name when "changed" to a different case.
     assert store.update_bot(conn, other.id, name="OUTRO").name == "OUTRO"
@@ -270,9 +270,9 @@ def test_name_key_race_is_a_bot_error(conn, monkeypatch):
     first = make_bot(conn, "Revisor")
     second = make_bot(conn, "Outro")
     monkeypatch.setattr(store, "_name_in_use", lambda *args, **kwargs: False)
-    with pytest.raises(BotError, match="Outro bot já tem esse nome."):
+    with pytest.raises(BotError, match="Já existe outro bot com esse nome."):
         make_bot(conn, "revisor")
-    with pytest.raises(BotError, match="Outro bot já tem esse nome."):
+    with pytest.raises(BotError, match="Já existe outro bot com esse nome."):
         store.update_bot(conn, second.id, name=first.name)
     assert store.get_bot(conn, second.id).name == "Outro"
 

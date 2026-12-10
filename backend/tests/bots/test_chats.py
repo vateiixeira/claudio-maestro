@@ -12,7 +12,7 @@ import pytest
 from orchestration.helpers import insert_run
 
 from claudio_maestro import botnotes, history
-from claudio_maestro.bots import chats, store, texts
+from claudio_maestro.bots import chats, store, texts, titles
 from claudio_maestro.bots.errors import BotError
 
 pytestmark = pytest.mark.anyio
@@ -227,7 +227,13 @@ async def test_new_home_chat_steps(bot_env, monkeypatch):
     listed = {row["id"]: row for row in rows_of(env, bot, include_closed=True)}
     assert listed[f"chat:{new}"]["home"] is True and listed[f"chat:{new}"]["title"] == chats.HOME_CHAT_TITLE
     assert listed[f"chat:{old}"]["home"] is False and listed[f"chat:{old}"]["closed"] is True
-    assert listed[f"chat:{old}"]["title"] != chats.HOME_CHAT_TITLE
+    # It is an ordinary chat now (as in the Orca): no name, and none made up. With no words of the
+    # person after the kickoff it has no title, never the text of the kickoff.
+    assert listed[f"chat:{old}"]["title"] is None
+    summaries = {s["session_id"]: s for s in env.sessions.list_sessions()}
+    assert summaries[new]["title"] == "Home Chat"
+    assert summaries[old]["title"] == history.DEFAULT_APP_TITLE
+    assert env.sessions.get(old).summary()["title"] == history.DEFAULT_APP_TITLE
     # 7: the Runs the old one coordinated are retired.
     assert env.rows("SELECT retired_at FROM orch_runs WHERE id = 'run_old'")[0]["retired_at"] is not None
     assert env.changes >= 2
@@ -288,6 +294,95 @@ async def test_the_old_home_stays_closed_even_when_the_person_reopens_it(bot_env
 
 
 # --- The list ----------------------------------------------------------------------------------
+
+
+async def test_display_title_of_a_chat(bot_env):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    home = bot.chat_session_id
+    # The current Home Chat is "Home Chat", whatever the session stored (the kickoff, as it is).
+    assert chats.display_title(bot, home, texts.KICKOFF) == "Home Chat"
+    assert chats.display_title(bot, home, None) == "Home Chat"
+    # An earlier Home Chat that only has the kickoff for a title has none; a title of its own stays.
+    assert chats.display_title(bot, "antigo", texts.KICKOFF) is None
+    assert chats.display_title(bot, "antigo", f"  {texts.KICKOFF}  ") is None
+    assert chats.display_title(bot, "antigo", "  Revisar o PR ") == "Revisar o PR"
+    # A chat with no title yet has none.
+    assert chats.display_title(bot, "lateral", None) is None
+    assert chats.display_title(bot, "lateral", "  ") is None
+    assert chats.display_title(bot, "lateral", history.DEFAULT_APP_TITLE) is None
+
+
+def test_one_rule_for_the_name_of_a_chat():
+    """`titles.session_title` and `chats.display_title` agree on the spaces and on what is empty."""
+    for raw in (None, "", "   ", texts.KICKOFF, f" {texts.KICKOFF}\n"):
+        assert titles.session_title(raw, home=False) == ""
+    assert titles.session_title("  Revisar o PR\n", home=False) == "Revisar o PR"
+    assert titles.session_title(texts.KICKOFF, home=True) == "Home Chat"
+
+
+async def test_the_old_home_chat_is_titled_by_its_first_words_after_the_kickoff(bot_env, tmp_path, monkeypatch):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    old = bot.chat_session_id
+    await env.sent(old)
+    path = tmp_path / "old.jsonl"
+    write_transcript(path, [
+        line("user", texts.KICKOFF),
+        line("assistant", text_block("Pronto, o que vamos fazer?")),
+        line("user", text_block("cartão de um agente")),
+        line("user", text_block("  Revisar   o PR de hoje\ne depois almoçar  ")),
+        line("user", text_block("outra coisa")),
+    ])
+    monkeypatch.setattr(history, "sdk_session_file", lambda session_id, directory: path)
+    monkeypatch.setattr(
+        "claudio_maestro.orchestration.origin.OriginResolver.snapshot",
+        lambda self, session_id: (lambda text: {"kind": "orchestration"} if text == "cartão de um agente" else None),
+    )
+
+    new = await chats.new_home_chat(env.service, bot)
+
+    # What a chat that begins with its first message is called; the mail of agents is not the person's.
+    assert session(env, old)["title"] == "Revisar o PR de hoje e depois almoçar"
+    assert session(env, old)["title_custom"] == 0
+    listed = {row["id"]: row for row in rows_of(env, bot, include_closed=True)}
+    assert listed[f"chat:{old}"]["title"] == "Revisar o PR de hoje e depois almoçar"
+    assert env.sessions.get(old).summary()["title"] == "Revisar o PR de hoje e depois almoçar"
+    assert listed[f"chat:{new}"]["title"] == "Home Chat"
+
+
+async def test_the_old_home_chat_the_person_named_keeps_the_name(bot_env, tmp_path, monkeypatch):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    old = bot.chat_session_id
+    await env.sent(old)
+    await env.sessions.update(old, title="Meu nome")
+    path = tmp_path / "old.jsonl"
+    write_transcript(path, [line("user", texts.KICKOFF), line("user", text_block("outra coisa"))])
+    monkeypatch.setattr(history, "sdk_session_file", lambda session_id, directory: path)
+
+    await chats.new_home_chat(env.service, bot)
+
+    assert session(env, old)["title"] == "Meu nome"
+
+
+async def test_the_summary_of_the_home_chat_is_titled_home_chat(bot_env):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    home = bot.chat_session_id
+    await env.sent(home)
+    # The stored title is the kickoff (the conversations of the bots are out of the summaries agent)...
+    assert session(env, home)["title"] == texts.KICKOFF
+    # ...and no summary of the conversation says so: the listing, the one of the session and the event.
+    assert {s["session_id"]: s["title"] for s in env.sessions.list_sessions()}[home] == "Home Chat"
+    assert env.sessions.get(home).summary()["title"] == "Home Chat"
+    other = side_chat(env, bot, title="Revisar o PR")
+    assert {s["session_id"]: s["title"] for s in env.sessions.list_sessions()}[other] == "Revisar o PR"
+    # A conversation of an ordinary project keeps its title, kickoff text or not.
+    plain = env.regular_session()
+    with env.conn() as conn, conn:
+        conn.execute("UPDATE sessions SET title = ? WHERE session_id = ?", (texts.KICKOFF, plain))
+    assert {s["session_id"]: s["title"] for s in env.sessions.list_sessions()}[plain] == texts.KICKOFF
 
 
 async def test_list_chats_rows(bot_env):

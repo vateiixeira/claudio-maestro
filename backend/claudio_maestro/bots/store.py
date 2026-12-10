@@ -45,7 +45,7 @@ COLORS = (
 DEFAULT_COLOR = "#b3dbf4"
 
 NAME_MAX_LENGTH = 64
-NAME_TAKEN = "Outro bot já tem esse nome."
+NAME_TAKEN = "Já existe outro bot com esse nome."
 NAME_EMPTY = "Dê um nome ao bot."
 NAME_TOO_LONG = "O nome vai até 64 caracteres."
 NAME_CONTROL = "O nome não pode ter caracteres de controle."

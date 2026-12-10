@@ -118,6 +118,19 @@ class SessionBotOut(BaseModel):
     paused: bool = False
     # The three switches and the mute of the bot, so the screen filters its notifications.
     notifications: dict[str, bool] = {}
+    # The chat takes no mail (a side chat finished or discarded, or an earlier Home Chat).
+    closed: bool = False
+
+
+class SessionActingBotOut(BaseModel):
+    """The bot a worker of the orchestration acts for: the screen filters the notifications of the
+    worker by the bot's switches. It is not a chat of the bot (`SessionOut.bot` stays None)."""
+
+    id: str
+    name: str
+    mascot: str
+    color: str
+    notifications: dict[str, bool] = {}
 
 
 class SessionOut(BaseModel):
@@ -213,6 +226,9 @@ class SessionOut(BaseModel):
     # The bot whose folder the conversation lives in; None for any other conversation. `home`:
     # it is the bot's Home Chat.
     bot: SessionBotOut | None = None
+    # The bot a worker acts for (a worker `worker-start` made for a bot's chat, anywhere up its chain);
+    # None for any other conversation.
+    acting_for_bot: SessionActingBotOut | None = None
 
 
 class MatchPartOut(BaseModel):

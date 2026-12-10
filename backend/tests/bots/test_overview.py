@@ -18,7 +18,7 @@ from bots.test_work import make_worker, start_row
 from claudio_maestro import db
 from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.app import create_app
-from claudio_maestro.bots import items, overview, store
+from claudio_maestro.bots import items, overview, store, texts
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.config import Settings
 from claudio_maestro.orchestration.store.dispatches import BOT_ITEM_ORIGIN
@@ -153,7 +153,7 @@ async def test_overview_fields(bot_env, tmp_path, git_home):  # noqa: F811
     assert pending == [
         {
             "sessionId": home, "kind": "permission", "tool": "Bash", "plan": False,
-            "title": env.sessions.get(home).record.title, "source": "chat", "chatId": home,
+            "title": "Home Chat", "source": "chat", "chatId": home,
         },
         {
             "sessionId": other, "kind": "question", "tool": None, "plan": False,
@@ -169,6 +169,19 @@ async def test_overview_fields(bot_env, tmp_path, git_home):  # noqa: F811
     }
     assert entry_of(await read_overview(env), bia)["pending"] == []
     clear_prompts(env, home, other)
+
+
+async def test_overview_pending_of_a_fresh_home_chat_is_not_titled_with_the_kickoff(bot_env):
+    env = bot_env
+    ana = await ready_bot(env, "Ana")
+    home = ana.chat_session_id
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE sessions SET title = ? WHERE session_id = ?", (texts.KICKOFF, home))
+    env.sessions.get(home).record.title = texts.KICKOFF
+    prompt(env, home, "Bash")
+    [line] = entry_of(await read_overview(env), ana)["pending"]
+    assert line["title"] == "Home Chat" and line["chatId"] == home
+    clear_prompts(env, home)
 
 
 async def test_overview_pending_from_worker_points_to_chat(bot_env, git_home):  # noqa: F811

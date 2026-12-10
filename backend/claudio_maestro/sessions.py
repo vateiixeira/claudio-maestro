@@ -56,6 +56,7 @@ from claudio_maestro.agent.base import (
     AttachInfo,
 )
 from claudio_maestro.authsettings import auxiliary_auth_settings
+from claudio_maestro.bots import titles as bot_titles
 from claudio_maestro.codexcli import CODEX_EFFORTS
 from claudio_maestro.config import claude_projects_dir, read_user_claude_settings
 from claudio_maestro.contextprobe import delete_fork_files, probe_context
@@ -725,6 +726,7 @@ def describe(
     stalled_since: int | None = None,
     orchestration_role: str | None = None,
     bot: dict[str, Any] | None = None,
+    acting_for_bot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Session as sent to the frontend by listings, PATCH and `session.updated`.
 
@@ -739,6 +741,10 @@ def describe(
     fields = asdict(record)
     for key in _INTERNAL_FIELDS:
         del fields[key]
+    if bot is not None:
+        # "Home Chat" is what the screens call the bot's conversation, not the stored title (which
+        # is the kickoff): every list, notice and header reads this one.
+        fields["title"] = bot_titles.session_title(record.title, home=bool(bot.get("home")))
     return {
         **fields,
         # Same shape for every provider, as SessionOut returns it.
@@ -764,6 +770,9 @@ def describe(
         and record.last_activity_at > (record.last_seen_at or 0),
         "orchestration_role": orchestration_role,
         "bot": bot,
+        # The bot a worker of the orchestration acts for (`{id, name, mascot, color, notifications}`),
+        # None for any other conversation; never set together with `bot`.
+        "acting_for_bot": acting_for_bot,
         "awaiting_decision": state == "awaiting_decision",
         "effort_pending": effort_pending,
         "model_resolved": model_resolved,
@@ -4573,7 +4582,8 @@ class SessionManager:
         # Extra denials besides the orchestration's (the bots add theirs): see `add_*_denial`.
         self._extra_question_denials: list[Callable[[str, str], str | None]] = []
         self._extra_tool_denials: list[Callable[[str], list[str]]] = []
-        self._bot_provider: Callable[[str, int], dict[str, Any] | None] | None = None
+        self._bot_provider: Callable[..., dict[str, Any] | None] | None = None
+        self._acting_provider: Callable[[str], dict[str, Any] | None] | None = None
         self._origin_provider: Callable[[str, str], dict[str, Any] | None] | None = None
         self._origin_snapshot_provider: (
             Callable[[str], Callable[[str], dict[str, Any] | None]] | None
@@ -5613,19 +5623,36 @@ class SessionManager:
         join). The bots add theirs."""
         self._extra_tool_denials.append(policy)
 
-    def set_bot_provider(self, provider: Callable[[str, int], dict[str, Any] | None]) -> None:
-        """`provider(session_id, project_id)` says which bot a conversation belongs to, as
-        `{"id", "name", "mascot", "color", "home"}`, or None (see `describe`). In memory: it runs for
-        every conversation of every listing."""
+    def set_bot_provider(self, provider: Callable[..., dict[str, Any] | None]) -> None:
+        """`provider(session_id, project_id, record)` says which bot a conversation belongs to, as
+        `{"id", "name", "mascot", "color", "home", "closed", ...}`, or None (see `describe`); `record`
+        is the conversation's when the caller has it (it says whether the chat is closed). In memory:
+        it runs for every conversation of every listing."""
         self._bot_provider = provider
 
-    def bot_of(self, session_id: str, project_id: int) -> dict[str, Any] | None:
+    def bot_of(
+        self, session_id: str, project_id: int, record: SessionRecord | None = None
+    ) -> dict[str, Any] | None:
         if self._bot_provider is None:
             return None
         try:
-            return self._bot_provider(session_id, project_id)
+            return self._bot_provider(session_id, project_id, record)
         except Exception:
             logger.exception("Falha ao ler o bot da sessão %s", session_id)
+            return None
+
+    def set_acting_provider(self, provider: Callable[[str], dict[str, Any] | None]) -> None:
+        """`provider(session_id)` says which bot a worker acts for, as `{"id", "name", "mascot",
+        "color", "notifications"}`, or None (see `describe`). In memory, like the bot's."""
+        self._acting_provider = provider
+
+    def acting_bot_of(self, session_id: str) -> dict[str, Any] | None:
+        if self._acting_provider is None:
+            return None
+        try:
+            return self._acting_provider(session_id)
+        except Exception:
+            logger.exception("Falha ao ler o bot a quem a sessão %s serve", session_id)
             return None
 
     def orchestration_role(self, session_id: str) -> str | None:
@@ -6106,17 +6133,20 @@ class SessionManager:
         if record.finished or checked_at is None or record.last_activity_at > checked_at:
             verdict = None
         role = self.orchestration_role(record.session_id)
-        bot = self.bot_of(record.session_id, record.project_id)
+        bot = self.bot_of(record.session_id, record.project_id, record)
+        # A worker of a bot is no chat of the bot: it only says whom it acts for.
+        acting = None if bot is not None else self.acting_bot_of(record.session_id)
         if active is None:
             return {"context": None, "pending_permission": None, "last_action": None,
                     "pending_kind": None, "plan": plan, "cli_running": cli_running,
                     "digest_short": short, "plan_done": plan_done,
                     "closure_verdict": verdict, "subagents_running": False,
                     "label_ids": self._label_ids.get(record.session_id, []),
-                    "orchestration_role": role, "bot": bot}
+                    "orchestration_role": role, "bot": bot, "acting_for_bot": acting}
         return {
             "orchestration_role": role,
             "bot": bot,
+            "acting_for_bot": acting,
             "context": active.context,
             "pending_permission": active.pending_permission,
             "last_action": active.last_action,

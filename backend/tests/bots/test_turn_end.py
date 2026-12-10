@@ -12,6 +12,7 @@ from contextlib import closing
 
 import pytest
 
+from bots.test_rpc import side_chat
 from claudio_maestro import botnotes, sessions
 from claudio_maestro.agent.fake import (
     PauseStep,
@@ -385,6 +386,31 @@ async def test_history_entry_and_card_event(bot_env):
     assert card.text == "Memória atualizada · 2 adicionadas"
     assert "sk-ant" not in json.dumps(card.memory)
     assert card.memory["added"][1].endswith("valor oculto")
+
+
+async def test_the_history_author_of_the_home_chat_is_not_the_kickoff(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    # The stored title of the Home Chat is the kickoff text (what the first message was).
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE sessions SET title = ? WHERE session_id = ?", (texts.KICKOFF, chat))
+    set_script(env, writing(env, bot, memory_with(FACT)))
+    await person_turn(env, bot)
+
+    [row] = history(env, bot)
+    assert row["author"] == {"kind": "chat", "sessionId": chat, "title": "Home Chat", "home": True}
+
+
+async def test_the_history_author_of_a_side_chat_keeps_its_title(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    other = side_chat(env, bot, "Revisar o PR")
+    set_script(env, writing(env, bot, memory_with(FACT)))
+    await env.sessions.send(other, "oi")
+    await wait_idle(env, other)
+    [row] = history(env, bot)
+    assert row["author"] == {"kind": "chat", "sessionId": other, "title": "Revisar o PR"}
 
 
 async def test_the_card_counts_removed_lines_and_notes(bot_env):

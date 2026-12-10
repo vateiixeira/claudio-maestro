@@ -187,6 +187,8 @@ class OrchestrationService:
         # Also told, at the same moment, by whoever follows what the commits leave (the bots decide
         # a question again when a worker ends): `listener()`; never raises into the orchestration.
         self.commit_listeners: list[Callable[[], None]] = []
+        # Awaited with the conversations whose role changed, before the sessions are announced.
+        self.role_listeners: list[Callable[[set[str]], Awaitable[None]]] = []
         self._changed_timer: asyncio.TimerHandle | None = None
         # Told, once the transaction of a start or a follow-up commits, of the write that linked its
         # worker to an item of a bot: `await hear([result], actor_session=<the chat that started it>)`.
@@ -289,6 +291,13 @@ class OrchestrationService:
 
     async def _announce_roles(self, session_ids: set[str]) -> None:
         """The conversations whose role changed are announced, so the screens show it."""
+        # Only when a role changed: an ordinary transaction waits for nobody (the commit timer
+        # covers the rest).
+        for listener in list(self.role_listeners) if session_ids else ():
+            try:
+                await listener(session_ids)
+            except Exception:
+                logger.exception("Falha ao avisar que o papel de uma sessão mudou")
         announce = getattr(self.sessions, "announce_session", None)
         if announce is None:
             return
