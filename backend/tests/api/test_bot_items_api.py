@@ -2,6 +2,7 @@
 the stale cancel, the snooze and the seen cursor."""
 
 import base64
+import json
 import os
 import stat
 import time
@@ -615,3 +616,191 @@ def test_an_event_beyond_sqlite_integers_is_a_400(api):
         assert detail_of(response) == {"code": "invalid_argument", "message": SEEN_EVENT_INVALID}
     edge = api.get(f"/api/bot-items/{item['number']}", params={"after": str(2**63 - 1)})
     assert edge.status_code == 200 and edge.json()["events"] == []
+
+
+# --- The image of a comment ---------------------------------------------------------------------------
+
+
+def comment_with_image(api, item) -> tuple[dict, Path]:
+    """Comments on the item with one PNG; gives the event and the file the backend stored."""
+    response = api.post(
+        f"/api/bot-items/{item['number']}/comments",
+        json={"text": "olha", "images": [{"media_type": "image/png", "data": PNG}]},
+    )
+    assert response.status_code == 200, response.text
+    event = response.json()["events"][0]
+    return event, Path(event["data"]["images"][0]["path"])
+
+
+def event_number_of(event) -> int:
+    """The number of an event, whether it came from the API (`e41`) or from the store (41)."""
+    return store.parse_event_id(str(event["id"]))
+
+
+def image_url(item, event, index=0) -> str:
+    return f"/api/bot-items/{item['number']}/events/e{event_number_of(event)}/images/{index}"
+
+
+def tamper_image_path(api, event, path) -> None:
+    with conn_of(api) as conn:
+        with db.transaction(conn):
+            row = conn.execute("SELECT data FROM bot_item_events WHERE id = ?", (event_number_of(event),)).fetchone()
+            data = json.loads(row["data"])
+            data["images"][0]["path"] = str(path)
+            conn.execute("UPDATE bot_item_events SET data = ? WHERE id = ?", (json.dumps(data), event_number_of(event)))
+
+
+def assert_image_not_found(response) -> None:
+    assert response.status_code == 404, response.text
+    assert detail_of(response)["code"] == "not_found"
+    assert response.headers["content-type"].startswith("application/json")
+
+
+def test_comment_image_served(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    event, path = comment_with_image(api, item)
+    for event_id in (event["id"], str(event_number_of(event))):
+        response = api.get(f"/api/bot-items/{item['number']}/events/{event_id}/images/0")
+        assert response.status_code == 200, response.text
+        assert response.content == base64.b64decode(PNG) == path.read_bytes()
+        assert response.headers["content-type"] == "image/png"
+        assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert response.headers["x-content-type-options"] == "nosniff"
+    by_uid = api.get(f"/api/bot-items/{item['uid']}/events/{event['id']}/images/0")
+    assert by_uid.status_code == 200
+
+
+def test_comment_image_content_type_follows_the_extension(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    event, path = comment_with_image(api, item)
+    expected = {".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".png": "image/png"}
+    for suffix, media_type in expected.items():
+        renamed = path.with_suffix(suffix)
+        path.rename(renamed)
+        path = renamed
+        tamper_image_path(api, event, path)
+        response = api.get(image_url(item, event))
+        assert response.status_code == 200 and response.headers["content-type"] == media_type, suffix
+    other = path.with_suffix(".svg")
+    path.rename(other)
+    tamper_image_path(api, event, other)
+    assert_image_not_found(api.get(image_url(item, event)))
+
+
+def test_comment_image_needs_header(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    event, _ = comment_with_image(api, item)
+    app = api.app_state
+    # No `with`: the app is running already, this client only has to reach the middleware.
+    no_header = TestClient(app, base_url=BACKEND_URL, headers={"origin": APP_ORIGIN})
+    assert no_header.get(image_url(item, event)).status_code == 403
+    assert api.get(image_url(item, event)).status_code == 200
+
+
+def test_comment_image_other_item_404(api):
+    bot = make_bot(api)
+    mine = make_item(api, bot, "Meu", move="working")
+    other = make_item(api, bot, "Outro", move="working")
+    event, _ = comment_with_image(api, mine)
+    assert api.get(image_url(mine, event)).status_code == 200
+    assert_image_not_found(api.get(image_url(other, event)))
+    assert_image_not_found(api.get(f"/api/bot-items/{other['uid']}/events/{event['id']}/images/0"))
+    assert_image_not_found(api.get(image_url({"number": 99999}, event)))
+
+
+def test_comment_image_event_that_is_not_a_comment_404(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    event, path = comment_with_image(api, item)
+    with conn_of(api) as conn:
+        events = store.get_events(conn, item["uid"])
+        made = next(e for e in events if e["kind"] == "made")
+        with db.transaction(conn):
+            # The path of a real file in the item's folder, on an event that is not a comment.
+            conn.execute(
+                "UPDATE bot_item_events SET data = ? WHERE id = ?",
+                (json.dumps({"images": [{"path": str(path), "name": path.name, "bytes": 1}]}), made["id"]),
+            )
+    assert_image_not_found(api.get(image_url(item, made)))
+    for event_id in ("x", "e", "-1", "e1x", "99999999999999999999999", "99999"):
+        response = api.get(f"/api/bot-items/{item['number']}/events/{event_id}/images/0")
+        assert_image_not_found(response)
+
+
+def test_comment_image_bad_index_404(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    event, _ = comment_with_image(api, item)
+    for index in ("1", "2", "-1", "x", "1.5", "99999999999999999999999"):
+        assert_image_not_found(api.get(image_url(item, event, index)))
+    plain = api.post(f"/api/bot-items/{item['number']}/comments", json={"text": "sem imagem"}).json()["events"][0]
+    assert_image_not_found(api.get(image_url(item, plain)))
+
+
+def test_comment_image_path_outside_404(api, data_dir, tmp_path):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    other = make_item(api, bot, "Outro", move="working")
+    event, path = comment_with_image(api, item)
+    _, others_path = comment_with_image(api, other)
+    secret = tmp_path / "secret.png"
+    secret.write_bytes(b"segredo")
+    folder = path.parent
+    escape = folder / "escape.png"
+    escape.symlink_to(secret)  # inside the folder, but it leads out of it
+    linked_folder = data_dir / "linked-folder"
+    linked_folder.symlink_to(tmp_path, target_is_directory=True)
+    inside_link = folder / "inside-link.png"
+    inside_link.symlink_to(path)  # a link to a file inside the folder is a link all the same
+    hard = folder / "hard.png"
+    os.link(secret, hard)  # a second name for a file that lives outside
+    a_folder = folder / "x.png"
+    a_folder.mkdir()  # a directory with the name of an image
+    candidates = [
+        hard,
+        a_folder,
+        secret,  # an absolute path outside
+        escape,  # a symlink that leaves the folder
+        inside_link,
+        folder / ".." / ".." / ".." / ".." / secret.relative_to("/"),  # `..` walks out
+        others_path,  # the folder of another item
+        folder,  # a directory
+        folder / "inside-link.png" / "..",
+        "relative.png",
+        "",
+        "\x00.png",
+    ]
+    for candidate in candidates:
+        tamper_image_path(api, event, candidate)
+        assert_image_not_found(api.get(image_url(item, event)))
+    tamper_image_path(api, event, path)
+    assert api.get(image_url(item, event)).status_code == 200
+    # Refusals leave no descriptor open.
+    tamper_image_path(api, event, a_folder)
+    before = len(os.listdir("/proc/self/fd"))
+    for _ in range(30):
+        assert_image_not_found(api.get(image_url(item, event)))
+    assert len(os.listdir("/proc/self/fd")) <= before + 2
+    tamper_image_path(api, event, path)
+    with conn_of(api) as conn:
+        with db.transaction(conn):
+            conn.execute("UPDATE bot_item_events SET data = ? WHERE id = ?",
+                         (json.dumps({"images": [7, {"name": "x"}, {"path": 3}, None]}), event_number_of(event)))
+    for index in range(4):
+        assert_image_not_found(api.get(image_url(item, event, index)))
+    with conn_of(api) as conn:
+        with db.transaction(conn):
+            conn.execute("UPDATE bot_item_events SET data = ? WHERE id = ?",
+                         (json.dumps({"images": "x"}), event_number_of(event)))
+    assert_image_not_found(api.get(image_url(item, event)))
+
+
+def test_comment_image_missing_file_404(api):
+    bot = make_bot(api)
+    item = make_item(api, bot, "Pagar", move="working")
+    event, path = comment_with_image(api, item)
+    path.unlink()
+    assert_image_not_found(api.get(image_url(item, event)))

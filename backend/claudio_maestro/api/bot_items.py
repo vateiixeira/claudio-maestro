@@ -16,12 +16,14 @@ import asyncio
 import base64
 import json
 import os
+import re
+import stat
 import uuid
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from claudio_maestro import db, security, sessions
 from claudio_maestro.api.deps import DbDep, SettingsDep
@@ -49,6 +51,13 @@ COMMENT_FIELDS = ("text", "images", "plain", "answers", "skipped", "request_id")
 STATUS_FIELDS = ("numbers", "status", "note", "reason", "comment")
 SNOOZE_FIELDS = ("until", "seen_event")
 IMAGE_EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+IMAGE_MEDIA_TYPES = {extension: media_type for media_type, extension in IMAGE_EXTENSIONS.items()}
+# The file names never change, so a browser may keep an image for good.
+COMMENT_IMAGE_HEADERS = {
+    "Cache-Control": "private, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'",
+}
 
 # The refusals of the routes themselves, in front of the ones the items give (decisão do Claude).
 BODY_INVALID = "O corpo precisa ser um objeto JSON."
@@ -59,6 +68,7 @@ FIELD_NOT_BOOL = "{name} precisa ser true ou false."
 FIELD_NOT_LIST = "{name} precisa ser uma lista."
 FIELD_NOT_INT = "{name} precisa ser um número inteiro."
 FIELD_MISSING = "{name} é obrigatório."
+IMAGE_NOT_FOUND = "Essa imagem não existe mais."  # one text for every case: it never says which (decisão do Claude)
 IMAGES_INVALID = "Cada imagem precisa de media_type e data."
 NUMBERS_INVALID = "numbers precisa ser uma lista de números de itens."
 SEEN_EVENT_INVALID = "seen_event precisa ser o evento que a tela mostrou (`e41` ou 41)."
@@ -300,6 +310,105 @@ def store_images(settings: Settings, uid: str, images: list[dict]) -> list[dict]
         discard(made)
         raise
     return stored
+
+
+_INDEX = re.compile(r"[0-9]{1,6}", re.ASCII)
+
+
+def comment_image_path(
+    conn, root: Path, ref: str, event_id: str, index: str
+) -> tuple[Path, str, str] | None:
+    """The item's folder, the file name and the media type of the `index`-th image of a comment; None
+    for anything that is not one of this item's own stored images. The path comes from the stored event,
+    never from the request, and has to be directly inside `<root>/<item uid>/`."""
+    number = store.parse_event_id(event_id)
+    if number is None or number > store.SQLITE_MAX_INT or not _INDEX.fullmatch(index):
+        return None
+    try:
+        item = store.resolve(conn, ref)
+    except BotError:
+        return None
+    row = conn.execute(
+        "SELECT data FROM bot_item_events WHERE id = ? AND item_uid = ? AND kind = 'commented'",
+        (number, item["uid"]),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        images = json.loads(row["data"]).get("images")
+        entry = images[int(index)]
+        raw = entry["path"]
+    except (ValueError, AttributeError, IndexError, KeyError, TypeError):
+        return None
+    if not isinstance(raw, str) or not raw or "\x00" in raw or not Path(raw).is_absolute():
+        return None
+    media_type = IMAGE_MEDIA_TYPES.get(Path(raw).suffix.lower())
+    if media_type is None:
+        return None
+    folder = root / item["uid"]
+    path = Path(raw)
+    try:
+        if path.parent.resolve() != folder.resolve():
+            return None
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return folder, path.name, media_type
+
+
+def read_comment_image(folder: Path, name: str) -> bytes | None:
+    """The bytes of the file `name` of the item's `folder`; None for anything that is not a regular
+    file with a single link, or that weighs more than a comment's image may. The folder is opened
+    without following a link and the file by its name from that descriptor, also without following
+    one, so nothing swapped after the checks leads out. Every refusal is None, the descriptors closed."""
+    if not name or "/" in name or name in (".", ".."):
+        return None
+    try:
+        folder_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        try:
+            file_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder_fd)
+        except OSError:
+            return None
+        try:
+            info = os.fstat(file_fd)
+            # A hard link may be a name for a file somewhere else.
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_COMMENT_IMAGE_BYTES:
+                return None
+            with os.fdopen(file_fd, "rb", closefd=False) as file:
+                data = file.read(MAX_COMMENT_IMAGE_BYTES + 1)
+        except OSError:
+            return None
+        finally:
+            os.close(file_fd)
+    finally:
+        os.close(folder_fd)
+    return None if len(data) > MAX_COMMENT_IMAGE_BYTES else data
+
+
+@router.get("/bot-items/{ref}/events/{event_id}/images/{index}")
+async def comment_image(
+    ref: str, event_id: str, index: str, conn: DbDep, settings: SettingsDep
+) -> Response:
+    """The `index`-th image of a comment, from the files the backend stored for it. Nothing of the
+    request becomes a path: a comment that is not this item's, an index that is not there, a missing
+    file or a path that leaves the item's folder are all the same 404."""
+    root = items_mail.files_root(settings.data_dir)
+
+    def read() -> tuple[bytes, str] | None:
+        found = comment_image_path(conn, root, ref, event_id, index)
+        if found is None:
+            return None
+        data = read_comment_image(found[0], found[1])
+        return None if data is None else (data, found[2])
+
+    found = await asyncio.to_thread(read)
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail={"code": "not_found", "message": IMAGE_NOT_FOUND}
+        )
+    return Response(content=found[0], media_type=found[1], headers=COMMENT_IMAGE_HEADERS)
 
 
 def discard(paths: list[Path] | list[str]) -> None:
