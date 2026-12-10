@@ -377,14 +377,15 @@ def _view(ctx: _Context, item: dict, *, now: int, summary: bool) -> dict:
 
 def _open_decisions(conn: sqlite3.Connection, item: dict, question: dict) -> list[int]:
     """The decisions of the question the person has not answered yet (indices into `decisions`),
-    worked out from the events since the question was asked. A question with no ask has none."""
+    worked out over all the item's events, as `owner_comment` does (the headers of earlier asks keep
+    a line that names them from counting by order). A question with no ask has none."""
     # `open` holds for the ask of the `question_event`. A new ask always moves the item to Needs
     # you and replaces the `question_event` (items.py), so the `[]` of a mismatch never hides an
     # open question.
     event_id = item["question_event"]
     if "decisions" not in question or not event_id:
         return []
-    asked = store.open_ask(store.get_events(conn, item["uid"], event_id - 1))
+    asked = store.open_ask(store.get_events(conn, item["uid"]))
     return asked["open"] if asked is not None and asked["event_id"] == event_id else []
 
 

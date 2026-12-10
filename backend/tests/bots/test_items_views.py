@@ -288,6 +288,25 @@ def test_full_view_question_open(conn):
     assert views.item_view(conn, plain, now=NOW + 20)["question"]["open"] == []
 
 
+def test_full_view_question_open_matches_the_backend_over_every_event(conn):
+    """`open` is worked out over all the item's events, as `owner_comment` does: a line that names an
+    earlier question is never taken by order for the new ask."""
+    old = {"questions": [{"prompt": "Qual banco?", "options": [{"label": "A"}, {"label": "B"}]}]}
+    new = {"questions": [
+        {"prompt": "Qual cor?", "options": [{"label": "Azul"}, {"label": "Verde"}]},
+        {"prompt": "Qual dia?", "options": [{"label": "Hoje"}, {"label": "Amanhã"}]},
+    ]}
+    item = make(conn, status="working")
+    needs_you(conn, item, at=NOW + 10, text="Antiga", ask=old)
+    comment(conn, item, "Qual banco? → A", at=NOW + 20, actor={"kind": "owner"})
+    needs_you(conn, item, at=NOW + 30, text="Nova", ask=new)
+    comment(conn, item, "Qual banco? → x", at=NOW + 40, actor={"kind": "owner"})
+    events = store.get_events(conn, item["uid"])
+    expected = store.open_ask(events)["open"]
+    assert expected == [0, 1]
+    assert views.item_view(conn, item, now=NOW + 50)["question"]["open"] == expected
+
+
 def test_summary_view_has_no_open(conn):
     ask = {"questions": [{"prompt": "Qual?", "options": [{"label": "A"}, {"label": "B"}]}]}
     owner = make_bot(conn, "Revisor")
