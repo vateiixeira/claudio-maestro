@@ -131,6 +131,29 @@ describe('Com você', () => {
     expect(more.attributes('href')).toBe('/sessions?estado=sua-vez')
   })
 
+  it('o "Mais N conversas" não conta as de bot, que a lista de Conversas não mostra', async () => {
+    const bot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true }
+    const sessions = useSessionsStore(pinia)
+    // Dez conversas: as 8 mais recentes são de projeto; duas de bot vêm depois e ficam fora das 8 linhas.
+    sessions.setForProject(2, Array.from({ length: 9 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, title: `Conversa ${i}`, last_activity_at: NOW - i * 60 })))
+    sessions.upsert(makeSession({ session_id: 'bot1', project_id: 90, title: 'Home Chat', bot, last_activity_at: NOW - 5000 }))
+    sessions.upsert(makeSession({ session_id: 'bot2', project_id: 90, title: 'Lateral', bot: { ...bot, home: false }, last_activity_at: NOW - 6000 }))
+    vi.stubGlobal('fetch', routes())
+    const { wrapper } = await mountStart()
+    expect(wrapper.findAll('[data-test="start-waiting"]')).toHaveLength(8)
+    expect(wrapper.get('[data-test="start-waiting-more"]').text()).toBe('Mais 1 conversa')
+  })
+
+  it('sem conversa de projeto sobrando, não oferece o link, mesmo com bots sobrando', async () => {
+    const bot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true }
+    const sessions = useSessionsStore(pinia)
+    sessions.setForProject(2, Array.from({ length: 8 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, last_activity_at: NOW - i * 60 })))
+    sessions.upsert(makeSession({ session_id: 'bot1', project_id: 90, title: 'Home Chat', bot, last_activity_at: NOW - 5000 }))
+    vi.stubGlobal('fetch', routes())
+    const { wrapper } = await mountStart()
+    expect(wrapper.find('[data-test="start-waiting-more"]').exists()).toBe(false)
+  })
+
   it('sem nada esperando, diz isso em vez de ficar vazia', async () => {
     vi.stubGlobal('fetch', routes())
     const { wrapper } = await mountStart()

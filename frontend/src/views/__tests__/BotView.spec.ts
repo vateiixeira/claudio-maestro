@@ -19,7 +19,8 @@ import { createAppRouter } from '../../router'
 import { registerLeaveGuard } from '../../bots/leaveGuard'
 import { useBotsStore } from '../../stores/bots'
 import { useNoticeStore } from '../../stores/notice'
-import { jsonResponse, makeBot, makeBotChat, makeBotOverview, routeFetch } from '../../test/factories'
+import { useSessionsStore } from '../../stores/sessions'
+import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../test/factories'
 
 enableAutoUnmount(afterEach)
 
@@ -114,6 +115,57 @@ describe('página do bot: a conversa', () => {
     await router.push('/bots/b1?chat=side2')
     await flushPromises()
     expect(wrapper.get('[data-test="thread"]').attributes('data-id')).toBe('side2')
+  })
+})
+
+describe('página do bot: ?chat= de outra conversa', () => {
+  it('uma sessão de um projeto comum não é desenhada sob o bot: abre o Home Chat', async () => {
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'comum', project_id: 1 })])
+    const { wrapper, router } = await open('/bots/b1?chat=comum')
+    expect(wrapper.get('[data-test="thread"]').attributes('data-id')).toBe('home1')
+    expect(router.currentRoute.value.fullPath).toBe('/bots/b1')
+  })
+
+  it('uma sessão de outro bot também não', async () => {
+    useSessionsStore(pinia).upsert(makeSession({ session_id: 'do-outro', project_id: 91, bot: { id: 'b2', name: 'Beto', mascot: 'A1', color: '#fff', home: true } }))
+    const { wrapper, router } = await open('/bots/b1?chat=do-outro')
+    expect(wrapper.get('[data-test="thread"]').attributes('data-id')).toBe('home1')
+    expect(router.currentRoute.value.fullPath).toBe('/bots/b1')
+  })
+
+  it('uma sessão do próprio bot, ou ainda desconhecida da lista, abre normalmente', async () => {
+    useSessionsStore(pinia).upsert(makeSession({ session_id: 'side1', project_id: 90, bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#fff', home: false } }))
+    const mine = await open('/bots/b1?chat=side1')
+    expect(mine.wrapper.get('[data-test="thread"]').attributes('data-id')).toBe('side1')
+    const unknown = await open('/bots/b1?chat=fria')
+    expect(unknown.wrapper.get('[data-test="thread"]').attributes('data-id')).toBe('fria')
+  })
+})
+
+describe('página do bot: bots desligados', () => {
+  it('leva a /inicio com o aviso, sem desenhar a conversa nem ler o bot', async () => {
+    settingsBody = { enabled: false, confirm_new_home: true }
+    stubBackend()
+    const { wrapper, router } = await open('/bots/b1')
+    expect(router.currentRoute.value.path).toBe('/inicio')
+    expect(useNoticeStore(pinia).message).toBe('Os bots estão desligados em Preferências › Bots. Ative "Ativar bots" lá para criar ou usar um bot.')
+    expect(wrapper.find('[data-test="thread"]').exists()).toBe(false)
+  })
+
+  it('numa carga fria, o aviso vem depois de as configurações chegarem', async () => {
+    settingsBody = { enabled: false, confirm_new_home: true }
+    stubBackend()
+    const { router } = await open('/bots/b1', false)
+    expect(router.currentRoute.value.path).toBe('/inicio')
+    expect(useNoticeStore(pinia).message).toContain('desligados')
+  })
+
+  it('desligar com a página aberta também leva a /inicio', async () => {
+    const { router, store } = await open('/bots/b1')
+    expect(router.currentRoute.value.path).toBe('/bots/b1')
+    store.settings = { ...store.settings, enabled: false }
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/inicio')
   })
 })
 
@@ -332,6 +384,28 @@ describe('página do bot: bot apagado', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="bot-load-failed"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="thread"]').attributes('data-id')).toBe('homezz')
+  })
+
+  it('depois de o bots.changed vir sem o bot, nada dele é lido de novo (o painel das configurações aberto)', async () => {
+    const { store, router } = await open('/bots/b1?panel=settings')
+    // Readings of the stores of earlier tests (250 ms coalescing) must not land in the count below.
+    await new Promise((done) => setTimeout(done, 300))
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots': () => jsonResponse([]),
+      'GET /api/bots/overview': () => jsonResponse([]),
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+    }))
+    const later = vi.mocked(globalThis.fetch)
+    await store.reload()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/inicio')
+    const urls = later.mock.calls.map((call) => String(call[0]))
+    expect(urls.filter((url) => url.includes('/b1'))).toEqual([])
+    // Events of the bot that arrive after it left the list read nothing of it either.
+    later.mockClear()
+    await store.reload({ botId: 'b1' })
+    await flushPromises()
+    expect(later.mock.calls.map((call) => String(call[0])).filter((url) => url.includes('/b1'))).toEqual([])
   })
 
   it('não mexe no console', async () => {

@@ -379,7 +379,7 @@ function skipEmpty() {
 </script>
 
 <template>
-  <section v-if="bots.loaded" data-test="bots-section" aria-labelledby="sidebar-bots-title" class="flex flex-col gap-px">
+  <section v-if="bots.loaded && bots.settings.enabled" data-test="bots-section" aria-labelledby="sidebar-bots-title" class="flex flex-col gap-px">
     <div ref="head" class="relative flex min-h-8 items-center gap-0.5 px-0.5">
       <h2 id="sidebar-bots-title" data-test="bots-title" class="m-0 min-w-0 grow text-xs font-medium text-fg">
         <button

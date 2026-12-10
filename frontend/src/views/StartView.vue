@@ -28,6 +28,8 @@ const waiting = computed(() =>
     .filter((s) => s.display_state === 'waiting' && !isRestingWorker(s) && markLane(s) === 'now')
     .sort((a, b) => Number(needsYou(b)) - Number(needsYou(a))),
 )
+// "Mais N conversas" leads to the list of Conversas, which leaves the bots' conversations out: only the project ones past the rows count.
+const waitingMore = computed(() => waiting.value.slice(COLUMN_ROWS).filter((s) => !s.bot).length)
 const withYouText = computed(() => (waiting.value.length ? `${waiting.value.length} ${waiting.value.length === 1 ? 'conversa' : 'conversas'}` : ''))
 
 const running = computed(() => sessions.withBots.filter((s) => isWorking(s) && !isDiscarded(s)))
@@ -82,7 +84,7 @@ const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed te
             <span v-if="withYouText" :class="SECTION_COUNT">{{ withYouText }}</span>
           </div>
           <StartSessionRow v-for="session in waiting.slice(0, COLUMN_ROWS)" :key="session.session_id" data-test="start-waiting" :session="session" />
-          <RouterLink v-if="waiting.length > COLUMN_ROWS" data-test="start-waiting-more" to="/sessions?estado=sua-vez" :class="[LINK, 'pt-3']">Mais {{ waiting.length - COLUMN_ROWS }} {{ waiting.length - COLUMN_ROWS === 1 ? 'conversa' : 'conversas' }}</RouterLink>
+          <RouterLink v-if="waitingMore > 0" data-test="start-waiting-more" to="/sessions?estado=sua-vez" :class="[LINK, 'pt-3']">Mais {{ waitingMore }} {{ waitingMore === 1 ? 'conversa' : 'conversas' }}</RouterLink>
           <p v-if="!waiting.length" :class="EMPTY">Nada espera você agora.</p>
         </section>
 

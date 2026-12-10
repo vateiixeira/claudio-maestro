@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { editFact, forgetFact, getMemory, getMemoryHistory, rememberFact, undoMemory } from '../../api/bots'
 import { ApiError, errorMessage, openInEditor } from '../../api/http'
 import { fill } from '../../bots/texts'
+import { CHATS_HOME } from '../../bots/textsPage'
 import {
   HISTORY_ADDED, HISTORY_ADDED_MANY, HISTORY_AUTHOR_A_CHAT, HISTORY_AUTHOR_BOT, HISTORY_AUTHOR_CHAT, HISTORY_AUTHOR_OWNER, HISTORY_CHANGED_MANY, HISTORY_EDITED, HISTORY_EMPTY,
   HISTORY_FORGOT, HISTORY_FORGOT_MANY, HISTORY_NOTHING_TO_UNDO, HISTORY_TODAY, HISTORY_UNDO, HISTORY_YESTERDAY, MEMORY_ADD, MEMORY_ADD_PLACEHOLDER,
@@ -185,6 +186,10 @@ function what(entry: BotMemoryChange): string {
 function chatName(entry: BotMemoryChange): string {
   let title = entry.author.title
   const sessionId = entry.author.sessionId
+  // The Home Chat is "Home Chat": the title saved with the old entries is the text of the kickoff.
+  if (entry.author.home === true || (typeof sessionId === 'string' && sessionId === store.byId(props.botId)?.chat_session_id)) {
+    return fill(HISTORY_AUTHOR_CHAT, { title: CHATS_HOME })
+  }
   if (!(typeof title === 'string' && title) && typeof sessionId === 'string') {
     title = store.chats[props.botId]?.find((chat) => chat.sessionId === sessionId)?.title ?? null
   }

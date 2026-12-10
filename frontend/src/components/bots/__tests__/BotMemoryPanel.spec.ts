@@ -294,6 +294,21 @@ describe('BotMemoryPanel, "Histórico"', () => {
     expect(wrapper.get('[data-test="history-author"]').text()).toBe('Esquecer, de Chat “Limpeza”')
   })
 
+  it('names the Home Chat "Home Chat" whatever title was saved (the kickoff text of the old entries)', async () => {
+    const kickoff = 'Maestro: você acabou de ser criado. Comece a configuração inicial.'
+    history = [
+      change(3, { added: ['A'], author: { kind: 'chat', sessionId: 'home1', title: kickoff } }),
+      change(2, { added: ['B'], author: { kind: 'chat', sessionId: 'outro', title: 'Home Chat', home: true } }),
+      change(1, { removed: ['D'], author: { kind: 'bot', sessionId: 'home1', title: kickoff } }),
+    ]
+    const wrapper = await mountPanel()
+    useBotsStore(pinia).bots = [makeBot({ id: 'b1', chat_session_id: 'home1' })]
+    await openHistory(wrapper)
+    expect(wrapper.findAll('[data-test="history-author"]').map((author) => author.text())).toEqual([
+      'Chat “Home Chat”', 'Chat “Home Chat”', 'Esquecer, de Chat “Home Chat”',
+    ])
+  })
+
   it('describes an edition, a forgetting and mixed changes', async () => {
     history = [
       change(4, { added: ['Novo'], removed: ['Velho'] }),

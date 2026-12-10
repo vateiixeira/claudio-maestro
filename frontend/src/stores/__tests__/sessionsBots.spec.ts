@@ -15,9 +15,10 @@ import AppSidebar from '../../components/sidebar/AppSidebar.vue'
 import SidebarLane from '../../components/sidebar/SidebarLane.vue'
 import { createAppRouter } from '../../router'
 import { localDay } from '../../deliveries'
+import { useBotsStore } from '../bots'
 import { useProjectsStore } from '../projects'
 import { useSessionsStore } from '../sessions'
-import { jsonResponse, makeProject, makeSession, routeFetch } from '../../test/factories'
+import { jsonResponse, makeBot, makeProject, makeSession, routeFetch } from '../../test/factories'
 import type { Session } from '../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -192,5 +193,63 @@ describe('sessões de bot nas telas', () => {
     const wrapper = mount(SidebarLane, { props: { lane: 'review', title: 'Para revisar' }, global: { plugins: [pinia, router] } })
     await flushPromises()
     expect(wrapper.find('[data-test="lane-review"]').exists()).toBe(false)
+  })
+
+  describe('com "Ativar bots" desligado', () => {
+    beforeEach(() => {
+      const bots = useBotsStore(pinia)
+      bots.settings = { ...bots.settings, enabled: false }
+    })
+
+    it('withBots devolve só as conversas dos projetos, e volta com o interruptor', () => {
+      const sessions = useSessionsStore(pinia)
+      expect(sessions.withBots.map((s) => s.session_id)).toEqual(['c1'])
+      const bots = useBotsStore(pinia)
+      bots.settings = { ...bots.settings, enabled: true }
+      expect(sessions.withBots.map((s) => s.session_id).sort()).toEqual(['bs1', 'c1'])
+    })
+
+    it('o Início não lista a sessão do bot', async () => {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/inicio')
+      const wrapper = mount(StartView, { global: { plugins: [pinia, router] } })
+      await flushPromises()
+      const rows = wrapper.findAll('[data-test="start-waiting"]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.text()).not.toContain('Home Chat')
+    })
+
+    it('a Inbox não lista a sessão do bot', async () => {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/inbox?aba=nao-lidas')
+      const wrapper = mount(InboxView, { global: { plugins: [pinia, router] } })
+      await flushPromises()
+      expect(wrapper.findAll('[data-test="conversation-row"]')).toHaveLength(1)
+      expect(wrapper.text()).not.toContain('Home Chat')
+    })
+
+    it('o contador da Inbox no trilho não soma as sessões dos bots', async () => {
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/inicio')
+      const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
+      await flushPromises()
+      expect(wrapper.get('[data-test="inbox-count"]').text()).toBe('1')
+    })
+
+    it('a barra lateral não mostra a seção Bots nem os chats dos bots em "Conversas abertas"', async () => {
+      const bots = useBotsStore(pinia)
+      bots.bots = [makeBot({ id: 'b1', name: 'Ana', project_id: 90 })]
+      bots.loaded = true
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/inicio')
+      const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
+      await flushPromises()
+      expect(wrapper.find('[data-test="bots-section"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="bot-session-group"]').exists()).toBe(false)
+      bots.settings = { ...bots.settings, enabled: true }
+      await flushPromises()
+      expect(wrapper.find('[data-test="bots-section"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="bot-session-group"]').exists()).toBe(true)
+    })
   })
 })

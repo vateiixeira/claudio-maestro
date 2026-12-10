@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as api from '../api/http'
 import { deriveDisplay } from '../sessionState'
+import { useBotsStore } from './bots'
 import type { AgentProvider, Session, SessionMark, SessionUpdate } from '../types/api'
 import type { SessionStateData, SessionTitleData, WsEvent } from '../types/events'
 
@@ -34,10 +35,14 @@ export const useSessionsStore = defineStore('sessions', () => {
       .sort((a, b) => b.last_activity_at - a.last_activity_at),
   )
 
-  /** `all` plus the conversations of the bots (Início, Inbox and the Inbox counter). */
-  const withBots = computed<Session[]>(() =>
-    [...all.value, ...Object.values(botSessions.value)].sort((a, b) => b.last_activity_at - a.last_activity_at),
-  )
+  /**
+   * `all` plus the conversations of the bots (Início, Inbox and the Inbox counter). With "Ativar bots" off every bot surface
+   * is gone, so it is `all` alone: the lists, the counters and the notifications leave the bots out.
+   */
+  const withBots = computed<Session[]>(() => {
+    if (!useBotsStore().settings.enabled) return all.value
+    return [...all.value, ...Object.values(botSessions.value)].sort((a, b) => b.last_activity_at - a.last_activity_at)
+  })
 
   function forProject(projectId: number): Session[] {
     return byProject.value[projectId] ?? []

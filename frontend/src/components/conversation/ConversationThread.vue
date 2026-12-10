@@ -13,7 +13,7 @@ import WorkerDock from '../orchestration/WorkerDock.vue'
 import TurnLiveLine from './TurnLiveLine.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
-import { PAUSED_COMPOSER } from '../../bots/textsChat'
+import { CLOSED_COMPOSER, PAUSED_COMPOSER } from '../../bots/textsChat'
 import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
 import BotChatEmpty from '../bots/BotChatEmpty.vue'
@@ -196,9 +196,10 @@ const turns = computed(() => {
 const composerSession = computed(() => conv.value?.sessionId ?? props.id)
 // The bot this chat belongs to, when it is a bot's: what the lists say of the session, kept fresh by what the bots store read.
 const botsStore = useBotsStore()
+// With "Ativar bots" off every bot surface is gone: the conversation is an ordinary one and nothing of the bot is drawn.
 const chatBot = computed(() => {
   const ofSession = listedSession.value?.bot
-  if (!ofSession) return null
+  if (!ofSession || !botsStore.settings.enabled) return null
   const read = botsStore.byId(ofSession.id)
   return {
     name: read?.name ?? ofSession.name,
@@ -208,6 +209,14 @@ const chatBot = computed(() => {
     firstRun: read?.first_run ?? ofSession.first_run ?? false,
     description: read?.description ?? null,
   }
+})
+// A closed chat of the bot (an earlier Home Chat, opened from the list of chats) takes no message: it is only to be read.
+const chatClosed = computed(() => {
+  const ofSession = listedSession.value?.bot
+  if (!ofSession || !botsStore.settings.enabled) return false
+  // The summary of the session says it (it covers a cold link and a list that hides the closed chats); the chats read are the fallback.
+  if (typeof ofSession.closed === 'boolean') return ofSession.closed
+  return !!botsStore.chats[ofSession.id]?.some((chat) => chat.sessionId === composerSession.value && chat.closed)
 })
 // The first screen stays until the bot says something (a quiet reply counts: the bot answered).
 const botSpoke = computed(() => (conv.value?.items ?? []).some((item) => item.type === 'text'))
@@ -700,6 +709,12 @@ function resolvePrompt(promptId: string) {
             <svg width="14" height="14" viewBox="0 0 24 24" class="shrink-0 fill-current" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
             {{ PAUSED_COMPOSER }}
           </p>
+          <p
+            v-else-if="chatClosed"
+            data-test="composer-closed"
+            role="status"
+            class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-card/60 px-3.5 text-sm text-fg-muted"
+          >{{ CLOSED_COMPOSER }}</p>
           <MessageComposer v-else ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>
             <template #controls><SessionControls :session-id="composerSession" /></template>

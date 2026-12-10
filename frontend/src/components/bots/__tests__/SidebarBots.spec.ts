@@ -621,7 +621,7 @@ describe('seção Bots: renomear', () => {
 
   it('nome repetido mostra a recusa e mantém o campo aberto', async () => {
     const { wrapper } = await mountBots({
-      handlers: { 'PATCH /api/bots/ana': () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Outro bot já tem esse nome.' } }, 400) },
+      handlers: { 'PATCH /api/bots/ana': () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Já existe outro bot com esse nome.' } }, 400) },
     })
     await openMenu(wrapper)
     await choose('rename')
@@ -629,7 +629,7 @@ describe('seção Bots: renomear', () => {
     await input.setValue('Caio')
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(wrapper.get('[data-test="bots-error"]').text()).toContain('Outro bot já tem esse nome.')
+    expect(wrapper.get('[data-test="bots-error"]').text()).toContain('Já existe outro bot com esse nome.')
     expect(wrapper.find('[data-test="bot-rename-input"]').exists()).toBe(true)
   })
 })

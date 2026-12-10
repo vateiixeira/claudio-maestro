@@ -90,6 +90,7 @@ export const CHATS_CLOSED_TITLE = 'Chats fechados'
 
 // 11. Errors of the screen
 export const ERR_HOME_DID_NOT_LOAD = 'A Home do bot não carregou.'
+export const ERR_BOTS_DISABLED = 'Os bots estão desligados em Preferências › Bots. Ative "Ativar bots" lá para criar ou usar um bot.'
 export const ERR_GENERIC = 'Algo deu errado. Tente de novo.'
 
 // Decision: the button that closes the notice of the screen.

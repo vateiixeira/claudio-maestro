@@ -7,13 +7,14 @@ import { confirmLeave } from '../bots/leaveGuard'
 import { readPanelOpen, readPanelTab, writePanelOpen, writePanelTab, type BotPanelTab } from '../bots/botPanelPref'
 import { botRoute } from '../bots/routes'
 import { ERR_BOT_GONE } from '../bots/texts'
-import { CHATS_SEARCH_RETRY, ERR_GENERIC, ERR_HOME_DID_NOT_LOAD } from '../bots/textsPage'
+import { CHATS_SEARCH_RETRY, ERR_BOTS_DISABLED, ERR_GENERIC, ERR_HOME_DID_NOT_LOAD } from '../bots/textsPage'
 import BotHeader from '../components/bots/BotHeader.vue'
 import BotSettings from '../components/bots/BotSettings.vue'
 import BotSidePanel from '../components/bots/BotSidePanel.vue'
 import ConversationThread from '../components/conversation/ConversationThread.vue'
 import { useBotsStore } from '../stores/bots'
 import { useNoticeStore } from '../stores/notice'
+import { useSessionsStore } from '../stores/sessions'
 import { useMediaQuery } from '../useMediaQuery'
 
 // The page of a bot: the conversation of the chat chosen (`?chat=<session id>`, the Home Chat by default) under the header with
@@ -25,13 +26,24 @@ const route = useRoute()
 const router = useRouter()
 const store = useBotsStore()
 const notice = useNoticeStore()
+const sessions = useSessionsStore()
 
 const bot = computed(() => store.byId(props.id))
+// With the bots switched off nothing of the page is drawn (it is on its way out).
+const enabled = computed(() => store.settings.enabled)
 const overview = computed(() => store.overview[props.id] ?? null)
 const chats = computed(() => store.chats[props.id] ?? [])
 
 const chatQuery = computed(() => (typeof route.query.chat === 'string' && route.query.chat ? route.query.chat : null))
-const chatId = computed(() => chatQuery.value ?? bot.value?.chat_session_id ?? null)
+// A `?chat=` that is a conversation the app knows and that is not this bot's (a project's, or another bot's) is ignored: the Home
+// Chat opens instead. One the app does not know yet is left to the conversation, which says when it is not there.
+const foreignChat = computed(() => {
+  if (!chatQuery.value) return false
+  const known = sessions.find(chatQuery.value)
+  return !!known && known.bot?.id !== props.id
+})
+const chatId = computed(() => (foreignChat.value ? null : chatQuery.value) ?? bot.value?.chat_session_id ?? null)
+watch(foreignChat, (foreign) => { if (foreign) void router.replace(botRoute(props.id)) }, { immediate: true })
 const settingsOpen = computed(() => route.query.panel === 'settings')
 
 // --- A bot that is gone --------------------------------------------------------------------------------
@@ -44,6 +56,15 @@ function gone() {
   notice.show(ERR_BOT_GONE)
   void router.replace('/inicio')
 }
+
+// "Ativar bots" off hides every bot surface: the page goes back to the start with a notice, as a bot that is gone does.
+function off() {
+  if (leaving) return
+  leaving = true
+  notice.show(ERR_BOTS_DISABLED)
+  void router.replace('/inicio')
+}
+watch(() => store.settings.enabled, (enabled) => { if (!enabled) off() })
 
 // The bot could not be read and is not in the list either (the backend is out, not "gone"): the page says so and offers to retry.
 const loadFailed = ref(false)
@@ -61,7 +82,9 @@ async function resolve() {
   } catch {
     // The list did not load: the bot may still be readable alone, below.
   }
-  if (!current() || bot.value) return
+  if (!current()) return
+  if (!store.settings.enabled) return off()
+  if (bot.value) return
   try {
     const found = await getBot(id)
     if (current()) adoptBot(store, found)
@@ -208,7 +231,7 @@ function onMissing() {
 
 <template>
   <div ref="page" data-test="bot-page" class="relative flex h-full min-w-0 overflow-hidden">
-    <div v-if="bot" class="flex min-w-0 grow flex-col">
+    <div v-if="bot && enabled" class="flex min-w-0 grow flex-col">
       <BotHeader
         :key="bot.id"
         :bot="bot"
@@ -232,7 +255,7 @@ function onMissing() {
       >{{ CHATS_SEARCH_RETRY }}</button>
     </div>
     <BotSidePanel
-      v-if="bot && wideScreen && sideOpen"
+      v-if="bot && enabled && wideScreen && sideOpen"
       :bot="bot"
       :tab="panelTab"
       :settings="settingsOpen"
@@ -240,7 +263,7 @@ function onMissing() {
     >
       <template #settings><BotSettings :key="bot.id" :bot-id="bot.id" @deleted="onDeleted" /></template>
     </BotSidePanel>
-    <div v-if="bot && !wideScreen && drawerOpen" ref="drawer" data-test="bot-drawer" role="dialog" aria-modal="true" :aria-label="bot.name" class="absolute inset-y-0 right-0 z-30 flex max-w-full shadow-2xl">
+    <div v-if="bot && enabled && !wideScreen && drawerOpen" ref="drawer" data-test="bot-drawer" role="dialog" aria-modal="true" :aria-label="bot.name" class="absolute inset-y-0 right-0 z-30 flex max-w-full shadow-2xl">
       <BotSidePanel :bot="bot" :tab="panelTab" :settings="settingsOpen" drawer @close="setPanel(false)" @update:tab="chooseTab">
         <template #settings><BotSettings :key="bot.id" :bot-id="bot.id" @deleted="onDeleted" /></template>
       </BotSidePanel>

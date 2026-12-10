@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { FakeAudioContext, FakeNotification, installFakeNotification } from '../test/fakeNotification'
-import { makeSession } from '../test/factories'
+import { makeBot, makeSession } from '../test/factories'
 import { useSessionsStore } from '../stores/sessions'
+import { useBotsStore } from '../stores/bots'
 import { notificationPrefs, setNotificationPref, DEFAULT_NOTIFICATION_PREFS } from '../notificationPrefs'
 import {
   bindNotifications,
@@ -405,5 +406,178 @@ describe('sessão descartada não avisa', () => {
   })
   it('restaurar uma sessão com pedido já visto não avisa de novo', () => {
     expect(transitionKind(snapshotOf(asking({ mark: 'discarded' })), snapshotOf(asking()))).toBeNull()
+  })
+})
+
+describe('os interruptores do bot', () => {
+  const open = vi.fn()
+  const allOn = { needsPermission: true, taskComplete: true, couldNotFinish: true, muted: false }
+  const botOf = (notifications: Partial<typeof allOn> = {}, extra = {}) => ({
+    id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true, notifications: { ...allOn, ...notifications }, ...extra,
+  })
+  const errored = (extra = {}) => makeSession({ state: 'error', display_state: 'waiting', error: 'x', ...extra })
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    open.mockReset()
+    // "Turno concluído" vem desligado por padrão: aqui só os interruptores do bot decidem.
+    notificationPrefs.value = { ...DEFAULT_NOTIFICATION_PREFS, finished: true }
+  })
+
+  it.each([
+    ['permissão', () => asking({ bot: botOf() }), 'permission', 'needsPermission'],
+    ['pergunta', () => asking({ pending_kind: 'question', pending_permission: null, bot: botOf() }), 'question', 'needsPermission'],
+    ['plano', () => asking({ pending_kind: 'plan', pending_permission: null, bot: botOf() }), 'plan', 'needsPermission'],
+    ['turno concluído', () => idle({ unread: true, bot: botOf() }), 'finished', 'taskComplete'],
+    ['turno com erro', () => errored({ bot: botOf() }), 'finished', 'couldNotFinish'],
+  ] as const)('%s avisa com o interruptor ligado e cala com ele desligado', (_name, make, kind, key) => {
+    const fake = installFakeNotification('granted')
+    expect(notifySession(kind, make(), open)).toBe(true)
+    expect(fake.instances).toHaveLength(1)
+    const off = make()
+    off.bot = botOf({ [key]: false })
+    expect(notifySession(kind, off, open)).toBe(false)
+    expect(fake.instances).toHaveLength(1)
+  })
+
+  it('um interruptor desligado não cala os outros tipos', () => {
+    const fake = installFakeNotification('granted')
+    expect(notifySession('finished', idle({ unread: true, bot: botOf({ needsPermission: false, couldNotFinish: false }) }), open)).toBe(true)
+    expect(notifySession('permission', asking({ bot: botOf({ taskComplete: false, couldNotFinish: false }) }), open)).toBe(true)
+    expect(fake.instances).toHaveLength(2)
+  })
+
+  it('"Silenciar" cala todos os tipos, e o som também', () => {
+    const fake = installFakeNotification('granted')
+    notificationPrefs.value = { ...DEFAULT_NOTIFICATION_PREFS, finished: true, sound: true }
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    const muted = botOf({ muted: true })
+    expect(notifySession('permission', asking({ bot: muted }), open)).toBe(false)
+    expect(notifySession('question', asking({ pending_kind: 'question', pending_permission: null, bot: muted }), open)).toBe(false)
+    expect(notifySession('finished', idle({ unread: true, bot: muted }), open)).toBe(false)
+    expect(fake.instances).toHaveLength(0)
+    expect(FakeAudioContext.created).toHaveLength(0)
+  })
+
+  it('um bot pausado não avisa', () => {
+    const fake = installFakeNotification('granted')
+    expect(notifySession('permission', asking({ bot: botOf({}, { paused: true }) }), open)).toBe(false)
+    expect(fake.instances).toHaveLength(0)
+  })
+
+  it('o que a loja de bots leu depois vale mais que o que a sessão trouxe', () => {
+    const fake = installFakeNotification('granted')
+    const store = useBotsStore()
+    store.bots = [makeBot({ id: 'b1', notifications: { ...allOn, muted: true } })]
+    // A sessão ainda diz "não silenciado": o `bots.changed` não reemite as sessões.
+    expect(notifySession('permission', asking({ bot: botOf() }), open)).toBe(false)
+    store.bots = [makeBot({ id: 'b1', notifications: { ...allOn, muted: false } })]
+    expect(notifySession('permission', asking({ bot: botOf({ muted: true }) }), open)).toBe(true)
+    expect(fake.instances).toHaveLength(1)
+  })
+
+  it('uma sessão de bot sem os interruptores avisa como antes', () => {
+    installFakeNotification('granted')
+    expect(notifySession('permission', asking({ bot: { id: 'zz', name: 'Z', mascot: 'A1', color: '#fff', home: true } }), open)).toBe(true)
+  })
+
+  it('bindNotifications: um bot silenciado não avisa; ao desligar o silêncio, avisa', async () => {
+    const fake = installFakeNotification('granted')
+    const bots = useBotsStore()
+    bots.bots = [makeBot({ id: 'b1', notifications: { ...allOn, muted: true } })]
+    const sessions = useSessionsStore()
+    sessions.upsert(running({ session_id: 'bs1', project_id: 90, bot: botOf() }))
+    sessions.loaded = true
+    const stop = bindNotifications(sessions, open)
+    await nextTick()
+    sessions.upsert(asking({ session_id: 'bs1', project_id: 90, bot: botOf() }))
+    await nextTick()
+    expect(fake.instances).toHaveLength(0)
+    bots.bots = [makeBot({ id: 'b1', notifications: allOn })]
+    sessions.upsert(running({ session_id: 'bs1', project_id: 90, bot: botOf() }))
+    await nextTick()
+    sessions.upsert(asking({ session_id: 'bs1', project_id: 90, bot: botOf() }))
+    await nextTick()
+    expect(fake.instances).toHaveLength(1)
+    stop()
+  })
+
+  it('com os bots desligados, nenhum bot avisa', async () => {
+    const fake = installFakeNotification('granted')
+    const bots = useBotsStore()
+    bots.settings = { ...bots.settings, enabled: false }
+    const sessions = useSessionsStore()
+    sessions.upsert(running({ session_id: 'bs1', project_id: 90, bot: botOf() }))
+    sessions.loaded = true
+    const stop = bindNotifications(sessions, open)
+    await nextTick()
+    sessions.upsert(asking({ session_id: 'bs1', project_id: 90, bot: botOf() }))
+    await nextTick()
+    expect(fake.instances).toHaveLength(0)
+    stop()
+  })
+
+  describe('worker que age por um bot (acting_for_bot)', () => {
+    const acting = (notifications: Partial<typeof allOn> = {}) => ({
+      id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', notifications: { ...allOn, ...notifications },
+    })
+    const worker = (extra = {}) => asking({ orchestration_role: 'worker', ...extra })
+
+    it('a permissão do worker avisa com "Needs permission" ligado e cala com ele desligado', () => {
+      const fake = installFakeNotification('granted')
+      expect(notifySession('permission', worker({ acting_for_bot: acting() }), open)).toBe(true)
+      expect(notifySession('permission', worker({ acting_for_bot: acting({ needsPermission: false }) }), open)).toBe(false)
+      expect(fake.instances).toHaveLength(1)
+    })
+
+    it('"Silenciar" cala o worker, e o som também', () => {
+      const fake = installFakeNotification('granted')
+      notificationPrefs.value = { ...DEFAULT_NOTIFICATION_PREFS, sound: true }
+      vi.stubGlobal('AudioContext', FakeAudioContext)
+      expect(notifySession('permission', worker({ acting_for_bot: acting({ muted: true }) }), open)).toBe(false)
+      expect(fake.instances).toHaveLength(0)
+      expect(FakeAudioContext.created).toHaveLength(0)
+    })
+
+    it('o erro do worker segue "Couldn’t finish"', () => {
+      installFakeNotification('granted')
+      const failed = (extra = {}) => makeSession({ state: 'error', display_state: 'waiting', error: 'x', orchestration_role: 'worker', ...extra })
+      expect(notifySession('finished', failed({ acting_for_bot: acting({ couldNotFinish: false }) }), open)).toBe(false)
+      expect(notifySession('finished', failed({ acting_for_bot: acting() }), open)).toBe(true)
+    })
+
+    it('a loja de bots lida depois vale mais, e um bot pausado cala o worker', () => {
+      installFakeNotification('granted')
+      const store = useBotsStore()
+      store.bots = [makeBot({ id: 'b1', notifications: { ...allOn, muted: true } })]
+      expect(notifySession('permission', worker({ acting_for_bot: acting() }), open)).toBe(false)
+      store.bots = [makeBot({ id: 'b1', paused: true })]
+      expect(notifySession('permission', worker({ acting_for_bot: acting() }), open)).toBe(false)
+    })
+
+    it('vale também com "Ativar bots" desligado', async () => {
+      const fake = installFakeNotification('granted')
+      const bots = useBotsStore()
+      bots.settings = { ...bots.settings, enabled: false }
+      const sessions = useSessionsStore()
+      sessions.setForProject(1, [running({ session_id: 'w1', orchestration_role: 'worker', acting_for_bot: acting({ muted: true }) })])
+      sessions.loaded = true
+      const stop = bindNotifications(sessions, open)
+      await nextTick()
+      sessions.setForProject(1, [worker({ session_id: 'w1', acting_for_bot: acting({ muted: true }) })])
+      await nextTick()
+      expect(fake.instances).toHaveLength(0)
+      sessions.setForProject(1, [running({ session_id: 'w1', orchestration_role: 'worker', acting_for_bot: acting() })])
+      await nextTick()
+      sessions.setForProject(1, [worker({ session_id: 'w1', acting_for_bot: acting() })])
+      await nextTick()
+      expect(fake.instances).toHaveLength(1)
+      stop()
+    })
+
+    it('um worker de ninguém avisa como antes', () => {
+      installFakeNotification('granted')
+      expect(notifySession('permission', worker({ acting_for_bot: null }), open)).toBe(true)
+    })
   })
 })

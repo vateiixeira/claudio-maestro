@@ -119,7 +119,7 @@ test('nome repetido mostra a recusa do backend e volta ao nome anterior', async 
     const name = settings(page).getByRole('textbox', { name: 'Nome do bot' })
     await name.fill('Bot Config Dupla A')
     await name.press('Enter')
-    await expect(settings(page).getByTestId('settings-error')).toContainText('Outro bot já tem esse nome.')
+    await expect(settings(page).getByTestId('settings-error')).toContainText('Já existe outro bot com esse nome.')
     await expect(name).toHaveValue('Bot Config Dupla B')
     expect((await getBot(page, baseURL, b.id)).name).toBe('Bot Config Dupla B')
     // O navegador registra o erro HTTP esperado da recusa.

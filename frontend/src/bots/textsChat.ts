@@ -5,6 +5,9 @@
 // 2. The composer of a paused bot
 export const PAUSED_COMPOSER = 'Retome o bot para escrever.'
 
+// The composer of a closed chat (an earlier Home Chat, opened from the list of chats)
+export const CLOSED_COMPOSER = 'Chat fechado. Ele não recebe mais mensagens.'
+
 // 4.1 Empty chat
 export const CHAT_EMPTY_SUBTITLE = 'Pergunte qualquer coisa a {name}. Ele lembra do que importa entre os chats.'
 

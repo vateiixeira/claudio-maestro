@@ -149,6 +149,20 @@ describe('aba Conversas', () => {
     await flushPromises()
   })
 
+  it('um Home Chat antigo ganha o título da primeira mensagem da pessoa, ou "Novo chat" quando vem sem título', async () => {
+    chatsAll = [
+      ...chatsOpen,
+      makeBotChat({ id: 'chat:old1', sessionId: 'old1', home: false, title: 'Cuidar do estoque', closed: true, lastActivityAt: 1_700_000_100 }),
+      makeBotChat({ id: 'chat:old2', sessionId: 'old2', home: false, title: null, closed: true, lastActivityAt: 1_700_000_000 }),
+    ]
+    const { wrapper } = await mountTab()
+    await wrapper.get('[data-test="chats-closed-toggle"]').trigger('click')
+    await flushPromises()
+    const closed = wrapper.findAll('[data-test="closed-row"]')
+    expect(closed.map((row) => row.get('[data-test="chat-open"] span').text())).toEqual(['Cuidar do estoque', 'Novo chat'])
+    expect(wrapper.text()).not.toContain('Home Chat anterior')
+  })
+
   it('"Novo chat" cria um chat lateral e o abre', async () => {
     const { wrapper, router } = await mountTab()
     await wrapper.get('[data-test="chats-new"]').trigger('click')

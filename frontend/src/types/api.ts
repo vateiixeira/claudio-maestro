@@ -168,6 +168,8 @@ export interface Session {
   codex_thread_id?: string | null
   /** The bot the conversation belongs to; null (or absent) for a conversation that is no bot's. */
   bot?: SessionBot | null
+  /** The bot a worker acts for (a worker the bot started); null for any other conversation, and never set together with `bot`. */
+  acting_for_bot?: SessionActingBot | null
 }
 
 /** The bot of a conversation, as `session.bot` carries it (`SessionBotOut`). `home` is whether it is the Home Chat. */
@@ -180,6 +182,17 @@ export interface SessionBot {
   /** The bot is still in its first run (the setup the kickoff starts). */
   first_run?: boolean
   paused?: boolean
+  notifications?: BotNotifications
+  /** The chat is closed (an earlier Home Chat, a side chat that ended or was discarded): it takes no message. */
+  closed?: boolean
+}
+
+/** The bot a worker conversation acts for (`session.acting_for_bot`): enough to filter its notifications by the bot's switches. */
+export interface SessionActingBot {
+  id: string
+  name: string
+  mascot: string
+  color: string
   notifications?: BotNotifications
 }
 

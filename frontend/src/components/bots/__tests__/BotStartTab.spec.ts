@@ -158,7 +158,7 @@ describe('painel Início: cabeçalho', () => {
   })
 
   it('nome repetido mostra a mensagem do backend e mantém o campo aberto', async () => {
-    extra['PATCH /api/bots/b1'] = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Outro bot já tem esse nome.' } }, 400)
+    extra['PATCH /api/bots/b1'] = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Já existe outro bot com esse nome.' } }, 400)
     stubBackend()
     const { wrapper } = await mountTab()
     await wrapper.get('[data-test="bot-name"]').trigger('click')
@@ -166,7 +166,7 @@ describe('painel Início: cabeçalho', () => {
     await input.setValue('Beto')
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(wrapper.get('[data-test="bot-start-error"]').text()).toBe('Outro bot já tem esse nome.')
+    expect(wrapper.get('[data-test="bot-start-error"]').text()).toBe('Já existe outro bot com esse nome.')
     expect(wrapper.find('[data-test="bot-name-input"]').exists()).toBe(true)
   })
 

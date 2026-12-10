@@ -21,6 +21,7 @@ export function isBotGone(error: unknown): boolean {
 /** Deletes the bot (its folder stays), leaves it folded in the sidebar for the next one with the same id and reads the list again. */
 export async function deleteBotAndForget(store: BotsStore, bot: Pick<Bot, 'id'>): Promise<void> {
   await deleteBot(bot.id)
+  store.discard(bot.id)
   setBotUnfolded(bot.id, false)
   void store.reload()
 }

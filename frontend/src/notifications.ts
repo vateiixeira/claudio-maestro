@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { hasRequest, isDiscarded } from './conversation/marks'
 import { needsYou } from './conversation/needsYou'
 import { notificationPrefs, type NotificationPrefs } from './notificationPrefs'
+import { useBotsStore } from './stores/bots'
 import type { Session } from './types/api'
 
 /** Why the user is told: a request from Claude (permission, question, plan), the end of a turn, or a failed subagent. */
@@ -144,12 +145,33 @@ function show(title: string, body: string, tag: string): Notification | null {
 }
 
 /**
+ * Whether a bot's own switches let the notice of a kind through (RB D.6, SPEC 4.11): a paused or muted bot says nothing; a
+ * permission, a question or a plan to approve needs `needsPermission`; a failed turn (or worker) `couldNotFinish`; any other
+ * end of a turn `taskComplete`. The switches the bots store read last win over the ones the session carried, because
+ * `bots.changed` does not reissue the sessions. A conversation that is no bot's is not filtered.
+ */
+export function botAllows(kind: NotifyKind, session: Session): boolean {
+  // A worker that acts for a bot answers to the bot's switches too (`acting_for_bot`); it never comes together with `bot`.
+  const ofSession = session.bot ?? session.acting_for_bot
+  if (!ofSession) return true
+  const read = useBotsStore().byId(ofSession.id)
+  if (read?.paused ?? ('paused' in ofSession ? ofSession.paused : false)) return false
+  const switches = read?.notifications ?? ofSession.notifications
+  if (!switches) return true
+  if (switches.muted) return false
+  if (kind === 'permission' || kind === 'question' || kind === 'plan') return switches.needsPermission !== false
+  if (kind === 'subagent') return switches.couldNotFinish !== false
+  return (session.state === 'error' ? switches.couldNotFinish : switches.taskComplete) !== false
+}
+
+/**
  * Shows the notification of a kind when the options and the browser allow it: permission granted, the kind
  * switched on and, with "só fora de foco", the app out of sight. Clicking it focuses the window and calls `open`.
  */
 export function notifySession(kind: NotifyKind, session: Session, open: (sessionId: string) => void): boolean {
   const prefs = notificationPrefs.value
   if (!prefs[PREF_OF_KIND[kind]]) return false
+  if (!botAllows(kind, session)) return false
   if (prefs.onlyWhenHidden && !document.hidden) return false
   const shown = show(session.title, reasonOf(kind, session), session.session_id)
   if (!shown) return false

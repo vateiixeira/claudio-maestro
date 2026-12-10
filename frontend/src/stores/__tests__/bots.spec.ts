@@ -5,6 +5,7 @@ import { EventSocket, type SocketLike } from '../../api/socket'
 import { bindRealtime } from '../realtime'
 import { useBotsStore } from '../bots'
 import { useSessionsStore } from '../sessions'
+import { deleteBotAndForget } from '../../bots/botActions'
 import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../test/factories'
 
 class FakeSocket implements SocketLike {
@@ -205,6 +206,17 @@ describe('store dos bots: eventos do socket', () => {
     expect(calls).toContain('overview')
     expect(calls).toContain('settings')
   })
+
+  it('a reconexão do socket relê também os chats dos bots que já estavam carregados', async () => {
+    const { sockets } = await ready()
+    sockets[0]!.onclose?.({})
+    await vi.advanceTimersByTimeAsync(2000)
+    sockets[1]?.onopen?.({})
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(calls).toContain('chats:b1')
+    expect(calls).not.toContain('chats:b2')
+  })
 })
 
 describe('store dos bots: bot que some da lista', () => {
@@ -304,3 +316,45 @@ describe('store dos bots: bot que some da lista', () => {
   })
 })
 
+describe('store dos bots: bot apagado por esta tela', () => {
+  async function loaded() {
+    const store = useBotsStore()
+    await store.load()
+    await store.loadChats('b1')
+    return store
+  }
+
+  it('um evento do bot que acabou de ser apagado não relê nada dele, mesmo antes da próxima leitura da lista', async () => {
+    const store = await loaded()
+    const asked: string[] = []
+    vi.stubGlobal('fetch', routeFetch({
+      'DELETE /api/bots/b1': () => new Response(null, { status: 204 }),
+      'GET /api/bots': () => { asked.push('bots'); return jsonResponse([beto]) },
+      'GET /api/bots/overview': () => { asked.push('overview'); return jsonResponse([makeBotOverview({ botId: 'b2' })]) },
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+      'GET /api/bots/b1/chats': () => { asked.push('chats:b1'); return jsonResponse({ detail: { code: 'bot_not_found', message: 'x' } }, 404) },
+    }))
+    await deleteBotAndForget(store, ana)
+    expect(store.chats.b1).toBeUndefined()
+    await expect(store.loadChats('b1')).resolves.toBeUndefined()
+    void store.reload({ botId: 'b1' })
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(asked).not.toContain('chats:b1')
+    expect(asked).toContain('overview')
+  })
+
+  it('reload de um bot que não está na lista (já lida) só relê o resumo', async () => {
+    const store = await loaded()
+    store.bots = [beto]
+    const asked: string[] = []
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/overview': () => { asked.push('overview'); return jsonResponse([]) },
+      'GET /api/bots/b1/chats': () => { asked.push('chats:b1'); return jsonResponse([]) },
+    }))
+    void store.reload({ botId: 'b1' })
+    await vi.advanceTimersByTimeAsync(250)
+    await flushPromises()
+    expect(asked).toEqual(['overview'])
+  })
+})

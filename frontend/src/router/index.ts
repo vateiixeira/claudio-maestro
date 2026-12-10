@@ -34,6 +34,8 @@ async function openBotConversation(to: RouteLocationNormalized): Promise<RouteLo
   try {
     const bots = useBotsStore()
     await bots.ensureLoaded()
+    // With "Ativar bots" off every bot surface is gone: the conversation opens as any other.
+    if (!bots.settings.enabled) return true
     let owner = bots.bySession(sessionId)
     if (!owner && bots.bots.length && !useSessionsStore().find(sessionId)) {
       owner = bots.byProject((await getSession(sessionId)).project_id)

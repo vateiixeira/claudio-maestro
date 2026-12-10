@@ -40,6 +40,8 @@ export const useBotsStore = defineStore('bots', () => {
   // The bots whose chats were read with the closed ones, so a new reading keeps asking for them.
   const withClosed = new Set<string>()
   let loading: Promise<void> | null = null
+  // The bots this screen just deleted: nothing of them is read again, even before the list says they are gone.
+  const deleted = new Set<string>()
 
   function byId(id: string): Bot | undefined {
     return bots.value.find((bot) => bot.id === id)
@@ -70,6 +72,12 @@ export const useBotsStore = defineStore('bots', () => {
     useSessionsStore().forgetBot(botId)
   }
 
+  /** A bot this screen just deleted: nothing of it stays and nothing of it is read again, without waiting for the next reading of the list. */
+  function discard(botId: string): void {
+    deleted.add(botId)
+    forget(botId)
+  }
+
   /** Reads the bots, their summary and the switches. The parts that arrive are kept even when another fails; the first failure is thrown. */
   function load(): Promise<void> {
     const reading = read().finally(() => { if (loading === reading) loading = null })
@@ -85,6 +93,8 @@ export const useBotsStore = defineStore('bots', () => {
       if (list.status === 'fulfilled') {
         const kept = new Set(list.value.map((bot) => bot.id))
         for (const gone of bots.value.filter((bot) => !kept.has(bot.id))) forget(gone.id)
+        // Once the list no longer holds a deleted bot the list itself says it is gone.
+        for (const id of [...deleted]) if (!kept.has(id)) deleted.delete(id)
         bots.value = list.value
         loaded.value = true
       }
@@ -112,6 +122,7 @@ export const useBotsStore = defineStore('bots', () => {
   }
 
   async function loadChats(botId: string, includeClosed = false): Promise<void> {
+    if (deleted.has(botId)) return
     const mine = (chatTicket.get(botId) ?? 0) + 1
     chatTicket.set(botId, mine)
     if (includeClosed) withClosed.add(botId)
@@ -141,10 +152,12 @@ export const useBotsStore = defineStore('bots', () => {
    */
   function reload(scope: ReloadScope = {}): Promise<void> {
     pending ??= { all: false, overview: false, chatsOf: new Set() }
-    if (scope.botId) {
+    // A bot that is not in the list (already read) or was just deleted has no chats to read: only the summary moves.
+    const known = !scope.botId || (!deleted.has(scope.botId) && (!loaded.value || !!byId(scope.botId)))
+    if (scope.botId && known) {
       pending.overview = true
       pending.chatsOf.add(scope.botId)
-    } else if (scope.overviewOnly) {
+    } else if (scope.overviewOnly || scope.botId) {
       pending.overview = true
     } else {
       pending.all = true
@@ -177,5 +190,5 @@ export const useBotsStore = defineStore('bots', () => {
     }
   }
 
-  return { bots, overview, settings, chats, loaded, byId, byProject, bySession, load, ensureLoaded, loadOverview, loadChats, reload }
+  return { bots, overview, settings, chats, loaded, byId, byProject, bySession, discard, load, ensureLoaded, loadOverview, loadChats, reload }
 })

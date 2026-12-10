@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../../router'
-import { jsonResponse, makeBot, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeBot, makeBotChat, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
 import { senderLabel } from '../../../orchestration/mail'
 import { SESSION_ID_KEY } from '../../../stores/changesPanel'
 import { useBotsStore } from '../../../stores/bots'
@@ -401,6 +401,77 @@ describe('chat de um bot', () => {
   it('sem a loja de bots lida, o estado pausado vem da sessão', async () => {
     const w = await mountThread([reply()], { bot: botSession({ paused: true }) })
     expect(w.find('[data-test="composer-paused"]').exists()).toBe(true)
+  })
+
+  it('um chat fechado, aberto pela lista de Conversas, fica só para leitura', async () => {
+    const w0 = await mountThread([reply()], { botRow: { id: 'b1', paused: false } })
+    expect(w0.find('textarea').exists()).toBe(true)
+    useBotsStore(pinia).chats = { b1: [makeBotChat({ id: 'chat:s1', sessionId: 's1', home: false, closed: true })] }
+    await flushPromises()
+    expect(w0.get('[data-test="composer-closed"]').text()).toBe('Chat fechado. Ele não recebe mais mensagens.')
+    expect(w0.find('textarea').exists()).toBe(false)
+    expect(w0.text()).toContain('Resposta')
+  })
+
+  it('o "só leitura" vem de session.bot.closed, sem a lista de chats ter lido os fechados (link frio)', async () => {
+    const w = await mountThread([reply()], { bot: botSession({ home: false, closed: true }), botRow: { id: 'b1' } })
+    expect(useBotsStore(pinia).chats).toEqual({})
+    expect(w.get('[data-test="composer-closed"]').text()).toBe('Chat fechado. Ele não recebe mais mensagens.')
+    expect(w.find('textarea').exists()).toBe(false)
+  })
+
+  it('session.bot.closed falso mantém o compositor', async () => {
+    const w = await mountThread([reply()], { bot: botSession({ closed: false }), botRow: { id: 'b1' } })
+    expect(w.find('[data-test="composer-closed"]').exists()).toBe(false)
+    expect(w.find('textarea').exists()).toBe(true)
+  })
+
+  it('o fechado vale mesmo que a lista de chats não o traga (ela oculta os fechados)', async () => {
+    const w = await mountThread([reply()], { bot: botSession({ closed: true }), botRow: { id: 'b1' } })
+    useBotsStore(pinia).chats = { b1: [] }
+    await flushPromises()
+    expect(w.find('[data-test="composer-closed"]').exists()).toBe(true)
+  })
+
+  it('com "Ativar bots" desligado o fechado do bot não aparece', async () => {
+    const w = await mountThread([reply()], { bot: botSession({ closed: true }), botRow: { id: 'b1' } })
+    const bots = useBotsStore(pinia)
+    bots.settings = { ...bots.settings, enabled: false }
+    await flushPromises()
+    expect(w.find('[data-test="composer-closed"]').exists()).toBe(false)
+    expect(w.find('textarea').exists()).toBe(true)
+  })
+
+  it('um chat aberto da lista mantém o compositor', async () => {
+    const w = await mountThread([reply()], { botRow: { id: 'b1' } })
+    useBotsStore(pinia).chats = { b1: [makeBotChat({ id: 'chat:s1', sessionId: 's1', home: false, closed: false })] }
+    await flushPromises()
+    expect(w.find('[data-test="composer-closed"]').exists()).toBe(false)
+    expect(w.find('textarea').exists()).toBe(true)
+  })
+
+  it('com "Ativar bots" desligado a conversa é comum: nada do bot é desenhado', async () => {
+    // Bot pausado, primeira execução e chat fechado: nenhuma das três marcas aparece.
+    const w = await mountThread([reply()], { botRow: { id: 'b1', paused: true, first_run: true } })
+    expect(w.find('[data-test="composer-paused"]').exists()).toBe(true)
+    const bots = useBotsStore(pinia)
+    bots.chats = { b1: [makeBotChat({ id: 'chat:s1', sessionId: 's1', home: false, closed: true })] }
+    bots.settings = { ...bots.settings, enabled: false }
+    await flushPromises()
+    expect(w.find('[data-test="composer-paused"]').exists()).toBe(false)
+    expect(w.find('[data-test="composer-closed"]').exists()).toBe(false)
+    expect(w.find('[data-test="bot-first-screen"]').exists()).toBe(false)
+    expect(w.find('textarea').exists()).toBe(true)
+  })
+
+  it('com "Ativar bots" desligado a conversa vazia mostra a tela vazia comum', async () => {
+    const w = await mountThread([], { botRow: { description: 'Cuida das finanças.' } })
+    expect(w.find('[data-test="bot-chat-empty"]').exists()).toBe(true)
+    const bots = useBotsStore(pinia)
+    bots.settings = { ...bots.settings, enabled: false }
+    await flushPromises()
+    expect(w.find('[data-test="bot-chat-empty"]').exists()).toBe(false)
+    expect(w.text()).toContain('Nenhuma mensagem ainda. Escreva abaixo para começar.')
   })
 
   it('bot ativo mantém o compositor', async () => {

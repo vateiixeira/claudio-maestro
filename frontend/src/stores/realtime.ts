@@ -112,6 +112,8 @@ export function bindRealtime(socket: EventSocket): () => void {
       // The startup read of the preferences failed: read them again now.
       const layout = useLayoutStore()
       if (!layout.loadedFromServer) void layout.restore()
+      // The chats the bots' pages already show are reread too (`load` reads the list, the summary and the switches only).
+      void useBotsStore().reload()
       loadEverything().catch(() => {
         // The projects store keeps the error; the sidebar shows it.
       })

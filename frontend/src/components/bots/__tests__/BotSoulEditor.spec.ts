@@ -253,6 +253,32 @@ describe('BotSoulEditor', () => {
       expect(document.body.querySelector('[data-test="soul-leave-dialog"]')).toBeNull()
     })
 
+    it('a save still in flight when the person leaves is waited for: a 409 then shows the conflict instead of losing the edit', async () => {
+      let release!: () => void
+      putAnswer = () => new Promise<Response>((resolve) => { release = () => resolve(conflict('Texto do disco', 'v9')) })
+      const store = useBotsStore(pinia)
+      store.bots = [bot]
+      store.loaded = true
+      const wrapper = mount(BotSoulEditor, { props: { botId: 'b1' }, global: { plugins: [pinia] }, attachTo: document.body })
+      await flushPromises()
+      const area = await edit(wrapper, 'Minha edição')
+      // The blur of the click on "fechar" starts the save; the guard asks right after, with no conflict known yet.
+      await area.trigger('blur')
+      let decided: boolean | null = null
+      const answer = confirmLeave().then((ok) => { decided = ok; return ok })
+      await flushPromises()
+      expect(decided).toBeNull()
+      release()
+      await flushPromises()
+      expect(decided).toBeNull()
+      expect(document.body.querySelector('[data-test="soul-leave-dialog"]')).not.toBeNull()
+      leaveButton('stay')?.click()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }))
+      expect(await answer).toBe(false)
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
     it('asks with the leave description and the two ways out', async () => {
       const wrapper = await conflictedAttached()
       const answer = confirmLeave()

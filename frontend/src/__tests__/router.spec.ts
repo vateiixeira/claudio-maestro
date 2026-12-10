@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useBotsStore } from '../stores/bots'
+import { makeBot } from '../test/factories'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../router'
 
@@ -56,5 +59,20 @@ describe('rotas', () => {
     for (const path of ['/projects/3', '/projects/3?sessao=', '/projects/3?sessao=a&sessao=b']) {
       expect(await projectProps(path)).toEqual({ id: 3, session: undefined })
     }
+  })
+})
+
+describe('a conversa de um bot', () => {
+  it('abre na página do bot, e com "Ativar bots" desligado abre como uma conversa comum', async () => {
+    setActivePinia(createPinia())
+    const bots = useBotsStore()
+    bots.bots = [makeBot({ id: 'b1', chat_session_id: 'home1' })]
+    bots.loaded = true
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/sessions/home1')
+    expect(router.currentRoute.value.fullPath).toBe('/bots/b1?chat=home1')
+    bots.settings = { ...bots.settings, enabled: false }
+    await router.push('/sessions/home1')
+    expect(router.currentRoute.value.fullPath).toBe('/sessions/home1')
   })
 })

@@ -258,7 +258,7 @@ describe('NewBotDialog: criar e navegar', () => {
 
 describe('NewBotDialog: recusas', () => {
   it('nome repetido mostra a mensagem e mantém todos os campos', async () => {
-    stubFetch(() => jsonResponse({ detail: { code: 'invalid_argument', message: 'Outro bot já tem esse nome.' } }, 400))
+    stubFetch(() => jsonResponse({ detail: { code: 'invalid_argument', message: 'Já existe outro bot com esse nome.' } }, 400))
     const { wrapper, router } = await open()
     await wrapper.findAll('[data-test="mascot-option"]')[4]!.trigger('click')
     await wrapper.findAll('[data-test="color-option"]')[5]!.trigger('click')
@@ -267,7 +267,7 @@ describe('NewBotDialog: recusas', () => {
     await create(wrapper).trigger('click')
     await flushPromises()
     const error = wrapper.find('[data-test="new-bot-error"]')
-    expect(error.text()).toBe('Outro bot já tem esse nome.')
+    expect(error.text()).toBe('Já existe outro bot com esse nome.')
     expect(error.attributes('role')).toBe('alert')
     expect((name(wrapper).element as HTMLInputElement).value).toBe('Ana')
     expect((identity(wrapper).element as HTMLTextAreaElement).value).toBe('Cuida das finanças')

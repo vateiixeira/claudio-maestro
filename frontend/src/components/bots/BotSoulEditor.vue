@@ -162,6 +162,9 @@ function answer(choice: LeaveChoice) {
 }
 
 async function confirmLeaving(): Promise<boolean> {
+  // The blur of the click that leaves starts a save that may still be on its way: wait for it (and for what it leaves unsaved),
+  // because a 409 only shows up when it ends, and the edit has to be asked about then, not lost with the component.
+  await save()
   if (!conflict.value) return true
   // Two asks at once (a click and the route) share one dialog and its answer.
   asking ??= (async () => {
