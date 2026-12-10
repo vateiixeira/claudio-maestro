@@ -19,6 +19,18 @@ describe('redutor da conversa', () => {
     expect(state.seq).toBe(3)
   })
 
+  it('remove tira o item pelo id e deixa os outros na ordem', () => {
+    const state = emptyConversation('s1')
+    applyConversationEvent(state, makeEvent('item.upsert', text('a', 'oi'), 1))
+    applyConversationEvent(state, makeEvent('item.upsert', text('b', 'x'), 2))
+    applyConversationEvent(state, makeEvent('item.upsert', text('c', 'y'), 3))
+    applyConversationEvent(state, makeEvent('item.remove', { item_id: 'b' }, 4))
+    // Um id que não existe não faz nada; reinserir o mesmo id o põe no fim.
+    applyConversationEvent(state, makeEvent('item.remove', { item_id: 'zzz' }, 5))
+    applyConversationEvent(state, makeEvent('item.upsert', text('b', 'x'), 6))
+    expect(state.items.map((i) => i.id)).toEqual(['a', 'c', 'b'])
+  })
+
   it('append concatena ao texto', () => {
     const state = emptyConversation('s1')
     applyConversationEvent(state, makeEvent('item.upsert', text('a', 'Ol', true), 1))

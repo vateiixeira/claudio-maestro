@@ -120,6 +120,10 @@ export function applyConversationEvent(conv: Conversation, event: WsEvent): bool
       else conv.items.push(item)
       break
     }
+    case 'item.remove':
+      // A message that waited in a bot's queue leaves its place when it is sent (it comes back at the end).
+      conv.items = conv.items.filter((i) => i.id !== data.item_id)
+      break
     case 'item.append': {
       const item = conv.items.find((i) => i.id === data.item_id)
       if (item && 'text' in item) item.text += String(data.text ?? '')

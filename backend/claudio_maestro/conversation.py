@@ -40,6 +40,7 @@ from claude_agent_sdk import (
 )
 
 from claudio_maestro import botnotes
+from claudio_maestro.bots import quiet
 from claudio_maestro.termformat import parse_terminal_message, split_terminal_snippets
 from claudio_maestro.textsafety import safe_display
 
@@ -72,6 +73,9 @@ class UserItem:
     # The notes a bot's turn carried before the words (`botnotes`), which are never shown: only
     # the kinds the screen may mention, `soul` and `memory`. Set when a saved conversation is read.
     bot_notes: list[str] = field(default_factory=list)
+    # A message of the person to a bot's chat that waits for the chat to be idle (it leaves in a
+    # turn of its own); the item is replaced, with the same id, when it is sent.
+    pending: bool = False
     type: Literal["user"] = field(default="user", init=False)
 
 
@@ -82,6 +86,9 @@ class TextItem:
     streaming: bool
     parent_tool_use_id: str | None = None
     at: int | None = field(default=None, compare=False)
+    # The final reply of a bot's turn ended in `NO_REPLY`: `text` is what came before the marker
+    # (maybe nothing, and the screen then says there is nothing to report).
+    quiet: bool = False
     type: Literal["text"] = field(default="text", init=False)
 
 
@@ -124,6 +131,8 @@ class NoticeItem:
     text: str
     parent_tool_use_id: str | None = None
     at: int | None = field(default=None, compare=False)
+    # The card of a bot's memory update: `{added, removed, files}`, secrets already hidden.
+    memory: dict[str, Any] | None = None
     type: Literal["notice"] = field(default="notice", init=False)
 
 
@@ -230,7 +239,13 @@ class ConversationBuilder:
         self,
         origin_of: Callable[[str], dict[str, Any] | None] | None = None,
         origin_snapshot: Callable[[], Callable[[str], dict[str, Any] | None]] | None = None,
+        quiet_replies: Callable[[], bool] | None = None,
     ) -> None:
+        # Whether the conversation is a bot's, whose final reply may end in `NO_REPLY` (the marker
+        # is then never shown). None: no conversation here is.
+        self._quiet_replies = quiet_replies
+        # The last turn ended with a quiet reply (set when it ends, for a bot's conversation).
+        self.last_turn_quiet = False
         # Says where a user message came from by its text (the orchestration's mail), for the
         # messages loaded from the saved conversation; None marks none. `origin_snapshot` gives
         # that lookup for a whole load at once (one read of what the lookup needs), and is
@@ -308,20 +323,78 @@ class ConversationBuilder:
         """The last words of the main agent since the last message it was sent, or None."""
         for item in reversed(self.items):
             if isinstance(item, UserItem):
+                if item.pending:
+                    continue  # waiting in a bot's queue: it has not been sent, so it ends nothing
                 return None
-            if isinstance(item, TextItem) and item.parent_tool_use_id is None and item.text.strip():
-                return item.text
+            if isinstance(item, TextItem) and item.parent_tool_use_id is None:
+                if item.text.strip():
+                    return item.text
+                if item.quiet:
+                    # The turn ended saying nothing: what it said before is not its last word.
+                    return None
         return None
 
     def add_user_message(
         self, text: str, images: list[dict[str, Any]] | None = None, *,
         message_id: str | None = None, origin: dict[str, Any] | None = None,
+        pending: bool = False,
     ) -> list[Event]:
         """`images` are light markers ({type, media_type, size}), never the base64. `origin`
-        says the message is mail of the orchestration (see `UserItem.origin`)."""
+        says the message is mail of the orchestration (see `UserItem.origin`). `pending`: the
+        message waits to be sent (a bot's queue); adding it again with the same `message_id`
+        and no `pending` replaces the item."""
         item = _user_item(f"user-{message_id or uuid.uuid4().hex}", text, list(images or []))
         item.origin = origin
-        return [self._put(item)]
+        item.pending = pending
+        events: list[Event] = []
+        if not pending:
+            # A message that waited in the queue is sent now: it takes its place at the end, where
+            # the saved conversation will have it, not where it was shown while it waited.
+            events += self.remove_pending_message(message_id)
+        events.append(self._put(item))
+        return events
+
+    def remove_pending_message(self, message_id: str | None) -> list[Event]:
+        """Take a pending message (see `add_user_message`) out of the conversation: the event that
+        says so, or none when there is no such message or it was already sent."""
+        item = self.get(f"user-{message_id}") if message_id else None
+        if not isinstance(item, UserItem) or not item.pending:
+            return []
+        position = self._positions[item.id]
+        del self.items[position]
+        self._positions = {item.id: index for index, item in enumerate(self.items)}
+        if position < self._turn_floor:
+            self._turn_floor -= 1
+        return [Event("item.remove", {"item_id": item.id})]
+
+    def add_memory_card(self, summary: str, memory: dict[str, Any]) -> list[Event]:
+        """The card a bot's turn leaves when it changed the memory files (`NoticeItem.memory`)."""
+        return [self._put(NoticeItem(
+            id=f"notice-{uuid.uuid4().hex}", level="info", text=summary, memory=memory
+        ))]
+
+    def _quiet_final(self, items: list[Item]) -> list[Event]:
+        """The last words of the main agent in `items` (one turn), when they end in `NO_REPLY`:
+        the marker leaves the text and the item says it is quiet."""
+        for item in reversed(items):
+            if isinstance(item, TextItem) and item.parent_tool_use_id is None and item.text.strip():
+                if item.quiet or not quiet.is_quiet(item.text):
+                    return []
+                item.text = quiet.visible_text(item.text)
+                item.quiet = True
+                return [self._put(item)]
+        return []
+
+    def _quiet_turns(self) -> None:
+        """After a load: each turn of a bot's conversation whose last words are quiet shows them
+        without the marker (the saved conversation keeps it)."""
+        turn: list[Item] = []
+        for item in [*self.items, None]:
+            if item is None or isinstance(item, UserItem):
+                self._quiet_final(turn)
+                turn = []
+            else:
+                turn.append(item)
 
     def expect_local_echo(self, text: str) -> None:
         """The app changed the model live: the CLI answers at the next turn with a
@@ -447,6 +520,8 @@ class ConversationBuilder:
         self._load_origin = None
         self._entry_time = None
         self.close_open_items()
+        if self._quiet_replies is not None and self._quiet_replies():
+            self._quiet_turns()
         # After `close_open_items`, which zeroes the count. Limitation: a turn the CLI opened by
         # itself has no message of the user to mark its start, so the closing messages of the
         # turn before it are counted too; and the saved usage of a message still being written
@@ -1435,6 +1510,11 @@ class ConversationBuilder:
             )
         ))
         self._foreground_subagents.clear()
+        self.last_turn_quiet = False
+        if self._quiet_replies is not None and self._quiet_replies():
+            quieted = self._quiet_final(self.items[self._turn_floor:])
+            events.extend(quieted)
+            self.last_turn_quiet = bool(quieted)
 
         if message.terminal_reason in INTERRUPTED_REASONS:
             events.append(self._notice("info", "Interrompido."))

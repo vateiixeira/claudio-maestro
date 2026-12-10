@@ -18,7 +18,9 @@ from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from claudio_maestro import groups, history, labels, projects, providers, sessions
+from claudio_maestro.api.bots import refusal as bots_refusal
 from claudio_maestro.api.deps import DbDep
+from claudio_maestro.bots.errors import BotError
 
 router = APIRouter(prefix="/api")
 
@@ -111,6 +113,8 @@ class SessionBotOut(BaseModel):
     mascot: str
     color: str
     home: bool
+    # The three switches and the mute of the bot, so the screen filters its notifications.
+    notifications: dict[str, bool] = {}
 
 
 class SessionOut(BaseModel):
@@ -518,11 +522,21 @@ async def _wait_for_disconnect(request: Request) -> None:
 
 
 @router.post("/sessions/{session_id}/messages", status_code=status.HTTP_202_ACCEPTED)
-async def send_message(session_id: str, body: MessageIn, manager: ManagerDep) -> dict[str, Any]:
+async def send_message(
+    session_id: str, body: MessageIn, request: Request, manager: ManagerDep
+) -> dict[str, Any]:
+    images = [image.model_dump() for image in body.images]
     try:
-        return await manager.send(
-            session_id, body.text, [image.model_dump() for image in body.images]
-        )
+        bots = getattr(request.app.state, "bots", None)
+        if bots is not None:
+            # In a bot's chat the message never joins a turn in progress: it waits its turn.
+            try:
+                handled = await bots.person_send(session_id, body.text, images)
+            except BotError as exc:
+                raise bots_refusal(exc) from exc
+            if handled is not None:
+                return handled
+        return await manager.send(session_id, body.text, images)
     except sessions.SessionError as exc:
         raise _http_error(exc) from exc
 

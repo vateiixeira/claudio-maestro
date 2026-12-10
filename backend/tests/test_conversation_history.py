@@ -274,3 +274,100 @@ def test_limits_apply_to_history_and_live():
         tool_use_result={"filePath": "f", "originalFile": "big", "structuredPatch": []},
     ))
     assert live.snapshot()[0]["result"]["details"] == {"filePath": "f", "structuredPatch": []}
+
+
+def test_a_bot_conversation_shows_each_quiet_turn_without_the_marker():
+    entries = [
+        user_entry("verifica"),
+        assistant_entry({"type": "text", "text": "Nada novo.\nNO_REPLY"}, "m1"),
+        user_entry("e agora?"),
+        assistant_entry({"type": "text", "text": "Vou olhar."}, "m2"),
+        assistant_entry({"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}, "m2"),
+        user_entry([{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]),
+        assistant_entry({"type": "text", "text": "**NO_REPLY**"}, "m3"),
+        user_entry("e agora?"),
+        assistant_entry({"type": "text", "text": "Respondo com NO_REPLY quando não houver nada."}, "m4"),
+    ]
+    builder = ConversationBuilder(quiet_replies=lambda: True)
+    builder.load_history(entries)
+    texts = [(i["text"], i["quiet"]) for i in builder.snapshot() if i["type"] == "text"]
+    # The turn's last words lose the marker; what came before them stays; a mention is no marker.
+    assert texts == [
+        ("Nada novo.", True),
+        ("Vou olhar.", False),
+        ("", True),
+        ("Respondo com NO_REPLY quando não houver nada.", False),
+    ]
+
+
+def test_another_conversation_keeps_the_marker():
+    builder = ConversationBuilder()
+    builder.load_history([user_entry("oi"), assistant_entry({"type": "text", "text": "NO_REPLY"}, "m1")])
+    assert [(i["text"], i["quiet"]) for i in builder.snapshot() if i["type"] == "text"] == [
+        ("NO_REPLY", False)
+    ]
+
+
+def test_a_message_waiting_in_the_queue_does_not_end_what_the_agent_said():
+    builder = ConversationBuilder()
+    builder.load_history([user_entry("oi"), assistant_entry({"type": "text", "text": "Olá!"}, "m1")])
+    builder.add_user_message("e depois?", message_id="queued-1", pending=True)
+    assert builder.last_assistant_text() == "Olá!"
+    # Once it is sent it is a message like any other.
+    builder.add_user_message("e depois?", message_id="queued-1")
+    assert builder.last_assistant_text() is None
+    assert [i["pending"] for i in builder.snapshot() if i["type"] == "user"] == [False, False]
+
+
+def test_a_queued_message_goes_to_the_end_when_it_is_sent():
+    builder = ConversationBuilder()
+    builder.load_history([user_entry("um"), assistant_entry({"type": "text", "text": "resposta 1"}, "m1")])
+    builder.add_user_message("dois", message_id="queued-1", pending=True)
+    # The turn it waited for goes on after it.
+    builder.add_notice("info", "o primeiro turno ainda escreve")
+    sent = builder.add_user_message("dois", message_id="queued-1")
+
+    assert [event.type for event in sent] == ["item.remove", "item.upsert"]
+    assert sent[0].data == {"item_id": "user-queued-1"}
+    assert sent[1].data["pending"] is False
+    kinds = [(i["type"], i.get("text")) for i in builder.snapshot()]
+    assert kinds == [
+        ("user", "um"), ("text", "resposta 1"), ("notice", "o primeiro turno ainda escreve"), ("user", "dois"),
+    ]
+    # The lookup by id still points at the right items after the move.
+    assert all(builder.get(item.id) is item for item in builder.items)
+    assert builder.last_assistant_text() is None  # turn 2 has said nothing: turn 1's reply is not its
+
+
+def test_the_live_order_is_the_order_the_saved_conversation_gives():
+    builder = ConversationBuilder()
+    builder.load_history([user_entry("pessoa 1"), assistant_entry({"type": "text", "text": "resposta 1"}, "m1")])
+    builder.add_user_message("pessoa 2", message_id="queued-1", pending=True)
+    builder.add_user_message("pessoa 2", message_id="queued-1")
+    builder.add_notice("info", "resposta 2")
+    assert [i["text"] for i in builder.snapshot() if i["type"] in ("user", "text")] == [
+        "pessoa 1", "resposta 1", "pessoa 2",
+    ]
+
+
+def test_a_message_that_was_not_pending_stays_where_it_is():
+    builder = ConversationBuilder()
+    builder.add_user_message("a", message_id="x")
+    builder.add_notice("info", "n")
+    events = builder.add_user_message("a", message_id="x")
+    assert [event.type for event in events] == ["item.upsert"]
+    assert [i["type"] for i in builder.snapshot()] == ["user", "notice"]
+
+
+def test_a_pending_message_can_be_taken_out():
+    builder = ConversationBuilder()
+    builder.add_user_message("fica", message_id="queued-1", pending=True)
+    builder.add_user_message("sai", message_id="queued-2", pending=True)
+    events = builder.remove_pending_message("queued-1")
+    assert [(e.type, e.data) for e in events] == [("item.remove", {"item_id": "user-queued-1"})]
+    assert [i["text"] for i in builder.snapshot()] == ["sai"]
+    assert builder.get("user-queued-2") is builder.items[0]
+    # Nothing to take out: an unknown id, or a message that was already sent.
+    assert builder.remove_pending_message("queued-1") == []
+    builder.add_user_message("enviada", message_id="queued-3")
+    assert builder.remove_pending_message("queued-3") == []

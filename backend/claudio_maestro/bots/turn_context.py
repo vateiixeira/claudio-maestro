@@ -9,6 +9,8 @@ its start (`botnotes`). What a conversation has been given lives in `bot_session
   (`{fp, shape, known}`: the fingerprint, the fingerprint of the lines that are not facts, and the
   facts of the whole file the agent knows), `topics` (file name -> text or `sha256:`), `chats` (the key of the list),
   and `owner_turn_open` (the agent took a message of the person, whose turn has not ended).
+- `forgotten`: the lines the agent took out of its MEMORY.md with `forget` in the turn that is open
+  (the end of the turn consumes them: a line taken out any other way is put back).
 - `pending`: what the last message carried. It moves to `given` when the agent has taken the message
   (`client.send` returned), so a message that did not get that far is carried again: "at least once".
 
@@ -32,8 +34,9 @@ from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.store import Bot
 
 __all__ = [
-    "NOTES_CLOSE", "NOTES_OPEN", "Plan", "drop_pending", "hold", "mark_memory_known", "plan", "promote",
-    "record_spawn", "turn_ended", "wrap",
+    "NOTES_CLOSE", "NOTES_OPEN", "Plan", "clear_forgotten", "drop_pending", "forgotten_lines", "hold",
+    "mark_memory_known", "mark_memory_written", "mark_topics_known", "note_forgotten", "plan", "promote", "record_spawn",
+    "turn_ended", "wrap",
 ]
 
 logger = logging.getLogger(__name__)
@@ -45,6 +48,8 @@ PLAN_BUDGET_SECONDS = 1.5
 OWNER_TURN = "owner_turn_open"
 # Set in `pending` by a turn that ended while the message it holds was not taken yet.
 ENDED_BEFORE = "ended_before_acceptance"
+# In `given`: the lines `forget` took out during the open turn.
+FORGOTTEN = "forgotten"
 
 LastTexts = chats.LastTexts
 
@@ -104,6 +109,10 @@ def record_spawn(
         "memory": _memory_state(memory_text),
         "topics": topics,
     }
+    # What the agent forgot in a turn that is still open is not part of what the process was told.
+    forgotten = load_given(conn, session_id).get(FORGOTTEN)
+    if forgotten:
+        given[FORGOTTEN] = forgotten
     conn.execute(
         "INSERT INTO bot_session_context (session_id, bot_id, given, pending, updated_at)"
         " SELECT session_id, ?, ?, NULL, ? FROM sessions WHERE session_id = ?"
@@ -200,6 +209,75 @@ def mark_memory_known(
     given = load_given(conn, session_id)
     given["memory"] = _memory_state(memory_text)
     _save_given(conn, bot_id, session_id, given, now)
+
+
+def mark_memory_written(
+    conn: sqlite3.Connection, bot_id: str, session_id: str, start_text: str, final_text: str, now: float
+) -> None:
+    """A turn that began with the MEMORY.md at `start_text` ended with `final_text`. When the agent
+    knew the whole `start_text`, `final_text` is what it knows now (its writes, the marks the Maestro
+    added). When it did not (an outside change it was not told of: a turn of mail carries no notes),
+    only its own writes are added to what it knows, so the outside change is still told next time."""
+    given = load_given(conn, session_id)
+    state = given.get("memory")
+    if isinstance(state, dict) and state.get("fp") != _fingerprint(start_text):
+        known = state.get("known")
+        if not isinstance(known, list) or not all(isinstance(line, str) for line in known):
+            return
+        change = memory.diff(start_text, final_text)
+        state = dict(state)
+        state["known"] = [*_without(known, change.removed), *change.added]
+        if memory.other_lines(start_text) != memory.other_lines(final_text):
+            state["shape"] = _memory_state(final_text)["shape"]
+        given["memory"] = state
+        _save_given(conn, bot_id, session_id, given, now)
+        return
+    given["memory"] = _memory_state(final_text)
+    _save_given(conn, bot_id, session_id, given, now)
+
+
+def mark_topics_known(
+    conn: sqlite3.Connection, bot_id: str, session_id: str, changes: dict[str, str | None], now: float
+) -> None:
+    """The agent wrote these topic files itself (name -> what it wrote, None for a file it deleted):
+    that is what it knows, so the next turn does not tell them back as changes made outside."""
+    if not changes:
+        return
+    given = load_given(conn, session_id)
+    topics = given.get("topics")
+    topics = dict(topics) if isinstance(topics, dict) else {}
+    for name, value in changes.items():
+        if value is None:
+            topics.pop(name, None)
+        else:
+            topics[name] = value
+    given["topics"] = topics
+    _save_given(conn, bot_id, session_id, given, now)
+
+
+def note_forgotten(
+    conn: sqlite3.Connection, bot_id: str, session_id: str, line: str, now: float
+) -> None:
+    """The agent took `line` out of its MEMORY.md with `forget`: the end of the open turn does not
+    put it back. In the record, not in memory: a restart of the Maestro in the middle of the turn
+    must not bring the line back."""
+    given = load_given(conn, session_id)
+    lines = given.get(FORGOTTEN)
+    lines = [item for item in lines if isinstance(item, str)] if isinstance(lines, list) else []
+    given[FORGOTTEN] = [*lines, line]
+    _save_given(conn, bot_id, session_id, given, now)
+
+
+def forgotten_lines(conn: sqlite3.Connection, session_id: str) -> list[str]:
+    lines = load_given(conn, session_id).get(FORGOTTEN)
+    return [item for item in lines if isinstance(item, str)] if isinstance(lines, list) else []
+
+
+def clear_forgotten(conn: sqlite3.Connection, bot_id: str, session_id: str, now: float) -> None:
+    given = load_given(conn, session_id)
+    if FORGOTTEN in given:
+        del given[FORGOTTEN]
+        _save_given(conn, bot_id, session_id, given, now)
 
 
 # --- The notes ----------------------------------------------------------------------------------

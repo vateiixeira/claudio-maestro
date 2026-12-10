@@ -1347,6 +1347,8 @@ class ActiveSession:
         turn_notes: Callable[[str, bool], str | None] | None = None,
         turn_notes_refused: Callable[[str], None] | None = None,
         turn_notes_accepted: Callable[[str], None] | None = None,
+        turn_unread: Callable[[str, bool, bool], bool | None] | None = None,
+        queued_sends: Callable[[str], list[dict[str, Any]]] | None = None,
     ) -> None:
         self.record = record
         # The text a process of this session gets in its system prompt (a bot's preamble), None
@@ -1357,6 +1359,15 @@ class ActiveSession:
         self._turn_notes = turn_notes
         self._turn_notes_refused = turn_notes_refused
         self._turn_notes_accepted = turn_notes_accepted
+        # Whether a bot's turn that ended (`turn_unread(session_id, failed, quiet)`) leaves the
+        # conversation unread; None (also as an answer): as for any conversation.
+        self._turn_unread = turn_unread
+        # What waits in a bot's queue (`queued_sends(session_id)`: `{"item_id", "text", "images"}`
+        # each): a conversation built from the saved one shows it again, as pending.
+        self._queued_sends = queued_sends
+        # Whether the conversation had been seen when the open turn began: the message that opens
+        # it counts as activity, and a turn that must leave nothing unread gives that back.
+        self._read_before_turn: bool | None = None
         # Which bot this conversation belongs to, in memory (None: the bots do not exist here).
         self._bot_of = bot_of
         # Waits until no change of a bot's options is being written for a project (see
@@ -1443,7 +1454,7 @@ class ActiveSession:
         # period (`_followup_task`), it answered them inside the autonomous one.
         self._followup_owed = 0
         self._followup_task: asyncio.Task[None] | None = None
-        self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
+        self.builder = self._new_builder()
         self.pending_turns = 0
         # A CronCreate or ScheduleWakeup came on the live stream after the last Stop hook
         # (which lists the crons and clears this).
@@ -1749,6 +1760,70 @@ class ActiveSession:
         """A card of orchestration mail would open a turn of its own now, not join one."""
         return self.mail_wait(holding_message_lock=holding_message_lock) is None
 
+    def person_must_wait(self, *, holding_message_lock: bool = False) -> bool:
+        """A message of the person would join a turn in progress (or a send in flight, a prompt
+        waiting): in a bot's chat it waits for the chat to be idle instead. The usage limit does
+        not hold the person: a message of theirs is the retry."""
+        if self._final or self.usage_limited:
+            return False
+        wait = self.mail_wait(holding_message_lock=holding_message_lock)
+        # A closed conversation whose turn a restart cut: the message resumes it, as it always did.
+        return wait is not None and not (wait == "edge" and self.state == "closed")
+
+    def _new_builder(self) -> ConversationBuilder:
+        return ConversationBuilder(
+            self._origin_for_text, self._origin_snapshot_for_load, self._is_bot_conversation
+        )
+
+    def _is_read(self) -> bool:
+        return self.record.last_activity_at <= (self.record.last_seen_at or 0)
+
+    async def show_pending_message(
+        self, item_id: str, text: str, images: list[dict[str, Any]]
+    ) -> None:
+        """Show a message of the person that waits in the queue of a bot's chat, as pending (once:
+        a message already there, pending or sent, is left as it is). The saved conversation comes
+        first, so the message shows after it. The message that goes out under the same `item_id`
+        takes its place at the end."""
+        await self.ensure_history()
+        self._show_queued(item_id, text, images)
+
+    def _show_queued(self, item_id: str, text: str, images: list[dict[str, Any]]) -> None:
+        if self.builder.get(f"user-{item_id}") is not None:
+            return
+        markers = validate_images(list(images))
+        self._emit_events(self.builder.add_user_message(
+            text, markers, message_id=item_id, pending=True
+        ))
+
+    def remove_pending_message(self, item_id: str) -> None:
+        """Take a message that waited in the queue off the screen (it went to another chat, or the
+        chat will never take it)."""
+        self._emit_events(self.builder.remove_pending_message(item_id))
+
+    async def _show_queued_sends(self) -> None:
+        """After the saved conversation is loaded: what waits in the queue is not in the file."""
+        if self._queued_sends is None or not self._is_bot_conversation():
+            return
+        try:
+            queued = await asyncio.to_thread(self._queued_sends, self.session_id)
+        except Exception:
+            logger.exception("Falha ao ler a fila da sessão %s", self.session_id)
+            return
+        for row in queued:
+            try:
+                self._show_queued(row["item_id"], row["text"], row["images"])
+            except Exception:
+                logger.exception("Falha ao mostrar uma mensagem da fila da sessão %s", self.session_id)
+
+    def add_memory_card(self, summary: str, memory: dict[str, Any]) -> None:
+        """The card of a bot's memory update, in the live conversation."""
+        self._emit_events(self.builder.add_memory_card(summary, memory))
+
+    def emit_event(self, type_: str, data: dict[str, Any]) -> None:
+        """An event of this conversation that is no change of its items (`bot.memory_updated`)."""
+        self._emit(type_, data)
+
     def mail_ready_edge(self) -> bool:
         """The state a session is in when it can take mail, as far as its state shows."""
         return not self.usage_limited and (
@@ -2012,7 +2087,7 @@ class ActiveSession:
         async with self._history_lock:
             if self.active:
                 return
-            self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
+            self.builder = self._new_builder()
             self.history_truncated = False
             self._history_loaded = False
             self._has_connected = False
@@ -2021,6 +2096,16 @@ class ActiveSession:
         await self.ensure_history()
 
     async def ensure_history(
+        self, *, live: bool = False, process_started_at: float | None = None
+    ) -> None:
+        """Load the saved conversation once, before anything else is shown or sent (and show what
+        waits in a bot's queue after it)."""
+        loaded = self._history_loaded
+        await self._load_history_once(live=live, process_started_at=process_started_at)
+        if self._history_loaded and not loaded:
+            await self._show_queued_sends()
+
+    async def _load_history_once(
         self, *, live: bool = False, process_started_at: float | None = None
     ) -> None:
         """Load the saved conversation once, before anything else is shown or sent.
@@ -2045,7 +2130,7 @@ class ActiveSession:
                 return
             if self._history_failed and self._only_failure_notice():
                 # Drop the warning of the failed attempt and try again.
-                self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
+                self.builder = self._new_builder()
             if (
                 (self._get_session_messages is None and self._read_transcript is None)
                 or self._has_connected
@@ -2289,22 +2374,31 @@ class ActiveSession:
 
     # Sending ---------------------------------------------------------------
 
-    async def send(self, text: str, images: list[dict[str, Any]] | None = None, *, dispatch_id: str | None = None) -> bool:
+    async def send(
+        self, text: str, images: list[dict[str, Any]] | None = None, *,
+        dispatch_id: str | None = None, item_id: str | None = None, hold_if_busy: bool = False,
+    ) -> bool | None:
+        """Send a message. `item_id` names the item of the message in the conversation (the one
+        a pending message showed). `hold_if_busy` (a bot's chat): nothing is sent, and None is
+        returned, when the message would join a turn in progress (`person_must_wait`)."""
         # Preparing announcements and committing their receipt share the same lock:
         # concurrent messages cannot pick up the same pending announcements.
         async with self._message_lock:
-            return await self._send_message(text, images, dispatch_id=dispatch_id)
+            if hold_if_busy and self.person_must_wait(holding_message_lock=True):
+                return None
+            return await self._send_message(text, images, dispatch_id=dispatch_id, item_id=item_id)
 
     async def _send_message(
         self, text: str, images: list[dict[str, Any]] | None = None, *,
         dispatch_id: str | None = None, reopen: bool = True, origin: dict[str, Any] | None = None,
-        carried: bool = True,
+        carried: bool = True, item_id: str | None = None,
     ) -> bool:
         """Record the message, connect if needed and send it.
 
         `reopen` false (orchestration mail) leaves the person's mark on the conversation, and
         `origin` marks the item as that mail. `carried` false (mail) says the message holds no
         words of the person: a bot's turn notes then bring only the rules and the first run.
+        `item_id` is the id of the item when the message was already shown as pending.
 
         `images` are `{media_type, data}` in base64; they go as content blocks and
         the item keeps only markers. Agent failures do not raise: they move the
@@ -2334,8 +2428,11 @@ class ActiveSession:
             dispatch_id = str(uuid.uuid4())
         sent_text = text
         self._emit_events(self.builder.add_user_message(
-            sent_text, markers, message_id=dispatch_id, origin=origin
+            sent_text, markers, message_id=dispatch_id or item_id, origin=origin
         ))
+        if self.pending_turns == 0 and not self._autonomous_turn:
+            # The turn this message opens: was the conversation seen before it?
+            self._read_before_turn = self._is_read()
         self._touch()
         if reopen:
             self._reopen_if_finished()
@@ -2947,7 +3044,13 @@ class ActiveSession:
                     # just ended (the CLI sends no result of its own for those), or may
                     # get a turn of its own: the grace period tells them apart.
                     self._expect_followup(client)
+                    read_before = (
+                        self._read_before_turn if self._read_before_turn is not None
+                        else self._is_read()
+                    )
+                    self._read_before_turn = None
                     self._touch()
+                    self._settle_unread(message, read_before)
                     self.emit_updated()
                     # The conversation is on disk after the first turn.
                     await self._apply_pending_rename()
@@ -2974,6 +3077,22 @@ class ActiveSession:
         # The stream ended without close() from us: the process went away.
         if self.client is client:
             await self._fail("O agente encerrou a conexão.")
+
+    def _settle_unread(self, message: ResultMessage, read_before: bool) -> None:
+        """A bot's turn leaves the conversation unread only when the bot's switches say so (a
+        quiet reply, a paused or muted bot, a switch that is off): otherwise the activity of the
+        turn is marked as seen, when the conversation was seen before the turn began."""
+        if self._turn_unread is None or not read_before or not self._is_bot_conversation():
+            return
+        try:
+            wanted = self._turn_unread(
+                self.session_id, bool(message.is_error), self.builder.last_turn_quiet
+            )
+        except Exception:
+            logger.exception("Falha ao decidir se o turno da sessão %s fica não lido", self.session_id)
+            return
+        if wanted is False:
+            self.save(last_seen_at=max(self.record.last_seen_at or 0, self.record.last_activity_at))
 
     def _expect_followup(self, client: AgentClient) -> None:
         """A turn ended while messages sent during it still wait for an answer."""
@@ -4026,7 +4145,7 @@ class ActiveSession:
             started = await asyncio.to_thread(process_started_at, child.pid)
             if codex and self._history_from_disk:
                 # Attaching replays the whole conversation: start from an empty one.
-                self.builder = ConversationBuilder(self._origin_for_text, self._origin_snapshot_for_load)
+                self.builder = self._new_builder()
                 self.history_truncated = False
                 self._history_from_disk = False
                 self._emit("conversation.reset", {})
@@ -4361,8 +4480,15 @@ class SessionManager:
         self._role_provider: Callable[[str], str | None] | None = None
         self._system_prompt_provider: Callable[[str], str | None] | None = None
         self._turn_notes_provider: Callable[[str, bool], str | None] | None = None
+        # Whether a bot's turn that ended leaves its conversation unread, and who may hold the
+        # orchestration's mail back (the bots: the person's queue goes first).
+        self._turn_unread_provider: Callable[[str, bool, bool], bool | None] | None = None
+        self._mail_hold: Callable[[str], bool] | None = None
         self._turn_notes_refused: Callable[[str], None] | None = None
         self._turn_notes_accepted: Callable[[str], None] | None = None
+        # The messages of the person waiting in a bot's queue, shown again when the conversation
+        # is built from the saved one (`set_queued_sends`).
+        self._queued_sends_provider: Callable[[str], list[dict[str, Any]]] | None = None
         self._launch_policy: Callable[[sqlite3.Connection, int], dict[str, Any] | None] | None = None
         # Projects being removed (a bot being deleted): their conversations are not served.
         self._removing_projects: dict[int, int] = {}
@@ -4839,6 +4965,8 @@ class SessionManager:
             turn_notes=self._provided_turn_notes,
             turn_notes_refused=self._refused_turn_notes,
             turn_notes_accepted=self._accepted_turn_notes,
+            turn_unread=self._turn_unread,
+            queued_sends=self._queued_sends_of,
         )
         forgotten = self._forgotten.pop(session_id, None)
         if forgotten is not None:
@@ -5078,19 +5206,66 @@ class SessionManager:
 
     async def send(
         self, session_id: str, text: str, images: list[dict[str, Any]] | None = None,
-        *, dispatch_id: str | None = None,
+        *, dispatch_id: str | None = None, item_id: str | None = None, hold_if_busy: bool = False,
     ) -> dict[str, Any]:
         """Send a message. `external_activity` tells whether the resumed history was
-        modified in the last minute by another process."""
+        modified in the last minute by another process. `hold_if_busy` (the queue of a bot's
+        chat): a message that would join a turn in progress is not sent, and the answer says
+        `held`; `item_id` is the item the message already has in the conversation."""
         session = self.get(session_id)
         session.users += 1
         try:
             external = await self._prepare_send(session)
-            send_started = (await session.send(text, images, dispatch_id=dispatch_id)
-                            if dispatch_id is not None else await session.send(text, images))
+            if dispatch_id is None and item_id is None and not hold_if_busy:
+                send_started = await session.send(text, images)
+            else:
+                send_started = await session.send(
+                    text, images, dispatch_id=dispatch_id, item_id=item_id, hold_if_busy=hold_if_busy
+                )
+            if send_started is None:
+                return {"state": session.state, "external_activity": external, "held": True}
             return {"state": session.state, "external_activity": external, "send_started": send_started}
         finally:
             session.users -= 1
+
+    async def show_pending_message(
+        self, session_id: str, item_id: str, text: str, images: list[dict[str, Any]]
+    ) -> None:
+        """Show a message of the person that waits in a bot's queue (see `ActiveSession`)."""
+        await self.get(session_id).show_pending_message(item_id, text, images)
+
+    def remove_pending_message(self, session_id: str, item_id: str) -> None:
+        """Take a queued message off a conversation's screen, if the conversation is in memory."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.remove_pending_message(item_id)
+
+    def set_queued_sends(self, provider: Callable[[str], list[dict[str, Any]]]) -> None:
+        """`provider(session_id)` lists what waits in a conversation's queue, oldest first, as
+        `{"item_id", "text", "images"}`. A conversation built from the saved one shows it again.
+        The bots set it. Blocking: it reads the database."""
+        self._queued_sends_provider = provider
+
+    def _queued_sends_of(self, session_id: str) -> list[dict[str, Any]]:
+        if self._queued_sends_provider is None:
+            return []
+        return self._queued_sends_provider(session_id)
+
+    def add_memory_card(self, session_id: str, summary: str, memory: dict[str, Any]) -> None:
+        """The card of a bot's memory update, in the conversation if it is in memory."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.add_memory_card(summary, memory)
+
+    def emit_session_event(self, session_id: str, type_: str, data: dict[str, Any]) -> None:
+        """An event of a conversation in memory that changes none of its items."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.emit_event(type_, data)
+
+    def announce_idle(self, session_id: str) -> None:
+        """Tell the listeners the conversation can take mail now (a hold on it ended)."""
+        self._announce_idle(session_id)
 
     async def _prepare_send(self, session: ActiveSession) -> bool:
         """What comes before any send: settle writes another process made to the conversation.
@@ -5220,6 +5395,32 @@ class SessionManager:
     def _accepted_turn_notes(self, session_id: str) -> None:
         if self._turn_notes_accepted is not None:
             self._turn_notes_accepted(session_id)
+
+    def set_turn_unread(self, policy: Callable[[str, bool, bool], bool | None]) -> None:
+        """`policy(session_id, failed, quiet)` says whether the turn of a bot's conversation that
+        just ended leaves it unread (False: it does not; None: as for any conversation). `failed`:
+        the turn ended with an error; `quiet`: its reply ended in `NO_REPLY`. The bots set it."""
+        self._turn_unread_provider = policy
+
+    def _turn_unread(self, session_id: str, failed: bool, quiet: bool) -> bool | None:
+        if self._turn_unread_provider is None:
+            return None
+        return self._turn_unread_provider(session_id, failed, quiet)
+
+    def set_mail_hold(self, hold: Callable[[str], bool]) -> None:
+        """`hold(session_id)` is true while the conversation owes its person something that goes
+        before the orchestration's mail (the bots: the messages waiting in their queue): the mail
+        stays queued, and the conversation reads as `busy` to it."""
+        self._mail_hold = hold
+
+    def _mail_held(self, session_id: str) -> bool:
+        if self._mail_hold is None:
+            return False
+        try:
+            return bool(self._mail_hold(session_id))
+        except Exception:
+            logger.exception("Falha ao perguntar se o correio da sessão %s espera", session_id)
+            return False
 
     def set_launch_policy(
         self, policy: Callable[[sqlite3.Connection, int], dict[str, Any] | None]
@@ -5440,10 +5641,12 @@ class SessionManager:
             ).rowcount
         return changed > 0
 
-    async def mail_state(self, session_id: str) -> str:
+    async def mail_state(self, session_id: str, *, for_person: bool = False) -> str:
         """`parked`: finished, discarded or deleted (mail waits for the person to reopen it);
         `idle`: a card would open a turn now; `busy`: a turn, prompt or the usage limit holds it
-        and a change of state will say when it ends; `soon`: a short hold that ends silently."""
+        and a change of state will say when it ends; `soon`: a short hold that ends silently.
+        Mail is also `busy` while the conversation owes its person something (`set_mail_hold`);
+        `for_person` asks without that hold, as the queue of the person does."""
         try:
             record = self.loaded_record(session_id) or await asyncio.to_thread(
                 self.read_record, session_id
@@ -5452,6 +5655,8 @@ class SessionManager:
             return "parked"
         if record.finished or record.mark == "discarded":
             return "parked"
+        if not for_person and self._mail_held(session_id):
+            return "busy"
         if self._cli_running(session_id):
             return "soon"
         session = self._sessions.get(session_id)
@@ -5475,6 +5680,8 @@ class SessionManager:
             return "started"
         if await self.mail_state(session_id) == "parked":
             return "parked"
+        if self._mail_held(session_id):
+            return "queued"
         try:
             session = self.get(session_id)
         except SessionNotFoundError:

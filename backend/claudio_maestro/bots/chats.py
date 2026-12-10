@@ -475,18 +475,26 @@ async def new_home_chat(service: "BotService", bot: Bot) -> str:
     service.require_enabled()
     async with _lock(service, bot.id):
         old = await asyncio.to_thread(_read_home, service, bot.id)
-        if old is not None:
-            try:
-                await service.sessions.close_silently(old, interrupt=True)
-            except SessionNotFoundError:
-                pass
-            except Exception as error:
-                raise BotError(
-                    "bot_chat_close_failed", CLOSE_FAILED.format(reason=error), {"bot": bot.id}
-                ) from error
-        new, dropped, updated = await asyncio.to_thread(_replace_blocking, service, bot.id, old)
+        # Closing the old chat ends its turn: its queue must not go out then, it goes to the new one.
+        try:
+            if old is not None:
+                await service.hold_queue(old)
+                try:
+                    await service.sessions.close_silently(old, interrupt=True)
+                except SessionNotFoundError:
+                    pass
+                except Exception as error:
+                    raise BotError(
+                        "bot_chat_close_failed", CLOSE_FAILED.format(reason=error), {"bot": bot.id}
+                    ) from error
+            new, dropped, updated = await asyncio.to_thread(_replace_blocking, service, bot.id, old)
+        finally:
+            if old is not None:
+                service.release_queue(old)
     service._remember(updated)
     service.changed()
+    # What the person queued for the old chat is the new one's now (the rows moved above).
+    await service.requeue(new, old)
     await _announce(service, *(session_id for session_id in (old, new) if session_id))
     if old is not None:
         await _retire_runs(service, old)

@@ -178,6 +178,7 @@ def test_sessions_of_a_bot_carry_it_in_the_listing(api):
     listed = api.get(f"/api/projects/{bot['project_id']}/sessions").json()
     assert listed[0]["bot"] == {
         "id": bot["id"], "name": "Ana", "mascot": "B1", "color": bot["color"], "home": True,
+        "notifications": store.DEFAULT_NOTIFICATIONS,
     }
 
 

@@ -8,10 +8,12 @@ failure rolls the rows back; a folder that was already made may stay (as in the 
 """
 
 import asyncio
+import json
 import logging
 import random
 import shutil
 import sqlite3
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -19,13 +21,31 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, projects
-from claudio_maestro.bots import chats, preamble, store, texts, turn_context
+from claudio_maestro.bots import (
+    chats,
+    memory,
+    preamble,
+    quiet,
+    store,
+    texts,
+    turn_context,
+    turn_end,
+)
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
 from claudio_maestro.security import is_within
-from claudio_maestro.sessions import EFFORTS, MODEL_PATTERN, PERMISSION_MODES
+from claudio_maestro.sessions import (
+    EFFORTS,
+    MODEL_PATTERN,
+    PERMISSION_MODES,
+    EmptyMessageError,
+    InvalidImageError,
+    SessionClosedError,
+    SessionNotFoundError,
+    validate_images,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +54,11 @@ Clock = Callable[[], float]
 BOTS_DISABLED = (
     'Os bots estão desligados em Preferências → Bots. Ligue "Ativar bots" lá para criar ou usar um bot.'
 )
+PAUSED_SEND = "{name} está pausado. Retome-o para conversar."
+# The queue of the person's messages (see `person_send`): the wait before it looks again at a chat
+# whose hold ends with no change of state, doubled up to the ceiling.
+POLL_SECONDS = 1.0
+POLL_CEILING_SECONDS = 30.0
 IDENTITY_MAX_LENGTH = 1000
 IDENTITY_TOO_LONG = "A identidade vai até 1 000 caracteres."
 IDENTITY_NOT_TEXT = "A identidade precisa ser um texto."
@@ -136,7 +161,37 @@ class BotService:
         # Conversations whose kickoff is being handed to the agent (read by `turn_notes`, in a
         # thread): it is a message of the Maestro, not the owner's first words.
         self._kicking_off: set[str] = set()
+        # The memory files of a bot are written one turn's end (or edit of the person) at a time:
+        # a lock of their own, apart from the lock of the chats (`memory_lock`).
+        self._memory_locks: dict[str, threading.Lock] = {}
+        # What opened the message being taken by each conversation (`owner`, `kickoff`, `agent`), until
+        # the agent takes it; the conversations whose open turn came from mail of an agent; and the
+        # topic files as they were when the open turn began.
+        self._held_source: dict[str, str] = {}
+        self._outside: set[str] = set()
+        self._topics_at_start: dict[str, dict[str, str]] = {}
+        self._memory_at_start: dict[str, str] = {}
+        # Conversations whose silent kickoff is sent once more at their next idle moment.
+        self._retry_kickoffs: dict[str, Bot] = {}
+        # The messages of the person waiting for a chat to be idle: the conversations that have
+        # rows in `bot_pending_sends` (they hold the mail back), the tasks that send them, the
+        # timers that look again at a chat whose hold ends silently, and the changes under way.
+        self._owed: set[str] = set()
+        # The conversations a message of the person is being written to the queue for (it holds the
+        # mail back from the moment `person_send` decides to queue it), and the ends of turn whose
+        # memory is still being settled (the next message, the mail and the kickoff wait for them).
+        self._reserved: dict[str, int] = {}
+        # Conversations whose queue does not go out now: the Home Chat being replaced, which is
+        # being closed (its queue goes to the new one).
+        self._no_flush: set[str] = set()
+        self._settling: dict[str, asyncio.Task[Any]] = {}
+        self._queue_lock = asyncio.Lock()
+        self._flush_locks: dict[str, asyncio.Lock] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._polls: dict[str, asyncio.TimerHandle] = {}
+        self._poll_delay: dict[str, float] = {}
         self._load()
+        self._owed = self._read_owed()
         for hook, args in (
             ("set_system_prompt_provider", (self.system_prompt,)),
             ("set_turn_notes", (self.turn_notes, self.turn_notes_refused, self.turn_notes_accepted)),
@@ -144,6 +199,10 @@ class BotService:
             ("set_bot_provider", (self.bot_of_conversation,)),
             ("add_question_denial", (self.question_denial,)),
             ("add_tool_denial", (self.disallowed_tools,)),
+            ("set_turn_unread", (self.turn_unread,)),
+            ("set_mail_hold", (self.mail_hold,)),
+            ("set_queued_sends", (self.queued_sends,)),
+            ("on_idle", (self._on_idle,)),
         ):
             setter = getattr(sessions, hook, None)
             if setter is not None:
@@ -162,8 +221,20 @@ class BotService:
                     logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
 
         await asyncio.to_thread(work)
+        # What the person queued before the Maestro stopped goes out now (or at the next idle moment).
+        owed = await asyncio.to_thread(self._read_owed)
+        async with self._queue_lock:
+            self._owed |= owed
+        for session_id in list(self._owed):
+            self._spawn(self._flush(session_id))
 
     async def aclose(self) -> None:
+        for handle in self._polls.values():
+            handle.cancel()
+        self._polls.clear()
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
         tasks = list(self._kickoffs.values())
         for task in tasks:
             task.cancel()
@@ -190,21 +261,204 @@ class BotService:
             logger.exception("Falha ao registrar o turno da sessão %s do bot", session_id)
 
     def _on_turn_result(self, session_id: str, data: dict) -> None:
+        """The end of a turn of a bot's conversation: it is counted (and may end the first run),
+        then, in this order, the memory is settled and its card written, the requests the turn
+        read are settled (Task 9) and a kickoff that ended in silence is planned again. Each
+        step is left alone by the failure of the one before. The memory is settled in a thread
+        (`_close_turn`)."""
         now = self.clock()
+        good = not data.get("is_error")
         with closing(db.connect(self.db_path)) as conn:
             bot = store.bot_of_session(conn, session_id)
             if bot is None:
                 return
             with db.transaction(conn):
-                owner_turn = turn_context.turn_ended(
-                    conn, bot.id, session_id, good=not data.get("is_error"), now=now
-                )
+                owner_turn = turn_context.turn_ended(conn, bot.id, session_id, good=good, now=now)
                 ends_first_run = owner_turn and bot.first_run and bot.chat_session_id == session_id
+                # The first turn of a new bot's Home Chat, over before it said a word: its kickoff
+                # goes once more (RB D.1.3).
+                retries = (
+                    good and bot.first_run and not bot.kickoff_retried
+                    and bot.chat_session_id == session_id
+                    and self._turns_ended(conn, session_id) == 1 and self._said_nothing(session_id)
+                )
+                changes: dict[str, Any] = {}
                 if ends_first_run:
-                    updated = store.update_bot(conn, bot.id, clock=self.clock, first_run=False)
-        if ends_first_run:
+                    changes["first_run"] = False
+                if retries:
+                    changes["kickoff_retried"] = True
+                updated = store.update_bot(conn, bot.id, clock=self.clock, **changes) if changes else bot
+        if changes:
             self._remember(updated)
             self.changed()
+        if retries:
+            self._retry_kickoffs[session_id] = updated
+        self._close_turn(bot, session_id)
+
+    @staticmethod
+    def _turns_ended(conn: sqlite3.Connection, session_id: str) -> int:
+        row = conn.execute(
+            "SELECT turns_ended FROM bot_session_context WHERE session_id = ?", (session_id,)
+        ).fetchone()
+        return row["turns_ended"] if row is not None else 0
+
+    def _said_nothing(self, session_id: str) -> bool:
+        """The turn that just ended has no words to show (none, or only `NO_REPLY`)."""
+        facts = self.sessions.worker_facts(session_id)
+        return facts is not None and facts["last_output"] is None
+
+    def _settle_requests(self, session_id: str) -> None:
+        """The requests (mail between bots) the ended turn read are settled: answered, left
+        unanswered or dropped. Task 9 fills this in; until then nothing is asked of the turn."""
+
+    # --- The end of a turn: memory ----------------------------------------------------------------
+
+    def memory_lock(self, bot_id: str) -> threading.Lock:
+        """The lock of the bot's memory files: whoever changes MEMORY.md and the record of what
+        the Maestro last saw of it (`bots.memory_snapshot`) does both holding it."""
+        return self._memory_locks.setdefault(bot_id, threading.Lock())
+
+    def note_forgotten(self, session_id: str, line: str) -> None:
+        """The agent of the conversation took `line` out of its MEMORY.md with `forget`: the end of
+        its open turn does not put the line back (and clears it). Blocking: one small write."""
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            bot = store.bot_of_session(conn, session_id)
+            if bot is not None:
+                turn_context.note_forgotten(conn, bot.id, session_id, line, self.clock())
+
+    def _close_turn(self, bot: Bot, session_id: str) -> None:
+        """The memory of the turn that ended is settled in a thread, then its card is shown and the
+        requests it read are settled, in the loop. What the turn left in memory (the label of its
+        facts, the files as they were when it began) is taken now, before any other turn can open;
+        until the task ends the next message, the mail and a kickoff wait for it."""
+        label = turn_end.OUTSIDE_LABEL if session_id in self._outside else None
+        self._outside.discard(session_id)
+        topics_before = self._topics_at_start.pop(session_id, None)
+        memory_start = self._memory_at_start.pop(session_id, None)
+        record = self.sessions.loaded_record(session_id)
+        title = record.title if record is not None else None
+        args = (bot, session_id, label, topics_before, memory_start, title)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._finish_turn(session_id, self._settle_memory_safely(*args))  # no loop: in line
+            return
+        previous = self._settling.get(session_id)
+        task = self._spawn(self._settle_turn(previous, *args))
+        self._settling[session_id] = task
+        task.add_done_callback(lambda done, sid=session_id: self._settling_done(sid, done))
+
+    def _settling_done(self, session_id: str, task: asyncio.Task[Any]) -> None:
+        if self._settling.get(session_id) is not task:
+            return
+        del self._settling[session_id]
+        if not task.cancelled():
+            # What waited for the memory (the mail) may go now.
+            self.sessions.announce_idle(session_id)
+
+    async def _settle_turn(
+        self, previous: asyncio.Task[Any] | None, bot: Bot, session_id: str, label: str | None,
+        topics_before: dict[str, str] | None, memory_start: str | None, title: str | None,
+    ) -> None:
+        if previous is not None:
+            await asyncio.wait([previous])  # one end of turn at a time per conversation
+        published = await asyncio.to_thread(
+            self._settle_memory_safely, bot, session_id, label, topics_before, memory_start, title
+        )
+        self._finish_turn(session_id, published)
+
+    def _finish_turn(
+        self, session_id: str, published: tuple[memory.Change, list[str], int] | None
+    ) -> None:
+        if published is not None:
+            try:
+                self._publish_card(session_id, *published)
+            except Exception:
+                logger.exception("Falha ao mostrar o cartão de memória da sessão %s", session_id)
+        try:
+            self._settle_requests(session_id)
+        except Exception:
+            logger.exception("Falha ao fechar os pedidos do turno da sessão %s", session_id)
+
+    async def _wait_settled(self, session_id: str) -> None:
+        """Wait for the end of the last turn's memory work, if it is still under way."""
+        task = self._settling.get(session_id)
+        while task is not None and not task.done():
+            await asyncio.wait([task])
+            task = self._settling.get(session_id)
+
+    def _settle_memory_safely(
+        self, bot: Bot, session_id: str, label: str | None,
+        topics_before: dict[str, str] | None, memory_start: str | None, title: str | None,
+    ) -> tuple[memory.Change, list[str], int] | None:
+        try:
+            return self._settle_memory(bot, session_id, label, topics_before, memory_start, title)
+        except Exception:
+            logger.exception("Falha ao fechar a memória do turno da sessão %s", session_id)
+            return None
+
+    def _settle_memory(
+        self, bot: Bot, session_id: str, label: str | None,
+        topics_before: dict[str, str] | None, memory_start: str | None, title: str | None,
+    ) -> tuple[memory.Change, list[str], int] | None:
+        """Blocking (a thread): the files and the records of the end of a turn. What the card is
+        made of, or None when there is no card."""
+        home = self.home_of(bot)
+        now = self.clock()
+        with self.memory_lock(bot.id), closing(db.connect(self.db_path)) as conn:
+            current = store.get_bot(conn, bot.id)
+            if current is None:
+                return None
+            # The memory as the Maestro last saw it. A bot with no record of it (an older one, or
+            # the first turn) has the file as it was when the turn began, else as it is now: what
+            # was there before is nobody's new fact.
+            if current.memory_snapshot is not None:
+                before = current.memory_snapshot
+            elif memory_start is not None:
+                before = memory_start
+            else:
+                before = bot_home.read_memory(home)
+            forgotten = set(turn_context.forgotten_lines(conn, session_id))
+            settled = turn_end.settle_memory(home, before, forgotten, label)
+            touched = (
+                {} if topics_before is None
+                else turn_end.touched_topics(topics_before, turn_end.topic_state(home))
+            )
+            change = memory.Change([], []) if settled is None else memory.diff(before, settled.final)
+            files = ["MEMORY.md"] if settled is not None and settled.final != before else []
+            files += [f"memory/{name}" for name in touched]
+            with db.transaction(conn):
+                if settled is not None:
+                    conn.execute(
+                        "UPDATE bots SET memory_snapshot = ? WHERE id = ?", (settled.final, bot.id)
+                    )
+                    if memory_start is not None:
+                        turn_context.mark_memory_written(
+                            conn, bot.id, session_id, memory_start, settled.final, now
+                        )
+                turn_context.mark_topics_known(conn, bot.id, session_id, touched, now)
+                turn_context.clear_forgotten(conn, bot.id, session_id, now)
+                memory.record_history(
+                    conn, bot_id=bot.id, session_id=session_id,
+                    author={"kind": "chat", "sessionId": session_id, "title": title},
+                    change=change, files=files, clock=self.clock,
+                )
+        return (change, files, len(touched)) if files else None
+
+    def _publish_card(
+        self, session_id: str, change: memory.Change, files: list[str], notes: int
+    ) -> None:
+        """The card of the turn's memory changes in the live conversation, and the event that says
+        so, with the values that look like secrets hidden."""
+        added = [quiet.hide_secrets(line) for line in change.added]
+        removed = [quiet.hide_secrets(line) for line in change.removed]
+        other = not added and not removed and "MEMORY.md" in files
+        summary = turn_end.card_summary(len(added), len(removed), notes, other)
+        card = {"added": added, "removed": removed, "files": files}
+        self.sessions.add_memory_card(session_id, summary, card)
+        self.sessions.emit_session_event(
+            session_id, "bot.memory_updated", {"session_id": session_id, **card}
+        )
 
     async def notify_dropped_requests(self, rows: list[dict[str, Any]]) -> None:
         """Requests to a bot's chat that nobody read were dropped (`bot_requests` rows, now
@@ -280,6 +534,8 @@ class BotService:
             "mascot": bot.mascot,
             "color": bot.color,
             "home": bot.chat_session_id == session_id,
+            # The screen filters the notifications of the browser by them (see `turn_unread`).
+            "notifications": dict(bot.notifications),
         }
 
     def _is_bot_session(self, session_id: str) -> bool:
@@ -313,18 +569,18 @@ class BotService:
                 self._complete_home(bot)
             except Exception:
                 logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
-            soul, memory = bot_home.read_soul(home), bot_home.read_memory(home)
+            soul, memory_text = bot_home.read_soul(home), bot_home.read_memory(home)
             # What this process is told is what the conversation has been given: the notes of its
             # turns bring what changes from here on.
             try:
                 with db.transaction(conn):
                     turn_context.record_spawn(
-                        conn, bot, session_id, soul=soul, memory_text=memory, home=home,
+                        conn, bot, session_id, soul=soul, memory_text=memory_text, home=home,
                         now=self.clock(),
                     )
             except Exception:
                 logger.exception("Falha ao gravar o que a sessão %s do bot recebeu", session_id)
-        return preamble.build_preamble(name=bot.name, soul=soul, memory=memory)
+        return preamble.build_preamble(name=bot.name, soul=soul, memory=memory_text)
 
     def turn_notes(self, session_id: str, carried: bool) -> str | None:
         """The notes that go ahead of the words of the message about to be sent to a bot's
@@ -339,6 +595,14 @@ class BotService:
             if bot is None:
                 return None
             owner = carried and session_id not in self._kicking_off
+            # What opens the turn decides the label of the facts it writes, and the topic files as
+            # they stand now say which ones the turn itself changed.
+            self._held_source[session_id] = (
+                "owner" if owner else "kickoff" if session_id in self._kicking_off else "agent"
+            )
+            home = self.home_of(bot)
+            self._topics_at_start[session_id] = turn_end.topic_state(home)
+            self._memory_at_start[session_id] = bot_home.read_memory(home)
             found = turn_context.plan(
                 conn, bot, session_id, carried=owner, home=self.home_of(bot), now=self.clock(),
                 deadline=started + turn_context.PLAN_BUDGET_SECONDS,
@@ -356,12 +620,17 @@ class BotService:
         single small write."""
         if not self._is_bot_session(session_id):
             return
+        if self._held_source.pop(session_id, None) == "agent":
+            self._outside.add(session_id)
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
             turn_context.promote(conn, session_id, self.clock())
 
     def turn_notes_refused(self, session_id: str) -> None:
         """The agent did not take the message the last notes of the conversation went with: what
         they carried is owed again."""
+        self._held_source.pop(session_id, None)
+        self._topics_at_start.pop(session_id, None)
+        self._memory_at_start.pop(session_id, None)
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
             turn_context.drop_pending(conn, session_id, self.clock())
 
@@ -383,6 +652,300 @@ class BotService:
             "model": bot.model or model,
             "effort": bot.effort or effort,
         }
+
+    def turn_unread(self, session_id: str, failed: bool, quiet_reply: bool) -> bool | None:
+        """Whether the turn of a bot's conversation that just ended leaves it unread (RB D.6.1),
+        or None for a conversation that is no bot's. A paused or muted bot marks nothing; a quiet
+        reply is no news; a failed turn counts under "Não conseguiu terminar", any other under
+        "Tarefa concluída". Memory only: it runs at the end of every turn."""
+        record = self.sessions.loaded_record(session_id)
+        bot = self._by_project.get(record.project_id) if record is not None else None
+        if bot is None:
+            return None
+        switches = bot.notifications
+        if bot.paused or switches.get("muted"):
+            return False
+        if failed:
+            return bool(switches.get("couldNotFinish", True))
+        if quiet_reply:
+            return False
+        return bool(switches.get("taskComplete", True))
+
+    # --- The queue of the person's messages -------------------------------------------------------
+
+    def mail_hold(self, session_id: str) -> bool:
+        """The conversation owes its person something that goes before the mail of the
+        orchestration: a message waiting in the queue, or being written to it, or the memory of the
+        turn that just ended, still being settled."""
+        return (
+            session_id in self._owed or session_id in self._settling
+            or self._reserved.get(session_id, 0) > 0
+        )
+
+    def _read_owed(self) -> set[str]:
+        """The conversations that have rows in the queue. Blocking."""
+        try:
+            with closing(db.connect(self.db_path)) as conn:
+                return {
+                    row["session_id"]
+                    for row in conn.execute("SELECT DISTINCT session_id FROM bot_pending_sends")
+                }
+        except sqlite3.Error:
+            logger.exception("Falha ao ler as mensagens da fila dos bots")
+            return set()
+
+    def _queued_rows(self, session_id: str) -> list[dict[str, Any]]:
+        """What waits in the queue of a conversation, oldest first: `{"id", "item_id", "text",
+        "images"}`. Blocking."""
+        with closing(db.connect(self.db_path)) as conn:
+            rows = conn.execute(
+                "SELECT * FROM bot_pending_sends WHERE session_id = ? ORDER BY id", (session_id,)
+            ).fetchall()
+        found = []
+        for row in rows:
+            try:
+                images = json.loads(row["images"])
+            except ValueError:
+                images = []
+            found.append({
+                "id": row["id"], "item_id": self._item_id(row["id"]), "text": row["text"],
+                "images": images if isinstance(images, list) else [],
+            })
+        return found
+
+    def queued_sends(self, session_id: str) -> list[dict[str, Any]]:
+        """What the screen of a conversation built from the saved one shows again as pending (see
+        `SessionManager.set_queued_sends`). Blocking."""
+        return [
+            {key: row[key] for key in ("item_id", "text", "images")}
+            for row in self._queued_rows(session_id)
+        ]
+
+    def _spawn(self, coroutine: Any) -> asyncio.Task[Any]:
+        task = asyncio.ensure_future(coroutine)
+        self._tasks.add(task)
+        task.add_done_callback(self._task_done)
+        return task
+
+    def _task_done(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("Falha ao mandar a fila de um bot", exc_info=task.exception())
+
+    async def settled(self) -> None:
+        """Wait until no send of the queue is in flight (timers do not count)."""
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    def _on_idle(self, session_id: str) -> None:
+        """A conversation can take a message: the oldest of the person's queue goes first (one per
+        turn, ahead of the mail, which `mail_hold` keeps back meanwhile), else a kickoff that
+        ended in silence goes again. Once the person has spoken, it does not."""
+        if session_id in self._owed:
+            self._retry_kickoffs.pop(session_id, None)
+            self._spawn(self._flush(session_id))
+        elif session_id in self._retry_kickoffs:
+            self._start_kickoff(self._retry_kickoffs.pop(session_id), retry=True)
+
+    async def person_send(
+        self, session_id: str, text: str, images: list[dict[str, Any]]
+    ) -> dict[str, Any] | None:
+        """A message of the person to a conversation. None for one that is no bot's (the caller
+        sends it as always). In a bot's chat it never joins a turn in progress (RB D.2.1): it goes
+        at once when the chat is idle, else it waits in the queue (`bot_pending_sends`), shown as
+        pending, and leaves at the next idle moment, one per turn. Answers like a send, or with
+        `{"queued": true, "state"}`. A paused bot refuses (`bot_paused`)."""
+        session = self.sessions.get(session_id)
+        bot = self._by_project.get(session.record.project_id)
+        if bot is None:
+            return None
+        if bot.paused:
+            raise BotError("bot_paused", PAUSED_SEND.format(name=bot.name), {"bot": bot.id})
+        text = text or ""
+        if not text.strip() and not images:
+            raise EmptyMessageError("A mensagem está vazia.")
+        validate_images(list(images))
+        # The memory of the turn before is settled first: this one's notes start from it.
+        await self._wait_settled(session_id)
+        # From here until the row is in the queue the mail waits: the turn may end meanwhile.
+        self._reserved[session_id] = self._reserved.get(session_id, 0) + 1
+        try:
+            if session_id not in self._owed:
+                # The session decides, holding its own lock, whether the message would join a turn.
+                sent = await self.sessions.send(session_id, text, images, hold_if_busy=True)
+                if not sent.get("held"):
+                    return sent
+            async with self._queue_lock:
+                was_owed = session_id in self._owed
+                self._owed.add(session_id)
+                try:
+                    row_id = await asyncio.to_thread(self._insert_pending, session_id, text, images)
+                except BaseException:
+                    if not was_owed:
+                        self._owed.discard(session_id)
+                    raise
+        finally:
+            count = self._reserved.get(session_id, 1) - 1
+            if count > 0:
+                self._reserved[session_id] = count
+            else:
+                self._reserved.pop(session_id, None)
+        try:
+            await self.sessions.show_pending_message(session_id, self._item_id(row_id), text, images)
+        except Exception:
+            logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
+        self._spawn(self._flush(session_id))
+        return {"queued": True, "state": session.state}
+
+    @staticmethod
+    def _item_id(row_id: int) -> str:
+        return f"queued-{row_id}"
+
+    def _insert_pending(self, session_id: str, text: str, images: list[dict[str, Any]]) -> int:
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            return conn.execute(
+                "INSERT INTO bot_pending_sends (session_id, text, images, created_at)"
+                " VALUES (?, ?, ?, ?)",
+                (session_id, text, json.dumps(images), int(self.clock())),
+            ).lastrowid
+
+    def _oldest_pending(self, session_id: str) -> sqlite3.Row | None:
+        with closing(db.connect(self.db_path)) as conn:
+            return conn.execute(
+                "SELECT * FROM bot_pending_sends WHERE session_id = ? ORDER BY id LIMIT 1",
+                (session_id,),
+            ).fetchone()
+
+    def _delete_pending(self, row_id: int, session_id: str) -> bool:
+        """Drop the row; whether the conversation still has others."""
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            conn.execute("DELETE FROM bot_pending_sends WHERE id = ?", (row_id,))
+            return conn.execute(
+                "SELECT 1 FROM bot_pending_sends WHERE session_id = ? LIMIT 1", (session_id,)
+            ).fetchone() is not None
+
+    async def _flush(self, session_id: str) -> None:
+        """Send the oldest queued message of the conversation if it can take it now."""
+        async with self._flush_locks.setdefault(session_id, asyncio.Lock()):
+            for _ in range(3):
+                if await self._flush_one(session_id) != "again":
+                    return
+            self._poll(session_id)
+
+    async def _flush_one(self, session_id: str) -> str:
+        await self._wait_settled(session_id)
+        if session_id in self._no_flush:
+            return "done"
+        async with self._queue_lock:
+            row = await asyncio.to_thread(self._oldest_pending, session_id)
+            if row is None:
+                held = session_id in self._owed
+                self._owed.discard(session_id)
+        if row is None:
+            # Nothing is owed any more: the mail that waited may go now.
+            if held:
+                self.sessions.announce_idle(session_id)
+            return "done"
+        record = self.sessions.loaded_record(session_id)
+        bot = self._by_project.get(record.project_id) if record is not None else None
+        if bot is not None and bot.paused:
+            return "done"  # `set_paused(False)` sends it
+        item_id = self._item_id(row["id"])
+        try:
+            try:
+                images = json.loads(row["images"])
+            except ValueError as error:
+                raise InvalidImageError("As imagens da mensagem da fila estão corrompidas.") from error
+            sent = await self.sessions.send(
+                session_id, row["text"], images, item_id=item_id, hold_if_busy=True
+            )
+        except SessionClosedError:
+            return "done"  # the Maestro is closing: it stays for the next start
+        except SessionNotFoundError:
+            async with self._queue_lock:
+                self._owed.discard(session_id)
+            return "done"
+        except (EmptyMessageError, InvalidImageError):
+            # A message the chat will never take: drop it (and its pending item), go on with the next.
+            logger.exception("A mensagem da fila da sessão %s foi recusada", session_id)
+            await self._drop_row(row["id"], session_id)
+            self.sessions.remove_pending_message(session_id, item_id)
+            return "again"
+        except Exception:
+            # Anything else may pass (another process holds the conversation, a failed read): the
+            # message stays in the queue and goes again after a wait.
+            logger.exception("Falha ao mandar a mensagem da fila da sessão %s", session_id)
+            self._poll(session_id)
+            return "done"
+        if sent.get("held"):
+            state = await self.sessions.mail_state(session_id, for_person=True)
+            if state == "soon":
+                self._poll(session_id)
+                return "done"
+            return "again" if state in ("idle", "parked") else "done"
+        self._poll_delay.pop(session_id, None)
+        await self._drop_row(row["id"], session_id)
+        return "done"
+
+    async def _drop_row(self, row_id: int, session_id: str) -> None:
+        # The row goes after the send, so a Maestro that falls between the two sends the message
+        # again at the next start: "at least once" is the choice (losing a message is worse).
+        async with self._queue_lock:
+            more = await asyncio.to_thread(self._delete_pending, row_id, session_id)
+            if not more:
+                self._owed.discard(session_id)
+
+    def _poll(self, session_id: str) -> None:
+        """Look again at a chat whose hold ends with no change of state (a send in flight, a turn
+        the CLI is about to open), after a wait that doubles up to the ceiling."""
+        if session_id in self._polls:
+            return
+        delay = self._poll_delay.get(session_id, POLL_SECONDS)
+        self._poll_delay[session_id] = min(delay * 2, POLL_CEILING_SECONDS)
+        self._polls[session_id] = asyncio.get_running_loop().call_later(
+            delay, self._poll_fired, session_id
+        )
+
+    def _poll_fired(self, session_id: str) -> None:
+        self._polls.pop(session_id, None)
+        if session_id in self._owed:
+            self._spawn(self._flush(session_id))
+
+    async def hold_queue(self, session_id: str) -> None:
+        """The queue of the conversation does not go out until `release_queue` (it is being
+        closed). A send of it already under way is waited for."""
+        self._no_flush.add(session_id)
+        async with self._flush_locks.setdefault(session_id, asyncio.Lock()):
+            pass
+
+    def release_queue(self, session_id: str) -> None:
+        self._no_flush.discard(session_id)
+        if session_id in self._owed:
+            self._spawn(self._flush(session_id))
+
+    async def requeue(self, session_id: str, old: str | None = None) -> None:
+        """The rows of the queue changed in the database (a new Home Chat took the old one's):
+        what is owed is read again (merged with what is known, never replacing it), the new chat
+        shows the messages as pending, the old one (`old`) stops showing them, and what is owed
+        goes out."""
+        rows = await asyncio.to_thread(self._queued_rows, session_id)
+        old_rows = await asyncio.to_thread(self._queued_rows, old) if old is not None else []
+        async with self._queue_lock:
+            if rows:
+                self._owed.add(session_id)
+            if old is not None and not old_rows:
+                self._owed.discard(old)
+        for row in rows:
+            if old is not None:
+                self.sessions.remove_pending_message(old, row["item_id"])
+            try:
+                await self.sessions.show_pending_message(
+                    session_id, row["item_id"], row["text"], row["images"]
+                )
+            except Exception:
+                logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
+        if rows:
+            self._spawn(self._flush(session_id))
 
     # --- Create ---------------------------------------------------------------------------------
 
@@ -472,11 +1035,11 @@ class BotService:
             "SELECT 1 FROM bots WHERE name_key = ?", (store.name_key(name),)
         ).fetchone() is not None
 
-    def _start_kickoff(self, bot: Bot) -> None:
+    def _start_kickoff(self, bot: Bot, *, retry: bool = False) -> None:
         chat = bot.chat_session_id
         if chat is None:
             return
-        task = asyncio.create_task(self._kickoff(bot.id, chat))
+        task = asyncio.create_task(self._kickoff(bot.id, chat, retry=retry))
         self._kickoffs[bot.id] = task
         task.add_done_callback(lambda done, bot_id=bot.id: self._kickoff_done(bot_id, done))
 
@@ -484,10 +1047,13 @@ class BotService:
         if self._kickoffs.get(bot_id) is task:
             del self._kickoffs[bot_id]
 
-    async def _kickoff(self, bot_id: str, session_id: str) -> None:
+    async def _kickoff(self, bot_id: str, session_id: str, *, retry: bool = False) -> None:
+        """The first message of a Home Chat. Sent again (`retry`), it follows the rule of the
+        person's messages: it never joins a turn under way (the person already spoke then)."""
         self._kicking_off.add(session_id)
         try:
-            await self.sessions.send(session_id, texts.KICKOFF)
+            await self._wait_settled(session_id)
+            await self.sessions.send(session_id, texts.KICKOFF, hold_if_busy=retry)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -502,7 +1068,12 @@ class BotService:
 
     async def set_paused(self, bot_id: str, paused: bool) -> Bot:
         self.require_enabled()
-        return await self._write(bot_id, lambda conn, bot: {"paused": bool(paused)})
+        bot = await self._write(bot_id, lambda conn, bot: {"paused": bool(paused)})
+        if not paused:
+            # What the person queued meanwhile goes now.
+            for session_id in list(self._owed):
+                self._spawn(self._flush(session_id))
+        return bot
 
     async def update_settings(self, bot_id: str, changes: dict[str, Any]) -> Bot:
         """Change what the person configures: mascot, color, model, effort, permission mode
@@ -535,7 +1106,9 @@ class BotService:
             self._remember(after)
             await self._apply_options(before, after)
         self.changed()
-        if (before.name, before.mascot, before.color) != (after.name, after.mascot, after.color):
+        if (before.name, before.mascot, before.color, before.notifications) != (
+            after.name, after.mascot, after.color, after.notifications
+        ):
             await self._announce(after)
         return after
 
