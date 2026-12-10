@@ -336,3 +336,39 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
     }
   })
 })
+
+test.describe('quadro na gaveta (janela estreita)', () => {
+  test.use({ viewport: { width: 1000, height: 800 } })
+
+  test('com itens selecionados, Esc limpa a seleção e não fecha a gaveta; sem seleção, Esc fecha (m3)', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Itens Gaveta Esc')
+    try {
+      for (let i = 1; i <= 3; i++) await seed(page, baseURL, bot, { title: `Gaveta sel ${i}` })
+      const first = await seed(page, baseURL, bot, { title: 'Gaveta abre', status: 'in_progress' })
+      // ?item= abre a gaveta; o botão voltar mostra o quadro dentro dela.
+      await page.goto(`/bots/${bot.id}?item=${first.uid}`)
+      const drawer = page.getByTestId('bot-drawer')
+      await expect(drawer).toBeVisible()
+      await drawer.getByTestId('item-back').click()
+      await expect(drawer.getByTestId('bot-items-board')).toBeVisible()
+      const planned = drawer.locator('[data-test="items-group"][data-group="planned"]')
+      await unfold(planned)
+      for (const index of [0, 1]) {
+        const row = rows(planned).nth(index)
+        await row.hover()
+        await row.getByTestId('item-select').click()
+      }
+      await expect(page.getByTestId('selection-count')).toHaveText('2 selecionados')
+
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('selection-pill')).toHaveCount(0)
+      await expect(drawer).toBeVisible()
+
+      // Sem seleção, o Esc segue para a gaveta e a fecha.
+      await page.keyboard.press('Escape')
+      await expect(drawer).toHaveCount(0)
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+})

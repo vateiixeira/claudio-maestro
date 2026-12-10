@@ -8,6 +8,11 @@ import { expect, test } from './fixtures'
 // 1x1 PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
+const twoAsks = [
+  { prompt: 'Qual cor?', options: [{ label: 'Azul' }, { label: 'Verde' }] },
+  { prompt: 'Qual forma?', options: [{ label: 'Círculo' }, { label: 'Quadrado' }] },
+]
+
 const view = (page: Page) => page.getByTestId('item-view')
 // Os comentários da pessoa (o do bot com a pergunta também lista as opções).
 const mine = (page: Page, text: string) =>
@@ -310,6 +315,50 @@ test.describe('janela estreita', () => {
       await remove(page, baseURL, bot.id)
     }
   })
+
+  test('na gaveta, a tecla 1 com o foco na pergunta envia a resposta (M2)', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Item Gaveta Tecla')
+    try {
+      const item = await seed(page, baseURL, bot, { title: 'Tecla na gaveta', status: 'needs_you', question: { text: 'Qual cor?', ask: { prompt: 'Qual cor?', options: [{ label: 'Azul' }, { label: 'Verde' }] } } })
+      await page.goto(`/bots/${bot.id}?item=${item.uid}`)
+      const drawer = page.getByTestId('bot-drawer')
+      await expect(drawer).toBeVisible()
+      const question = drawer.getByTestId('item-question')
+      await expect(question).toBeVisible()
+      await drawer.getByTestId('item-title').click()
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/comments/.test(r.url()))
+      await page.keyboard.press('1')
+      await sent
+      await expect(question).toHaveCount(0)
+      await expect(drawer.getByTestId('activity-comment').filter({ hasText: 'Azul' })).not.toHaveCount(0)
+      await expect(drawer).toBeVisible()
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+
+  test('na gaveta, duas decisões respondidas só com a tecla 1 e 1 enviam a resposta (M2)', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Item Gaveta Duas')
+    try {
+      const item = await seed(page, baseURL, bot, { title: 'Duas na gaveta', status: 'needs_you', question: { text: 'Duas decisões', asks: twoAsks } })
+      await page.goto(`/bots/${bot.id}?item=${item.uid}`)
+      const drawer = page.getByTestId('bot-drawer')
+      const question = drawer.getByTestId('item-question')
+      await expect(question).toBeVisible()
+      await drawer.getByTestId('item-title').click()
+      await page.keyboard.press('1')
+      await expect(question).toContainText('Azul')
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/comments/.test(r.url()))
+      await page.keyboard.press('1')
+      await sent
+      await expect(question).toHaveCount(0)
+      const comment = drawer.getByTestId('activity-comment').filter({ has: page.getByTestId('comment-who').filter({ hasText: 'Você' }) })
+      await expect(comment.filter({ hasText: 'Azul' })).toHaveCount(1)
+      await expect(comment.filter({ hasText: 'Círculo' })).toHaveCount(1)
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
 })
 
 test.describe('perguntas com respostas rápidas', () => {
@@ -401,6 +450,29 @@ test.describe('perguntas com respostas rápidas', () => {
       await page.keyboard.press('Enter')
       await expect(page.getByTestId('activity-comment').filter({ hasText: 'Pode' })).toHaveCount(1)
       await expect(statusOf(page)).not.toContainText('Precisa de você')
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+  test('enviar só a primeira de duas decisões leva a segunda em skipped, e o item sai de Precisa de você (M3)', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Item Parcial')
+    try {
+      const item = await seed(page, baseURL, bot, { title: 'Envio parcial', status: 'needs_you', question: { text: 'Duas decisões', asks: twoAsks } })
+      await page.goto(`/bots/${bot.id}?item=${item.uid}`)
+      const question = page.getByTestId('item-question')
+      await expect(question).toBeVisible()
+      await page.getByTestId('item-title').click()
+      await page.keyboard.press('1')
+      await expect(question).toContainText('Azul')
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/comments/.test(r.url()))
+      await question.getByRole('button', { name: /^Enviar/ }).click()
+      const body = (await sent).postDataJSON() as { skipped?: string[] }
+      expect(body.skipped ?? []).toHaveLength(1)
+      expect(JSON.stringify(body.skipped)).toContain('forma')
+      await expect(question).toHaveCount(0)
+      await expect(statusOf(page)).not.toContainText('Precisa de você')
+      await page.getByTestId('item-back').click()
+      await expect(page.locator('[data-test="items-group"][data-group="needs_you"]')).toHaveCount(0)
     } finally {
       await remove(page, baseURL, bot.id)
     }

@@ -92,6 +92,54 @@ test.describe('itens dos bots na Inbox', () => {
     }
   })
 
+  test('no painel, a tecla 1 com o foco na pergunta envia a resposta; com duas decisões, 1 e 1 (M2)', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Inbox Tecla')
+    try {
+      await seed(page, baseURL, bot, { title: 'Tecla simples', status: 'needs_you', question: { text: 'Qual cor?', ask: ask('Qual cor?') } })
+      await seed(page, baseURL, bot, {
+        title: 'Tecla dupla',
+        status: 'needs_you',
+        question: {
+          text: 'Duas decisões',
+          asks: [
+            { prompt: 'Qual cor?', options: [{ label: 'Azul' }, { label: 'Verde' }] },
+            { prompt: 'Qual forma?', options: [{ label: 'Círculo' }, { label: 'Quadrado' }] },
+          ],
+        },
+      })
+      await page.goto('/inbox?aba=pede-voce')
+      const simple = rows(page, 'Bot Inbox Tecla').filter({ hasText: 'Tecla simples' })
+      const double = rows(page, 'Bot Inbox Tecla').filter({ hasText: 'Tecla dupla' })
+      await expect(simple).toHaveCount(1)
+      await expect(double).toHaveCount(1)
+
+      await simple.getByTestId('inbox-item-open').click()
+      await expect(panel(page).getByTestId('item-question')).toBeVisible()
+      await panel(page).getByTestId('item-title').click()
+      const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/comments/.test(r.url()))
+      await page.keyboard.press('1')
+      await sent
+      await expect(panel(page).getByTestId('item-question')).toHaveCount(0)
+      await expect(panel(page).getByTestId('activity-comment').filter({ hasText: 'Verde' })).not.toHaveCount(0)
+      await expect(simple).toHaveCount(0)
+
+      await panel(page).getByTestId('inbox-panel-close').click()
+      await double.getByTestId('inbox-item-open').click()
+      const question = panel(page).getByTestId('item-question')
+      await expect(question).toBeVisible()
+      await panel(page).getByTestId('item-title').click()
+      await page.keyboard.press('1')
+      await expect(question).toContainText('Azul')
+      const sentTwo = page.waitForRequest((r) => r.method() === 'POST' && /\/comments/.test(r.url()))
+      await page.keyboard.press('1')
+      await sentTwo
+      await expect(question).toHaveCount(0)
+      await expect(double).toHaveCount(0)
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+
   test('comentar no painel e "Abrir no bot" leva à página do item no bot', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Inbox Comentário')
     try {
