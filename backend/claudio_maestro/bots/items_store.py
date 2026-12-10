@@ -96,7 +96,12 @@ def get_item(conn: sqlite3.Connection, uid: str) -> dict | None:
     return _item_of(row) if row else None
 
 
+SQLITE_MAX_INT = 2**63 - 1
+
+
 def by_number(conn: sqlite3.Connection, number: int) -> dict | None:
+    if not 1 <= number <= SQLITE_MAX_INT:
+        return None  # no item has it, and SQLite cannot even be asked
     row = conn.execute("SELECT * FROM bot_items WHERE number = ?", (number,)).fetchone()
     return _item_of(row) if row else None
 

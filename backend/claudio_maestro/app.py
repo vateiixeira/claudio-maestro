@@ -331,6 +331,9 @@ def create_app(
             on_changed=lambda: app.state.hub.publish(
                 {"session_id": None, "seq": 0, "type": "bots.changed", "data": {}}
             ),
+            on_event=lambda type_, data: app.state.hub.publish(
+                {"session_id": None, "seq": 0, "type": type_, "data": data}
+            ),
         )
         try:
             # Every bot's folder is made whole (the files the Maestro writes, the skill links).

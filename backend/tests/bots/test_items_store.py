@@ -73,6 +73,16 @@ def test_new_item_status_and_field_limits(conn):
     assert conn.execute("SELECT COUNT(*) FROM bot_items").fetchone()[0] == 0
 
 
+def test_a_number_beyond_sqlite_integers_is_an_unknown_item(conn):
+    big = 2**63
+    assert store.by_number(conn, big) is None
+    assert store.by_number(conn, 99999999999999999999) is None
+    with refused("not_found", T.ITEM_NOT_FOUND.format(n=big)):
+        store.resolve(conn, str(big))
+    with refused("not_found", T.ITEM_NOT_FOUND.format(n=99999999999999999999)):
+        store.resolve(conn, "99999999999999999999")
+
+
 def test_resolve_by_number_or_uid(conn):
     item, _ = make(conn)
     assert store.resolve(conn, item["number"])["uid"] == item["uid"]
