@@ -175,6 +175,10 @@ def claim_task_for_start(
     return {"prior_failures": prior["failure_count"]}
 
 
+# What a Dispatch started for an item of a bot keeps as its `origin_ref`: `bot-item:<uid>`.
+BOT_ITEM_ORIGIN = "bot-item:"
+
+
 def create_dispatch(
     conn: sqlite3.Connection,
     task_id: str,
@@ -186,6 +190,7 @@ def create_dispatch(
     depth: int,
     follow_up_of: str | None = None,
     status: Literal["pending", "dispatched"] = "pending",
+    origin_ref: str | None = None,
     clock: Clock = time.time,
 ) -> dict:
     """Give the Task to a conversation: write the Dispatch and move the Task to `dispatched`.
@@ -195,6 +200,9 @@ def create_dispatch(
     (the caller checked it with `max_depth_check`). A supervised start leaves the Dispatch
     `pending` until `mark_worker_ready`; a Task handed to an agent that already works
     (`status="dispatched"`, the low-level `dispatch`) has no turn to wait for.
+
+    `origin_ref` says where the work comes from (`BOT_ITEM_ORIGIN` + the uid of the item a bot started
+    the worker for).
 
     The failure count differs by path, as in Orca: a supervised start (`pending`) inherits only
     its `retry_of` chain, so reopening a Task begins a new series; the low-level `dispatch` has
@@ -232,8 +240,8 @@ def create_dispatch(
         conn.execute(
             "INSERT INTO orch_dispatches (id, run_id, task_id, assignee_session_id,"
             " retry_of_dispatch_id, creator_dispatch_id, creator_session_id, status, failure_count,"
-            " depth, dispatched_at, created_at, follow_up_of_dispatch_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " depth, dispatched_at, created_at, follow_up_of_dispatch_id, origin_ref)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 dispatch_id,
                 task["run_id"],
@@ -248,6 +256,7 @@ def create_dispatch(
                 now,
                 now,
                 follow_up_of,
+                origin_ref,
             ),
         )
         move_task(conn, task_id, "dispatched", now=now)

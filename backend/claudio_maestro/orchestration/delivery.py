@@ -75,6 +75,23 @@ def is_fyi(message: dict) -> bool:
     )
 
 
+def _report_hint(conn: sqlite3.Connection, message: dict) -> str | None:
+    """The line a report of a worker started for an item of a bot carries, as the item is now (RB
+    C.5.3); None for anything else. Never raises: a card without its hint is still a card."""
+    if message["type"] != "worker_done":
+        return None
+    parsed = addressing.parse(message["from_address"])
+    if parsed is None or parsed[0] != "dispatch":
+        return None
+    try:
+        from claudio_maestro.bots import items
+
+        return items.report_hint(conn, parsed[1])
+    except Exception:
+        logger.exception("Falha ao ler o item do relato %s", message["id"])
+        return None
+
+
 @dataclass
 class _Entry:
     """One card waiting for a conversation."""
@@ -88,6 +105,7 @@ class _Entry:
     payload: str | None = None  # the message's payload without its images
     bot_request: bool = False  # a request between bots the Maestro recorded
     sender_name: str | None = None  # the bot whose chat sent it (`messages.sender_names`)
+    hint: str | None = None  # under the report of a worker started for an item (`items.report_hint`)
 
     @property
     def solo(self) -> bool:
@@ -333,6 +351,7 @@ class Delivery:
                     row["op"], row["box"], row["send_state"], message, images=images, payload=payload,
                     bot_request=message["id"] in requests,
                     sender_name=names.get(message["from_address"]),
+                    hint=_report_hint(conn, message),
                 )
             )
         return entries, stale
@@ -423,7 +442,7 @@ class Delivery:
         return formatting.banner(
             {**message, "payload": entry.payload}, action_line=action_line,
             agent_mail=parsed is not None, bot_request=entry.bot_request,
-            sender_name=entry.sender_name,
+            sender_name=entry.sender_name, hint=entry.hint,
         )
 
     @staticmethod

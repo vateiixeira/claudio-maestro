@@ -354,13 +354,18 @@ def test_journal_line(tmp_path: Path):
     kwargs = {"day": date(2026, 12, 9), "number": 12, "status": "done", "title": "A | b"}
     memory.append_journal(tmp_path, prs=["#47"], **kwargs)
     path = tmp_path / "memory" / "journal" / "2026-12.md"
+    # One line for each PR linked (the Orca's journal), and a plain one only when none is.
     assert path.read_text(encoding="utf-8") == (
         "# Journal 2026-12\n"
-        "- 2026-12-09 | item #12 | done | A / b\n"
         "- 2026-12-09 | item #12 | done | PR #47 | A / b\n"
     )
     memory.append_journal(tmp_path, prs=["#47"], **kwargs)
-    assert path.read_text(encoding="utf-8").count("item #12") == 2
+    assert path.read_text(encoding="utf-8").count("item #12") == 1
+    memory.append_journal(tmp_path, prs=["o/r#7", "p/q#7"], **{**kwargs, "number": 14})
+    assert path.read_text(encoding="utf-8").splitlines()[-2:] == [
+        "- 2026-12-09 | item #14 | done | PR o/r#7 | A / b",
+        "- 2026-12-09 | item #14 | done | PR p/q#7 | A / b",
+    ]
     memory.append_journal(tmp_path, prs=[], **{**kwargs, "number": 1, "title": "outro"})
     memory.append_journal(tmp_path, prs=[], **{**kwargs, "number": 13, "title": "mais"})
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -397,6 +402,28 @@ def test_journal_refuses_symlinks(tmp_path: Path):
 
     assert target.read_text(encoding="utf-8") == "intacto\n"
     assert list(outside.iterdir()) == [target]
+
+
+def test_journal_refuses_a_fifo_in_place_of_the_month_file(tmp_path: Path):
+    import os
+    import stat
+
+    folder = tmp_path / "memory" / "journal"
+    folder.mkdir(parents=True)
+    fifo = folder / "2026-12.md"
+    os.mkfifo(fifo)
+    kwargs = {"day": date(2026, 12, 9), "number": 1, "status": "done", "title": "t", "prs": []}
+    # Opened without waiting for a reader or a writer, and refused for what it is.
+    with pytest.raises(BotError) as refused:
+        memory.append_journal(tmp_path, **kwargs)
+    assert refused.value.code == "bot_memory_unsafe_path"
+    assert stat.S_ISFIFO(os.lstat(fifo).st_mode)
+
+
+def test_clean_work_text_is_one_short_line_without_brackets_quotes_or_code():
+    assert memory.clean_work_text('  um [dois] `três` "quatro"\n\tcinco  ') == "um dois três quatro cinco"
+    assert memory.clean_work_text("a" * 200) == "a" * 120
+    assert memory.clean_work_text("[]`\"") == ""
 
 
 def test_undo_does_not_reuse_a_fixed_temp_name(conn, tmp_path: Path):

@@ -12,7 +12,7 @@ import json
 import logging
 import sqlite3
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -185,6 +185,10 @@ class OrchestrationService:
         # Told (at most once every `CHANGED_DELAY`) that the records changed: the screens read again.
         self.on_changed = on_changed
         self._changed_timer: asyncio.TimerHandle | None = None
+        # Told, once the transaction of a start or a follow-up commits, of the write that linked its
+        # worker to an item of a bot: `await hear([result], actor_session=<the chat that started it>)`.
+        # The bot service listens (`BotService.items_written`); None where there are no bots.
+        self.on_item_written: Callable[..., Awaitable[None]] | None = None
         self._by_mailbox: dict[str, set[Listener]] = {}
         self._by_session: dict[str, set[Listener]] = {}
         # Hands the mail to the conversations; it takes the next card whenever one goes idle.

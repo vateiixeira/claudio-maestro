@@ -247,6 +247,10 @@ REQUEST_CHAT_NEW_ONLY = (
 )
 REQUEST_CHAT_NEEDS_BOT = "--chat nomeia um dos chats de um bot, então mande com --to bot:<nome>."
 REQUEST_ITEM_NEEDS_BOT = "--item nomeia um dos itens de um bot, então mande com --to bot:<nome>."
+REQUEST_ITEM_FOLLOW_UP_ONLY = (
+    "--item com --to dispatch:<id> só vale para o worker que já terminou: o novo pedido começa o "
+    "follow-up para esse item."
+)  # decisão do Claude: a RB não dá o texto
 # The items come with their own milestone: until then a status and `--item` have nothing to land on.
 REQUEST_NO_ITEM = (
     "Nenhum item aberto para registrar. Um status é registrado no item a que se refere; sem item, "

@@ -539,3 +539,8 @@ def test_the_app_publishes_orchestration_changed(api):
         event = next_of_type(ws, "orchestration.changed")
 
     assert event["session_id"] is None and event["data"] == {}
+
+
+def test_the_app_wires_the_item_news_of_the_workers_to_the_bots(api):
+    # A worker linked to a bot's item tells the bot service after the commit (the bound method).
+    assert api.app.state.orchestration.on_item_written == api.app.state.bots.items_written

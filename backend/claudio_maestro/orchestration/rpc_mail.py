@@ -403,7 +403,12 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
     if chat is not None:
         raise arguments.invalid(bot_texts.REQUEST_CHAT_NEEDS_BOT)
     if item is not None:
-        raise arguments.invalid(bot_texts.REQUEST_ITEM_NEEDS_BOT)
+        # Only a follow-up takes `--item`: the worker it gives more work to is started for that item.
+        if not (to and to.startswith("dispatch:")):
+            raise arguments.invalid(bot_texts.REQUEST_ITEM_NEEDS_BOT)
+        if kind not in FOLLOW_UP_TYPES:
+            raise arguments.invalid(bot_texts.REQUEST_ITEM_FOLLOW_UP_ONLY)
+        send_params["item"] = item
     states = service.sessions.session_states() if to and to.startswith("@idle") else {}
     resumable: dict[str, bool] = {}
     if to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
@@ -432,7 +437,12 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         if interrupt:
             interrupted.update(_interrupt_target(unit, to or ""))
         try:
-            return _send_one(unit, sender, to, send_params)
+            answered = _send_one(unit, sender, to, send_params)
+            if item is not None:
+                # Not a follow-up (the worker still works): nothing is written for a `--item` that
+                # could not start anything.
+                raise arguments.invalid(bot_texts.REQUEST_ITEM_FOLLOW_UP_ONLY)
+            return answered
         except _FollowUp as follow:
             pending = service.workers.prepare_follow_up(
                 unit, sender, follow.target, send_params, resumable=resumable, states=states

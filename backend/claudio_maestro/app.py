@@ -335,6 +335,8 @@ def create_app(
                 {"session_id": None, "seq": 0, "type": type_, "data": data}
             ),
         )
+        # A worker that starts for a bot's item moves it and tells its owner after the commit.
+        app.state.orchestration.on_item_written = app.state.bots.items_written
         try:
             # Every bot's folder is made whole (the files the Maestro writes, the skill links).
             await app.state.bots.start()

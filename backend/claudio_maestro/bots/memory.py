@@ -144,6 +144,16 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+WORK_TEXT_LIMIT = 120
+_WORK_TEXT_NOISE = re.compile(r"[\[\]`\"\s]+")
+
+
+def clean_work_text(text: str) -> str:
+    """One line of at most 120 characters, with nothing in it that reads as the Maestro's own
+    brackets, quotes or code: a title of an item or a name, as the journal and the notes show it."""
+    return _WORK_TEXT_NOISE.sub(" ", text).strip()[:WORK_TEXT_LIMIT]
+
+
 def _has_words(text: str) -> bool:
     return re.search(r"\w", text) is not None
 
@@ -501,7 +511,7 @@ def _open_dir_below(parent: int, name: str) -> int:
 def append_journal(
     home: Path, *, day: date, number: int, status: str, title: str, prs: list[str]
 ) -> None:
-    """Add the closing of item `number` to `memory/journal/AAAA-MM.md`: one line, plus one per PR.
+    """Add the closing of item `number` to `memory/journal/AAAA-MM.md`: one line, or one per PR linked.
 
     Each closing enters once (the key is the day and the item). `memory/`, `memory/journal/` and
     the month's file must not be symbolic links: nothing is written through one.
@@ -511,10 +521,9 @@ def append_journal(
     clean_status = _one_line(status).replace("|", "/")
     clean_title = _one_line(title).replace("|", "/")
     head = f"- {day.isoformat()} | item #{number} | "
-    new_lines = [f"{head}{clean_status} | {clean_title}"]
-    new_lines += [
+    new_lines = [
         f"{head}{clean_status} | PR {_one_line(pr).replace('|', '/')} | {clean_title}" for pr in prs
-    ]
+    ] or [f"{head}{clean_status} | {clean_title}"]
     home_fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
     opened: list[int] = [home_fd]
     try:
@@ -523,14 +532,16 @@ def append_journal(
         journal_fd = _open_dir_below(memory_fd, "journal")
         opened.append(journal_fd)
         try:
+            # Without waiting: a pipe left in place of the file is refused below, never opened for a reader.
             file_fd = os.open(
-                file_name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=journal_fd
+                file_name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=journal_fd
             )
         except OSError as exc:
             raise BotError("bot_memory_unsafe_path", JOURNAL_LINK + file_name) from exc
+        if not stat.S_ISREG(os.fstat(file_fd).st_mode):  # a pipe, a device: never read or written
+            os.close(file_fd)
+            raise BotError("bot_memory_unsafe_path", JOURNAL_LINK + file_name)
         with os.fdopen(file_fd, "r+", encoding="utf-8") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise BotError("bot_memory_unsafe_path", JOURNAL_LINK + file_name)
             existing = handle.read()
             if any(line.startswith(head) for line in existing.splitlines()):
                 return

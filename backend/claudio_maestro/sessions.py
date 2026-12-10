@@ -1820,6 +1820,10 @@ class ActiveSession:
         """The card of a bot's memory update, in the live conversation."""
         self._emit_events(self.builder.add_memory_card(summary, memory))
 
+    def add_item_note(self, summary: str, note: dict[str, Any]) -> None:
+        """The note of a change on a bot's items, in the live conversation."""
+        self._emit_events(self.builder.add_item_note(summary, note))
+
     def emit_event(self, type_: str, data: dict[str, Any]) -> None:
         """An event of this conversation that is no change of its items (`bot.memory_updated`)."""
         self._emit(type_, data)
@@ -5256,6 +5260,12 @@ class SessionManager:
         session = self._sessions.get(session_id)
         if session is not None:
             session.add_memory_card(summary, memory)
+
+    def add_item_note(self, session_id: str, summary: str, note: dict[str, Any]) -> None:
+        """The note of a change on a bot's items, in the conversation if it is in memory."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.add_item_note(summary, note)
 
     def emit_session_event(self, session_id: str, type_: str, data: dict[str, Any]) -> None:
         """An event of a conversation in memory that changes none of its items."""

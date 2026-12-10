@@ -17,6 +17,8 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +26,7 @@ from claudio_maestro import db, projects
 from claudio_maestro.bots import (
     chats,
     items_mail,
+    items_notes,
     memory,
     preamble,
     quiet,
@@ -35,6 +38,7 @@ from claudio_maestro.bots import (
     turns,
 )
 from claudio_maestro.bots import home as bot_home
+from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.conversation import RESULT_ERROR_TEXT
@@ -136,6 +140,26 @@ def _check_settings(changes: dict[str, Any]) -> None:
         elif key == "sidebar_order":
             if value is not None and (type(value) is not int or value < 0):
                 raise BotError("invalid_argument", SIDEBAR_ORDER_INVALID)
+
+
+@dataclass
+class _Closing:
+    """An item that a write closed, for the journal of its bot."""
+
+    bot: Bot
+    number: int
+    status: str
+    title: str
+    prs: list[str]
+
+
+@dataclass
+class _ItemNews:
+    """What a committed write on the items leaves to tell, besides the mail."""
+
+    notes: list[tuple[str, dict]] = field(default_factory=list)
+    asked: list[dict] = field(default_factory=list)
+    closed: list[_Closing] = field(default_factory=list)
 
 
 class BotService:
@@ -1501,13 +1525,117 @@ class BotService:
             )
 
     async def items_written(self, results: list[Any], *, actor_session: str | None) -> None:
-        """What follows a write on the items (the caller already committed it): the mail they owe
-        goes out, and the screens are told which bots' items changed. `results` are the
-        `WriteResult`s of the write. (The notes on the chats come next.)"""
+        """What follows a write on the items (the caller already committed it), in this order: the
+        mail they owe goes out; the chats show a note of what changed; the person is told, once,
+        that a bot asked; the screens are told which bots' items changed; and what closed goes to the
+        journal of its bot. `results` are the `WriteResult`s of the write; `actor_session` is the chat
+        that made it (None: the person). Never raises: the write stands whatever happens to the news."""
         await self.flush_item_mail()
-        bots = dict.fromkeys(result.item["owner_bot_id"] for result in results)
-        for bot_id in bots:
+        try:
+            news = await asyncio.to_thread(self._item_news, results, actor_session)
+        except Exception:
+            logger.exception("Falha ao preparar as notas dos itens")
+            news = _ItemNews()
+        add_note = getattr(self.sessions, "add_item_note", None)
+        for session_id, note in news.notes if add_note is not None else []:
+            try:
+                add_note(session_id, items_notes.line(note), note)
+            except Exception:
+                logger.exception("Falha ao mostrar a nota de item na sessão %s", session_id)
+        for asked in news.asked:
+            self.announce("bots.item_asked", asked)
+        for bot_id in dict.fromkeys(result.item["owner_bot_id"] for result in results):
             self.announce("bots.items_changed", {"botId": bot_id})
+        if news.closed:
+            await asyncio.to_thread(self._journal_closes, news.closed)
+
+    def _item_news(self, results: list[Any], actor_session: str | None) -> "_ItemNews":
+        """What a committed write leaves to tell, read in one connection (blocking)."""
+        news = _ItemNews()
+        with closing(db.connect(self.db_path)) as conn:
+            news.notes = items_notes.build(conn, results, actor_session=actor_session)
+            for result in results:
+                item = istore.get_item(conn, result.item["uid"])
+                if item is None or not result.events:
+                    continue
+                asked = self._asked_you(conn, item, result.events)
+                if asked is not None:
+                    news.asked.append(asked)
+                close = self._closing(conn, item, result.events)
+                if close is not None:
+                    news.closed.append(close)
+        return news
+
+    def _asked_you(self, conn: sqlite3.Connection, item: dict, events: list[dict]) -> dict | None:
+        """`bots.item_asked` for a write of the bot that moved its item to Needs you (RB C.2.5.3), when
+        the person wants to hear it: the bot is not paused or muted and its "needs permission" switch is
+        on. The question is the first line of the first decision of the ask, or of the comment."""
+        moved = [
+            event for event in events
+            if event["kind"] == "status" and event["data"].get("to") == "needs_you"
+            and event["actor"].get("kind") == "bot"
+        ]
+        bot = store.get_bot(conn, item["owner_bot_id"])
+        if not moved or bot is None or bot.paused:
+            return None
+        switches = bot.notifications
+        if switches.get("muted") or not switches.get("needsPermission"):
+            return None
+        question = ""
+        row = (
+            conn.execute("SELECT * FROM bot_item_events WHERE id = ?", (item["question_event"],)).fetchone()
+            if item["question_event"] else None
+        )
+        if row is not None:
+            data = istore._event_of(row)["data"]
+            text = data.get("text") if isinstance(data.get("text"), str) else ""
+            try:
+                text = istore.parse_ask(data["ask"])["questions"][0]["prompt"] if "ask" in data else text
+            except BotError:
+                pass
+            question = istore.question_line(text)
+        return {
+            "botId": bot.id, "uid": item["uid"], "number": item["number"], "title": item["title"],
+            "question": question, "eventId": istore.event_ref(moved[-1]["id"]),
+        }
+
+    def _closing(self, conn: sqlite3.Connection, item: dict, events: list[dict]) -> "_Closing | None":
+        """The close this write made on the item (RB 4.5 of the bots reference), with what the journal
+        says of it: the status, the title and the PRs linked now, each by its number (by its whole
+        reference when two of them share one)."""
+        closed = [
+            event for event in events
+            if event["kind"] == "status" and event["data"].get("to") in istore.CLOSED_STATUSES
+        ]
+        bot = store.get_bot(conn, item["owner_bot_id"])
+        if not closed or bot is None:
+            return None
+        refs = list(dict.fromkeys(
+            link["ref"] for link in istore.get_links(conn, item["uid"]) if link["kind"] == "pr"
+        ))
+        numbers = [ref.rpartition("#")[2] for ref in refs]
+        prs = [ref if numbers.count(number) > 1 else f"#{number}" for ref, number in zip(refs, numbers)]
+        return _Closing(bot, item["number"], closed[-1]["data"]["to"], item["title"], prs)
+
+    def _journal_closes(self, closes: list["_Closing"]) -> None:
+        """One line (and one per PR) in the journal of the bot for each item that closed, on the day
+        it closed here. Outside the transaction of the write, and on the bot's memory lock: a journal
+        that cannot be written (a pipe or a link where its file should be, a folder that is not ours)
+        is refused, logged, and leaves the write as it was."""
+        day = date.fromtimestamp(self.clock())
+        for close in closes:
+            try:
+                home = self.home_of(close.bot)
+                with self.memory_lock(close.bot.id):
+                    memory.append_journal(
+                        home, day=day, number=close.number, status=close.status,
+                        title=memory.clean_work_text(close.title), prs=close.prs,
+                    )
+            except Exception:
+                logger.warning(
+                    "Diário do bot %s: não deu para registrar o item %s", close.bot.id, close.number,
+                    exc_info=True,
+                )
 
     def changed(self) -> None:
         """Tell the screens the bots changed (they read them again)."""

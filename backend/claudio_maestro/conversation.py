@@ -133,6 +133,9 @@ class NoticeItem:
     at: int | None = field(default=None, compare=False)
     # The card of a bot's memory update: `{added, removed, files}`, secrets already hidden.
     memory: dict[str, Any] | None = None
+    # The note of a change on a bot's items: `{actor, words, items: [{uid, number, title}]}`. Shown
+    # only; the agent never reads it.
+    item_note: dict[str, Any] | None = None
     type: Literal["notice"] = field(default="notice", init=False)
 
 
@@ -371,6 +374,12 @@ class ConversationBuilder:
         """The card a bot's turn leaves when it changed the memory files (`NoticeItem.memory`)."""
         return [self._put(NoticeItem(
             id=f"notice-{uuid.uuid4().hex}", level="info", text=summary, memory=memory
+        ))]
+
+    def add_item_note(self, summary: str, note: dict[str, Any]) -> list[Event]:
+        """The note a chat shows of a change on a bot's items (`NoticeItem.item_note`)."""
+        return [self._put(NoticeItem(
+            id=f"notice-{uuid.uuid4().hex}", level="info", text=summary, item_note=note
         ))]
 
     def _quiet_final(self, items: list[Item]) -> list[Event]:

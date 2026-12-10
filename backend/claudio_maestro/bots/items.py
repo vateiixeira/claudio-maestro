@@ -24,6 +24,7 @@ from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots import requests, store
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
+from claudio_maestro.orchestration.store.dispatches import BOT_ITEM_ORIGIN
 
 CLOSED = istore.CLOSED_STATUSES
 
@@ -456,13 +457,16 @@ def _starter_bot_id(conn: sqlite3.Connection, dispatch_id: str) -> str | None:
 
 
 def _chain_root(conn: sqlite3.Connection, dispatch_id: str) -> str:
-    """The first Dispatch of the follow-up chain a Dispatch belongs to: every step of one worker shares it."""
+    """The first Dispatch of the chain a Dispatch belongs to: every follow-up and every retry of one
+    worker shares it."""
     seen = [dispatch_id]
     while len(seen) < _CHAIN_HOPS:
         row = conn.execute(
-            "SELECT follow_up_of_dispatch_id FROM orch_dispatches WHERE id = ?", (seen[-1],)
+            "SELECT follow_up_of_dispatch_id AS follow, retry_of_dispatch_id AS retry"
+            " FROM orch_dispatches WHERE id = ?",
+            (seen[-1],),
         ).fetchone()
-        parent = row["follow_up_of_dispatch_id"] if row else None
+        parent = (row["follow"] or row["retry"]) if row else None
         if not parent or parent in seen:
             break
         seen.append(parent)
@@ -518,6 +522,101 @@ def link(
             conn, item, "working", actor=actor, note=None, action=event["action"], mail=mail, now=now
         )
     return istore.WriteResult(item, events)
+
+
+# --- Workers started for an item ----------------------------------------------------------------
+
+
+
+def _chain_linked(conn: sqlite3.Connection, dispatch_id: str, held: list[dict]) -> bool:
+    """Whether the item already links the worker chain `dispatch_id` belongs to."""
+    root = _chain_root(conn, dispatch_id)
+    return any(
+        link["kind"] == "dispatch" and _chain_root(conn, link["ref"]) == root for link in held
+    )
+
+
+def worker_origin(
+    conn: sqlite3.Connection, session_id: str | None, ref: int | str, *, continues: str | None = None
+) -> tuple[Bot, str, dict]:
+    """The check of `worker-start --item` (RB C.5.1): the caller is a chat of a bot (by its session,
+    never a worker), the item exists, is open, and has room for one more link (a follow-up of a
+    worker it already links needs none). Gives `(bot, chat id, item)`; a refusal is a `BotError`
+    that leaves nothing behind."""
+    try:
+        if session_id is None:
+            raise BotError("forbidden", T.WRITER_ONLY_CHAT)
+        bot, chat_id = writer(conn, session_id)
+    except BotError as error:
+        raise BotError("invalid_argument", T.ITEM_ORIGIN_ONLY_BOT) from error
+    item = istore.resolve(conn, ref)
+    if item["status"] in CLOSED:
+        text = T.ITEM_ORIGIN_CLOSED_OWN if item["owner_bot_id"] == bot.id else T.ITEM_ORIGIN_CLOSED_OTHER
+        raise BotError("item_closed", text.format(n=item["number"], status=item["status"]))
+    held = istore.get_links(conn, item["uid"])
+    if continues is None or not _chain_linked(conn, continues, held):
+        istore._check_link_room(len(held), 1)
+    return bot, chat_id, item
+
+
+def link_started_worker(
+    conn: sqlite3.Connection, bot: Bot, chat_id: str, item: dict, dispatch_id: str, *, now: int
+) -> istore.WriteResult:
+    """Links the worker just started for the item (RB C.2.5.1), as a write of the chat that started
+    it. A chain already linked (a follow-up or a retry) is the same worker: nothing is written, and a
+    closed item takes no link. The item moves to In progress only when its own bot started the worker
+    and it was Planned, Waiting, or Needs you with no ask still open: another bot's worker never moves
+    it, and a question still open keeps the item on its owner."""
+    item = istore.get_item(conn, item["uid"]) or item
+    held = istore.get_links(conn, item["uid"])
+    if item["status"] in CLOSED or _chain_linked(conn, dispatch_id, held):
+        return istore.WriteResult(item, [], unchanged=True)
+    istore._check_link_room(len(held), 1)
+    actor = _actor(bot, chat_id)
+    mail = mails_item_chat(item, chat_id)
+    event = istore.append_event(
+        conn, item, "linked", actor, {"links": [f"dispatch:{dispatch_id}"]}, action=None, mail=mail, now=now
+    )
+    istore.add_links(conn, item, [("dispatch", dispatch_id)], event["id"])
+    events = [event]
+    movable = item["status"] in ("planned", "waiting") or (
+        item["status"] == "needs_you"
+        and istore.open_ask(istore.get_events(conn, item["uid"])) is None
+    )
+    if item["owner_bot_id"] == bot.id and movable:
+        events += istore.write_status(
+            conn, item, "working", actor=actor, note=None, action=event["action"], mail=mail, now=now
+        )
+    return istore.WriteResult(item, events)
+
+
+def chat_title(conn: sqlite3.Connection, item: dict) -> str:
+    """How the chat that owns the item reads in a line: `Home Chat`, or its title."""
+    if item["source"].get("kind") == "home":
+        return T.CLI_HOME_CHAT
+    row = conn.execute("SELECT title FROM sessions WHERE session_id = ?", (item["chat_id"],)).fetchone()
+    title = row["title"] if row and row["title"] else item["source"].get("title")
+    return title or item["chat_id"]
+
+
+def report_hint(conn: sqlite3.Connection, dispatch_id: str) -> str | None:
+    """The line under the report of a worker started for an item (RB C.5.3): which item, as it is
+    now (closed ones too), what Done means for it, and what to do with the result. None for a
+    Dispatch with no item, or one whose item is gone."""
+    row = conn.execute("SELECT origin_ref FROM orch_dispatches WHERE id = ?", (dispatch_id,)).fetchone()
+    ref = row["origin_ref"] if row else None
+    if not ref or not ref.startswith(BOT_ITEM_ORIGIN):
+        return None
+    item = istore.get_item(conn, ref[len(BOT_ITEM_ORIGIN):])
+    if item is None:
+        return None
+    means = " ".join((item["done_means"] or "").split())
+    if means and means[-1] not in ".!?":
+        means += "."
+    return T.REPORT_HINT.format(
+        n=item["number"], title=" ".join(item["title"].split()), Status=T.STATUS_NAMES[item["status"]],
+        done_means=T.REPORT_HINT_DONE_MEANS.format(text=means) if means else "",
+    )
 
 
 # --- The tip on a hard-to-read ask ------------------------------------------------------------

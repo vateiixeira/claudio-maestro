@@ -256,7 +256,7 @@ async def test_receipt_keeps_what_the_records_say_now(env):
             task={"id": "task_a"}, dispatch_id="ctx_a", run={"id": "run_a"}, run_created=False,
             session_id="s", agent="claude", model=None, effort=None, mode={"mode": "default"},
             kept_open=kept, request=SimpleNamespace(creates_worktree=False), follow_up_of=None,
-            delivery=None,
+            delivery=None, linked_item=None,
         )
 
     def receipt(kept: bool, release_state: str | None) -> dict:

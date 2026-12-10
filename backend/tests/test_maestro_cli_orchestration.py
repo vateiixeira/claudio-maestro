@@ -642,3 +642,43 @@ async def test_cli_approve_hidden_in_help(server, db_path, monkeypatch, capsys):
         "orchestration", "approve", "--dispatch", dispatch_id, "--prompt", "ap_1", "--reason", "pode"
     ) == 1
     assert "approval_requires_person" in capsys.readouterr().err
+
+
+# --- worker-start --item ----------------------------------------------------------------------------
+
+
+async def test_cli_worker_start_item_reaches_the_app(worker_server, db_path, monkeypatch, capsys):
+    from claudio_maestro.bots.items_texts import ITEM_ORIGIN_ONLY_BOT
+
+    as_session(monkeypatch, db_path, COORD)
+    # Only the chat of a bot starts a worker for an item: the refusal is the app's, with nothing made.
+    code = await cli("orchestration", "worker-start", "--agent", "claude", "--spec", "Fix", "--item", "12")
+    out = capsys.readouterr()
+    assert code == 1 and out.out == ""
+    assert "invalid_argument" in out.err and ITEM_ORIGIN_ONLY_BOT in out.err
+    with closing(db.connect(db_path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM orch_dispatches").fetchone()[0] == 0
+    # A message to a worker takes `--item` too: it gets as far as the Dispatch it names.
+    code = await cli(
+        "orchestration", "send", "--to", "dispatch:ctx_x", "--subject", "s", "--body", "b", "--item", "3"
+    )
+    assert code == 1 and "dispatch_not_found" in capsys.readouterr().err
+
+
+def test_worker_start_prints_the_linked_item_before_next():
+    from claudio_maestro.bots.items_texts import ITEM_LINKED
+
+    receipt = {
+        "dispatchId": "ctx_a", "taskId": "task_a", "runId": "run_a", "state": "ready",
+        "agent": "claude", "next": "espere.",
+        "linkedItem": {"number": 12, "title": "Corrigir o bug", "chat": "Home Chat"},
+    }
+    line = ITEM_LINKED.format(n=12, title="Corrigir o bug", chat="Home Chat")
+    assert line == 'Ligado ao item 12 "Corrigir o bug" (do chat "Home Chat")'
+    short = cli_orchestration._worker_start_short(receipt, None).splitlines()
+    assert short[-2:] == [line, "Next: espere."]
+    full = cli_orchestration._worker_start_full(receipt, None).splitlines()
+    assert full[-2:] == [line, "Next: espere."]
+    plain = {key: value for key, value in receipt.items() if key != "linkedItem"}
+    assert line not in cli_orchestration._worker_start_short(plain, None)
+    assert line not in cli_orchestration._worker_start_full(plain, None)

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from claudio_maestro.bots import items_texts
 from claudio_maestro.maestro_cli import client, output
 from claudio_maestro.orchestration import formatting, texts
 from claudio_maestro.orchestration.lifecycle import TASK_STATES
@@ -342,7 +343,11 @@ def _send_flags(parser: argparse.ArgumentParser) -> None:
         help="destino: run:<id>, dispatch:<id>, maestro_session_id:<id>, bot:<nome> ou @grupo",
     )
     _text_flag(parser, "chat", help="com --to bot:<nome>: o chat do bot (chat:<id>) ou new para um chat novo")
-    _text_flag(parser, "item", help="com --to bot:<nome>: o item do bot a que a mensagem se refere")
+    _text_flag(
+        parser, "item",
+        help="com --to bot:<nome>: o item do bot a que a mensagem se refere; com --to dispatch:<id> "
+        "de um worker que terminou: o item para o qual o follow-up é iniciado",
+    )
     _text_flag(parser, "interrupt", action="store_true", help="interrompe o turno do destino (próxima versão)")
     _text_flag(parser, "run", help="id do Run")
     _text_flag(parser, "body", help="texto da mensagem")
@@ -682,6 +687,11 @@ def _worker_start_flags(parser: argparse.ArgumentParser) -> None:
     _text_flag(parser, "repo", help="pasta do repositório dentro do projeto (para a worktree)")
     _text_flag(parser, "base-branch", help="branch de onde a worktree nasce")
     _text_flag(parser, "retry-of", help="id do Dispatch que falhou, para tentar a mesma Task de novo")
+    _text_flag(
+        parser, "item",
+        help="o item do bot para o qual o worker é iniciado (só do chat de um bot): o worker fica ligado a ele "
+        "e o relato dele cita o item",
+    )
     _text_flag(parser, "timeout-ms", type=_int, help="quanto esperar o worker começar (padrão 60000)")
     _text_flag(parser, "run", help="id do Run")
 
@@ -693,7 +703,7 @@ def _worker_start_params(args: argparse.Namespace) -> dict[str, Any]:
         "display_name": args.display_name, "deps": args.deps, "parent": args.parent,
         "model": args.model, "effort": args.effort, "name": args.name, "repo": args.repo,
         "base_branch": args.base_branch, "retry_of": args.retry_of, "timeout_ms": args.timeout_ms,
-        "run": args.run,
+        "run": args.run, "item": args.item,
     })
 
 
@@ -727,14 +737,30 @@ _START_FIELDS = [
 ]
 
 
+def _linked_item_line(result: dict[str, Any]) -> str | None:
+    """What the item the worker was started for reads like, so a wrong `--item` number is seen at once."""
+    linked = result.get("linkedItem")
+    if not linked:
+        return None
+    return items_texts.ITEM_LINKED.format(n=linked["number"], title=linked["title"], chat=linked["chat"])
+
+
 def _worker_start_short(result: dict[str, Any], args: argparse.Namespace) -> str:
-    return _view(_worker_start_view(result), _START_FIELDS)
+    view = _worker_start_view(result)
+    linked = _linked_item_line(result)
+    if linked is None:
+        return _view(view, _START_FIELDS)
+    text = formatting.agent_view(view, fields=_START_FIELDS, next=None)
+    return f"{text}\n{linked}" + (f"\nNext: {view['next']}" if view.get("next") else "")
 
 
 def _worker_start_full(result: dict[str, Any], args: argparse.Namespace) -> str:
-    return texts.CLI_WORKER_STARTED.format(
+    lines = [texts.CLI_WORKER_STARTED.format(
         dispatch_id=result["dispatchId"], state=result["state"], task_id=result["taskId"]
-    ) + (f"\nNext: {result['next']}" if result.get("next") else "")
+    )]
+    if linked := _linked_item_line(result):
+        lines.append(linked)
+    return "\n".join(lines) + (f"\nNext: {result['next']}" if result.get("next") else "")
 
 
 def _worker_start_failure(result: dict[str, Any]) -> Failure | None:

@@ -68,7 +68,7 @@ def _sender_name(message: dict, bot_request: bool, known: str | None = None) -> 
 
 def banner(
     message: dict, *, action_line: str | None, agent_mail: bool, bot_request: bool = False,
-    sender_name: str | None = None,
+    sender_name: str | None = None, hint: str | None = None,
 ) -> str:
     """One message as the chat shows it: sender, subject, body, payload and what to do next.
 
@@ -77,7 +77,8 @@ def banner(
     brackets. With `agent_mail` the agent-mail paragraph follows, unless the message would then no
     longer fit a card: the paragraph goes first. `bot_request` says the message is a recorded
     request between bots, whose payload may name its sender. `sender_name` is the name the Maestro
-    found for the sender's address (`messages.sender_names`).
+    found for the sender's address (`messages.sender_names`). `hint` is the line under the body of
+    the report of a worker started for an item of a bot.
     """
     sender = message["from_address"]
     tag = _PRIORITY_TAGS.get(message.get("priority") or "normal", "")
@@ -87,6 +88,8 @@ def banner(
     ]
     if message.get("body"):
         lines.append(message["body"])
+    if hint:
+        lines.append(hint)
     if message.get("payload"):
         lines.append(f"[Payload: {message['payload']}]")
     if action_line:

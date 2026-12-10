@@ -33,6 +33,7 @@ from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.preamble import build_preamble
 from claudio_maestro.orchestration.store.dispatches import (
     ACTIVE_WORKER_STATES,
+    BOT_ITEM_ORIGIN,
     SETTLED_WORKER_STATES,
     active_dispatch_for_session,
     create_dispatch,
@@ -138,6 +139,8 @@ class StartRequest:
     keep_open: bool
     retry_of: str | None
     timeout_ms: int | None
+    # `--item`: the item of the bot the worker is started for (a number or a uid).
+    item: str | None = None
 
     @property
     def creates_worktree(self) -> bool:
@@ -212,6 +215,7 @@ def parse_start(params: dict[str, Any]) -> StartRequest:
         run_id=arguments.text(params, "run"), agent=agent, model=model, effort=effort,
         worktree=worktree, name=name, repo=repo, base_branch=base_branch,
         keep_open=arguments.boolean(params, "keep_open"), retry_of=retry_of, timeout_ms=timeout_ms,
+        item=_bounded(params, "item"),
     )
 
 
@@ -240,6 +244,11 @@ class Prepared:
     delivery: str | None = None
     # The chat of a bot (or a worker of one) started this worker: it closes by default.
     for_bot: bool = False
+    # The item the worker was started for (`--item`): the write that linked it (for the bot service
+    # to hear of, once the transaction commits), the chat that wrote it, and what the receipt names.
+    item_write: Any = None
+    item_actor: str | None = None
+    linked_item: dict[str, Any] | None = None
 
     @property
     def dispatch_id(self) -> str:
@@ -427,6 +436,7 @@ class WorkerService:
         prepared = await self.service.run(
             lambda unit: self._prepare(unit, caller_session_id, request)
         )
+        await self._item_written(prepared)
         return await self._launch(prepared)
 
     def _prepare(self, unit: "Unit", caller_session_id: str | None, request: StartRequest) -> Prepared:
@@ -451,6 +461,10 @@ class WorkerService:
         if caller is None or caller["kind"] == "scratch":
             raise _refuse(texts.NO_PROJECT)
         project = projects.get_project(unit.conn, caller["project_id"])
+        origin = (
+            self._item_origin(unit, caller_session_id, request.item, continues=request.retry_of)
+            if request.item is not None else None
+        )
         if run is None:
             title = task_title(request.spec or "", request.task_title)
             run = create_run(unit.conn, title, caller_session_id or "", clock=unit.clock)
@@ -497,7 +511,12 @@ class WorkerService:
             unit.conn, task["id"], record.session_id, creator_session_id=caller_session_id,
             creator_dispatch_id=sender.dispatch["id"] if sender.dispatch else None,
             retry_of=request.retry_of, depth=depth, status="pending", clock=unit.clock,
+            origin_ref=(
+                f"{BOT_ITEM_ORIGIN}{origin[2]['uid']}" if origin is not None
+                else _earlier_origin(unit.conn, request.retry_of)
+            ),
         )
+        item_write, linked_item = self._link_item(unit, origin, dispatch["id"])
         # A worker of a bot closes by default (RB D.4.4): the person did not ask for its workspace.
         for_bot = from_bot or started_for_bot(
             unit.conn, sender.dispatch or caller_session_id
@@ -518,8 +537,55 @@ class WorkerService:
             session_id=record.session_id, project=project, caller_cwd=caller_cwd,
             request=request_made, agent=agent, model=record.model, effort=record.effort, mode=mode,
             depth=depth, max_depth=unit.settings.nested_worker_max_depth, kept_open=kept,
-            for_bot=for_bot,
+            for_bot=for_bot, item_write=item_write, item_actor=caller_session_id,
+            linked_item=linked_item,
         )
+
+    def _item_origin(
+        self, unit: "Unit", session_id: str | None, ref: str, *, continues: str | None
+    ) -> tuple[Any, str, dict]:
+        """`--item`: `(bot, chat id, item)` of the item a worker is started for, checked (RB C.5.1).
+        A refusal leaves nothing: it is raised before anything is made."""
+        from claudio_maestro.bots import items
+        from claudio_maestro.bots.errors import BotError
+
+        try:
+            return items.worker_origin(unit.conn, session_id, ref, continues=continues)
+        except BotError as error:
+            raise OrchestrationError(
+                error.code, error.message, {"effects_applied": False, **error.data}
+            ) from error
+
+    def _link_item(
+        self, unit: "Unit", origin: tuple[Any, str, dict] | None, dispatch_id: str
+    ) -> tuple[Any, dict[str, Any] | None]:
+        """Links the Dispatch just made to its item, in the transaction that made it (RB C.2.5.1):
+        the write, and what the receipt says of the item."""
+        if origin is None:
+            return None, None
+        from claudio_maestro.bots import items
+
+        bot, chat_id, item = origin
+        write = items.link_started_worker(
+            unit.conn, bot, chat_id, item, dispatch_id, now=int(unit.clock() * 1000)
+        )
+        shown = {
+            "number": item["number"], "title": item["title"],
+            "chat": items.chat_title(unit.conn, item),
+        }
+        return write, shown
+
+    async def _item_written(self, prepared: Prepared) -> None:
+        """The link of the worker to its item is committed: the bot service tells the screens, the
+        chats and the journal. Never raises: the worker starts whatever happens to the news."""
+        write = prepared.item_write
+        hear = self.service.on_item_written
+        if write is None or hear is None or write.unchanged or not write.events:
+            return
+        try:
+            await hear([write], actor_session=prepared.item_actor)
+        except Exception:
+            logger.exception("Falha ao avisar do vínculo do worker %s ao item", prepared.dispatch_id)
 
     def _helper_run(self, unit: "Unit", sender: Sender, request: StartRequest) -> dict:
         """A worker starts helpers inside its own Run (REF 2.3)."""
@@ -863,6 +929,8 @@ class WorkerService:
             )
         else:
             receipt["next"] = texts.NEXT_START_RACED.format(state=state, dispatch_id=dispatch_id)
+        if prepared.linked_item is not None:
+            receipt["linkedItem"] = prepared.linked_item
         if prepared.follow_up_of:
             receipt["followUpOf"] = prepared.follow_up_of
             receipt["delivery"] = prepared.delivery
@@ -929,11 +997,20 @@ class WorkerService:
             context = self._earlier_context(unit, previous)
         else:
             agent = old_options.get("agent") or _provider_of(unit, session_id)
+        origin = (
+            self._item_origin(unit, sender.session_id, send["item"], continues=previous["id"])
+            if send.get("item") is not None else None
+        )
         dispatch = create_dispatch(
             unit.conn, task["id"], session_id or "", creator_session_id=previous["creator_session_id"],
             creator_dispatch_id=previous["creator_dispatch_id"], depth=previous["depth"],
             follow_up_of=previous["id"], status="pending", clock=unit.clock,
+            origin_ref=(
+                f"{BOT_ITEM_ORIGIN}{origin[2]['uid']}" if origin is not None
+                else _earlier_origin(unit.conn, previous["id"])
+            ),
         )
+        item_write, linked_item = self._link_item(unit, origin, dispatch["id"])
         create_worker(
             unit.conn, dispatch["id"], stage="accepted", worktree_path=old_path,
             start_options={**old_options, "agent": agent},
@@ -961,7 +1038,8 @@ class WorkerService:
             mode={"mode": (record["permission_mode"] if record else None) or "default"},
             depth=previous["depth"], max_depth=unit.settings.nested_worker_max_depth,
             kept_open=bool(old_options.get("keep_open")), context=context,
-            follow_up_of=previous["id"], delivery=delivery,
+            follow_up_of=previous["id"], delivery=delivery, item_write=item_write,
+            item_actor=sender.session_id, linked_item=linked_item,
         )
         return PendingFollowUp(prepared, previous["id"], delivery, reopen)
 
@@ -1022,6 +1100,7 @@ class WorkerService:
 
     async def deliver_follow_up(self, pending: PendingFollowUp) -> dict:
         prepared = pending.prepared
+        await self._item_written(prepared)
         if pending.reopen_session:
             await self.sessions.update(prepared.session_id, finished=False)
         text = self._briefing(prepared)
@@ -1507,8 +1586,27 @@ def _blank_request() -> StartRequest:
     return StartRequest(
         task_id=None, spec=None, task_title=None, display_name=None, deps=[], parent=None,
         run_id=None, agent=None, model=None, effort=None, worktree="current", name=None, repo=None,
-        base_branch=None, keep_open=False, retry_of=None, timeout_ms=None,
+        base_branch=None, keep_open=False, retry_of=None, timeout_ms=None, item=None,
     )
+
+
+def _earlier_origin(conn: "sqlite3.Connection", dispatch_id: str | None) -> str | None:
+    """The origin an earlier attempt of the same worker kept (a retry or a follow-up goes on for the
+    item the first start named): the first one found going back along the chain."""
+    seen: list[str] = []
+    while dispatch_id and dispatch_id not in seen and len(seen) < 100:
+        seen.append(dispatch_id)
+        row = conn.execute(
+            "SELECT origin_ref, follow_up_of_dispatch_id AS follow, retry_of_dispatch_id AS retry"
+            " FROM orch_dispatches WHERE id = ?",
+            (dispatch_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        if row["origin_ref"]:
+            return row["origin_ref"]
+        dispatch_id = row["follow"] or row["retry"]
+    return None
 
 
 def _last_error(worker: dict | None) -> str | None:
