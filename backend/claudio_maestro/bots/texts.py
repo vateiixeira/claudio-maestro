@@ -8,19 +8,12 @@ cuts are listed at the end of the file. Identifiers stay in English: `NO_REPLY`,
 
 import re
 
-try:
-    from claudio_maestro.orchestration.texts import AGENT_STATUS_RULE
-except ImportError:  # Task 9 gives the orchestration the complete rule; until then, this copy.
-    from claudio_maestro.orchestration.texts import AGENT_MAIL_ANSWER_RULE
-
-    AGENT_STATUS_RULE = (
-        "O status nunca acorda: registre onde o seu trabalho está no seu item (bot) ou na sua tarefa "
-        "(worker) e leia lá o deles. Para responder a um agente que espera por você, aceitando ou "
-        "relatando o resultado, responda à mensagem dele (maestro orchestration reply --id <msg>); "
-        "para fazer um agente agir, ou repassar a decisão do seu dono ou uma instrução, mande uma "
-        "question ou um handoff (--item <n> só para o item do destinatário a que ele se refere). "
-        + AGENT_MAIL_ANSWER_RULE
-    )
+# The status rule and the agent-mail paragraph live with the orchestration's texts; they are
+# re-exported here for the bot's agent (`AGENT_MAIL_PARAGRAPH` is only re-exported).
+from claudio_maestro.orchestration.texts import (  # noqa: F401
+    AGENT_MAIL_PARAGRAPH,
+    AGENT_STATUS_RULE,
+)
 
 # The end of Rules L37, after the status rule: where each bot's status lives (RB A.1.3).
 STATUS_RULE_TAIL = (
@@ -216,8 +209,117 @@ RECENT_CHAT_MINUTES = "há {count} min"
 RECENT_CHAT_HOURS = "há {count} h"
 RECENT_CHAT_LAST_REPLY = 'última resposta: "{text}"'
 
-# A.3.11 and A.3.12: the paragraph of agent mail, with the complete status rule.
-AGENT_MAIL_PARAGRAPH = "[Correio de agente. " + AGENT_STATUS_RULE + "]"
+# --- Mail between bots (RB D.2.2, D.2.3, D.3.2) ----------------------------------------------------
+
+# Who the asker is (RB `botRequestAskerLabel`): every bot works for its owner.
+ASKER_OWNER = "seu dono"
+# How the receiving bot reads who sent a request (RB `botRequestSenderName`).
+SENDER_OWNER_AGENT = "agente do seu dono"
+SENDER_WORKER = "worker de {bot}"
+
+# The refusals of a send to `bot:<name>` (RB `botRequestRefusal`, `botNotFound`, `assertNewChatAddress`).
+REQUEST_BOTS_DISABLED = "Os bots estão desligados neste computador, então faça o trabalho você mesmo."
+REQUEST_BOT_NOT_FOUND = "Não há bot chamado {ref}."
+REQUEST_BOT_PAUSED = (
+    "{name} está pausado; faça o trabalho você mesmo ou diga a quem pediu para tentar de novo "
+    "quando o dono o retomar."
+)
+REQUEST_SELF = (
+    "Você já está nesse chat; nada foi enviado. Faça o trabalho aqui, ou mande-o a outro dos seus "
+    "chats com --chat <id> (`maestro bot chats` lista os chats) ou --chat new."
+)
+REQUEST_SELF_WORKER = "Esse é o chat que iniciou você, então relate a ele como de costume."
+REQUEST_TYPE_REFUSED = (
+    "Um bot aceita --type question (ele responde a você), --type handoff (ele assume o trabalho) ou "
+    "--type status (informação sem trabalho; um bot daqui a registra no seu item em vez de acordar o "
+    "outro bot, e ela é recusada enquanto o outro bot espera a sua resposta), então mande de novo "
+    "como um desses. Para responder a um bot, responda à mensagem dele: maestro orchestration reply "
+    "--id <msg>."
+)
+REQUEST_WORKER_HANDOFF = (
+    "Passar o trabalho adiante é decisão do bot que iniciou você, então relate a ele, ou mande "
+    "--type question ou --type status se só precisa de uma resposta ou quer informar."
+)
+REQUEST_CHAT_AND_ITEM = "Passe --item ou --chat, não os dois. Nada foi enviado."
+REQUEST_CHAT_NEW_ONLY = (
+    "--chat new começa um chat novo num bot, o seu inclusive, então mande com --to bot:<nome> e "
+    "--type handoff ou --type question."
+)
+REQUEST_CHAT_NEEDS_BOT = "--chat nomeia um dos chats de um bot, então mande com --to bot:<nome>."
+REQUEST_ITEM_NEEDS_BOT = "--item nomeia um dos itens de um bot, então mande com --to bot:<nome>."
+# The items come with their own milestone: until then a status and `--item` have nothing to land on.
+REQUEST_NO_ITEM = (
+    "Nenhum item aberto para registrar. Um status é registrado no item a que se refere; sem item, "
+    "não há o que registrar: diga isso ao seu dono."
+)
+
+# What the receiving bot reads beside the request (RB `botRequestView`).
+REQUEST_KIND = {
+    "status": "status: para sua informação; não há trabalho a pegar nem nada a responder",
+    "handoff": "handoff: o trabalho agora é seu",
+    "question": "question: responda; o trabalho continua de quem perguntou",
+}
+REQUEST_STATUS_NEXT = (
+    "Use-o no seu próprio trabalho se ele tiver a ver. Se ele não pede nada de você, fique em "
+    "silêncio com NO_REPLY."
+)
+REQUEST_ANSWER = 'maestro orchestration reply --id {message_id} --body "<sua resposta>"'
+REQUEST_ANSWER_APPEARS = {
+    "question": "a conversa do remetente ({sender}), que ela acorda para terminar o trabalho",
+    "handoff": "a conversa do remetente ({sender}), onde o dono dele a lê",
+}
+
+# What the sender reads beside the receiving bot's answer (RB `botAnswerView`).
+REQUEST_ANSWER_ANSWERS = "seu {purpose}"
+REQUEST_ANSWER_NEXT = {
+    "question": "Termine o trabalho com esta resposta.",
+    "handoff": "Repasse esta resposta a {asker} como sua mensagem final.",
+}
+
+# The sender's receipt once the request is sent (RB `botRequestSentNext`).
+REQUEST_SENT = {
+    "question": (
+        "{bot} responde a você por correio, o que acorda você; depois termine o trabalho com a "
+        "resposta dele."
+    ),
+    "handoff": (
+        "{bot} está com isso no correio dele; a resposta dele volta a você por correio, e você a "
+        "repassa. Diga a quem pediu, numa linha, que {bot} está com isso."
+    ),
+}
+# A chat stopped at its usage limit holds the request (RB `heldChatSentNext`, without the automatic
+# continue: the Maestro has none, so only the owner continues the chat).
+REQUEST_HELD_USAGE_LIMIT = (
+    "{chat} de {bot} parou no limite de uso, então isto ficou na fila dele e ainda não começou. "
+    "Roda quando o chat continuar: quando o dono de {bot} o continuar. A resposta dele volta como "
+    "de costume quando rodar. Diga a quem pediu, numa linha, que está esperando isso."
+)
+REQUEST_HELD_HOME_CHAT = "O Home Chat"
+REQUEST_HELD_CHAT = "O chat {chat}"
+
+# What the sender is told when the request ends with no answer (RB `botRequestUnansweredText`).
+REQUEST_NOT_TAKEN = ", então faça você mesmo ou avise {who} que {bot} não pôde assumir."
+REQUEST_UNANSWERED = (
+    "{bot} leu o seu handoff e terminou o turno sem uma resposta; o trabalho continua sendo de "
+    "{bot}, então não o refaça nem o considere abandonado."
+)
+REQUEST_QUESTION_UNANSWERED = (
+    "{bot} terminou o turno sem responder ao seu {purpose}" + REQUEST_NOT_TAKEN
+)
+REQUEST_FAILED_TURN = "O turno de {bot} falhou: {reason}."
+REQUEST_FAILED_TURN_NO_REASON = "O turno de {bot} falhou com um erro."
+REQUEST_FAILED = "{failed} Ele terminou sem responder ao seu {purpose}" + REQUEST_NOT_TAKEN
+REQUEST_DROPPED_PAUSED = "{bot} foi pausado antes de ler o seu {purpose}" + REQUEST_NOT_TAKEN
+REQUEST_DROPPED_NEW_CHAT = (
+    "{bot} começou um novo Home Chat antes de ler o seu {purpose}" + REQUEST_NOT_TAKEN
+)
+REQUEST_DROPPED_DELETED = "{bot} foi apagado antes de ler o seu {purpose}" + REQUEST_NOT_TAKEN
+# `bot_requests.reason` -> text.
+REQUEST_DROPPED = {
+    "paused": REQUEST_DROPPED_PAUSED,
+    "new-chat": REQUEST_DROPPED_NEW_CHAT,
+    "deleted": REQUEST_DROPPED_DELETED,
+}
 
 # --- Where each constant comes from (for the line-by-line check against the reference) ---------------
 #
@@ -239,5 +341,7 @@ AGENT_MAIL_PARAGRAPH = "[Correio de agente. " + AGENT_STATUS_RULE + "]"
 # MEMORY_DIFF_HEAD, MEMORY_ADDED_LABEL, MEMORY_REMOVED_LABEL, MEMORY_WHOLE_HEAD ... RB A.3.5
 # TOPICS_HEAD, TOPIC_*_LINE, TOPICS_MORE_LINE ........ RB A.3.6
 # RECENT_CHATS_HEAD, RECENT_CHAT_* ... RB A.3.8 (`<N>m ago` -> `há N min`, `(untitled)` -> `(sem título)`)
-# AGENT_STATUS_RULE, AGENT_MAIL_PARAGRAPH ... RB A.3.11 and A.3.12 (local copy until Task 9)
+# AGENT_STATUS_RULE, AGENT_MAIL_PARAGRAPH ... RB A.3.11 and A.3.12 (defined in orchestration/texts.py)
+# REQUEST_* ............... RB D.2.2 (refusals, the view, receipts), D.2.3 (held chat), D.3.2 (outcomes);
+#                   the card sentences, the pending notice and the automatic continue are cut
 # fence, inline_untrusted .. RB C.2.6

@@ -511,6 +511,94 @@ async def test_a_failed_write_to_the_queue_does_not_hold_the_mail_for_good(bot_e
     assert await env.sessions.mail_state(chat) == "idle"
 
 
+async def post_mail(env, chat, subject: str):
+    """A card of mail for the chat, handed to the orchestration as a worker's report is."""
+
+    def write(unit):
+        run = addressing.ensure_unbound_run(unit.conn, unit.clock())
+        message = insert_message(
+            unit.conn, clock=unit.clock, run_id=run, from_address="dispatch:ctx_w",
+            to_address=addressing.session_address(chat), subject=subject, body="corpo", type="escalation",
+        )
+        unit.wake.append(message)
+        return message
+
+    return await env.orchestration.run(write)
+
+
+async def test_mail_held_back_for_a_message_that_failed_to_be_written_goes_at_once(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    inserting = threading.Event()
+    go = threading.Event()
+
+    def broken(*args):
+        inserting.set()
+        go.wait(5)
+        raise RuntimeError("disco cheio")
+
+    monkeypatch.setattr(env.service, "_insert_pending", broken)
+    sending = asyncio.ensure_future(env.service.person_send(chat, "perdida", []))
+    await asyncio.to_thread(inserting.wait, 5)
+    gate.steps[0].release.set()
+    await asyncio.sleep(0.3)
+    # The chat is idle again, but the mail waits for the message that is being written.
+    await post_mail(env, chat, "correio retido")
+    await env.orchestration.delivery.settled()
+    assert len(await env.sent(chat, 2)) == 2
+    go.set()
+    with pytest.raises(RuntimeError):
+        await sending
+    # Nothing is owed any more: the mail does not wait for a change of state that never comes.
+    assert "correio retido" in (await env.sent(chat, 3))[2]
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_mail_waits_no_longer_when_the_last_queued_message_is_refused(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    await env.service.person_send(chat, "ruim", [])
+    await post_mail(env, chat, "correio retido")
+    await env.orchestration.delivery.settled()
+    real = env.sessions.send
+
+    async def picky(session_id, text, *args, **kwargs):
+        if text == "ruim":
+            raise InvalidImageError("imagem inválida")
+        return await real(session_id, text, *args, **kwargs)
+
+    monkeypatch.setattr(env.sessions, "send", picky)
+    gate.steps[0].release.set()
+    # Refusing the only message in the queue frees the mail that waited behind it.
+    assert "correio retido" in (await env.sent(chat, 3))[2]
+    assert pending_rows(env, chat) == []
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_requeue_reads_the_old_chat_under_the_lock_of_the_queue(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    seen: list[bool] = []
+    real = env.service._queued_rows
+
+    def watching(session_id):
+        seen.append(env.service._queue_lock.locked())
+        return real(session_id)
+
+    monkeypatch.setattr(env.service, "_queued_rows", watching)
+    await env.service.requeue(chat, "old-chat")
+    assert seen == [True, True]
+
+
 async def test_reading_the_queue_again_keeps_what_another_task_is_writing(bot_env):
     env = bot_env
     bot = await ready_bot(env)
@@ -615,3 +703,30 @@ def test_the_route_queues_and_refuses(api):
         "code": "bot_paused", "message": "Ana está pausado. Retome-o para conversar.",
     }
     api.portal.call(pause.release.set)
+
+
+# --- settled() ----------------------------------------------------------------------------------------------
+
+
+async def test_settled_lets_the_loop_forget_a_task_that_finished_on_its_own(bot_env, monkeypatch):
+    env = bot_env
+
+    async def nothing():
+        return None
+
+    env.service._spawn(nothing())
+    await asyncio.sleep(0)  # the task ran to its end; the callback that forgets it has not run yet
+    assert env.service._tasks and all(task.done() for task in env.service._tasks)
+    real = asyncio.gather
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > 20:
+            raise RuntimeError("settled() spins without giving the loop a turn")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "gather", counted)
+    async with asyncio.timeout(5):
+        await env.service.settled()
+    assert not env.service._tasks

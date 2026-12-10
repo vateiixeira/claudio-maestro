@@ -353,6 +353,11 @@ def _saved(conn: sqlite3.Connection) -> dict:
     return saved if isinstance(saved, dict) else {}
 
 
+def bots_enabled(conn: sqlite3.Connection) -> bool:
+    """Whether bots are on, read on the caller's connection (inside its transaction)."""
+    return _settings_from(_saved(conn)).enabled
+
+
 def load_bots_settings(db_path: Path) -> BotsSettings:
     """The settings saved under `bots_settings` in `app_state`; anything missing or of the wrong
     type keeps its default."""

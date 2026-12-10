@@ -31,6 +31,7 @@ from claudio_maestro.orchestration import addressing, formatting
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.origin import card_sha
 from claudio_maestro.orchestration.store.messages import (
+    bot_request_ids,
     mark_chat_send,
     queue_chat_send,
     retract_for_messages,
@@ -84,6 +85,7 @@ class _Entry:
     held: bool = False  # queued behind a running turn: it leaves alone, as its own card
     images: list[dict] = field(default_factory=list)
     payload: str | None = None  # the message's payload without its images
+    bot_request: bool = False  # a request between bots the Maestro recorded
 
     @property
     def solo(self) -> bool:
@@ -316,6 +318,7 @@ class Delivery:
         ).fetchall()
         entries: list[_Entry] = []
         stale: list[str] = []
+        requests = bot_request_ids(conn, [row["id"] for row in rows])
         for row in rows:
             message = {key: row[key] for key in row.keys() if key not in ("op", "box", "send_state")}
             if message["read"] or resolve_session(conn, row["box"]) != session_id:
@@ -323,7 +326,10 @@ class Delivery:
                 continue
             images, payload = _split_images(message["payload"])
             entries.append(
-                _Entry(row["op"], row["box"], row["send_state"], message, images=images, payload=payload)
+                _Entry(
+                    row["op"], row["box"], row["send_state"], message, images=images, payload=payload,
+                    bot_request=message["id"] in requests,
+                )
             )
         return entries, stale
 
@@ -411,7 +417,8 @@ class Delivery:
             else:
                 action_line = formatting.reply_line(message["id"])
         return formatting.banner(
-            {**message, "payload": entry.payload}, action_line=action_line, agent_mail=parsed is not None
+            {**message, "payload": entry.payload}, action_line=action_line,
+            agent_mail=parsed is not None, bot_request=entry.bot_request,
         )
 
     @staticmethod

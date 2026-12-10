@@ -496,3 +496,15 @@ def _marks(values: Sequence) -> str:
 
 def _clamp(limit: int, ceiling: int) -> int:
     return max(1, min(int(limit), ceiling))
+
+
+def bot_request_ids(conn: sqlite3.Connection, message_ids: list[str]) -> set[str]:
+    """Which of the messages are requests between bots the Maestro recorded (`bot_requests`): the
+    only ones whose payload may name their sender."""
+    if not message_ids:
+        return set()
+    marks = ",".join("?" for _ in message_ids)
+    rows = conn.execute(
+        f"SELECT message_id FROM bot_requests WHERE message_id IN ({marks})", message_ids
+    ).fetchall()
+    return {row["message_id"] for row in rows}

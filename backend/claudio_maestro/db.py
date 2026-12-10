@@ -1758,7 +1758,14 @@ MIGRATIONS.append([
       run_id           TEXT,
       from_address     TEXT NOT NULL,
       from_session_id  TEXT,
+      -- The bot the sender acts for (a bot's chat, or a worker that bot started), and whether it
+      -- was that worker; null when no bot sent it.
+      from_bot_id      TEXT,
+      from_worker      INTEGER NOT NULL DEFAULT 0,
       to_bot_id        TEXT NOT NULL,
+      -- The receiving bot's name when the request was made: the notices to the sender name it
+      -- even after the bot is gone.
+      to_bot_name      TEXT NOT NULL DEFAULT '',
       to_session_id    TEXT NOT NULL,
       type             TEXT NOT NULL CHECK (type IN ('handoff', 'question', 'status')),
       subject          TEXT NOT NULL,

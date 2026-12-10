@@ -24,14 +24,18 @@ AGENT_MAIL_ANSWER_RULE = (
     "nunca mande confirmações nem agradecimentos; escreva frases simples com espaçamento normal."
 )
 
-# Orca agent-status-rule.ts:6, without the bot and `--item` mentions (they come in part 3).
-AGENT_MAIL_PARAGRAPH = (
-    "[Correio de agente. O status nunca acorda: registre na sua tarefa onde o seu trabalho está "
-    "e leia lá o dos outros. Para responder a um agente que espera por você, aceitando ou "
+# Orca agent-status-rule.ts:6 (the complete rule, with the bot and `--item` mentions)
+AGENT_STATUS_RULE = (
+    "O status nunca acorda: registre onde o seu trabalho está no seu item (bot) ou na sua tarefa "
+    "(worker) e leia lá o deles. Para responder a um agente que espera por você, aceitando ou "
     "relatando o resultado, responda à mensagem dele (maestro orchestration reply --id <msg>); "
-    "para fazer um agente agir, ou repassar uma decisão ou instrução da pessoa, mande uma "
-    "question ou um handoff. " + AGENT_MAIL_ANSWER_RULE + "]"
+    "para fazer um agente agir, ou repassar a decisão do seu dono ou uma instrução, mande uma "
+    "question ou um handoff (--item <n> só para o item do destinatário a que ele se refere). "
+    + AGENT_MAIL_ANSWER_RULE
 )
+
+# The paragraph of agent mail (RB A.3.11): `[Agent mail. <AGENT_STATUS_RULE>]`
+AGENT_MAIL_PARAGRAPH = "[Correio de agente. " + AGENT_STATUS_RULE + "]"
 
 # --- What reaches the coordinator's chat (REF 4.2, 4.3) ------------------------------------------
 

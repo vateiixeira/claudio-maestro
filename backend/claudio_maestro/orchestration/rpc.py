@@ -81,6 +81,8 @@ PASSTHROUGH_CODES = frozenset({
     "retry_not_replayable", "mutation_ledger_full", "worker_cannot_coordinate_own_run",
     "worker_cannot_take_over_run", "nested_worker_depth_exceeded", "no_active_sender_terminal",
     "request_mismatch", "check_connection_closed", "ask_connection_closed",
+    "bots_disabled", "bot_not_found", "bot_chat_not_found", "bot_paused", "bot_self",
+    "bot_request_type", "bot_request_worker",
     "unsupported_capability", "stale_delivery", "task_run_mismatch", "recipient_run_mismatch",
 })
 

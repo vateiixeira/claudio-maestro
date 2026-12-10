@@ -337,7 +337,12 @@ def _dispatch_show_short(result: dict[str, Any], args: argparse.Namespace) -> st
 
 def _send_flags(parser: argparse.ArgumentParser) -> None:
     _text_flag(parser, "subject", required=True, help="assunto")
-    _text_flag(parser, "to", help="destino: run:<id>, dispatch:<id>, maestro_session_id:<id> ou @grupo")
+    _text_flag(
+        parser, "to",
+        help="destino: run:<id>, dispatch:<id>, maestro_session_id:<id>, bot:<nome> ou @grupo",
+    )
+    _text_flag(parser, "chat", help="com --to bot:<nome>: o chat do bot (chat:<id>) ou new para um chat novo")
+    _text_flag(parser, "item", help="com --to bot:<nome>: o item do bot a que a mensagem se refere")
     _text_flag(parser, "interrupt", action="store_true", help="interrompe o turno do destino (próxima versão)")
     _text_flag(parser, "run", help="id do Run")
     _text_flag(parser, "body", help="texto da mensagem")
@@ -379,7 +384,7 @@ def _send_params(args: argparse.Namespace) -> dict[str, Any]:
     return _compact({
         "to": args.to, "subject": args.subject, "body": _read_text(args, "body"), "type": args.type,
         "priority": args.priority, "thread_id": args.thread_id, "payload": _payload(args),
-        "interrupt": args.interrupt, "run": args.run,
+        "interrupt": args.interrupt, "run": args.run, "chat": args.chat, "item": args.item,
     })
 
 
@@ -396,7 +401,9 @@ def _send_short(result: dict[str, Any], args: argparse.Namespace) -> str:
     shown = {"messageId": result["messageId"]}
     if result.get("lifecycle"):
         shown["lifecycle"] = result["lifecycle"]["action"]
-    return _view(shown, ["messageId", "lifecycle"], result.get("next"))
+    if result.get("chat"):
+        shown["chat"] = result["chat"]  # the chat `--chat new` started
+    return _view(shown, ["messageId", "lifecycle", "chat"], result.get("next"))
 
 
 def _send_full(result: dict[str, Any], args: argparse.Namespace) -> str:
@@ -409,7 +416,8 @@ def _send_full(result: dict[str, Any], args: argparse.Namespace) -> str:
         return texts.CLI_SEND_GROUP.format(
             messages=len(result["messageIds"]), recipients=len(result["recipients"])
         )
-    return texts.CLI_SEND_ONE.format(message_id=result["messageId"])
+    sent = texts.CLI_SEND_ONE.format(message_id=result["messageId"])
+    return f"{sent} (chat {result['chat']})" if result.get("chat") else sent
 
 
 def _check_flags(parser: argparse.ArgumentParser) -> None:

@@ -26,6 +26,7 @@ from claudio_maestro.bots import (
     memory,
     preamble,
     quiet,
+    requests,
     store,
     texts,
     turn_context,
@@ -34,6 +35,8 @@ from claudio_maestro.bots import (
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
+from claudio_maestro.conversation import RESULT_ERROR_TEXT
+from claudio_maestro.orchestration.delivery import queue_cards
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
 from claudio_maestro.security import is_within
 from claudio_maestro.sessions import (
@@ -173,6 +176,12 @@ class BotService:
         self._memory_at_start: dict[str, str] = {}
         # Conversations whose silent kickoff is sent once more at their next idle moment.
         self._retry_kickoffs: dict[str, Bot] = {}
+        # The turns that ended in failure, until their requests are settled: the reason, as the
+        # chat words it (empty when there is none).
+        self._turn_failures: dict[str, str] = {}
+        # The conversations of each paused bot (by project), so that `mail_hold` never reads the
+        # database in the loop.
+        self._paused_sessions: dict[int, set[str]] = {}
         # The messages of the person waiting for a chat to be idle: the conversations that have
         # rows in `bot_pending_sends` (they hold the mail back), the tasks that send them, the
         # timers that look again at a chat whose hold ends silently, and the changes under way.
@@ -191,6 +200,7 @@ class BotService:
         self._polls: dict[str, asyncio.TimerHandle] = {}
         self._poll_delay: dict[str, float] = {}
         self._load()
+        self._paused_sessions = self._read_paused()
         self._owed = self._read_owed()
         for hook, args in (
             ("set_system_prompt_provider", (self.system_prompt,)),
@@ -221,6 +231,7 @@ class BotService:
                     logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
 
         await asyncio.to_thread(work)
+        self._paused_sessions = await asyncio.to_thread(self._read_paused)
         # What the person queued before the Maestro stopped goes out now (or at the next idle moment).
         owed = await asyncio.to_thread(self._read_owed)
         async with self._queue_lock:
@@ -266,11 +277,23 @@ class BotService:
         read are settled (Task 9) and a kickoff that ended in silence is planned again. Each
         step is left alone by the failure of the one before. The memory is settled in a thread
         (`_close_turn`)."""
-        now = self.clock()
         good = not data.get("is_error")
+        if not good:
+            self._turn_failures[session_id] = self._failure_reason(data)
+        try:
+            self._count_turn(session_id, good)
+        except BaseException:
+            # Whatever broke between noting the failure and closing the turn, the next turn must
+            # not be taken for a failed one.
+            self._turn_failures.pop(session_id, None)
+            raise
+
+    def _count_turn(self, session_id: str, good: bool) -> None:
+        now = self.clock()
         with closing(db.connect(self.db_path)) as conn:
             bot = store.bot_of_session(conn, session_id)
             if bot is None:
+                self._turn_failures.pop(session_id, None)
                 return
             with db.transaction(conn):
                 owner_turn = turn_context.turn_ended(conn, bot.id, session_id, good=good, now=now)
@@ -307,9 +330,40 @@ class BotService:
         facts = self.sessions.worker_facts(session_id)
         return facts is not None and facts["last_output"] is None
 
+    @staticmethod
+    def _failure_reason(data: dict) -> str:
+        """Why a turn failed, in a line, as the senders of the requests it read are told."""
+        errors = data.get("errors")
+        reason = "; ".join(str(error) for error in errors) if isinstance(errors, list) else ""
+        return texts.inline_untrusted(
+            reason or RESULT_ERROR_TEXT.get(data.get("subtype") or "", ""), 300
+        )
+
     def _settle_requests(self, session_id: str) -> None:
-        """The requests (mail between bots) the ended turn read are settled: answered, left
-        unanswered or dropped. Task 9 fills this in; until then nothing is asked of the turn."""
+        """The requests (mail between bots) the ended turn read are settled: a handoff or question
+        it read and did not answer is left unanswered, a turn that failed fails them, and their
+        senders are told (`requests.settle_turn`). Blocking: a few small writes, and the notices
+        are woken after the commit."""
+        failed = session_id in self._turn_failures
+        reason = self._turn_failures.pop(session_id, "") or None
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            written = requests.settle_turn(
+                conn, session_id, failed=failed, reason=reason, now=int(self.clock()),
+                clock=self.clock,
+            )
+            cards = queue_cards(conn, written)
+        self._wake_notices(written, cards)
+
+    def _wake_notices(
+        self, messages: list[dict[str, Any]], cards: dict[str, tuple[str, str]]
+    ) -> None:
+        """The notices to the senders were committed: the orchestration hands them over."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return  # no loop: the delivery hands the queued cards over when it starts
+        for message in messages:
+            self.orchestration.notify_message(message, cards.get(message["id"]))
 
     # --- The end of a turn: memory ----------------------------------------------------------------
 
@@ -462,8 +516,17 @@ class BotService:
 
     async def notify_dropped_requests(self, rows: list[dict[str, Any]]) -> None:
         """Requests to a bot's chat that nobody read were dropped (`bot_requests` rows, now
-        `dropped` with their `reason`): their senders must be told. The notice comes with the
-        requests between bots (Task 9); until then nobody is told."""
+        `dropped` with their `reason`): their senders are told, once, and the requests' mail is
+        taken back. A sender that is gone is told nothing."""
+        if not rows:
+            return
+
+        def work(unit: Any) -> None:
+            unit.wake.extend(
+                requests.tell_dropped(unit.conn, rows, now=int(unit.clock()), clock=unit.clock)
+            )
+
+        await self.orchestration.run(work)
 
     # --- Reading --------------------------------------------------------------------------------
 
@@ -676,11 +739,35 @@ class BotService:
     def mail_hold(self, session_id: str) -> bool:
         """The conversation owes its person something that goes before the mail of the
         orchestration: a message waiting in the queue, or being written to it, or the memory of the
-        turn that just ended, still being settled."""
+        turn that just ended, still being settled; or it belongs to a paused bot."""
         return (
             session_id in self._owed or session_id in self._settling
-            or self._reserved.get(session_id, 0) > 0
+            or self._reserved.get(session_id, 0) > 0 or self._paused_chat(session_id)
         )
+
+    def _paused_chat(self, session_id: str) -> bool:
+        """The conversation is a chat of a paused bot: it takes no orchestration mail until the
+        bot is resumed (RB D.2.3). Answered from memory: the conversation if it is loaded, else
+        the ones noted when the bot was paused (or at the start)."""
+        if not self._paused_sessions:
+            return False
+        record = self.sessions.loaded_record(session_id)
+        if record is not None:
+            bot = self._by_project.get(record.project_id)
+            return bot is not None and bot.paused
+        return any(session_id in ids for ids in self._paused_sessions.values())
+
+    def _read_paused(self) -> dict[int, set[str]]:
+        """The conversations of every paused bot. Blocking."""
+        paused = [bot for bot in self._by_project.values() if bot.paused]
+        if not paused:
+            return {}
+        try:
+            with closing(db.connect(self.db_path)) as conn:
+                return {bot.project_id: set(self._session_ids(conn, bot.project_id)) for bot in paused}
+        except sqlite3.Error:
+            logger.exception("Falha ao ler as conversas dos bots pausados")
+            return {}
 
     def _read_owed(self) -> set[str]:
         """The conversations that have rows in the queue. Blocking."""
@@ -735,7 +822,14 @@ class BotService:
     async def settled(self) -> None:
         """Wait until no send of the queue is in flight (timers do not count)."""
         while self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            pending = [task for task in self._tasks if not task.done()]
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            else:
+                # Finished, but the loop has not yet run the callback that forgets them: a gather
+                # of finished tasks completes at once, without giving it the chance (the loop
+                # would spin here for good, past any timeout).
+                await asyncio.sleep(0)
 
     def _on_idle(self, session_id: str) -> None:
         """A conversation can take a message: the oldest of the person's queue goes first (one per
@@ -769,11 +863,13 @@ class BotService:
         await self._wait_settled(session_id)
         # From here until the row is in the queue the mail waits: the turn may end meanwhile.
         self._reserved[session_id] = self._reserved.get(session_id, 0) + 1
+        landed = False  # the message went out, or a row of the queue holds it
         try:
             if session_id not in self._owed:
                 # The session decides, holding its own lock, whether the message would join a turn.
                 sent = await self.sessions.send(session_id, text, images, hold_if_busy=True)
                 if not sent.get("held"):
+                    landed = True
                     return sent
             async with self._queue_lock:
                 was_owed = session_id in self._owed
@@ -784,18 +880,30 @@ class BotService:
                     if not was_owed:
                         self._owed.discard(session_id)
                     raise
+                landed = True
         finally:
             count = self._reserved.get(session_id, 1) - 1
             if count > 0:
                 self._reserved[session_id] = count
             else:
                 self._reserved.pop(session_id, None)
+                if not landed:
+                    # The message did not go and nothing waits for it: the mail that was held
+                    # back for it may go now.
+                    self._release_mail(session_id)
         try:
             await self.sessions.show_pending_message(session_id, self._item_id(row_id), text, images)
         except Exception:
             logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
         self._spawn(self._flush(session_id))
         return {"queued": True, "state": session.state}
+
+    def _release_mail(self, session_id: str) -> None:
+        """Nothing is owed to the person in the conversation any more (its queue is empty, or a
+        message that was about to join it did not): the mail that waited may go, unless the end of
+        a turn is still being settled (`_settling_done` says so then)."""
+        if session_id not in self._owed and session_id not in self._settling:
+            self.sessions.announce_idle(session_id)
 
     @staticmethod
     def _item_id(row_id: int) -> str:
@@ -870,6 +978,8 @@ class BotService:
             logger.exception("A mensagem da fila da sessão %s foi recusada", session_id)
             await self._drop_row(row["id"], session_id)
             self.sessions.remove_pending_message(session_id, item_id)
+            # Its last row may have been the one that held the mail back.
+            self._release_mail(session_id)
             return "again"
         except Exception:
             # Anything else may pass (another process holds the conversation, a failed read): the
@@ -928,9 +1038,11 @@ class BotService:
         what is owed is read again (merged with what is known, never replacing it), the new chat
         shows the messages as pending, the old one (`old`) stops showing them, and what is owed
         goes out."""
-        rows = await asyncio.to_thread(self._queued_rows, session_id)
-        old_rows = await asyncio.to_thread(self._queued_rows, old) if old is not None else []
         async with self._queue_lock:
+            # Read and swapped under the lock: a message queued meanwhile is neither lost nor
+            # counted twice.
+            rows = await asyncio.to_thread(self._queued_rows, session_id)
+            old_rows = await asyncio.to_thread(self._queued_rows, old) if old is not None else []
             if rows:
                 self._owed.add(session_id)
             if old is not None and not old_rows:
@@ -1067,12 +1179,46 @@ class BotService:
         return await self.update(bot_id, {"name": name})
 
     async def set_paused(self, bot_id: str, paused: bool) -> Bot:
+        """Pause or resume a bot. Pausing drops the requests its chats did not read yet, with
+        their senders told (RB D.2.3), and its chats hold the rest of the orchestration's mail
+        (`mail_hold`). Resuming hands the held mail over and sends what the person queued."""
         self.require_enabled()
-        bot = await self._write(bot_id, lambda conn, bot: {"paused": bool(paused)})
+        dropped: list[dict[str, Any]] = []
+        noted: list[int] = []
+
+        def changes(conn: sqlite3.Connection, bot: Bot) -> dict[str, Any]:
+            if paused:
+                # In the transaction that pauses, so no request slips in between, and the chats
+                # that hold the mail from now on are noted.
+                dropped.extend(
+                    requests.drop_unread(conn, bot.id, requests.REASON_PAUSED, int(self.clock()))
+                )
+                self._paused_sessions[bot.project_id] = set(self._session_ids(conn, bot.project_id))
+                noted.append(bot.project_id)
+            return {"paused": bool(paused)}
+
+        try:
+            bot = await self._write(bot_id, changes)
+        except BaseException:
+            # The pause did not happen: the chats noted for it hold nothing.
+            for project_id in noted:
+                known = self._by_project.get(project_id)
+                if known is None or not known.paused:
+                    self._paused_sessions.pop(project_id, None)
+            raise
         if not paused:
-            # What the person queued meanwhile goes now.
-            for session_id in list(self._owed):
-                self._spawn(self._flush(session_id))
+            self._paused_sessions.pop(bot.project_id, None)
+        if paused:
+            try:
+                await self.notify_dropped_requests(dropped)
+            except Exception:
+                logger.exception("Falha ao avisar quem mandou os pedidos descartados")
+            return bot
+        # What the person queued meanwhile goes now, and so does the mail the chats held.
+        for session_id in list(self._owed):
+            self._spawn(self._flush(session_id))
+        for session_id in await asyncio.to_thread(self._conversations, bot.project_id):
+            self.orchestration.delivery.wake(session_id)
         return bot
 
     async def update_settings(self, bot_id: str, changes: dict[str, Any]) -> Bot:
@@ -1179,14 +1325,20 @@ class BotService:
                 )
             )
             await self.sessions.close_project(bot.project_id)
-            session_ids = await asyncio.to_thread(self._forget, bot)
+            session_ids, unread = await asyncio.to_thread(self._forget, bot)
             # A conversation that was loaded between the close and the delete has no row now; its
             # process (if one opened) is closed here, and `get` no longer finds it.
             await self.sessions.close_project(bot.project_id)
         finally:
             self.sessions.end_project_removal(bot.project_id)
         self._by_project.pop(bot.project_id, None)
+        self._paused_sessions.pop(bot.project_id, None)
         self._locks.pop(bot_id, None)
+        try:
+            # What the bot was asked and never settled: its senders are told it is gone.
+            await self.notify_dropped_requests(unread)
+        except Exception:
+            logger.exception("Falha ao avisar quem mandou os pedidos ao bot %s", bot.name)
         # What hung from the conversations went with them.
         reconcile = getattr(self.sessions, "reconcile_label_ids", None)
         if reconcile is not None:
@@ -1205,15 +1357,19 @@ class BotService:
             for row in conn.execute("SELECT session_id FROM sessions WHERE project_id = ?", (project_id,))
         ]
 
-    def _forget(self, bot: Bot) -> list[str]:
+    def _forget(self, bot: Bot) -> tuple[list[str], list[dict[str, Any]]]:
+        """The rows of the bot go. Returns the conversations that went with it and the requests it
+        had not settled (`dropped`, to tell their senders): what it asked others and nobody
+        settled becomes `dropped` too, with nobody told."""
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
             session_ids = self._session_ids(conn, bot.project_id)
+            unread = requests.drop_for_deletion(conn, bot.id, int(self.clock()))
             conn.execute("DELETE FROM bot_memory_history WHERE bot_id = ?", (bot.id,))
             conn.execute("DELETE FROM bot_requests WHERE to_bot_id = ?", (bot.id,))
             store.delete_bot_row(conn, bot.id)
             # The conversations of the project go with it (CASCADE); the folder is not touched.
             conn.execute("DELETE FROM projects WHERE id = ? AND kind = ?", (bot.project_id, projects.BOT_KIND))
-            return session_ids
+            return session_ids, unread
 
     # --- Helpers --------------------------------------------------------------------------------
 

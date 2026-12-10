@@ -78,15 +78,7 @@ def test_fixed_texts_match_the_brief():
         "nunca mande confirmações nem agradecimentos; escreva frases simples com espaçamento "
         "normal."
     )
-    assert texts.AGENT_MAIL_PARAGRAPH == (
-        "[Correio de agente. O status nunca acorda: registre na sua tarefa onde o seu trabalho "
-        "está e leia lá o dos outros. Para responder a um agente que espera por você, aceitando "
-        "ou relatando o resultado, responda à mensagem dele (maestro orchestration reply --id "
-        "<msg>); para fazer um agente agir, ou repassar uma decisão ou instrução da pessoa, "
-        "mande uma question ou um handoff. Quando responder a um correio de agente, responda "
-        "uma vez e só o que foi perguntado; nunca mande confirmações nem agradecimentos; "
-        "escreva frases simples com espaçamento normal.]"
-    )
+    assert texts.AGENT_MAIL_PARAGRAPH == f"[Correio de agente. {texts.AGENT_STATUS_RULE}]"
     assert texts.BATCH_HEADER == (
         "[Maestro: {count} mensagens, da mais antiga para a mais nova; uma mensagem posterior "
         "do mesmo remetente pode substituir uma anterior.]"
@@ -252,3 +244,19 @@ def test_the_unconfirmed_start_and_the_lost_worker_point_at_what_to_check():
     assert "worker-show --dispatch ctx_1" in unconfirmed and "worker-stop --dispatch ctx_1" in unconfirmed
     lost = texts.worker_lost(worker="w", task="t", cause=None, dispatch_id="ctx_1")
     assert "sumiu (causa desconhecida)" in lost and "worker-show --dispatch ctx_1" in lost
+
+
+def test_agent_status_rule_mentions_bot_and_item():
+    rule = texts.AGENT_STATUS_RULE
+    assert rule == (
+        "O status nunca acorda: registre onde o seu trabalho está no seu item (bot) ou na sua "
+        "tarefa (worker) e leia lá o deles. Para responder a um agente que espera por você, "
+        "aceitando ou relatando o resultado, responda à mensagem dele (maestro orchestration "
+        "reply --id <msg>); para fazer um agente agir, ou repassar a decisão do seu dono ou uma "
+        "instrução, mande uma question ou um handoff (--item <n> só para o item do destinatário "
+        "a que ele se refere). " + texts.AGENT_MAIL_ANSWER_RULE
+    )
+    assert "(bot)" in rule and "--item <n>" in rule
+    assert "Orca" not in rule and "orca" not in rule
+    # The paragraph of agent mail carries the complete rule.
+    assert texts.AGENT_MAIL_PARAGRAPH == f"[Correio de agente. {rule}]"

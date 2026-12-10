@@ -41,18 +41,44 @@ def with_agent_mail(text: str) -> str:
     return noted if fits_card(noted) else text
 
 
-def banner(message: dict, *, action_line: str | None, agent_mail: bool) -> str:
+SYSTEM_SENDER_PREFIX = "maestro:"
+SYSTEM_SENDER_NAME = "Maestro"
+
+
+def _sender_name(message: dict, bot_request: bool) -> str:
+    """The name the banner shows: the address, `Maestro` for what the Maestro says by itself, or
+    (`bot_request`: the message is a request between bots the Maestro itself recorded) who the
+    request says sent it, the bot's name (RB `homeBotName`). The payload of any other message
+    says nothing about its sender: an agent writes its own."""
+    sender = message["from_address"]
+    if sender.startswith(SYSTEM_SENDER_PREFIX):
+        return SYSTEM_SENDER_NAME
+    payload = message.get("payload")
+    if not bot_request or not payload or '"botRequest"' not in payload:
+        return sender
+    try:
+        request = json.loads(payload).get("botRequest")
+    except (ValueError, AttributeError):
+        return sender
+    name = request.get("from") if isinstance(request, dict) else None
+    return name if isinstance(name, str) and name.strip() else sender
+
+
+def banner(
+    message: dict, *, action_line: str | None, agent_mail: bool, bot_request: bool = False
+) -> str:
     """One message as the chat shows it: sender, subject, body, payload and what to do next.
 
     `message` has the `orch_messages` columns `from_address`, `type`, `priority`, `subject`, `body`
     and `payload` (JSON text or None). `action_line` is the text of the last line, without the
     brackets. With `agent_mail` the agent-mail paragraph follows, unless the message would then no
-    longer fit a card: the paragraph goes first.
+    longer fit a card: the paragraph goes first. `bot_request` says the message is a recorded
+    request between bots, whose payload may name its sender.
     """
     sender = message["from_address"]
     tag = _PRIORITY_TAGS.get(message.get("priority") or "normal", "")
     lines = [
-        f"──── De: {sender.upper()} ({sender}){tag} ({message['type']}) ────",
+        f"──── De: {_sender_name(message, bot_request).upper()} ({sender}){tag} ({message['type']}) ────",
         f"Assunto: {message['subject']}",
     ]
     if message.get("body"):

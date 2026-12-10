@@ -1,7 +1,8 @@
 """Mailbox addresses: who a message comes from and where it goes.
 
 `run:<id>` is the coordinator of a Run, `dispatch:<id>` a worker, `maestro_session_id:<id>` a
-conversation that is neither (or not yet), and `@...` a group the sender expands.
+conversation that is neither (or not yet), `bot:<name|id>` a bot (the sender names it; the mail
+lands in one of its chats, see `bots/requests.py`) and `@...` a group the sender expands.
 """
 
 import sqlite3
@@ -9,6 +10,7 @@ import time
 from collections.abc import Callable, Iterable
 
 SESSION_PREFIX = "maestro_session_id:"
+BOT_PREFIX = "bot:"
 # Mail from a caller with no Run belongs to this placeholder Run (created when first needed).
 UNBOUND_RUN_ID = "run_unbound"
 PROVIDER_GROUPS = {"@claude": "claude", "@codex": "codex", "@kimi": "kimi"}
@@ -28,10 +30,14 @@ def session_address(session_id: str) -> str:
 
 
 def parse(address: str) -> tuple[str, str] | None:
-    """`(kind, key)` with kind `run`, `dispatch` or `session`, or None for anything else."""
-    for kind, prefix in (("run", "run:"), ("dispatch", "dispatch:"), ("session", SESSION_PREFIX)):
-        if address.startswith(prefix) and len(address) > len(prefix):
-            return kind, address[len(prefix) :]
+    """`(kind, key)` with kind `run`, `dispatch`, `session` or `bot` (the name or id of a bot), or
+    None for anything else."""
+    for kind, prefix in (
+        ("run", "run:"), ("dispatch", "dispatch:"), ("session", SESSION_PREFIX), ("bot", BOT_PREFIX),
+    ):
+        key = address[len(prefix) :]
+        if address.startswith(prefix) and (key.strip() if kind == "bot" else key):
+            return kind, key.strip() if kind == "bot" else key
     return None
 
 

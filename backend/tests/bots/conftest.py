@@ -102,12 +102,17 @@ class BotEnv:
         folder = self.data_dir / "plain"
         folder.mkdir(exist_ok=True)
         with closing(self.conn()) as conn:
-            cursor = conn.execute(
-                "INSERT INTO projects (name, path, color, position, created_at)"
-                " VALUES ('plain', ?, '#fff', 0, 0)",
-                (str(folder),),
-            )
-            project = projects.get_project(conn, cursor.lastrowid)
+            row = conn.execute("SELECT id FROM projects WHERE path = ?", (str(folder),)).fetchone()
+            if row is None:
+                project_id = conn.execute(
+                    "INSERT INTO projects (name, path, color, position, created_at)"
+                    " VALUES ('plain', ?, '#fff', 0, 0)",
+                    (str(folder),),
+                ).lastrowid
+                conn.commit()
+            else:
+                project_id = row[0]
+            project = projects.get_project(conn, project_id)
         return self.sessions.create_session(project).session_id
 
     async def create(self, **fields):

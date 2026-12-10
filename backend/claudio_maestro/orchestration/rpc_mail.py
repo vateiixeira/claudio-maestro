@@ -1,9 +1,12 @@
 """The mail commands of the runtime socket: `send`, `check`, `inbox`, `reply` and `ask`."""
 
 import asyncio
+import json
+import logging
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from claudio_maestro.bots import texts as bot_texts
 from claudio_maestro.orchestration import Unit, texts, views
 from claudio_maestro.orchestration import params as arguments
 from claudio_maestro.orchestration.access import (
@@ -41,6 +44,7 @@ from claudio_maestro.orchestration.store.dispatches import (
 from claudio_maestro.orchestration.store.messages import (
     MESSAGE_TYPES,
     PRIORITIES,
+    bot_request_ids,
     get_message,
     inbox,
     insert_message,
@@ -55,6 +59,11 @@ from claudio_maestro.orchestration.store.questions import (
 )
 from claudio_maestro.orchestration.store.runs import get_run, resolve_run
 from claudio_maestro.orchestration.workers import FOLLOW_UP_TYPES, PendingFollowUp
+
+if TYPE_CHECKING:
+    from claudio_maestro.bots.errors import BotError
+
+logger = logging.getLogger(__name__)
 
 CHECK_WAIT_DEFAULT_MS = 120_000
 CHECK_WAIT_MAX_MS = 3_600_000
@@ -344,6 +353,18 @@ def _send_one(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[d
     return answer, None
 
 
+def _without_bot_request(
+    payload: str | None, payload_object: dict[str, Any] | None
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The agent's `--payload` without `botRequest`: that key is the view of a request between
+    bots, which only the Maestro writes (the sender it names is the one the banner shows). A
+    payload with no such key is left exactly as it came."""
+    if not payload_object or "botRequest" not in payload_object:
+        return payload, payload_object
+    kept = {key: value for key, value in payload_object.items() if key != "botRequest"}
+    return (json.dumps(kept, ensure_ascii=False) if kept else None), (kept or None)
+
+
 @method("send")
 async def send(context: Any, params: dict[str, Any]) -> dict:
     service = service_of(context)
@@ -354,6 +375,7 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
     priority = arguments.choice(params, "priority", PRIORITIES, texts.INVALID_PRIORITY) or "normal"
     payload = arguments.text(params, "payload")
     payload_object = arguments.json_object(params)
+    payload, payload_object = _without_bot_request(payload, payload_object)
     interrupt = arguments.boolean(params, "interrupt")
     if interrupt and not (to and to.startswith("dispatch:")):
         raise arguments.invalid(texts.INTERRUPT_ONLY_DISPATCH)
@@ -368,6 +390,15 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         "run": arguments.text(params, "run"),
     }
     session_id = session_id_of(context)
+    chat = arguments.text(params, "chat")
+    item = arguments.text(params, "item")
+    parsed_to = parse(to) if to else None
+    if parsed_to is not None and parsed_to[0] == "bot":
+        return await _send_to_bot(context, session_id, parsed_to[1], send_params, chat, item)
+    if chat is not None:
+        raise arguments.invalid(bot_texts.REQUEST_CHAT_NEEDS_BOT)
+    if item is not None:
+        raise arguments.invalid(bot_texts.REQUEST_ITEM_NEEDS_BOT)
     states = service.sessions.session_states() if to and to.startswith("@idle") else {}
     resumable: dict[str, bool] = {}
     if to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
@@ -414,6 +445,128 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         answer["interrupt"] = {"interrupted": stopped}
         answer["next"] = texts.NEXT_INTERRUPTED if stopped else texts.NEXT_INTERRUPT_NOT_RUNNING
     return answer
+
+
+# --- send to a bot -----------------------------------------------------------------------------------
+
+
+def _refusal(error: "BotError") -> OrchestrationError:
+    return OrchestrationError(error.code, error.message, error.data or None)
+
+
+async def _send_to_bot(
+    context: Any, session_id: str | None, ref: str, send: dict, chat: str | None, item: str | None
+) -> dict:
+    """`send --to bot:<name|id>` (RB D.2.2): the request lands in the bot's Home Chat, in the chat
+    `--chat` names, or in a chat of its own that `--chat new` starts, titled from the subject. The
+    rules and the texts are in `bots/requests.py`."""
+    from claudio_maestro.bots import chats, store
+    from claudio_maestro.bots import requests as bot_requests
+    from claudio_maestro.bots.errors import BotError
+
+    service = service_of(context)
+    bots = getattr(context.app_state, "bots", None)
+    if bots is None:
+        raise OrchestrationError("bots_disabled", bot_texts.REQUEST_BOTS_DISABLED)
+    kind = send["type"]
+    created: str | None = None
+
+    def look(unit: Unit) -> tuple[Any, Any]:
+        """The checks of a send, before anything is made for it, and the title of a new chat."""
+        sender = identify(unit.conn, session_id)
+        require_sender(sender)
+        acting = bot_requests.acting_sender(unit.conn, session_id)
+        recipient = bot_requests.resolve_recipient(
+            unit.conn, ref, chat=chat, sender_session=acting.session_id,
+            bots_enabled=store.bots_enabled(unit.conn), type=kind, from_worker=acting.worker,
+            item=item,
+        )
+        title = None
+        if recipient.new_chat:
+            title = bot_requests.chat_title(
+                acting.bot_id, bot_requests.sender_name(unit.conn, acting), recipient.bot.id,
+                send["subject"],
+            )
+        return recipient, title
+
+    async def prepare() -> Any:
+        if chat is None:
+            # The Home Chat is made when the bot has none (RB `withChat`).
+            found = await service.read(lambda unit: store.find_bot(unit.conn, ref))
+            if found is not None and not found.paused and found.chat_session_id is None:
+                # A request that will be refused makes no chat.
+                acting = await service.read(
+                    lambda unit: bot_requests.acting_sender(unit.conn, session_id)
+                )
+                bot_requests.check_request(
+                    chat=chat, item=item, type=kind, from_worker=acting.worker
+                )
+                try:
+                    await chats.ensure_home_chat(bots, found)
+                except BotError:
+                    pass  # the checks below say why
+        return await service.read(look)
+
+    try:
+        recipient, title = await prepare()
+        chat_arg = chat
+        if recipient.new_chat:
+            created = await chats.start_side_chat(
+                bots, recipient.bot, title=title, first_message=None
+            )
+            chat_arg = f"{chats.CHAT_ID_PREFIX}{created}"
+        now = service.clock()
+
+        def work(unit: Unit) -> Any:
+            sender = identify(unit.conn, session_id)
+            require_sender(sender)
+            acting = bot_requests.acting_sender(unit.conn, session_id)
+            found = bot_requests.resolve_recipient(
+                unit.conn, ref, chat=chat_arg, sender_session=acting.session_id,
+                bots_enabled=store.bots_enabled(unit.conn), type=kind,
+                from_worker=acting.worker, item=item,
+            )
+            assert found.session_id is not None
+            sent = bot_requests.admit(
+                unit.conn, recipient=found, session_id=found.session_id, acting=acting,
+                sender_session=sender.session_id or "", from_address=sender_address(sender),
+                run_id=sender_run_id(unit, sender), purpose=kind, subject=send["subject"],
+                body=send["body"], priority=send["priority"], thread_id=send["thread_id"],
+                now=int(now), clock=unit.clock,
+            )
+            unit.wake.append(sent.message)
+            return sent
+
+        sent = await service.run(work)
+    except BotError as error:
+        await _close_unused_chat(bots, created)
+        raise _refusal(error) from error
+    except BaseException:
+        await _close_unused_chat(bots, created)
+        raise
+    facts = bots.sessions.worker_facts(sent.session_id)
+    held = (
+        bot_requests.held_chat_label(sent.recipient, sent.session_id)
+        if bot_requests.usage_limited(facts) else None
+    )
+    answer: dict[str, Any] = {
+        "messageId": sent.message["id"], "message": views.message(sent.message),
+        "messageIds": [sent.message["id"]], "recipients": [sent.message["to_address"]],
+        "next": bot_requests.sent_next(kind, sent.recipient.bot.name, held=held),
+    }
+    if created is not None:
+        answer["chat"] = f"{chats.CHAT_ID_PREFIX}{created}"
+    return answer
+
+
+async def _close_unused_chat(bots: Any, session_id: str | None) -> None:
+    """A chat `--chat new` made for a request that went nowhere is finished again."""
+    if session_id is None:
+        return
+    try:
+        await bots.sessions.update(session_id, finished=True)
+    except Exception:
+        logger.exception("Falha ao fechar o chat %s que ficou sem pedido", session_id)
 
 
 def _interrupt_target(unit: Unit, to: str) -> dict[str, str]:
@@ -509,7 +662,9 @@ def _check_once(
         "runId": box["run_id"],
     }
     if messages:
-        answer["formatted"] = views.formatted_mail(messages)
+        answer["formatted"] = views.formatted_mail(
+            messages, bot_request_ids(unit.conn, [item["id"] for item in messages])
+        )
     next_hint = None if check["peek"] or check["all"] else _check_next(unit, sender, box["mailbox"], messages)
     if next_hint:
         answer["next"] = next_hint
@@ -626,14 +781,26 @@ def _reply(unit: Unit, sender: Sender, message_id: str, body: str, run_id: str |
                 {"dispatch_id": parsed[1], "followUp": True},
             )
     subject = message["subject"]
+    answer = _record_bot_answer(unit, message)
     reply = insert_message(
         unit.conn, run_id=message["run_id"], from_address=message["to_address"], to_address=source,
         subject=subject if subject.startswith(texts.REPLY_PREFIX) else texts.REPLY_PREFIX + subject, body=body,
         type="status", thread_id=message["thread_id"] or message["id"], reply_to=message["id"],
-        clock=unit.clock,
+        payload=answer, clock=unit.clock,
     )
     unit.wake.append(reply)
     return {"message": views.message(reply), "next": texts.NEXT_FINISH_MAILBOX}
+
+
+def _record_bot_answer(unit: Unit, message: dict) -> str | None:
+    """A reply to a request between bots answers it: the request is `answered`, and the sender
+    reads beside the reply what it is (RB `botAnswerView`). None for any other mail."""
+    if message["type"] not in ("handoff", "question"):
+        return None
+    from claudio_maestro.bots import requests as bot_requests
+
+    answer = bot_requests.record_answer(unit.conn, message["id"], int(unit.clock()))
+    return None if answer is None else json.dumps(answer, ensure_ascii=False)
 
 
 @method("reply")

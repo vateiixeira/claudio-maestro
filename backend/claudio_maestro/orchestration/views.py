@@ -15,14 +15,19 @@ def message(row: dict) -> dict:
     return view
 
 
-def formatted_mail(messages: list[dict]) -> str:
-    """The messages of a batch as chat banners, as `check --full` prints them."""
+def formatted_mail(messages: list[dict], bot_requests: set[str] = frozenset()) -> str:  # type: ignore[assignment]
+    """The messages of a batch as chat banners, as `check --full` prints them. `bot_requests` are
+    the ids of those that are recorded requests between bots."""
     banners = []
     for item in messages:
         action = None
         if item["type"] == "question":
             action = formatting.reply_line(item["id"])
-        banners.append(formatting.banner(item, action_line=action, agent_mail=False))
+        banners.append(
+            formatting.banner(
+                item, action_line=action, agent_mail=False, bot_request=item["id"] in bot_requests
+            )
+        )
     return formatting.batch(banners)
 
 
