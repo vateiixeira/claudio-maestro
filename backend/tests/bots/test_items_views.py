@@ -96,7 +96,7 @@ def bot_of(period="5", seen=0, bot_id="bot-a", name="Revisor"):
 
 def dispatch(
     conn, did, *, status="dispatched", task="t1", title="Worker", created=100, follow_up_of=None,
-    retry_of=None, termination=None, worker=None, failure=None,
+    retry_of=None, termination=None, worker=None, failure=None, assignee=None,
 ):
     conn.execute("INSERT OR IGNORE INTO orch_runs (id, objective, created_at, updated_at) VALUES ('r1', 'o', 0, 0)")
     conn.execute(
@@ -106,9 +106,9 @@ def dispatch(
     )
     conn.execute(
         "INSERT INTO orch_dispatches (id, run_id, task_id, status, depth, created_at, dispatched_at,"
-        " termination_reason, follow_up_of_dispatch_id, retry_of_dispatch_id, last_failure)"
-        " VALUES (?, 'r1', ?, ?, 0, ?, ?, ?, ?, ?, ?)",
-        (did, task, status, created, created, termination, follow_up_of, retry_of, failure),
+        " termination_reason, follow_up_of_dispatch_id, retry_of_dispatch_id, last_failure,"
+        " assignee_session_id) VALUES (?, 'r1', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
+        (did, task, status, created, created, termination, follow_up_of, retry_of, failure, assignee),
     )
     if worker:
         conn.execute("INSERT INTO orch_workers (dispatch_id, state) VALUES (?, ?)", (did, worker))
@@ -237,7 +237,7 @@ def test_item_view_question_wait_close_note_and_snooze(conn):
     view = views.item_view(conn, item, now=NOW + 20)
     assert view["question"] == {
         "eventId": f"e{event['id']}", "text": "ctx\n\nQual?\n   - A\n   - B", "gist": "ctx",
-        "decisions": ask["questions"],
+        "decisions": ask["questions"], "open": [0],
     }
     plain = make(conn, status="working")
     plain_event = needs_you(conn, plain, at=NOW + 10, text="\n  Olhe isto\nlinha 2")
@@ -257,6 +257,52 @@ def test_item_view_question_wait_close_note_and_snooze(conn):
     assert views.item_view(conn, plain, now=NOW + 20)["snoozed"] is True
     assert views.item_view(conn, plain, now=NOW + 200)["snoozed"] is False
     assert views.item_view(conn, plain, now=NOW + 200)["snoozedUntil"] == NOW + 100
+
+
+def test_full_view_question_open(conn):
+    ask = {"questions": [
+        {"prompt": "Qual banco?", "options": [{"label": "A"}, {"label": "B"}]},
+        {"prompt": "Qual cor?", "options": [{"label": "Azul"}, {"label": "Verde"}]},
+        {"prompt": "Qual dia?", "options": [{"label": "Hoje"}, {"label": "Amanhã"}]},
+    ]}
+    item = make(conn, status="working")
+    needs_you(conn, item, at=NOW + 10, text="Três decisões", ask=ask)
+    assert views.item_view(conn, item, now=NOW + 20)["question"]["open"] == [0, 1, 2]
+    comment(conn, item, "Qual banco? → B", at=NOW + 30, actor={"kind": "owner"})
+    assert views.item_view(conn, item, now=NOW + 40)["question"]["open"] == [1, 2]
+    # A new question: every decision is open again.
+    again = {"questions": [{"prompt": "Outra?", "options": [{"label": "X"}, {"label": "Y"}]}]}
+    needs_you(conn, item, at=NOW + 50, text="Nova", ask=again)
+    assert views.item_view(conn, item, now=NOW + 60)["question"]["open"] == [0]
+    # Every decision answered by a comment, the item still in Needs you: none open.
+    answered = make(conn, status="working")
+    needs_you(conn, answered, at=NOW + 10, text="Três decisões", ask=ask)
+    for at, line in enumerate(("Qual banco? → A", "Qual cor? → Verde", "Qual dia? → Hoje")):
+        comment(conn, answered, line, at=NOW + 20 + at, actor={"kind": "owner"})
+    assert answered["status"] == "needs_you"
+    view = views.item_view(conn, answered, now=NOW + 40)
+    assert view["status"] == "needs_you" and view["question"]["open"] == []
+    # A question with no ask has none open.
+    plain = make(conn, status="working")
+    needs_you(conn, plain, at=NOW + 10, text="Olhe isto")
+    assert views.item_view(conn, plain, now=NOW + 20)["question"]["open"] == []
+
+
+def test_summary_view_has_no_open(conn):
+    ask = {"questions": [{"prompt": "Qual?", "options": [{"label": "A"}, {"label": "B"}]}]}
+    owner = make_bot(conn, "Revisor")
+    item = make(conn, bot=owner.id, status="working")
+    needs_you(conn, item, at=NOW + 10, text="ctx", ask=ask)
+    grouped = views.groups(conn, bot_of(bot_id=owner.id), now=NOW + 20)
+    [summary] = grouped["needs_you"]["items"]
+    assert summary["question"]["eventId"] and "open" not in summary["question"]
+    [inbox] = views.needs_you_inbox(conn, now=NOW + 20)
+    assert "open" not in inbox["question"]
+    [listed] = views.list_items(
+        conn, bot=bot_of(bot_id=owner.id), chat_id=None, statuses=["needs_you"], all=False, link=None, limit=None,
+        cursor=None, now=NOW + 20,
+    )["items"]
+    assert "open" not in listed["question"]
 
 
 def test_non_dispatch_links_in_the_view(conn):
@@ -328,6 +374,43 @@ def test_dispatch_chain_follows_retries_and_takes_the_newest(conn):
     link(conn, item, ("dispatch", "a"))
     only = dispatch_link(views.item_view(conn, item, now=NOW), "a")
     assert only["latest"] == "b" and only["state"] == "completed"
+
+
+def session_row(conn, session_id):
+    conn.execute("INSERT OR IGNORE INTO projects (name, path, color, position, created_at) VALUES ('p', '/tmp/p', 'c', 0, 0)")
+    project_id = conn.execute("SELECT id FROM projects WHERE path = '/tmp/p'").fetchone()[0]
+    conn.execute(
+        "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at)"
+        " VALUES (?, ?, '/tmp/p', 'Worker', 0, 0)",
+        (session_id, project_id),
+    )
+
+
+def test_dispatch_link_has_session_id(conn):
+    session_row(conn, "sess-w1")
+    session_row(conn, "sess-w2")
+    # The newest of the chain gives the session; the first one's own is not the worker shown.
+    dispatch(conn, "d1", status="completed", created=100, assignee="sess-w1")
+    dispatch(conn, "d2", status="dispatched", task="t2", created=200, follow_up_of="d1", worker="ready", assignee="sess-w2")
+    dispatch(conn, "d-solo", status="dispatched", task="t3", worker="ready", assignee="sess-w1")
+    dispatch(conn, "d-none", status="pending", task="t4")
+    item = make(conn)
+    link(conn, item, ("dispatch", "d1"), ("dispatch", "d-solo"), ("dispatch", "d-none"), ("dispatch", "d-ghost"))
+    view = views.item_view(conn, item, now=NOW)
+    assert dispatch_link(view, "d1")["sessionId"] == "sess-w2"
+    assert dispatch_link(view, "d-solo")["sessionId"] == "sess-w1"
+    assert dispatch_link(view, "d-none")["sessionId"] is None
+    assert dispatch_link(view, "d-ghost")["sessionId"] is None  # missing
+    # The summary views of the groups carry it too.
+    bot = bot_of()
+    grouped = views.groups(conn, bot, now=NOW)
+    entry = next(link for g in grouped.values() for i in g["items"] for link in i["links"] if link["ref"] == "d-solo")
+    assert entry["sessionId"] == "sess-w1"
+    # Unreadable orchestration: unknown, no session.
+    conn.execute("DROP TABLE orch_chat_sends")
+    conn.execute("DROP TABLE orch_messages")
+    unknown = dispatch_link(views.item_view(conn, item, now=NOW), "d1")
+    assert unknown["state"] == "unknown" and unknown["sessionId"] is None
 
 
 def test_dispatch_state_unknown_when_orchestration_is_unreadable(conn):

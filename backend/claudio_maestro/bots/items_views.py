@@ -173,7 +173,7 @@ def _dispatch_view(
     if not chain or not any(row["id"] == ref for row in chain):
         return {
             "kind": "dispatch", "ref": ref, "latest": None, "title": None, "state": "missing",
-            "startedAt": None, "settledAt": None, "report": None, "reason": None,
+            "sessionId": None, "startedAt": None, "settledAt": None, "report": None, "reason": None,
         }
     latest = chain[-1]
     task = tasks.get(latest["task_id"])
@@ -187,6 +187,7 @@ def _dispatch_view(
         "latest": latest["id"] if latest["id"] != ref else None,
         "title": (task["display_name"] or task["task_title"]) if task else None,
         "state": state,
+        "sessionId": latest["assignee_session_id"],
         "startedAt": started * 1000 if started is not None else None,
         "settledAt": settled * 1000 if settled is not None else None,
         "report": {"subject": message["subject"], "body": message["body"] or None} if message else None,
@@ -230,7 +231,7 @@ def _read_dispatches(conn: sqlite3.Connection, refs: Iterable[str]) -> dict[str,
 def _unknown_dispatch(ref: str) -> dict:
     return {
         "kind": "dispatch", "ref": ref, "latest": None, "title": None, "state": "unknown",
-        "startedAt": None, "settledAt": None, "report": None, "reason": None,
+        "sessionId": None, "startedAt": None, "settledAt": None, "report": None, "reason": None,
     }
 
 
@@ -374,9 +375,26 @@ def _view(ctx: _Context, item: dict, *, now: int, summary: bool) -> dict:
     }
 
 
+def _open_decisions(conn: sqlite3.Connection, item: dict, question: dict) -> list[int]:
+    """The decisions of the question the person has not answered yet (indices into `decisions`),
+    worked out from the events since the question was asked. A question with no ask has none."""
+    # `open` holds for the ask of the `question_event`. A new ask always moves the item to Needs
+    # you and replaces the `question_event` (items.py), so the `[]` of a mismatch never hides an
+    # open question.
+    event_id = item["question_event"]
+    if "decisions" not in question or not event_id:
+        return []
+    asked = store.open_ask(store.get_events(conn, item["uid"], event_id - 1))
+    return asked["open"] if asked is not None and asked["event_id"] == event_id else []
+
+
 def item_view(conn: sqlite3.Connection, item: dict, *, now: int) -> dict:
-    """The `BotItem` of RB C.1.8, camelCase, the status in wire spelling (`in_progress`)."""
-    return _view(_Context(conn, [item]), item, now=now, summary=False)
+    """The `BotItem` of RB C.1.8, camelCase, the status in wire spelling (`in_progress`). Its
+    question also says which `open` decisions still wait for an answer (the summaries do not)."""
+    view = _view(_Context(conn, [item]), item, now=now, summary=False)
+    if view["question"] is not None:
+        view["question"]["open"] = _open_decisions(conn, item, view["question"])
+    return view
 
 
 def _views(conn: sqlite3.Connection, items: list[dict], *, now: int, summary: bool) -> list[dict]:

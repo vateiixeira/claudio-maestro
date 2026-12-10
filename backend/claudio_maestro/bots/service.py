@@ -1113,6 +1113,7 @@ class BotService:
             "chat_session_id": bot.chat_session_id,
             "first_run": bot.first_run,
             "items_stale": bot.items_stale,
+            "items_seen": bot.items_seen,
             "project_id": bot.project_id,
             "folder": bot.folder,
             "home": str(home),

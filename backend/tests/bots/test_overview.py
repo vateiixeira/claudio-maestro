@@ -261,6 +261,26 @@ async def test_view_has_first_run(bot_env):  # noqa: F811
         assert env.service.view(store.get_bot(conn, ana.id))["first_run"] is False
 
 
+def test_view_has_items_seen(api):
+    from claudio_maestro.bots import items_store
+
+    bot = make_api_bot(api)
+    assert bot["items_seen"] == 0
+    assert api.get(f"/api/bots/{bot['id']}").json()["items_seen"] == 0
+    with closing(db.connect(api.app_state.state.settings.db_path)) as conn:
+        with db.transaction(conn):
+            items_store.new_item(
+                conn, owner_bot_id=bot["id"], chat_id=bot["chat_session_id"],
+                source={"kind": "home", "title": None}, title="Item", status="planned",
+                actor={"kind": "bot", "botId": bot["id"], "chatId": bot["chat_session_id"]}, now=1_000,
+            )
+        last = conn.execute("SELECT MAX(last_event_id) FROM bot_items").fetchone()[0]
+    assert api.post(f"/api/bots/{bot['id']}/items/opened").json() == {"cursor": last}
+    assert last > 0
+    assert api.get(f"/api/bots/{bot['id']}").json()["items_seen"] == last
+    assert [row["items_seen"] for row in api.get("/api/bots").json()] == [last]
+
+
 @pytest.fixture
 def api(home, data_dir) -> Iterator[TestClient]:
     factory = FakeAgentFactory(script=lambda content: text_turn("s", "ok"))
