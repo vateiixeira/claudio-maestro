@@ -1,4 +1,5 @@
-"""The methods the runtime socket offers: `status` and the `orchestration.*` ones."""
+"""The methods the runtime socket offers: `status`, the `orchestration.*` ones and the ones of the
+bots (`bots.*`, `repo.list`, `worktree.ps`)."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db
+from claudio_maestro.bots import rpc as bots_rpc
 from claudio_maestro.orchestration import rpc as orchestration_rpc
 from claudio_maestro.runtime_rpc.protocol import Caller, PersonCaller, SessionCaller
 from claudio_maestro.sessions import SessionNotFoundError
@@ -71,4 +73,5 @@ async def status(context: MethodContext, params: dict[str, Any]) -> dict[str, An
 METHODS: dict[str, Callable[[MethodContext, dict[str, Any]], Awaitable[Any]]] = {
     "status": status,
     **orchestration_rpc.METHODS,
+    **bots_rpc.METHODS,
 }

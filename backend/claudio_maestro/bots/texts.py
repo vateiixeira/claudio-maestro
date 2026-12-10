@@ -321,6 +321,92 @@ REQUEST_DROPPED = {
     "deleted": REQUEST_DROPPED_DELETED,
 }
 
+# --- The commands `maestro bot`, `repo list` and `worktree ps` (RB B.4, D.1.5; plan Task 10) --------------
+
+
+def bot_address(name: str) -> str:
+    """`bot:<name>` as a shell argument: between double quotes when the name has anything but plain
+    characters (RB `botAddressArgument`)."""
+    if re.fullmatch(r"[\w.@-]+", name):
+        return f"bot:{name}"
+    return '"bot:' + re.sub(r'(["\\$`])', r"\\\1", name) + '"'
+
+
+# Who may do what (the refusals the runtime sends).
+CLI_NAME_THE_BOT = "Diga o bot com --bot, ou rode isto do chat do bot."
+CLI_RESET_FORBIDDEN = "Só o próprio Home Chat do bot pode começar um novo Home Chat."
+CLI_FORGET_FORBIDDEN = "Só um chat do próprio bot pode tirar uma linha do MEMORY.md."
+CLI_FORGET_FROM_BOT_CHAT = "Rode isto de um chat do bot."
+CLI_FORGET_NO_FACT = "Falta --fact: as palavras do fato, ou a linha inteira dele."
+CLI_FORGET_NO_MATCH = (
+    "Nenhuma linha do MEMORY.md afirma esse fato. Passe as palavras dela como a linha as tem."
+)
+CLI_FORGET_NO_FILE = "O MEMORY.md não é um arquivo comum (é um link, ou sumiu); nada foi esquecido."
+CLI_CHAT_NOT_OPEN = (
+    "{name} não tem o chat aberto {chat_id}. `maestro bot chats --bot {bot_arg}` lista os chats."
+)
+CLI_CHAT_ID_MISSING = "Falta o id do chat (`maestro bot chats` lista os chats)."
+CLI_FLAG_NOT_BOOLEAN = "{name} precisa ser verdadeiro ou falso."
+CLI_FLAG_NOT_TEXT = "{name} precisa ser um texto."
+CLI_SINCE_INVALID = "--since precisa ser uma duração, como 7d, 24h ou 30m."
+
+# What the commands print.
+CLI_NEW_CHAT_DONE = "Novo Home Chat começou. O antigo fica no histórico."
+CLI_FORGOT = "Esquecido: {line}"
+CLI_ROSTER_NONE = "Nenhum bot."
+CLI_ROSTER_HEAD = "{address} ({state})  endereço pelo id: bot:{id}"
+CLI_ROSTER_PAUSED = "pausado"
+CLI_ROSTER_YOU = "você"
+CLI_ROSTER_FOR = "  Para: {specialty}"
+CLI_ROSTER_FOR_NONE = "  Para: ainda não configurado"
+CLI_ROSTER_CHATS_NONE = "  Chats: nenhum ainda"
+CLI_ROSTER_CHATS = "  Chats: {count} ({where}liste com: {command})"
+CLI_ROSTER_IN_HOME = "você está no Home; "
+CLI_ROSTER_IN_TITLE = "você está em {title}; "
+CLI_ROSTER_IN_UNTITLED = "você está num chat sem título; "
+CLI_ROSTER_HOME_PLUS = "Home mais {count} {others}; "
+CLI_ROSTER_OTHER = ("outro", "outros")
+CLI_ROSTER_ONLY_HOME = "só o Home; "
+CLI_ROSTER_COMMANDS = "\n".join([
+    'Passe um trabalho a um bot (ele assume; a resposta dele aparece no Chat dele): '
+    'maestro orchestration send --to bot:<nome> --type handoff --subject "<a tarefa>" '
+    '--body "<o que a limita; o que é um bom resultado>"',
+    "Peça input a um bot (a resposta dele volta a você como correio e acorda você; você termina o "
+    'trabalho): maestro orchestration send --to bot:<nome> --type question --subject "<a pergunta>"',
+    # marco 47: acrescentar ao fim, como no Orca: O seu: maestro bot item comment <n> --text
+    # "<em que pé está>"; o de outro bot: maestro bot item show <n>.
+    AGENT_STATUS_RULE,
+])
+CLI_CHATS_NONE = "{bot} não tem chat que receba correio."
+CLI_CHAT_HOME = "Home Chat (atual)"
+CLI_CHAT_CLOSED = "chat anterior, fechado (não recebe correio)"
+CLI_CHAT_UNTITLED = "(sem título)"
+CLI_CHAT_ACTIVE = "ativo {ago}"
+CLI_CHAT_THIS = "(este chat)"
+CLI_CHAT_LANDS = "<- onde --to {address} chega"
+CLI_CHAT_ASKED = "  última pergunta: {text}"
+CLI_CHAT_SAID = "  última resposta: {text}"
+CLI_CHATS_FOOTER = (
+    "Os títulos só ajudam a casar com as palavras do seu dono; se mais de um chat servir, "
+    "pergunte a ele qual.\n"
+    'Pergunte a um: maestro orchestration send --to {address} --chat <id> --type question|handoff '
+    '--subject "<texto>"'
+)
+CLI_AGO_MINUTES = "há {count} min"
+CLI_AGO_HOURS = "há {count} h"
+CLI_AGO_DAYS = "há {count} d"
+CLI_REPO_NONE = "Nenhum projeto encontrado."
+CLI_REPO_LINE = "{id}  {name}  {path}"
+CLI_REPO_MISSING = "  (pasta ausente)"
+CLI_PS_NONE = "Nenhuma conversa aberta."
+CLI_PS_LINE = (
+    "{project} · {folder} · {title} · {state}{asked}{said}{worker} · --worktree {selector}"
+)
+CLI_PS_ASKED = ' · última pergunta: "{text}"'
+CLI_PS_SAID = ' · última resposta: "{text}"'
+CLI_PS_WORKER = " · worker de {address}"
+CLI_PS_OMITTED = "(mais {count} conversas não aparecem; use --since para reduzir a lista)"
+
 # --- Where each constant comes from (for the line-by-line check against the reference) ---------------
 #
 # OPENING, NAME_LINE, MEMORY_LABEL, EMPTY ..... RB A.1.1 (skeleton); "(empty)" -> "(vazio)"
@@ -341,6 +427,9 @@ REQUEST_DROPPED = {
 # MEMORY_DIFF_HEAD, MEMORY_ADDED_LABEL, MEMORY_REMOVED_LABEL, MEMORY_WHOLE_HEAD ... RB A.3.5
 # TOPICS_HEAD, TOPIC_*_LINE, TOPICS_MORE_LINE ........ RB A.3.6
 # RECENT_CHATS_HEAD, RECENT_CHAT_* ... RB A.3.8 (`<N>m ago` -> `há N min`, `(untitled)` -> `(sem título)`)
+# CLI_* ............... RB B.4.2 (`bot list`, `BOT_ROSTER_COMMANDS` lines 1 to 3; the roster's `Linked` line and
+#                   line 4 are cut: no connectors, no other computers), B.4.3 and D.1.5 (`bot chats`), B.4.5,
+#                   B.4.6 and `repo list`/`worktree ps` (their listings); the texts the plan fixes are literal
 # AGENT_STATUS_RULE, AGENT_MAIL_PARAGRAPH ... RB A.3.11 and A.3.12 (defined in orchestration/texts.py)
 # REQUEST_* ............... RB D.2.2 (refusals, the view, receipts), D.2.3 (held chat), D.3.2 (outcomes);
 #                   the card sentences, the pending notice and the automatic continue are cut

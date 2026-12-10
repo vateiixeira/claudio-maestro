@@ -73,8 +73,8 @@ def _all_texts() -> dict[str, str]:
     return texts
 
 
-def test_skill_names_lists_orchestration():
-    assert skills.skill_names() == ["orchestration"]
+def test_skill_names_lists_the_skills():
+    assert skills.skill_names() == ["bots", "orchestration"]
 
 
 def test_short_and_full_guides_load():
