@@ -3,11 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getBot } from '../api/bots'
 import { adoptBot, isBotGone } from '../bots/botActions'
+import { confirmLeave } from '../bots/leaveGuard'
 import { readPanelOpen, readPanelTab, writePanelOpen, writePanelTab, type BotPanelTab } from '../bots/botPanelPref'
 import { botRoute } from '../bots/routes'
 import { ERR_BOT_GONE } from '../bots/texts'
 import { CHATS_SEARCH_RETRY, ERR_GENERIC, ERR_HOME_DID_NOT_LOAD } from '../bots/textsPage'
 import BotHeader from '../components/bots/BotHeader.vue'
+import BotSettings from '../components/bots/BotSettings.vue'
 import BotSidePanel from '../components/bots/BotSidePanel.vue'
 import ConversationThread from '../components/conversation/ConversationThread.vue'
 import { useBotsStore } from '../stores/bots'
@@ -104,8 +106,10 @@ const panelOpen = computed(() => (wideScreen.value ? sideOpen.value : drawerOpen
 const panelTab = ref<BotPanelTab>(readPanelTab(props.id))
 watch(() => props.id, (id) => { panelTab.value = readPanelTab(id) })
 
-// `persist: false` opens the panel without changing what the person chose to leave open.
-function setPanel(open: boolean, persist = true) {
+// `persist: false` opens the panel without changing what the person chose to leave open. Closing it with the settings in view asks
+// first: a soul that waits for a choice would be lost.
+async function setPanel(open: boolean, persist = true) {
+  if (!open && settingsOpen.value && !(await confirmLeave())) return
   if (wideScreen.value) {
     sideOpen.value = open
     if (persist) writePanelOpen(open)
@@ -114,10 +118,11 @@ function setPanel(open: boolean, persist = true) {
   }
 }
 
-function chooseTab(tab: BotPanelTab) {
+async function chooseTab(tab: BotPanelTab) {
+  // Picking a tab leaves the settings.
+  if (settingsOpen.value && !(await confirmLeave())) return
   panelTab.value = tab
   writePanelTab(props.id, tab)
-  // Picking a tab leaves the settings.
   if (settingsOpen.value) {
     const { panel: _panel, ...rest } = route.query
     void router.replace({ query: rest })
@@ -125,17 +130,18 @@ function chooseTab(tab: BotPanelTab) {
 }
 
 // The pill opens the panel on "Início".
-function openStart() {
-  chooseTab('home')
-  setPanel(true)
+async function openStart() {
+  await chooseTab('home')
+  void setPanel(true)
 }
 
-// The settings (`?panel=settings`) open the panel on "Início".
-watch(settingsOpen, (open) => {
-  if (!open) return
-  panelTab.value = 'home'
-  setPanel(true, false)
-}, { immediate: true })
+// Leaving the settings by the address (another bot, another page, a chat of the page) asks too, as closing the panel does.
+const removeLeaveGuard = router.beforeEach(async (to, from) => {
+  if (from.name !== 'bot' || from.params.id !== props.id || from.query.panel !== 'settings') return true
+  if (to.name === 'bot' && to.params.id === from.params.id && to.query.panel === 'settings') return true
+  return (await confirmLeave()) ? true : false
+})
+onBeforeUnmount(removeLeaveGuard)
 
 // The drawer takes focus when it opens; Esc closes it. The listener is on `window`, after the ones of menus and dialogs,
 // which call `preventDefault()` on the Esc they consume.
@@ -146,7 +152,7 @@ let opener: HTMLElement | null = null
 function onDrawerKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented) return
   event.preventDefault()
-  drawerOpen.value = false
+  void setPanel(false)
 }
 watch(drawerOpen, async (open) => {
   window.removeEventListener('keydown', onDrawerKey)
@@ -160,11 +166,33 @@ watch(drawerOpen, async (open) => {
   }
   opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
   window.addEventListener('keydown', onDrawerKey)
-  await nextTick()
-  // The first control to use: the tab in view (not the handle that resizes the panel, which comes first in the markup).
-  drawer.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
 })
+// The focus goes in when the drawer itself appears, not when it is asked for: on a cold load straight on `?panel=settings` the
+// bot is not read yet and the drawer (and the settings inside it) only come later.
+watch(drawer, (element) => {
+  if (!element) return
+  // The first control to use. With the settings in the body it is the first control of the settings (the tabs of the memory inside
+  // them are not the panel's); else the tab in view (not the handle that resizes the panel, which comes first in the markup).
+  const first = settingsOpen.value
+    ? element.querySelector<HTMLElement>('[data-test="bot-settings"] :is(button, input, textarea, [tabindex="0"]):not([disabled])')
+    : element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+  first?.focus()
+}, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('keydown', onDrawerKey))
+
+// The settings (`?panel=settings`) open the panel on "Início". After the watcher of the drawer, so that a page that opens
+// straight on the settings goes through the same path as the button: initial focus inside, Esc closes, the focus goes back.
+watch(settingsOpen, (open) => {
+  if (!open) return
+  panelTab.value = 'home'
+  void setPanel(true, false)
+}, { immediate: true })
+
+// The bot was deleted from its own settings: back to the start, with no notice (the person just asked for it).
+function onDeleted() {
+  leaving = true
+  void router.push('/inicio')
+}
 
 // --- The conversation ----------------------------------------------------------------------------------
 
@@ -209,9 +237,13 @@ function onMissing() {
       :tab="panelTab"
       :settings="settingsOpen"
       @update:tab="chooseTab"
-    />
+    >
+      <template #settings><BotSettings :key="bot.id" :bot-id="bot.id" @deleted="onDeleted" /></template>
+    </BotSidePanel>
     <div v-if="bot && !wideScreen && drawerOpen" ref="drawer" data-test="bot-drawer" role="dialog" aria-modal="true" :aria-label="bot.name" class="absolute inset-y-0 right-0 z-30 flex max-w-full shadow-2xl">
-      <BotSidePanel :bot="bot" :tab="panelTab" :settings="settingsOpen" drawer @close="drawerOpen = false" @update:tab="chooseTab" />
+      <BotSidePanel :bot="bot" :tab="panelTab" :settings="settingsOpen" drawer @close="setPanel(false)" @update:tab="chooseTab">
+        <template #settings><BotSettings :key="bot.id" :bot-id="bot.id" @deleted="onDeleted" /></template>
+      </BotSidePanel>
     </div>
   </div>
 </template>

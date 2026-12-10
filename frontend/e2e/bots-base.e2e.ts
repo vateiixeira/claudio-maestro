@@ -45,6 +45,8 @@ test('a conversa de um bot aparece no Início com o nome do bot e abre a tela do
       await expect(page.getByRole('main').getByText('Bot de Teste Base')).toHaveCount(0)
     }
   } finally {
+    // Sai da tela antes: apagar com ela aberta faz a barra lateral reler o bot e o navegador registra um 404.
+    await page.goto('about:blank')
     await page.request.delete(`/api/bots/${bot.id}`, { headers })
   }
 })

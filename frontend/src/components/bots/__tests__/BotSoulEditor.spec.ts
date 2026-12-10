@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BotSoulEditor from '../BotSoulEditor.vue'
 import { useBotsStore } from '../../../stores/bots'
+import { confirmLeave } from '../../../bots/leaveGuard'
 import { jsonResponse, makeBot, routeFetch } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
@@ -224,6 +225,110 @@ describe('BotSoulEditor', () => {
       wrapper.unmount()
       await flushPromises()
       expect(puts).toEqual([])
+    })
+  })
+
+  // Leaving the settings (closing the panel, another tab, another route) asks first while the conflict is open: as in the Orca,
+  // "Manter a minha" writes the edit over the disk and leaves, "Usar a do disco" takes the disk's text and leaves, and dismissing stays.
+  describe('leaving with a conflict open', () => {
+    const leaveButton = (name: string) => document.body.querySelector<HTMLElement>(`[data-test="soul-leave-${name}"]`)
+
+    async function conflictedAttached() {
+      putAnswer = () => conflict('Texto do disco', 'v9')
+      const store = useBotsStore(pinia)
+      store.bots = [bot]
+      store.loaded = true
+      const wrapper = mount(BotSoulEditor, { props: { botId: 'b1' }, global: { plugins: [pinia] }, attachTo: document.body })
+      await flushPromises()
+      const area = await edit(wrapper, 'Minha edição')
+      await area.trigger('blur')
+      await flushPromises()
+      return wrapper
+    }
+
+    it('leaves at once when there is no conflict', async () => {
+      const wrapper = await mountEditor()
+      await edit(wrapper, 'Só uma edição')
+      expect(await confirmLeave()).toBe(true)
+      expect(document.body.querySelector('[data-test="soul-leave-dialog"]')).toBeNull()
+    })
+
+    it('asks with the leave description and the two ways out', async () => {
+      const wrapper = await conflictedAttached()
+      const answer = confirmLeave()
+      await flushPromises()
+      const dialog = document.body.querySelector('[data-test="soul-leave-dialog"]')!
+      expect(dialog.textContent).toContain('SOUL.md mudou no disco.')
+      expect(dialog.textContent).toContain('Mantenha a sua edição ou use o arquivo como está agora antes de sair.')
+      expect(leaveButton('theirs')!.textContent).toBe('Usar a do disco')
+      expect(leaveButton('mine')!.textContent).toBe('Manter a minha')
+      expect(leaveButton('stay')).toBeNull()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }))
+      expect(await answer).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('"Manter a minha" writes the edit over the disk and leaves', async () => {
+      const wrapper = await conflictedAttached()
+      puts = []
+      putAnswer = (body) => jsonResponse({ text: body.text, version: 'v10' })
+      const answer = confirmLeave()
+      await flushPromises()
+      leaveButton('mine')!.click()
+      expect(await answer).toBe(true)
+      expect(puts).toEqual([{ text: 'Minha edição', base_version: 'v9' }])
+      expect(document.body.querySelector('[data-test="soul-leave-dialog"]')).toBeNull()
+      wrapper.unmount()
+    })
+
+    it('stays when keeping the edit fails', async () => {
+      const wrapper = await conflictedAttached()
+      putAnswer = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Arquivo inseguro.' } }, 400)
+      const answer = confirmLeave()
+      await flushPromises()
+      leaveButton('mine')!.click()
+      expect(await answer).toBe(false)
+      expect(wrapper.get('[data-test="soul-error"]').text()).toBe('Arquivo inseguro.')
+      wrapper.unmount()
+    })
+
+    it('"Usar a do disco" takes the disk text without writing and leaves', async () => {
+      const wrapper = await conflictedAttached()
+      puts = []
+      const answer = confirmLeave()
+      await flushPromises()
+      leaveButton('theirs')!.click()
+      expect(await answer).toBe(true)
+      expect(puts).toEqual([])
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('Esc dismisses and stays', async () => {
+      const wrapper = await conflictedAttached()
+      const answer = confirmLeave()
+      await flushPromises()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }))
+      expect(await answer).toBe(false)
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('two asks at once show one dialog and share the answer', async () => {
+      const wrapper = await conflictedAttached()
+      const first = confirmLeave()
+      const second = confirmLeave()
+      await flushPromises()
+      expect(document.body.querySelectorAll('[data-test="soul-leave-dialog"]')).toHaveLength(1)
+      leaveButton('theirs')!.click()
+      expect(await Promise.all([first, second])).toEqual([true, true])
+      wrapper.unmount()
+    })
+
+    it('stops asking once the editor is gone', async () => {
+      const wrapper = await conflictedAttached()
+      wrapper.unmount()
+      expect(await confirmLeave()).toBe(true)
     })
   })
 

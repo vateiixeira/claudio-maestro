@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { DETAILS_DEFAULT_WIDTH, DETAILS_KEY_STEP, DETAILS_MIN_WIDTH, clampDetailsWidth, detailsMaxWidth } from '../../detailsWidthPref'
 import { readPanelWidth, writePanelWidth, type BotPanelTab } from '../../bots/botPanelPref'
-import { PANEL_HIDE, PANEL_RESIZE, PANEL_RESIZE_HINT, PANEL_TAB_CHATS, PANEL_TAB_HOME } from '../../bots/textsPage'
+import { PANEL_HIDE, PANEL_RESIZE, PANEL_RESIZE_HINT, PANEL_SETTINGS_TITLE, PANEL_TAB_CHATS, PANEL_TAB_HOME } from '../../bots/textsPage'
 import type { Bot } from '../../types/api'
 import IconClose from '../icons/IconClose.vue'
 import BotChatsTab from './BotChatsTab.vue'
@@ -10,7 +10,7 @@ import BotStartTab from './BotStartTab.vue'
 
 // The side panel of the bot: "Início" (the bot, what needs the person) and "Conversas" (its chats and workers). Same mold as
 // the details panel of a conversation: fixed beside the page from 1200 px, a drawer below that; the width is dragged and kept
-// under a key of its own. With `settings` the body is the room the settings take (they come with their own task).
+// under a key of its own. With `settings` the body is the `settings` slot (the page puts `BotSettings` there).
 const props = defineProps<{ bot: Bot; tab: BotPanelTab; drawer?: boolean; settings?: boolean }>()
 const emit = defineEmits<{ close: []; 'update:tab': [tab: BotPanelTab] }>()
 
@@ -32,6 +32,9 @@ function onTabKey(event: KeyboardEvent, index: number) {
   const list = (event.currentTarget as HTMLElement | null)?.parentElement
   setTimeout(() => list?.querySelector<HTMLElement>(`[data-test="panel-tab-${next.id}"]`)?.focus())
 }
+
+// With the settings in the body no tab is the current one: picking one leaves the settings.
+const current = computed(() => (props.settings ? null : props.tab))
 
 const viewport = ref(window.innerWidth)
 const onWindowResize = () => { viewport.value = window.innerWidth }
@@ -106,11 +109,11 @@ function resetWidth() {
           type="button"
           role="tab"
           :data-test="`panel-tab-${item.id}`"
-          :aria-selected="tab === item.id"
+          :aria-selected="current === item.id"
           aria-controls="bot-panel-tabpanel"
-          :tabindex="tab === item.id ? 0 : -1"
+          :tabindex="(current ?? tab) === item.id ? 0 : -1"
           class="h-8 cursor-pointer rounded-md border-0 bg-transparent px-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary"
-          :class="tab === item.id ? 'text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
+          :class="current === item.id ? 'text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
           @click="select(item.id)"
           @keydown="onTabKey($event, index)"
         >{{ item.label }}</button>
@@ -125,10 +128,13 @@ function resetWidth() {
         @click="emit('close')"
       ><IconClose :size="14" /></button>
     </header>
-    <div id="bot-panel-tabpanel" role="tabpanel" :aria-labelledby="`bot-panel-tab-${tab}`" class="min-h-0 grow overflow-y-auto">
-      <slot v-if="settings" name="settings">
-        <div data-test="bot-settings-slot" />
-      </slot>
+    <div id="bot-panel-tabpanel" role="tabpanel" :aria-labelledby="settings ? 'bot-panel-settings-title' : `bot-panel-tab-${tab}`" class="min-h-0 grow overflow-y-auto">
+      <template v-if="settings">
+        <h2 id="bot-panel-settings-title" class="m-0 px-4 pt-4 text-base font-semibold text-fg">{{ PANEL_SETTINGS_TITLE }}</h2>
+        <slot name="settings">
+          <div data-test="bot-settings-slot" />
+        </slot>
+      </template>
       <BotStartTab v-else-if="tab === 'home'" :bot="bot" />
       <BotChatsTab v-else :bot="bot" />
     </div>

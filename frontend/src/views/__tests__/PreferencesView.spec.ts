@@ -41,6 +41,9 @@ function stub(state: unknown, put?: (body: unknown) => Response) {
       status: { enabled: false, running: false, next_run_at: null, paused_until: null },
     }),
     'GET /api/digest/runs': () => jsonResponse([]),
+    'GET /api/bots/settings': () => jsonResponse({ enabled: true, confirm_new_home: true }),
+    'GET /api/bots': () => jsonResponse([]),
+    'GET /api/bots/overview': () => jsonResponse([]),
     'GET /api/orchestration/settings': () => jsonResponse({ nested_worker_max_depth: 4, worker_auto_release: true, coordinator_approvals: false }),
     'GET /api/orchestration/skill': () => jsonResponse({ installed: false, path: '/home/test/.claude/skills/maestro-orchestration/SKILL.md', current: false }),
   })
@@ -132,7 +135,25 @@ describe('tela de preferências', () => {
     expect(router.currentRoute.value.query.aba).toBe('orquestracao')
     await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
     await flushPromises()
+    expect(router.currentRoute.value.query.aba).toBe('bots')
+    await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
     expect(router.currentRoute.value.query.aba).toBe('execucao')
+  })
+
+  it('a aba Bots fica no grupo Agente, abre pela URL e trocar de aba larga o bot aberto', async () => {
+    stub({ preferences: {} })
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/preferencias?aba=bots&bot=ana')
+    const w = mount(PreferencesView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    const tab = w.find('[data-test="tab-bots"]')
+    expect(tab.text()).toBe('Bots')
+    expect(tab.attributes('aria-selected')).toBe('true')
+    expect(w.find('[data-test="bots-enable"]').exists()).toBe(true)
+    await w.find('[data-test="tab-execution"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ aba: 'execucao' })
   })
 
   it('a aba Notificações abre pela URL e as setas seguem a ordem dos grupos', async () => {

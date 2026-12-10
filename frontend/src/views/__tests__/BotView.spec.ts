@@ -16,6 +16,7 @@ vi.mock('../../components/conversation/ConversationThread.vue', () => ({
 
 import BotView from '../BotView.vue'
 import { createAppRouter } from '../../router'
+import { registerLeaveGuard } from '../../bots/leaveGuard'
 import { useBotsStore } from '../../stores/bots'
 import { useNoticeStore } from '../../stores/notice'
 import { jsonResponse, makeBot, makeBotChat, makeBotOverview, routeFetch } from '../../test/factories'
@@ -432,6 +433,89 @@ describe('página do bot: painel lateral', () => {
     host.remove()
   })
 
+  async function attachedAt(path: string, preload = true) {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const store = useBotsStore(pinia)
+    if (preload) {
+      store.bots = [bot]
+      store.loaded = true
+      store.overview = { b1: overviewBody[0]! }
+      store.settings = { ...settingsBody }
+    }
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    await router.isReady()
+    const attached = mount(BotView, { props: { id: 'b1' }, global: { plugins: [pinia, router] }, attachTo: host })
+    await flushPromises()
+    return { attached, router, host }
+  }
+
+  it('na gaveta, abrir direto em ?panel=settings leva o foco para dentro, e Esc fecha e devolve o foco ao botão do painel', async () => {
+    stubMedia(false)
+    const { attached, host } = await attachedAt('/bots/b1?panel=settings')
+    const drawer = attached.get('[data-test="bot-drawer"]')
+    expect(drawer.element.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+    expect(drawer.find('[data-test="bot-settings"]').element.contains(document.activeElement)).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    await flushPromises()
+    expect(attached.find('[data-test="bot-drawer"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(attached.get('[data-test="panel-toggle"]').element)
+    attached.unmount()
+    host.remove()
+  })
+
+  it('na gaveta, entrar em ?panel=settings pela rota (o menu da barra lateral) também leva o foco para dentro', async () => {
+    stubMedia(false)
+    const { attached, router, host } = await attachedAt('/bots/b1')
+    expect(attached.find('[data-test="bot-drawer"]').exists()).toBe(false)
+    await router.push('/bots/b1?panel=settings')
+    await flushPromises()
+    const drawer = attached.get('[data-test="bot-drawer"]')
+    expect(drawer.element.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    await flushPromises()
+    expect(attached.find('[data-test="bot-drawer"]').exists()).toBe(false)
+    attached.unmount()
+    host.remove()
+  })
+
+  function stubMemory() {
+    extra['GET /api/bots/b1/memory'] = () => jsonResponse({ facts: [], lines: 0, cap: 200, topics: [] })
+    extra['GET /api/bots/b1/soul'] = () => jsonResponse({ text: 'Alma da Ana', version: 'va' })
+    extra['GET /api/bots/b1/skills'] = () => jsonResponse([])
+    stubBackend()
+  }
+
+  it('na gaveta, o foco inicial é o primeiro controle das configurações, não a aba da memória', async () => {
+    stubMedia(false)
+    stubMemory()
+    const { attached, router, host } = await attachedAt('/bots/b1')
+    await router.push('/bots/b1?panel=settings')
+    await flushPromises()
+    expect(attached.find('[data-test="memory-tab-facts"]').attributes('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(attached.get('[data-test="settings-picture"]').element)
+    attached.unmount()
+    host.remove()
+  })
+
+  it('na carga fria em ?panel=settings, com a loja vazia, o foco entra na gaveta quando o bot chega', async () => {
+    stubMedia(false)
+    stubMemory()
+    const { attached, host } = await attachedAt('/bots/b1?panel=settings', false)
+    const drawer = attached.get('[data-test="bot-drawer"]')
+    expect(drawer.element.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(attached.get('[data-test="settings-picture"]').element)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+    await flushPromises()
+    expect(attached.find('[data-test="bot-drawer"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(attached.get('[data-test="panel-toggle"]').element)
+    attached.unmount()
+    host.remove()
+  })
+
   it('o botão fechar da gaveta também devolve o foco, e a pílula que abriu o recebe de volta', async () => {
     stubMedia(false)
     const { wrapper: first } = await open('/bots/b1')
@@ -468,8 +552,154 @@ describe('página do bot: painel lateral', () => {
 
   it('?panel=settings abre o painel no espaço das configurações', async () => {
     const { wrapper } = await open('/bots/b1?panel=settings')
-    expect(wrapper.find('[data-test="bot-settings-slot"]').exists()).toBe(true)
+    const labelled = wrapper.get('[role="tabpanel"]').attributes('aria-labelledby')!
+    expect(wrapper.get(`#${labelled}`).text()).toBe('Configurações')
+    expect(wrapper.find('[data-test="bot-settings"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="bot-start-tab"]').exists()).toBe(false)
+  })
+
+  describe('sair das configurações com algo por decidir', () => {
+    let off: () => void
+    afterEach(() => off?.())
+
+    it('esconder o painel pede licença à guarda e fica quando ela nega', async () => {
+      off = registerLeaveGuard(async () => false)
+      const { wrapper } = await open('/bots/b1?panel=settings')
+      await wrapper.get('[data-test="panel-toggle"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-test="bot-panel"]').exists()).toBe(true)
+      off()
+      await wrapper.get('[data-test="panel-toggle"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-test="bot-panel"]').exists()).toBe(false)
+    })
+
+    it('trocar de aba do painel fica nas configurações quando a guarda nega', async () => {
+      off = registerLeaveGuard(async () => false)
+      const { wrapper, router } = await open('/bots/b1?panel=settings')
+      await wrapper.get('[data-test="panel-tab-chats"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.panel).toBe('settings')
+      expect(wrapper.find('[data-test="bot-settings"]').exists()).toBe(true)
+      off()
+      await wrapper.get('[data-test="panel-tab-chats"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.panel).toBeUndefined()
+      expect(wrapper.find('[data-test="bot-settings"]').exists()).toBe(false)
+    })
+
+    it('mudar de rota também pergunta; sem as configurações abertas não pergunta', async () => {
+      let asked = 0
+      off = registerLeaveGuard(async () => { asked++; return false })
+      const { wrapper, router } = await open('/bots/b1?panel=settings')
+      await router.push('/inicio').catch(() => {})
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/bots/b1')
+      expect(asked).toBe(1)
+      // Same bot, still on the settings: nothing to ask.
+      await router.push('/bots/b1?panel=settings&chat=side1').catch(() => {})
+      await flushPromises()
+      expect(asked).toBe(1)
+      wrapper.unmount()
+    })
+
+    it('a gaveta fecha com o Esc só se a guarda deixar', async () => {
+      stubMedia(false)
+      off = registerLeaveGuard(async () => false)
+      const { wrapper } = await open('/bots/b1?panel=settings')
+      expect(wrapper.find('[data-test="bot-drawer"]').exists()).toBe(true)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+      await flushPromises()
+      expect(wrapper.find('[data-test="bot-drawer"]').exists()).toBe(true)
+      await wrapper.get('[data-test="bot-panel-close"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-test="bot-drawer"]').exists()).toBe(true)
+      off()
+      await wrapper.get('[data-test="bot-panel-close"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-test="bot-drawer"]').exists()).toBe(false)
+    })
+  })
+
+  describe('trocar de bot com as configurações abertas', () => {
+    const b2 = makeBot({ id: 'b2', name: 'Beto', chat_session_id: 'home2', home: '/data/bots/beto' })
+    let soulPuts: Array<{ botId: string; text: string }>
+
+    function stubSouls() {
+      soulPuts = []
+      extra['GET /api/bots/b1/soul'] = () => jsonResponse({ text: 'Alma da Ana', version: 'va' })
+      extra['GET /api/bots/b2/soul'] = () => jsonResponse({ text: 'Alma do Beto', version: 'vb' })
+      for (const id of ['b1', 'b2']) {
+        extra[`GET /api/bots/${id}/memory`] = () => jsonResponse({ facts: [], lines: 0, cap: 200, topics: [] })
+        extra[`GET /api/bots/${id}/skills`] = () => jsonResponse([])
+      }
+      stubBackend()
+      const base = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        const match = /^\/api\/bots\/(b\d)\/soul$/.exec(url)
+        if (match && init?.method === 'PUT') {
+          soulPuts.push({ botId: match[1]!, text: JSON.parse(String(init.body)).text })
+          return jsonResponse({ text: JSON.parse(String(init.body)).text, version: 'vn' })
+        }
+        if (url === '/api/bots/b2') return jsonResponse(b2)
+        return base(url, init)
+      })
+    }
+
+    it('lê a alma do outro bot e não grava o texto de um na alma do outro', async () => {
+      stubSouls()
+      const { wrapper, router, store } = await open('/bots/b1?panel=settings')
+      store.bots = [bot, b2]
+      await flushPromises()
+      expect(wrapper.get('[data-test="soul-read"]').text()).toContain('Alma da Ana')
+      // The edit of Ana's soul is unsaved but there is no conflict: the soul saves when the editor closes, for Ana only.
+      await wrapper.get('[data-test="soul-mode-edit"]').trigger('click')
+      await wrapper.get('[data-test="soul-textarea"]').setValue('Edição da Ana')
+      await router.push('/bots/b2?panel=settings')
+      await flushPromises()
+      await wrapper.setProps({ id: 'b2' })
+      await flushPromises()
+      expect(wrapper.get('[data-test="soul-read"]').text()).toContain('Alma do Beto')
+      expect(wrapper.get<HTMLInputElement>('[data-test="settings-name"]').element.value).toBe('Beto')
+      expect(soulPuts.filter((put) => put.botId === 'b2')).toEqual([])
+      expect(soulPuts).toEqual([{ botId: 'b1', text: 'Edição da Ana' }])
+    })
+
+    it('com um conflito da alma aberto, trocar de bot pergunta antes', async () => {
+      stubSouls()
+      const { wrapper, router, store } = await open('/bots/b1?panel=settings')
+      store.bots = [bot, b2]
+      await flushPromises()
+      const base = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (
+        url === '/api/bots/b1/soul' && init?.method === 'PUT'
+          ? jsonResponse({ detail: { code: 'soul_conflict', message: 'x', disk: { text: 'disco', version: 'v9' } } }, 409)
+          : base(url, init)
+      ))
+      await wrapper.get('[data-test="soul-mode-edit"]').trigger('click')
+      const area = wrapper.get('[data-test="soul-textarea"]')
+      await area.setValue('Edição da Ana')
+      await area.trigger('blur')
+      await flushPromises()
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(true)
+      const moving = router.push('/bots/b2?panel=settings').catch(() => {})
+      await flushPromises()
+      expect(wrapper.find('[data-test="soul-leave-dialog"]').exists()).toBe(true)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true }))
+      await moving
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/bots/b1')
+    })
+  })
+
+  it('apagar o bot nas configurações leva a /inicio', async () => {
+    extra['DELETE /api/bots/b1'] = () => new Response(null, { status: 204 })
+    stubBackend()
+    const { wrapper, router } = await open('/bots/b1?panel=settings')
+    await wrapper.get('[data-test="settings-delete"]').trigger('click')
+    await wrapper.get('[data-test="confirm-ok"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/inicio')
   })
 
   it('a largura do painel fica numa chave própria', async () => {

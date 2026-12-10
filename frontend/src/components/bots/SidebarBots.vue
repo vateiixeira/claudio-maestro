@@ -7,19 +7,20 @@ import { errorMessage } from '../../api/http'
 import BotAvatar, { type BotBadge } from './BotAvatar.vue'
 import BotContextMenu, { type BotMenuAction } from './BotContextMenu.vue'
 import SidebarBotRow from './SidebarBotRow.vue'
-import ConfirmDialog from '../ConfirmDialog.vue'
+import BotDeleteDialog from './BotDeleteDialog.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import IconCheck from '../icons/IconCheck.vue'
 import IconChevron from '../icons/IconChevron.vue'
 import IconPlus from '../icons/IconPlus.vue'
 import { sidebarNestedItemClass } from '../sidebar/itemClass'
+import { deleteBotAndForget } from '../../bots/botActions'
 import { botSearch } from '../../bots/botSearch'
 import { BOT_SORT_MODES, botSort, type BotSortMode } from '../../bots/botSort'
 import { botRoute } from '../../bots/routes'
 import { readBotsPrefs, readEmptySkipped, writeBotsPrefs, writeEmptySkipped } from '../../bots/sidebarPrefs'
 import { COLLAPSED_NEEDS_YOU, ROW_NEEDS_YOU_ONE, ROW_NEEDS_YOU_OTHER, ROW_PAUSED, ROW_UNREAD, ROW_WORKING, fill } from '../../bots/texts'
 import {
-  CHATS_HOME, CHATS_UNTITLED, COLLAPSED_MORE, COLLAPSED_WORKING, DELETE_CONFIRM, DELETE_DESCRIPTION, DELETE_TITLE, EMPTY_SKIP,
+  CHATS_HOME, CHATS_UNTITLED, COLLAPSED_MORE, COLLAPSED_WORKING, EMPTY_SKIP,
   EMPTY_TITLE, MENU_PATH_COPIED, NOTICE_CLOSE, OPTIONS_ACTIVE_FILTERS_ONE, OPTIONS_ALL_HIDDEN, OPTIONS_FILTERS, OPTIONS_HIDE_PAUSED,
   OPTIONS_SORT_ACTIVITY, OPTIONS_SORT_ACTIVITY_DESCRIPTION, OPTIONS_SORT_BY, OPTIONS_SORT_MANUAL, OPTIONS_SORT_NAME,
   OPTIONS_SORT_RECENT, OPTIONS_TITLE, ROW_CHATS, ROW_HIDE_OLDER, ROW_IDLE, ROW_SHOW_OLDER, SEARCH_ANNOUNCEMENT, SEARCH_CLEAR,
@@ -363,13 +364,11 @@ function cancelRename() {
 async function confirmDelete() {
   const bot = deleting.value
   if (!bot) return
-  if (!(await attempt(() => botsApi.deleteBot(bot.id)))) {
+  if (!(await attempt(() => deleteBotAndForget(bots, bot)))) {
     deleting.value = null
     return
   }
   deleting.value = null
-  setBotUnfolded(bot.id, false)
-  void bots.reload()
   if (route.name === 'bot' && route.params.id === bot.id) await router.push('/inicio')
 }
 
@@ -664,15 +663,6 @@ function skipEmpty() {
       @select="onMenuSelect"
       @close="menu = null"
     />
-    <ConfirmDialog
-      v-if="deleting"
-      :title="fill(DELETE_TITLE, { name: deleting.name })"
-      :confirm-label="DELETE_CONFIRM"
-      tone="danger"
-      @confirm="confirmDelete"
-      @cancel="deleting = null"
-    >
-      <p class="m-0 text-sm text-fg-muted">{{ fill(DELETE_DESCRIPTION, { path: deleting.home }) }}</p>
-    </ConfirmDialog>
+    <BotDeleteDialog v-if="deleting" :bot="deleting" @confirm="confirmDelete" @cancel="deleting = null" />
   </section>
 </template>

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getSoul, putSoul } from '../../api/bots'
 import { ApiError, errorMessage, openInEditor } from '../../api/http'
+import { registerLeaveGuard } from '../../bots/leaveGuard'
 import { fill } from '../../bots/texts'
 import {
   SOUL_DOUBLE_CLICK_HINT, SOUL_EDIT, SOUL_EMPTY, SOUL_FILE_CHANGED_ON_DISK, SOUL_KEEP_MINE, SOUL_OPEN_AS_FILE, SOUL_READ,
@@ -9,6 +10,7 @@ import {
 } from '../../bots/textsSoul'
 import { renderMarkdown } from '../../conversation/markdown'
 import { useBotsStore } from '../../stores/bots'
+import SoulLeaveDialog from './SoulLeaveDialog.vue'
 
 // The SOUL.md of a bot, to read as markdown or to edit. It saves when the field loses focus and when the component closes, from
 // the version it read (`base_version`): if the file changed on the disk meanwhile, the backend refuses with `soul_conflict` and the
@@ -108,8 +110,8 @@ function useTheirs() {
   error.value = null
 }
 
-function keepMine() {
-  void queue(async () => {
+function keepMine(): Promise<void> {
+  return queue(async () => {
     const disk = conflict.value
     if (disk) await write(disk.version)
   })
@@ -136,7 +138,55 @@ async function openFile() {
   }
 }
 
-onBeforeUnmount(() => { void save() })
+// --- Leaving with the conflict open -------------------------------------------------------------------
+// The settings ask before closing (`confirmLeave`): the edit that waits for a choice would be lost. "Manter a minha" writes it over
+// the disk and leaves, "Usar a do disco" takes the disk's text and leaves, and dismissing stays.
+type LeaveChoice = 'mine' | 'theirs' | 'stay' | 'gone'
+
+const leaving = ref(false)
+let choose: ((choice: LeaveChoice) => void) | null = null
+let asking: Promise<boolean> | null = null
+
+function ask(): Promise<LeaveChoice> {
+  leaving.value = true
+  return new Promise((resolve) => {
+    choose = resolve
+  })
+}
+
+function answer(choice: LeaveChoice) {
+  const resolve = choose
+  choose = null
+  leaving.value = false
+  resolve?.(choice)
+}
+
+async function confirmLeaving(): Promise<boolean> {
+  if (!conflict.value) return true
+  // Two asks at once (a click and the route) share one dialog and its answer.
+  asking ??= (async () => {
+    const choice = await ask()
+    if (choice === 'stay') return false
+    if (choice === 'theirs') {
+      useTheirs()
+      return true
+    }
+    if (choice === 'mine') {
+      await keepMine()
+      return conflict.value === null && !error.value
+    }
+    return true
+  })().finally(() => { asking = null })
+  return asking
+}
+
+const unregister = registerLeaveGuard(confirmLeaving)
+
+onBeforeUnmount(() => {
+  unregister()
+  answer('gone')
+  void save()
+})
 </script>
 
 <template>
@@ -220,6 +270,13 @@ onBeforeUnmount(() => { void save() })
       </template>
       <span data-test="soul-stats" class="text-xs text-fg-subtle">{{ stats }}</span>
     </template>
+    <SoulLeaveDialog
+      v-if="leaving"
+      :file="SOUL_FILE"
+      @mine="answer('mine')"
+      @theirs="answer('theirs')"
+      @stay="answer('stay')"
+    />
     <p v-if="error" data-test="soul-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
   </section>
 </template>
