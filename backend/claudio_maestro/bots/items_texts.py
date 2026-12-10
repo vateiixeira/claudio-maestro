@@ -51,6 +51,7 @@ WRITER_ONLY_CHAT = ("Só um bot escreve itens, de um dos próprios chats. Rode i
 READ_NEEDS_BOT = "Nomeie o bot com --bot, ou rode isto do chat do bot."
 OWNER_ONLY = "Só o seu dono muda itens deste jeito, no Maestro."
 NOTHING_POSTED = " Nada foi postado."
+TITLE_EMPTY = "Um item precisa do seu título."  # decisão do Claude: a RB só dá o texto em inglês
 
 OWNER_ITEM_CLOSED = "O item {n} está fechado."
 OWNER_NO_LONGER_WAITING = "O item {n} não espera mais essa pergunta."
