@@ -1928,6 +1928,11 @@ MIGRATIONS.append([
     """,
     # The item a worker was started for: `bot-item:<uid>`.
     "ALTER TABLE orch_dispatches ADD COLUMN origin_ref TEXT",
+    # What an item's dispatch links read (`bots/items_views.py`): the chain of follow-ups and retries
+    # and the last `worker_done` of a Dispatch, without scanning either table.
+    "CREATE INDEX orch_messages_from_type ON orch_messages(from_address, type, sequence)",
+    "CREATE INDEX orch_dispatches_follow_up ON orch_dispatches(follow_up_of_dispatch_id)",
+    "CREATE INDEX orch_dispatches_retry ON orch_dispatches(retry_of_dispatch_id)",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)
