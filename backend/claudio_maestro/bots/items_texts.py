@@ -155,6 +155,8 @@ FILES_FAILED = "Não deu para anexar os arquivos. Comente de novo daqui a pouco.
 FILES_TEXT_TOO_LONG = ("O comentário e os caminhos dos arquivos somam {n} caracteres; o limite é 8000. Encurte o "
                        "comentário.")
 FILES_CHAT_GONE = "O chat deste item foi apagado, então não dá para anexar arquivos aqui."
+FILES_TOO_MANY_OPEN = ("Há arquivos demais esperando para serem anexados. Poste um comentário com eles, ou espere "
+                       "uma hora e envie de novo.")  # decisão do Claude
 
 ITEM_ORIGIN_CLOSED_OWN = ("O item {n} está {status}; reabra-o com `maestro bot item set {n} --status in-progress`, "
                           "ou crie um novo.")

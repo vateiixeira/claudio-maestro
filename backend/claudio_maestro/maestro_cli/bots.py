@@ -1,7 +1,7 @@
 """`maestro bot <command>`: the bots as an agent reads them (RB B.4, D.1.5; SPEC 4.14).
 
 The commands are the ones of Orca's `orca bot` that a bot of the Maestro has: `list`, `chats`,
-`chats open`, `new-chat` and `memory forget`. Each builds the parameters of one `bots.*` method of
+`chats open`, `new-chat`, `memory forget` and `item` (`maestro_cli/bot_items.py`). Each builds the parameters of one `bots.*` method of
 the runtime socket and prints the answer as the text the agent reads (`--json`: the answer line;
 `--full`: all of it, indented). `--bot` names a bot to read; the bot that acts is the one of the
 chat the call comes from, never a flag. The commands share the run loop of `maestro orchestration`.
@@ -13,6 +13,7 @@ import time
 from typing import Any
 
 from claudio_maestro.bots import texts
+from claudio_maestro.maestro_cli import bot_items
 from claudio_maestro.maestro_cli.orchestration import Spec, _compact
 
 # What `maestro bot chats` shows of a chat's title and last words: one line, cut.
@@ -224,3 +225,5 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
     forget = memory_sub.add_parser("forget", parents=[flags])
     FORGET.flags(forget)
     forget.set_defaults(command_spec=FORGET)
+    item = sub.add_parser("item", parents=[flags], help="os itens do bot: o que ele faz e espera do dono")
+    bot_items.register(item, flags)

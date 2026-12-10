@@ -48,17 +48,24 @@ _SINCE_UNITS = {"m": 60, "h": 3600, "d": 86400}
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
+def guard(handler: Handler) -> Handler:
+    """A `BotError` the handler raises leaves as an `RpcError` with the same code, message and data."""
+
+    @functools.wraps(handler)
+    async def wrapped(context: Any, params: dict[str, Any]) -> Any:
+        try:
+            return await handler(context, params)
+        except BotError as error:
+            raise RpcError(error.code, error.message, error.data or None) from error
+
+    return wrapped
+
+
 def method(name: str) -> Callable[[Handler], Handler]:
     """Register the method; a `BotError` it raises leaves as an `RpcError`."""
 
     def register(handler: Handler) -> Handler:
-        @functools.wraps(handler)
-        async def wrapped(context: Any, params: dict[str, Any]) -> Any:
-            try:
-                return await handler(context, params)
-            except BotError as error:
-                raise RpcError(error.code, error.message, error.data or None) from error
-
+        wrapped = guard(handler)
         METHODS[name] = wrapped
         return wrapped
 

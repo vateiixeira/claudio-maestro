@@ -9,8 +9,9 @@ import re
 import sys
 from typing import NoReturn
 
+from claudio_maestro.bots.items_texts import ASK_FLAG_MULTI
+from claudio_maestro.maestro_cli import bot_items, client, output, skills
 from claudio_maestro.maestro_cli import bots as bots_cli
-from claudio_maestro.maestro_cli import client, output, skills
 from claudio_maestro.maestro_cli import orchestration as orchestration_cli
 from claudio_maestro.maestro_cli import workspace as workspace_cli
 from claudio_maestro.maestro_cli.output import (
@@ -47,6 +48,8 @@ def _translate(message: str) -> str:
     """The argparse messages this command can hit, in Portuguese."""
     if match := re.match(r"the following arguments are required: (--.*)", message):
         return f"falta {match.group(1)}"
+    if "--multi: ignored explicit argument" in message:
+        return ASK_FLAG_MULTI
     if message.startswith("the following arguments are required"):
         return "falta o comando (use `maestro status`)"
     if match := re.search(r"invalid choice: '(.*?)'", message):
@@ -133,6 +136,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "skills":
         return _skills_get(args)
     if args.command in ("orchestration", "bot", "repo", "worktree"):
+        if isinstance(getattr(args, "command_spec", None), bot_items.ItemSpec):
+            # `--ask` and the flags that belong to it are read in the order they were typed.
+            args.raw_argv = list(sys.argv[1:] if argv is None else argv)
+            return bot_items.run(args, socket_path=socket_path, token=token)
         return orchestration_cli.run(args, socket_path=socket_path, token=token)
     try:
         envelope = client.call("status", {}, socket_path=socket_path, token=token)
