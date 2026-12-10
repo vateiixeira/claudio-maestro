@@ -92,6 +92,9 @@ MAIL_IMAGES_ONE = ("[Maestro: anexaram uma imagem, enviada com esta mensagem. Se
 MAIL_IMAGES_MANY = ("[Maestro: anexaram {k} imagens, enviadas com esta mensagem. Se você não conseguir vê-las, "
                     "abra-as com sua ferramenta de imagem: {list}]")
 MAIL_IMAGE_ENTRY = '[Image #{i}] "{path}"'   # juntas por ", "
+MAIL_IMAGES_PATH_ONE = "[Maestro: anexaram uma imagem; abra-a com sua ferramenta de imagem: {list}]"
+MAIL_IMAGES_PATH_MANY = "[Maestro: anexaram {k} imagens; abra-as com sua ferramenta de imagem: {list}]"
+MAIL_IMAGES_MISSING = "[Maestro: alguns anexos do seu dono não estavam mais disponíveis na entrega.]"
 MAIL_SKIPPED_ONE = ("[Maestro: pularam o resto desse conjunto, então esta pergunta foi fechada sem resposta: "
                     "\"{q}\". Se ela ainda importar, pergunte de novo num conjunto novo.]")
 MAIL_SKIPPED_MANY = ("[Maestro: pularam o resto desse conjunto, então estas perguntas foram fechadas sem resposta: "
@@ -243,7 +246,7 @@ EXPECTED = {
 
 
 def test_every_literal_is_covered():
-    assert len(EXPECTED) == 155
+    assert len(EXPECTED) == 158
 
 
 @pytest.mark.parametrize("name,literal", EXPECTED.items())

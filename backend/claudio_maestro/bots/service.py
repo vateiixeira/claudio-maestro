@@ -23,6 +23,7 @@ from typing import Any
 from claudio_maestro import db, projects
 from claudio_maestro.bots import (
     chats,
+    items_mail,
     memory,
     preamble,
     quiet,
@@ -146,6 +147,7 @@ class BotService:
         orchestration: Any,
         clock: Clock = time.time,
         on_changed: Callable[[], None] | None = None,
+        on_event: Callable[[str, dict], None] | None = None,
     ) -> None:
         self.db_path = db_path
         self.data_dir = data_dir
@@ -154,6 +156,11 @@ class BotService:
         self.clock = clock
         # Told that the bots changed (created, renamed, deleted...): the screens read them again.
         self.on_changed = on_changed
+        # Told the events of the bots' items (`bots.items_changed`...): the screens listening to the
+        # Maestro's events get them (`announce`).
+        self.on_event = on_event
+        # One run of the item mail at a time: two of them would write the same message twice.
+        self._mail_lock = asyncio.Lock()
         # The bot of each hidden project, in memory: every listing of conversations asks it.
         self._by_project: dict[int, Bot] = {}
         # The first message of each new bot's Home Chat, in flight (not waited for).
@@ -232,6 +239,8 @@ class BotService:
             self._owed |= owed
         for session_id in list(self._owed):
             self._spawn(self._flush(session_id))
+        # The mail of the items a restart caught between the event and the message goes out now.
+        await self.flush_item_mail()
 
     def _close_turns_left(self) -> None:
         """What a restart left of the turns of the bots' chats: an end that was not settled is
@@ -1460,6 +1469,45 @@ class BotService:
 
     def _remember(self, bot: Bot) -> None:
         self._by_project[bot.project_id] = bot
+
+    def announce(self, type_: str, data: dict) -> None:
+        """Tell whoever listens to the Maestro's events (`bots.items_changed`...). Never raises."""
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(type_, data)
+        except Exception:
+            logger.exception("Falha ao anunciar o evento %s", type_)
+
+    async def flush_item_mail(self) -> None:
+        """Sends the mail the items owe the chats (`items_mail.send_owed`, in one transaction off the
+        loop) and tells the orchestration of each message written. Never raises: what could not go stays owed,
+        and the next write or the next start sends it."""
+        async with self._mail_lock:
+            try:
+                sent = await asyncio.to_thread(self._send_item_mail)
+            except Exception:
+                logger.exception("Falha ao entregar o correio dos itens")
+                return
+        # Committed: wake the readers of the mailbox and hand the cards over, as for any mail written.
+        for message, card in sent:
+            self.orchestration.notify_message(message, card)
+
+    def _send_item_mail(self) -> list[items_mail.Sent]:
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            return items_mail.send_owed(
+                conn, now=int(self.clock()), clock=self.clock,
+                root=items_mail.files_root(self.data_dir),
+            )
+
+    async def items_written(self, results: list[Any], *, actor_session: str | None) -> None:
+        """What follows a write on the items (the caller already committed it): the mail they owe
+        goes out, and the screens are told which bots' items changed. `results` are the
+        `WriteResult`s of the write. (The notes on the chats come next.)"""
+        await self.flush_item_mail()
+        bots = dict.fromkeys(result.item["owner_bot_id"] for result in results)
+        for bot_id in bots:
+            self.announce("bots.items_changed", {"botId": bot_id})
 
     def changed(self) -> None:
         """Tell the screens the bots changed (they read them again)."""
