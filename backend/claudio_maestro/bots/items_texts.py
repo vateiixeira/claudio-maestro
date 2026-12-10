@@ -242,6 +242,14 @@ STATUS_SEVERAL = ("Um status é registrado no item a que se refere, e este chat 
                   "nem ofereça mandá-lo como mensagem.")
 STATUS_LIST_ENTRY = "{n} ({title})"             # juntos por ", "; " (mostrando {shown} de {total})" quando cortado
 REQUEST_ITEM_OTHER_BOT = "O item {n} não é de {bot}."   # decisão do Claude
+STATUS_LIST_SHOWN = " (mostrando {shown} de {total})"   # decisão do Claude: a RB só dá o texto em inglês
+ITEM_FOR_FLAG = "--for aceita bot:<nome>, o bot para quem o item é feito."   # decisão do Claude
+ITEM_CHAT_NEW = "--chat new não vale para um item; nomeie um chat que `maestro bot chats` lista."   # decisão do Claude
+MAKER_CHAT_CLOSED = ("O chat em que o item {n} está foi encerrado, então nada foi enviado nem comentado. Peça a {bot} "
+                     "com `maestro orchestration send --to bot:<nome>`.")
+ASK_WAITING = ("{asker} está esperando a sua resposta ao seu {purpose} {id}, então nada foi enviado. Se isto "
+               "responde a {asker}, responda com `maestro orchestration reply --id {id} --body \"...\"`. Se pede a "
+               "{asker} que faça algo, mande como handoff (`--type handoff`). Se é só um aviso, não há o que enviar.")
 ASKED_YOU_TITLE = "{bot} perguntou a você"
 ASKED_YOU_BODY = "#{n} {title} · {question}"
 

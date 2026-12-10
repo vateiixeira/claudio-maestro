@@ -17,11 +17,12 @@ Ported from the Orca's `bot-items-edits.ts`, `bot-items-writes.ts`, `bot-items-t
 import json
 import re
 import sqlite3
+import uuid
 from typing import Any
 
+from claudio_maestro.bots import items_mail, requests, store
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots import items_texts as T
-from claudio_maestro.bots import requests, store
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration.store.dispatches import BOT_ITEM_ORIGIN
@@ -172,6 +173,18 @@ def _source(conn: sqlite3.Connection, bot: Bot, chat_id: str) -> dict:
     return {"kind": "chat", "title": row["title"] if row else None}
 
 
+def for_ref(value: str | None, bot: Bot) -> str | None:
+    """The bot `--for` names (a name or id, with or without `bot:`; `me` is the bot that writes), or
+    None without the flag. An empty name is refused."""
+    if value is None:
+        return None
+    text = value.strip()
+    ref = text[len("bot:"):].strip() if text.startswith("bot:") else text
+    if not ref:
+        raise BotError("invalid_argument", T.ITEM_FOR_FLAG)
+    return bot.id if ref.lower() == "me" else ref
+
+
 def add(
     conn: sqlite3.Connection,
     bot: Bot,
@@ -182,21 +195,60 @@ def add(
     done_means: str | None = None,
     status: str | None = None,
     links=(),
+    for_bot: str | None = None,
+    chat: str | None = None,
     now: int,
+    clock: Any = None,
 ) -> istore.WriteResult:
-    """Makes an item of the bot in this chat: Planned unless it is In progress already."""
+    """Makes an item of the bot in this chat: Planned unless it is In progress already.
+
+    `--for bot:<name>` makes it for another bot, `--chat <id>` in another chat (of that bot, or of this
+    one when alone). The item then belongs to the chat that takes it, and is made together with the
+    handoff that tells that chat (`msg_item_<uid>`), in the one transaction the caller opened: a request
+    the bot refuses (paused, no such chat, itself) makes no item, and spends no number. `--chat new`
+    is not an item's."""
     target = "planned" if status is None else _status_of(status, add=True)
     istore.check_length("title", title)
     istore.check_length("description", description)
     istore.check_length("doneMeans", done_means)
     if not title.strip():
         raise BotError("invalid_argument", T.TITLE_EMPTY)
-    item, events = istore.new_item(
-        conn, owner_bot_id=bot.id, chat_id=chat_id, source=_source(conn, bot, chat_id), title=title,
-        status=target, description=description or None, done_means=done_means or None,
-        links=[istore.canonical_link(link) for link in links], actor=_actor(bot, chat_id), now=now,
+    ref = for_ref(for_bot, bot)
+    if chat == requests.NEW_CHAT:
+        raise BotError("invalid_argument", T.ITEM_CHAT_NEW)
+    named = store.find_bot(conn, ref) if ref is not None else bot
+    # For oneself with no chat named: an ordinary item of the chat it is made from, whichever it is.
+    if chat is None and (named is not None and named.id == bot.id):
+        item, events = istore.new_item(
+            conn, owner_bot_id=bot.id, chat_id=chat_id, source=_source(conn, bot, chat_id),
+            title=title, status=target, description=description or None,
+            done_means=done_means or None,
+            links=[istore.canonical_link(link) for link in links], actor=_actor(bot, chat_id), now=now,
+        )
+        return istore.WriteResult(item, events)
+    acting = requests.acting_sender(conn, chat_id)
+    recipient = requests.resolve_recipient(
+        conn, ref or bot.id, chat=chat, sender_session=chat_id,
+        bots_enabled=store.bots_enabled(conn), type="handoff", from_worker=False,
     )
-    return istore.WriteResult(item, events)
+    assert recipient.session_id is not None
+    uid = str(uuid.uuid4())
+    item, events = istore.new_item(
+        conn, owner_bot_id=recipient.bot.id, chat_id=recipient.session_id,
+        source=_source(conn, recipient.bot, recipient.session_id), title=title, status=target,
+        description=description or None, done_means=done_means or None,
+        links=[istore.canonical_link(link) for link in links], actor=_actor(bot, chat_id), now=now,
+        made_by={"botId": bot.id, "chatId": chat_id}, uid=uid,
+    )
+    mail = items_mail.request_mail(item)
+    from_address, run_id = requests.sender_route(conn, chat_id, clock)
+    sent = requests.admit(
+        conn, recipient=recipient, session_id=recipient.session_id, acting=acting,
+        sender_session=chat_id, from_address=from_address, run_id=run_id, purpose="handoff",
+        subject=mail["subject"], body=mail["body"], priority="normal", thread_id=None,
+        now=int(clock()), clock=clock, message_id=requests.ITEM_MESSAGE_PREFIX + uid.replace("-", ""),
+    )
+    return istore.WriteResult(item, events, sent=[sent.message])
 
 
 # --- set --------------------------------------------------------------------------------------
@@ -385,10 +437,12 @@ def comment(
     text: str,
     files: list[dict] | None = None,
     now: int,
+    clock: Any = None,
 ) -> istore.WriteResult:
     """A comment on any item of the bot, closed ones too, and on an item of another bot that this bot
-    made for it with `--for`. The mail of that last one is the request that made the item, so the
-    comment owes none."""
+    made for it with `--for`. The comment of the maker goes to the bot as a status request to the
+    chat of the item (`MAKER_MAIL_*`), in the same transaction, and is refused as a request is (a
+    paused bot) without posting it."""
     text = text or ""
     istore.check_length("text", text)
     body, images = _compose(text, files)
@@ -405,7 +459,34 @@ def comment(
     event = istore.append_event(
         conn, item, "commented", _actor(bot, chat_id), data, action=None, mail=mail, now=now
     )
-    return istore.WriteResult(item, [event])
+    result = istore.WriteResult(item, [event])
+    if maker:
+        result.sent.append(_maker_status(conn, bot, chat_id, item, data, clock))
+    return result
+
+
+def _maker_status(
+    conn: sqlite3.Connection, bot: Bot, chat_id: str, item: dict, data: dict, clock: Any
+) -> dict:
+    """The status request that carries the maker's comment to the chat of the item."""
+    acting = requests.acting_sender(conn, chat_id)
+    recipient = requests.resolve_recipient(
+        conn, item["owner_bot_id"], chat=None, item=str(item["number"]), sender_session=chat_id,
+        bots_enabled=store.bots_enabled(conn), type="status", from_worker=False,
+    )
+    if recipient.session_id != item["chat_id"]:
+        # Never another chat: the comment is about the work of the chat that took the item.
+        raise BotError(
+            "item_closed", T.MAKER_CHAT_CLOSED.format(n=item["number"], bot=recipient.bot.name)
+        )
+    mail = items_mail.maker_mail(bot.name, item, data)
+    from_address, run_id = requests.sender_route(conn, chat_id, clock)
+    return requests.admit(
+        conn, recipient=recipient, session_id=recipient.session_id, acting=acting,
+        sender_session=chat_id, from_address=from_address, run_id=run_id, purpose="status",
+        subject=mail["subject"], body=mail["body"], priority="normal", thread_id=None,
+        now=int(clock()), clock=clock,
+    ).message
 
 
 def _close(

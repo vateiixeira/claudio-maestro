@@ -4,7 +4,8 @@ description: >-
   Use quando você for um bot do Maestro (uma pasta com SOUL.md e MEMORY.md, um Home
   Chat) ou quando a pessoa pedir para um bot ou para você: listar os bots, ler os
   chats de um bot, passar um trabalho a outro bot, ver os projetos e as conversas
-  abertas (`repo list`, `worktree ps`), começar um novo Home Chat ou tirar uma linha da memória. Diz qual comando serve
+  abertas (`repo list`, `worktree ps`), manter os itens do bot (`bot item`) e o trabalho que ele
+  iniciou (`bot work`), começar um novo Home Chat ou tirar uma linha da memória. Diz qual comando serve
   a qual trabalho.
 ---
 

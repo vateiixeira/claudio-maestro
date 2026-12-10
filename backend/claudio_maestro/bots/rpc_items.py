@@ -27,7 +27,7 @@ from contextlib import closing
 from typing import Any
 
 from claudio_maestro import db
-from claudio_maestro.bots import items, items_files, store, texts, work
+from claudio_maestro.bots import chats, items, items_files, store, texts, work
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots import items_views as views
@@ -41,6 +41,7 @@ from claudio_maestro.bots.rpc import (
     guard,
 )
 from claudio_maestro.bots.store import Bot
+from claudio_maestro.orchestration.delivery import queue_cards
 
 METHODS: dict[str, Handler] = {}
 
@@ -285,19 +286,24 @@ async def _write(context: Any, operation: Operation, *, say_for: bool = False) -
         raise BotError("forbidden", T.WRITER_ONLY_CHAT)
     now = _now_ms(service)
 
-    def work() -> tuple[istore.WriteResult, dict[str, Any]]:
+    def work() -> tuple[istore.WriteResult, dict[str, Any], dict[str, tuple[str, str]]]:
         moved: list[dict] = []
         with closing(db.connect(service.db_path)) as conn:
             try:
                 with db.transaction(conn):
                     bot, chat_id = items.writer(conn, session_id)
                     result = operation(conn, bot, chat_id, now, moved)
+                    # The cards of the mail the write made are queued with it: a crash right after
+                    # the commit leaves the message with its card.
+                    cards = queue_cards(conn, result.sent) if result.sent else {}
             except BaseException:
                 items_files.discard(moved)
                 raise
-            return result, _answer(conn, bot, result, now, say_for=say_for)
+            return result, _answer(conn, bot, result, now, say_for=say_for), cards
 
-    result, answer = await asyncio.to_thread(work)
+    result, answer, cards = await asyncio.to_thread(work)
+    for message in result.sent:
+        service.orchestration.notify_message(message, cards.get(message["id"]))
     if result.events:
         await service.items_written([result], actor_session=session_id)
     return answer
@@ -332,6 +338,30 @@ def _check_first_event(result: istore.WriteResult, first: int) -> None:
         raise BotError("internal_error", INTERNAL_EVENT)
 
 
+async def _home_chat_for(service: Any, session_id: str | None, for_bot: str, title: str) -> None:
+    """`--for` a bot with no Home Chat makes it, as `send --to bot:` does (the request needs a chat to
+    land in). A request that will be refused makes none: the checks that need no chat come first."""
+
+    def look() -> Bot | None:
+        with closing(db.connect(service.db_path)) as conn:
+            writer = store.bot_of_session(conn, session_id) if session_id else None
+            if writer is None or not store.bots_enabled(conn):
+                return None
+            ref = items.for_ref(for_bot, writer)
+            found = store.find_bot(conn, ref) if ref is not None else None
+            if found is None or found.paused or found.chat_session_id is not None:
+                return None
+            return found
+
+    try:
+        istore.check_length("title", title)
+        found = await asyncio.to_thread(look)
+        if found is not None and title.strip():
+            await chats.ensure_home_chat(service, found)
+    except BotError:
+        pass  # the write below says why
+
+
 @method("bots.items.add")
 async def items_add(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     title = _text(params, "title")
@@ -339,14 +369,19 @@ async def items_add(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     done_means = _text(params, "doneMeans")
     status = _text(params, "status")
     links = _texts(params, "links") or []
+    for_bot = _text(params, "for")
+    chat = _text(params, "chat")
+    service = _service(context)
+    if for_bot is not None and chat is None:
+        await _home_chat_for(service, _session_id(context), for_bot, title or "")
 
     def operation(conn, bot, chat_id, now, moved):
         return items.add(
             conn, bot, chat_id, title=title or "", description=description, done_means=done_means,
-            status=status, links=links, now=now,
+            status=status, links=links, for_bot=for_bot, chat=chat, now=now, clock=service.clock,
         )
 
-    return await _write(context, operation)
+    return await _write(context, operation, say_for=True)
 
 
 @method("bots.items.set")
@@ -388,7 +423,9 @@ async def items_comment(context: Any, params: dict[str, Any]) -> dict[str, Any]:
 
     def operation(conn, bot, chat_id, now, moved):
         files, first = _staged(conn, service, session_id, ref, uploads, moved)
-        result = items.comment(conn, bot, chat_id, ref, text=text or "", files=files, now=now)
+        result = items.comment(
+            conn, bot, chat_id, ref, text=text or "", files=files, now=now, clock=service.clock
+        )
         _check_first_event(result, first)
         return result
 

@@ -3,11 +3,15 @@ D.2.3, D.3.2, SPEC 4.8).
 
 A send to a bot is mail like any other (`orch_messages`, with its card queued for the chat that
 reads it) plus a row in `bot_requests` that follows the request until it ends: `open` (written),
-`read` (the turn that took it is running), then `answered` (the bot replied), `unanswered` (its turn
-ended without a reply), `failed` (its turn failed) or `dropped` (nobody will read it: the bot was
-paused or deleted, or a new Home Chat replaced the chat). The sender is told by a notice of the
-Maestro (`maestro:<bot>`), once, when the request ends without an answer; the notice and the end
-are written in the same transaction.
+`read` (the turn that took it ended), then `answered` (the bot replied), `unanswered` (it ended
+without a reply: for a handoff when the turn ends, for a question when the chat is idle and nothing
+would wake it, see `reconcile_questions`), `failed` (its turn failed) or `dropped` (nobody will read
+it: the bot was paused or deleted, or a new Home Chat replaced the chat). The sender is told by a
+notice of the Maestro (`maestro:<bot>`), once, when the request ends without an answer; the notice
+and the end are written in the same transaction.
+
+A status from a bot to a bot is no request: it is recorded on an item of the sender (`status_note`).
+`--item <n>` addresses the chat that owns an item of the receiving bot.
 
 What reaches the receiving bot: the message, whose payload is `{"botRequest": {...}}`, the view
 of the request. The key is the Maestro's alone: `send` takes `botRequest` out of any `--payload` an
@@ -22,6 +26,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from claudio_maestro.bots import chats, store, texts
+from claudio_maestro.bots import items_store as istore
+from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration import texts as orchestration_texts
@@ -84,30 +90,51 @@ class Recipient:
     new_chat: bool
 
 
-def acting_sender(conn: sqlite3.Connection, session_id: str | None) -> Acting:
-    """Who `session_id` sends for (RB `readOwnActingSender`)."""
-    if session_id is None:
-        return Acting(None, None)
+def dispatch_chain(conn: sqlite3.Connection, session_id: str) -> list[dict]:
+    """The Dispatches of a worker conversation, from its own up through the Dispatches that started
+    them (at most `MAX_CREATOR_HOPS` creators); empty for a conversation that is no worker."""
     dispatch = active_dispatch_for_session(conn, session_id)
     if dispatch is None:
-        bot = store.bot_of_session(conn, session_id)
-        return Acting(session_id, bot.id if bot else None)
+        return []
+    chain = [dispatch]
     seen = {dispatch["id"]}
     for _ in range(MAX_CREATOR_HOPS):
-        creator = dispatch.get("creator_dispatch_id")
+        creator = chain[-1].get("creator_dispatch_id")
         if not creator or creator in seen:
             break
         seen.add(creator)
         row = conn.execute("SELECT * FROM orch_dispatches WHERE id = ?", (creator,)).fetchone()
         if row is None:
             break
-        dispatch = dict(row)
-    creator_session = dispatch.get("creator_session_id")
+        chain.append(dict(row))
+    return chain
+
+
+def acting_sender(conn: sqlite3.Connection, session_id: str | None) -> Acting:
+    """Who `session_id` sends for (RB `readOwnActingSender`)."""
+    if session_id is None:
+        return Acting(None, None)
+    chain = dispatch_chain(conn, session_id)
+    if not chain:
+        bot = store.bot_of_session(conn, session_id)
+        return Acting(session_id, bot.id if bot else None)
+    creator_session = chain[-1].get("creator_session_id")
     bot = store.bot_of_session(conn, creator_session) if creator_session else None
     if bot is None:
         # A worker of a chat that is no bot's, or whose starter is unknown: the owner's own.
         return Acting(session_id, None)
     return Acting(creator_session, bot.id, worker=True)
+
+
+def sender_route(conn: sqlite3.Connection, session_id: str, clock: Any) -> tuple[str, str]:
+    """`(from address, run id)` of the mail `session_id` sends: its own address and Run, as `send`
+    writes them (the placeholder Run when it has none)."""
+    from claudio_maestro.orchestration import Unit
+    from claudio_maestro.orchestration.access import identify
+    from claudio_maestro.orchestration.rpc_mail import sender_address, sender_run_id
+
+    sender = identify(conn, session_id)
+    return sender_address(sender), sender_run_id(Unit(conn, clock, None), sender)  # type: ignore[arg-type]
 
 
 def check_request(
@@ -119,8 +146,6 @@ def check_request(
         raise BotError("invalid_argument", texts.REQUEST_CHAT_AND_ITEM)
     if chat == NEW_CHAT and type not in NEW_CHAT_PURPOSES:
         raise BotError("invalid_argument", texts.REQUEST_CHAT_NEW_ONLY)
-    if item is not None or type == "status":
-        raise BotError("invalid_argument", texts.REQUEST_NO_ITEM)
     if type not in PURPOSES:
         raise BotError("bot_request_type", texts.REQUEST_TYPE_REFUSED)
     if from_worker and type == "handoff":
@@ -137,16 +162,20 @@ def resolve_recipient(
     type: str | None = None,
     from_worker: bool = False,
     item: str | None = None,
+    recorded: bool = False,
 ) -> Recipient:
     """The bot named by `ref` (its name or id) and the chat the request lands in, or `BotError`
     with one of `invalid_argument`, `bots_disabled`, `bot_not_found`, `bot_chat_not_found`,
     `bot_self`, `bot_paused`, `bot_request_type` or `bot_request_worker`.
 
     `chat` is a chat id (`chat:<id>`, or the bare id) or `new`; without it the request lands in the
-    Home Chat. A chat the bot closed takes no mail: it goes to the Home Chat (RB D.1.4).
-    `sender_session` is the chat the sender acts from (see `Acting`), so that a chat cannot mail
-    itself; `type` is the kind of mail, `from_worker` whether the sender is a bot's worker. A
-    status and `--item` have no item to land on until the items exist (`REQUEST_NO_ITEM`)."""
+    Home Chat. `item` (an item number) lands in the chat that owns the item, the Home Chat when that
+    one is closed or gone; the item must be the bot's own (`REQUEST_ITEM_OTHER_BOT`). A chat the bot
+    closed takes no mail: it goes to the Home Chat (RB D.1.4). `sender_session` is the chat the
+    sender acts from (see `Acting`), so that a chat cannot mail itself; `type` is the kind of mail,
+    `from_worker` whether the sender is a bot's worker. `recorded` is a status that is written on an
+    item of the sender instead of delivered: it lands in no chat, so a bot with no Home Chat is no
+    refusal."""
     if chat is not None and item is not None:
         raise BotError("invalid_argument", texts.REQUEST_CHAT_AND_ITEM)
     if chat == NEW_CHAT and type not in NEW_CHAT_PURPOSES:
@@ -156,16 +185,21 @@ def resolve_recipient(
     bot = store.find_bot(conn, ref)
     if bot is None:
         raise BotError("bot_not_found", texts.REQUEST_BOT_NOT_FOUND.format(ref=ref), {"ref": ref})
-    if item is not None:
-        raise BotError("invalid_argument", texts.REQUEST_NO_ITEM)
     new_chat = chat == NEW_CHAT
     session_id: str | None = None
-    if not new_chat:
+    if item is not None:
+        record = istore.resolve(conn, item)
+        if record["owner_bot_id"] != bot.id:
+            raise BotError(
+                "invalid_argument", T.REQUEST_ITEM_OTHER_BOT.format(n=record["number"], bot=bot.name)
+            )
+        session_id = chats.mail_session(conn, bot, record["chat_id"])
+    elif not new_chat:
         if chat is not None:
             session_id = chats.mail_session(conn, bot, chats.chat_session(conn, bot, chat))
         elif bot.chat_session_id:
             session_id = chats.mail_session(conn, bot, bot.chat_session_id)
-        else:
+        elif not recorded:
             raise BotError(
                 "bot_chat_not_found", chats.NO_HOME_CHAT.format(name=bot.name), {"bot": bot.id}
             )
@@ -180,8 +214,6 @@ def resolve_recipient(
         raise BotError("bot_request_type", texts.REQUEST_TYPE_REFUSED)
     if from_worker and type == "handoff":
         raise BotError("bot_request_worker", texts.REQUEST_WORKER_HANDOFF)
-    if type == "status":
-        raise BotError("invalid_argument", texts.REQUEST_NO_ITEM)
     return Recipient(bot, session_id, new_chat)
 
 
@@ -284,11 +316,13 @@ def admit(
     thread_id: str | None,
     now: int,
     clock: Any,
+    message_id: str | None = None,
 ) -> Sent:
     """Write the request: the message (which the caller wakes: `unit.wake`) and its `bot_requests`
     row. `session_id` is the chat it lands in (the recipient's, or the one just made for
-    `--chat new`)."""
-    message_id = new_id("msg")
+    `--chat new`). `message_id` names it when its id says what it is for (the request of an item
+    made `--for` another bot, `msg_item_<uid>`)."""
+    message_id = message_id or new_id("msg")
     view = request_view(purpose, message_id, sender_name(conn, acting))
     message = insert_message(
         conn, run_id=run_id, from_address=from_address, to_address=session_address(session_id),
@@ -527,8 +561,8 @@ def settle_turn(
     """The turn of a bot's chat ended: the requests it read (their messages are read, and no reply
     answered them) end, and their senders are told (RB `settleBotRequests`). A handoff the bot
     read and did not answer is `unanswered`: the job is still the bot's. A question it did not
-    answer is left `read`: whether it went unanswered is for the reconciler of questions (RB D.3.2),
-    which comes with the items. A turn that `failed` makes both `failed` (with `reason`, as the
+    answer is left `read`: whether it went unanswered is for the reconciler of questions
+    (`reconcile_questions`, RB D.3.2). A turn that `failed` makes both `failed` (with `reason`, as the
     chat words it), but only the ones it read itself. `only` (from `read_by_turn` at the end of the
     turn) keeps it to what that turn read: a later turn's reading is that turn's to settle. While the
     chat has workers running nothing ends: they report to it, still on these requests. The notices
@@ -570,3 +604,150 @@ def settle_turn(
         if message is not None:
             written.append(message)
     return written
+
+
+# --- The questions nobody answered -------------------------------------------------------------
+
+
+def chats_with_read_questions(
+    conn: sqlite3.Connection, session_id: str | None = None, *, except_bots: frozenset[str] = frozenset()
+) -> list[tuple[str, str]]:
+    """`(chat, bot id)` of the chats (`session_id` alone, when given) that read a question and have
+    not settled it, but those of the bots in `except_bots` (being deleted: what they were asked is
+    dropped, not ended)."""
+    sql = "SELECT DISTINCT to_session_id, to_bot_id FROM bot_requests WHERE state = 'read' AND type = 'question'"
+    params: list[str] = []
+    if session_id is not None:
+        sql += " AND to_session_id = ?"
+        params.append(session_id)
+    if except_bots:
+        sql += " AND to_bot_id NOT IN (%s)" % ",".join("?" for _ in except_bots)
+        params += sorted(except_bots)
+    return [(row["to_session_id"], row["to_bot_id"]) for row in conn.execute(sql, params)]
+
+
+def _card_waits(conn: sqlite3.Connection, session_id: str) -> bool:
+    """A card of mail is queued for the chat (or handed to it and not yet marked): it will wake it.
+    A card whose message was read another way wakes nobody."""
+    return conn.execute(
+        "SELECT 1 FROM orch_chat_sends s JOIN orch_messages m ON m.id = s.message_id"
+        " WHERE s.session_id = ? AND s.state IN ('queued', 'offered') AND m.read = 0 LIMIT 1",
+        (session_id,),
+    ).fetchone() is not None
+
+
+def _turn_possible(conn: sqlite3.Connection, session_id: str) -> bool:
+    """A turn of the chat is open, or a message is held for it and about to go (`turn_context.hold`):
+    either may still answer what it read. Read again inside the write that closes a question: the
+    look at the loop may be a moment old."""
+    return conn.execute(
+        "SELECT 1 FROM bot_turns WHERE session_id = ? AND state = 'open'"
+        " UNION ALL SELECT 1 FROM bot_session_context WHERE session_id = ? AND pending IS NOT NULL"
+        " LIMIT 1",
+        (session_id, session_id),
+    ).fetchone() is not None
+
+
+def reconcile_questions(
+    conn: sqlite3.Connection, session_ids: list[str], *, now: int, clock: Any,
+    closed: frozenset[str] | set[str] = frozenset(),
+) -> list[dict]:
+    """The questions the given chats read and did not answer end as `unanswered` (RB D.3.2), and
+    their senders are told. The caller says the chats are idle (no turn, nothing owed to the
+    person) and looked at them a moment ago, so what may still wake a chat is read again here, in
+    the write: no turn open or message held for it, no worker it started still running and no card
+    waiting. A chat in `closed` (finished, discarded) is read by nobody again: its questions end
+    whatever else is going on. A turn that read a question and ended with a reply is `answered`
+    already, so what is still `read` was not answered. In doubt it stays open: a later turn or
+    report may still answer it. The notices written are returned: the caller wakes them."""
+    written: list[dict] = []
+    for session_id in session_ids:
+        rows = conn.execute(
+            "SELECT * FROM bot_requests WHERE to_session_id = ? AND state = 'read'"
+            " AND type = 'question' ORDER BY created_at, message_id",
+            (session_id,),
+        ).fetchall()
+        if not rows:
+            continue
+        if session_id not in closed and (
+            _turn_possible(conn, session_id) or _live_workers(conn, session_id)
+            or _card_waits(conn, session_id)
+        ):
+            continue
+        for row in rows:
+            changed = conn.execute(
+                "UPDATE bot_requests SET state = 'unanswered', reason = ?, settled_at = ?"
+                " WHERE message_id = ? AND state = 'read'",
+                (REASON_ENDED, now, row["message_id"]),
+            ).rowcount
+            if not changed:
+                continue
+            text = texts.REQUEST_QUESTION_UNANSWERED.format(
+                bot=row["to_bot_name"], to_your=_to_your(row["type"]), who=_who(conn, row)
+            )
+            message = _notice(conn, row, text, "unanswered", now, clock)
+            if message is not None:
+                written.append(message)
+    return written
+
+
+# --- A status to a bot that waits for the answer ------------------------------------------------
+
+ASK_WAIT_SECONDS = 24 * 60 * 60  # an ask waits this long after it was sent (RB BOT_ASK_WAIT_HOURS)
+ITEM_MESSAGE_PREFIX = "msg_item_"  # + the item's uid, no dashes: the handoff of an item made for a bot
+
+
+def item_uid_of_request(message_id: str | None) -> str | None:
+    """The uid of the item a `msg_item_<hex>` request made, with its dashes; None for any other id."""
+    if not message_id or not message_id.startswith(ITEM_MESSAGE_PREFIX):
+        return None
+    hex_part = message_id[len(ITEM_MESSAGE_PREFIX):]
+    if len(hex_part) != 32 or any(c not in "0123456789abcdef" for c in hex_part):
+        return None
+    return f"{hex_part[:8]}-{hex_part[8:12]}-{hex_part[12:16]}-{hex_part[16:20]}-{hex_part[20:]}"
+
+
+def assert_no_waiting_ask(
+    conn: sqlite3.Connection,
+    *,
+    asker: Bot,
+    asker_session: str | None,
+    asked_bot_id: str,
+    session_id: str,
+    named_uid: str | None,
+    now: int,
+) -> None:
+    """Refuses a status to `asker` from `session_id` (a chat of `asked_bot_id`) while `asker` waits for
+    the answer (RB `assertNoWaitingAsk`): a question or handoff it sent to this chat in the last 24
+    hours, whatever was replied, unless the item it is about is closed (or the status names another
+    item). `asker_session` is the chat asking when it is another chat of the same bot, else None and
+    any chat of the asker bot counts. Asks that were dropped or failed are not waited for: the asker
+    was told. `BotError` `bot_ask_waiting`."""
+    if asker_session:
+        rows = conn.execute(
+            "SELECT * FROM bot_requests WHERE from_bot_id = ? AND to_bot_id = ? AND from_session_id = ?"
+            " AND to_session_id = ? AND type IN ('question', 'handoff') AND created_at >= ?"
+            " AND state NOT IN ('dropped', 'failed') ORDER BY created_at DESC, rowid DESC",
+            (asker.id, asker.id, asker_session, session_id, now - ASK_WAIT_SECONDS),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM bot_requests WHERE from_bot_id = ? AND to_bot_id = ? AND to_session_id = ?"
+            " AND type IN ('question', 'handoff') AND created_at >= ?"
+            " AND state NOT IN ('dropped', 'failed') ORDER BY created_at DESC, rowid DESC",
+            (asker.id, asked_bot_id, session_id, now - ASK_WAIT_SECONDS),
+        ).fetchall()
+    closed: set[str] = set()
+    for row in rows:
+        uid = item_uid_of_request(row["message_id"])
+        if uid:
+            if uid in closed or (named_uid is not None and named_uid != uid):
+                continue
+            item = istore.get_item(conn, uid)
+            if item is None or item["status"] in istore.CLOSED_STATUSES:
+                closed.add(uid)
+                continue
+        raise BotError(
+            "bot_ask_waiting",
+            T.ASK_WAITING.format(asker=asker.name, purpose=row["type"], id=row["message_id"]),
+        )

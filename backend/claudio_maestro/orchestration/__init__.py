@@ -184,6 +184,9 @@ class OrchestrationService:
         self.clock = clock
         # Told (at most once every `CHANGED_DELAY`) that the records changed: the screens read again.
         self.on_changed = on_changed
+        # Also told, at the same moment, by whoever follows what the commits leave (the bots decide
+        # a question again when a worker ends): `listener()`; never raises into the orchestration.
+        self.commit_listeners: list[Callable[[], None]] = []
         self._changed_timer: asyncio.TimerHandle | None = None
         # Told, once the transaction of a start or a follow-up commits, of the write that linked its
         # worker to an item of a bot: `await hear([result], actor_session=<the chat that started it>)`.
@@ -267,17 +270,22 @@ class OrchestrationService:
     def _announce_changed(self) -> None:
         """Something was committed: `on_changed` runs `CHANGED_DELAY` later, once for all that was
         committed meanwhile."""
-        if self.on_changed is None or self._changed_timer is not None:
+        if (self.on_changed is None and not self.commit_listeners) or self._changed_timer is not None:
             return
         self._changed_timer = asyncio.get_running_loop().call_later(self.CHANGED_DELAY, self._fire_changed)
 
     def _fire_changed(self) -> None:
         self._changed_timer = None
-        try:
-            if self.on_changed is not None:
+        if self.on_changed is not None:
+            try:
                 self.on_changed()
-        except Exception:
-            logger.exception("Falha ao avisar que a orquestração mudou")
+            except Exception:
+                logger.exception("Falha ao avisar que a orquestração mudou")
+        for listener in list(self.commit_listeners):
+            try:
+                listener()
+            except Exception:
+                logger.exception("Falha ao avisar que a orquestração mudou")
 
     async def _announce_roles(self, session_ids: set[str]) -> None:
         """The conversations whose role changed are announced, so the screens show it."""

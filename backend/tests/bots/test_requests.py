@@ -21,6 +21,7 @@ from bots.test_pending_sends import ready_bot, set_script, wait_idle
 from claudio_maestro import projects
 from claudio_maestro.agent.fake import PauseStep, result_message, text_turn
 from claudio_maestro.bots import chats, requests, store, texts
+from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots import service as service_module
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.maestro_cli import orchestration as cli_orchestration
@@ -395,23 +396,18 @@ async def test_a_worker_reports_to_the_chat_that_started_it_and_cannot_hand_off(
     await wait_idle(env, ana.chat_session_id)
 
 
-async def test_status_and_item_refused_until_items(bot_env):
+async def test_status_with_no_item_and_unknown_item_are_refused(bot_env):
     env = bot_env
     hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
     me = bia.chat_session_id
-    # Status is the default type; it is recorded on an item, and there are no items yet.
-    for params in (
-        {"type": "status"},
-        {},
-        {"type": "question", "item": "3"},
-        {"type": "handoff", "item": "3"},
-    ):
+    # Status is the default type: a bot's is recorded on an item of its own, and there is none.
+    for params in ({"type": "status"}, {}):
         error = await refused(env, me, to="bot:ana", subject="s", **params)
-        assert (error.code, error.message) == ("invalid_argument", texts.REQUEST_NO_ITEM), params
-    assert texts.REQUEST_NO_ITEM == (
-        "Nenhum item aberto para registrar. Um status é registrado no item a que se refere; sem "
-        "item, não há o que registrar: diga isso ao seu dono."
-    )
+        assert (error.code, error.message) == ("invalid_argument", T.STATUS_NONE), params
+    # `--item` on a question or a handoff names an item of the receiving bot, and none was made.
+    for params in ({"type": "question", "item": "3"}, {"type": "handoff", "item": "3"}):
+        error = await refused(env, me, to="bot:ana", subject="s", **params)
+        assert (error.code, error.message) == ("not_found", T.ITEM_NOT_FOUND.format(n=3)), params
     assert requests_of(env) == []
     hold.release_all()
 
@@ -460,7 +456,7 @@ async def test_unanswered_handoff_tells_sender(bot_env):
     assert len(notices_of(env)) == 1
 
 
-async def test_a_question_the_bot_read_and_did_not_answer_stays_read(bot_env):
+async def test_a_question_the_bot_read_and_did_not_answer_is_decided_when_the_chat_is_idle(bot_env):
     env = bot_env
     hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
     await call(env, "send", bia.chat_session_id, to="bot:ana", type="question", subject="Pergunta segura")
@@ -468,16 +464,17 @@ async def test_a_question_the_bot_read_and_did_not_answer_stays_read(bot_env):
     hold.release_all()
     await wait_idle(env, ana.chat_session_id)
     await settle(env)
-    # Whether a question went unanswered is for the reconciler of questions (RB D.3.2, with the
-    # items): the turn that ends decides nothing and tells nobody.
+    # The turn that ends decides nothing itself: the reconciler of questions (RB D.3.2) does, once
+    # the chat is idle and nothing would still wake it, and tells the sender once.
+    await wait_for(lambda: requests_of(env)[0]["state"] == "unanswered", "the question to end")
     row = requests_of(env)[0]
-    assert (row["state"], row["reason"], row["settled_at"]) == ("read", None, None)
-    assert notices_of(env) == []
+    assert (row["reason"], row["settled_at"] is not None) == ("ended", True)
+    assert len(notices_of(env)) == 1
     # Nor does the end of a later turn that failed fail it.
     await env.sessions.send(ana.chat_session_id, "quebra de novo")
     await wait_idle(env, ana.chat_session_id)
     await settle(env)
-    assert requests_of(env)[0]["state"] == "read" and notices_of(env) == []
+    assert requests_of(env)[0]["state"] == "unanswered" and len(notices_of(env)) == 1
 
 
 async def test_a_failed_turn_fails_the_question_it_read(bot_env):
@@ -958,7 +955,7 @@ async def test_a_refusal_does_not_make_a_home_chat(bot_env):
     sessions_before = len(env.rows("SELECT session_id FROM sessions"))
     for params in ({"type": "dispatch"}, {"type": "question", "item": "3"}, {"type": "status"}):
         error = await refused(env, bia.chat_session_id, to="bot:ana", subject="s", **params)
-        assert error.code in ("bot_request_type", "invalid_argument"), params
+        assert error.code in ("bot_request_type", "invalid_argument", "not_found"), params
     assert env.rows("SELECT chat_session_id FROM bots WHERE id = ?", ana.id)[0]["chat_session_id"] is None
     assert len(env.rows("SELECT session_id FROM sessions")) == sessions_before
     # A request that is allowed still makes the Home Chat the bot lacked.
@@ -1028,10 +1025,10 @@ async def test_the_notice_to_the_sender_comes_from_the_maestro(bot_env):
 async def test_the_answer_of_a_bot_names_the_bot_that_answered(bot_env):
     env = bot_env
     hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
-    receipt = await call(env, "send", ana.chat_session_id, to="bot:bia", type="question", subject="Pergunta leve")
-    await wait_for(lambda: requests_of(env)[0]["state"] == "read", "Bia to read it")
-    await wait_idle(env, bia.chat_session_id)
+    receipt = await call(env, "send", ana.chat_session_id, to="bot:bia", type="question", subject="Pergunta segura")
+    await hold.reached()
     await call(env, "reply", bia.chat_session_id, id=receipt["messageId"], body="é o 42")
+    hold.release_all()
     answer = await notice_to(env, ana.chat_session_id, 2)
     bia_address = addressing.session_address(bia.chat_session_id)
     assert f"──── De: BIA ({bia_address}) (status) ────" in answer
@@ -1040,6 +1037,7 @@ async def test_the_answer_of_a_bot_names_the_bot_that_answered(bot_env):
     # As `check --full` prints it too.
     checked = await call(env, "check", ana.chat_session_id, all=True)
     assert f"──── De: BIA ({bia_address})" in checked["formatted"]
+    hold.release_all()  # the answer carries "segura" too: Ana's turn on it is held as well
     await wait_idle(env, ana.chat_session_id)
 
 

@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from claudio_maestro.bots import texts as bot_texts
@@ -476,6 +477,7 @@ async def _send_to_bot(
     `--chat` names, or in a chat of its own that `--chat new` starts, titled from the subject. The
     rules and the texts are in `bots/requests.py`."""
     from claudio_maestro.bots import chats, store
+    from claudio_maestro.bots import items_texts as item_texts
     from claudio_maestro.bots import requests as bot_requests
     from claudio_maestro.bots.errors import BotError
 
@@ -485,16 +487,20 @@ async def _send_to_bot(
         raise OrchestrationError("bots_disabled", bot_texts.REQUEST_BOTS_DISABLED)
     kind = send["type"]
     created: str | None = None
+    if chat is not None and item is not None:
+        # Before anything else, a status recorded on an item included.
+        raise OrchestrationError("invalid_argument", bot_texts.REQUEST_CHAT_AND_ITEM)
 
     def look(unit: Unit) -> tuple[Any, Any]:
         """The checks of a send, before anything is made for it, and the title of a new chat."""
         sender = identify(unit.conn, session_id)
         require_sender(sender)
         acting = bot_requests.acting_sender(unit.conn, session_id)
+        recorded = acting.bot_id is not None and kind == "status"
         recipient = bot_requests.resolve_recipient(
             unit.conn, ref, chat=chat, sender_session=acting.session_id,
             bots_enabled=store.bots_enabled(unit.conn), type=kind, from_worker=acting.worker,
-            item=item,
+            item=None if recorded else item, recorded=recorded,
         )
         title = None
         if recipient.new_chat:
@@ -509,13 +515,23 @@ async def _send_to_bot(
             # The Home Chat is made when the bot has none (RB `withChat`).
             found = await service.read(lambda unit: store.find_bot(unit.conn, ref))
             if found is not None and not found.paused and found.chat_session_id is None:
-                # A request that will be refused makes no chat.
+                # A request that will be refused makes no chat, and a status a bot sends is written
+                # on its own item: it lands in no chat.
                 acting = await service.read(
                     lambda unit: bot_requests.acting_sender(unit.conn, session_id)
                 )
                 bot_requests.check_request(
                     chat=chat, item=item, type=kind, from_worker=acting.worker
                 )
+                if acting.bot_id is not None and kind == "status":
+                    return await service.read(look)
+                if item is not None:
+                    # The chat of the item may take it: the Home Chat is made only when it must be.
+                    try:
+                        return await service.read(look)
+                    except BotError as error:
+                        if error.code != "bot_chat_not_found":
+                            raise
                 try:
                     await chats.ensure_home_chat(bots, found)
                 except BotError:
@@ -536,11 +552,14 @@ async def _send_to_bot(
             sender = identify(unit.conn, session_id)
             require_sender(sender)
             acting = bot_requests.acting_sender(unit.conn, session_id)
+            recorded = acting.bot_id is not None and kind == "status"
             found = bot_requests.resolve_recipient(
                 unit.conn, ref, chat=chat_arg, sender_session=acting.session_id,
                 bots_enabled=store.bots_enabled(unit.conn), type=kind,
-                from_worker=acting.worker, item=item,
+                from_worker=acting.worker, item=None if recorded else item, recorded=recorded,
             )
+            if recorded:
+                return _record_status(unit, session_id, acting, found, send, item)
             assert found.session_id is not None
             sent = bot_requests.admit(
                 unit.conn, recipient=found, session_id=found.session_id, acting=acting,
@@ -553,6 +572,9 @@ async def _send_to_bot(
             return sent
 
         sent = await service.run(work)
+        if isinstance(sent, _Recorded):
+            bots.announce("bots.items_changed", {"botId": sent.bot.id})
+            return sent.answer(item_texts)
     except BotError as error:
         await _close_unused_chat(bots, created)
         raise _refusal(error) from error
@@ -572,6 +594,62 @@ async def _send_to_bot(
     if created is not None:
         answer["chat"] = f"{chats.CHAT_ID_PREFIX}{created}"
     return answer
+
+
+@dataclass(frozen=True)
+class _Recorded:
+    """A status a bot sent that was written on one of its items, and not delivered."""
+
+    bot: Any
+    item: dict
+    reader: str
+
+    def answer(self, item_texts: Any) -> dict:
+        return {
+            "recorded": {"item": self.item["number"], "bot": self.bot.name},
+            "messages": [], "recipients": 0,
+            "next": item_texts.STATUS_RECORDED.format(n=self.item["number"], reader=self.reader),
+        }
+
+
+def _record_status(
+    unit: Unit, session_id: str | None, acting: Any, recipient: Any, send: dict, item: str | None
+) -> _Recorded:
+    """The status of a bot to a bot is a passive note on the sender's item (`bots/status_note.py`):
+    the item is chosen, and refused with the list when it is not one, before anything is written."""
+    from claudio_maestro.bots import items_store as istore
+    from claudio_maestro.bots import items_texts as item_texts
+    from claudio_maestro.bots import requests as bot_requests
+    from claudio_maestro.bots import status_note, store
+
+    sender_bot = store.get_bot(unit.conn, acting.bot_id)
+    assert sender_bot is not None and session_id is not None
+    # A status to a bot that waits for the answer, or to the bot's other chat that does, is no answer.
+    same_bot = recipient.bot.id == sender_bot.id
+    asker_session = (
+        (recipient.session_id or recipient.bot.chat_session_id) if same_bot and not acting.worker else None
+    )
+    if not same_bot or asker_session:
+        named = None
+        if item is not None and item.strip():
+            ref = item.strip()
+            found = (
+                istore.by_number(unit.conn, int(ref)) if ref.isascii() and ref.isdigit()
+                else istore.get_item(unit.conn, ref)
+            )
+            named = found["uid"] if found else None
+        bot_requests.assert_no_waiting_ask(
+            unit.conn, asker=recipient.bot, asker_session=asker_session, asked_bot_id=sender_bot.id,
+            session_id=acting.session_id or "", named_uid=named, now=int(unit.clock()),
+        )
+    target = status_note.target_item(unit.conn, sender_bot, acting, session_id, item)
+    status_note.record(
+        unit.conn, target, target_name=recipient.bot.name, subject=send["subject"],
+        body=send["body"], sender_label=bot_requests.sender_name(unit.conn, acting),
+        now_ms=int(unit.clock() * 1000),
+    )
+    reader = item_texts.STATUS_READER_SELF if recipient.bot.id == sender_bot.id else recipient.bot.name
+    return _Recorded(sender_bot, target, reader)
 
 
 async def _close_unused_chat(bots: Any, session_id: str | None) -> None:

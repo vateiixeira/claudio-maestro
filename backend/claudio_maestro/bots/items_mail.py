@@ -343,6 +343,37 @@ def compose(mail: Mail, *, root: Path | None = None) -> dict | None:
     }
 
 
+def request_mail(item: dict) -> dict:
+    """The handoff that carries an item made `--for` another bot: `{subject, body}`. The bot reads
+    the item itself with `maestro bot item show <uid>`."""
+    title = texts.inline_untrusted(item["title"], istore.LIMITS["title"])
+    lines = [T.REQUEST_MAIL_BODY.format(title=title)]
+    if item.get("done_means"):
+        lines.append(T.REQUEST_MAIL_DONE_MEANS.format(
+            done_means=texts.inline_untrusted(item["done_means"], istore.LIMITS["doneMeans"])
+        ))
+    lines.append(T.REQUEST_MAIL_NEXT.format(uid=item["uid"]))
+    return {"subject": T.REQUEST_MAIL_SUBJECT.format(title=title), "body": "\n".join(lines)}
+
+
+def maker_mail(maker: str, item: dict, data: dict) -> dict:
+    """The status that carries a comment of the bot that made an item `--for` another bot: what it
+    said (fenced), the paths of its images, and where to read the item. `{subject, body}`."""
+    title = texts.inline_untrusted(item["title"])
+    text = data.get("text")
+    lines = [T.MAKER_MAIL_HEAD.format(maker=maker, n=item["number"], title=title)]
+    said = texts.fence(text) if isinstance(text, str) and text.strip() else ""
+    images = _images_of({"data": data})
+    note = _images_note(Sorted(by_path=images), 1) if images else ""
+    if said or note:
+        lines.append(said + note)
+    lines += ["", T.MAKER_MAIL_NEXT.format(n=item["number"])]
+    return {
+        "subject": T.MAKER_MAIL_SUBJECT.format(maker=maker, n=item["number"], title=title),
+        "body": "\n".join(lines),
+    }
+
+
 # --- Images ---------------------------------------------------------------------------------------
 
 _SIGNATURES = (

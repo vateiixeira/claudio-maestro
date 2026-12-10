@@ -14,7 +14,7 @@ import json
 import re
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from claudio_maestro.bots import items_texts as T
@@ -72,6 +72,9 @@ class WriteResult:
     events: list[dict]
     unchanged: bool = False
     tip: str | None = None
+    # The messages the write made (the request of an item made for another bot, the comment of its
+    # maker): the host queues their cards in the same transaction and wakes them after the commit.
+    sent: list[dict] = field(default_factory=list)
 
 
 # --- Rows -----------------------------------------------------------------------------------------

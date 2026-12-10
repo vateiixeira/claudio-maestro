@@ -394,6 +394,9 @@ def _send_params(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _send_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    if result.get("recorded") and "item" in result["recorded"]:
+        # A status of a bot, written on one of its items (`bots/status_note.py`).
+        return _view({"recordedOnItem": result["recorded"]["item"]}, ["recordedOnItem"], result.get("next"))
     if result.get("recorded"):
         recorded = result["recorded"]
         shown = {"recordedOnTask": recorded["taskId"], "dispatchId": recorded["dispatchId"]}
@@ -412,6 +415,8 @@ def _send_short(result: dict[str, Any], args: argparse.Namespace) -> str:
 
 
 def _send_full(result: dict[str, Any], args: argparse.Namespace) -> str:
+    if result.get("recorded") and "item" in result["recorded"]:
+        return result["next"]
     if result.get("recorded"):
         recorded = result["recorded"]
         return texts.CLI_SEND_NOTE_RECORDED.format(

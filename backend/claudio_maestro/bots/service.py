@@ -224,6 +224,9 @@ class BotService:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._polls: dict[str, asyncio.TimerHandle] = {}
         self._poll_delay: dict[str, float] = {}
+        listeners = getattr(orchestration, "commit_listeners", None)
+        if listeners is not None:
+            listeners.append(self._orchestration_committed)
         self._load()
         self._paused_sessions = self._read_paused()
         self._owed = self._read_owed()
@@ -266,6 +269,8 @@ class BotService:
             self._spawn(self._flush(session_id))
         # The mail of the items a restart caught between the event and the message goes out now.
         await self.flush_item_mail()
+        # A question the chat read before the restart, left open for a worker that is gone, is decided now.
+        self._spawn(self.reconcile_questions())
 
     def _close_turns_left(self) -> None:
         """What a restart left of the turns of the bots' chats: an end that was not settled is
@@ -326,12 +331,19 @@ class BotService:
         closed then as a turn that failed. (What a message carried becomes given when the agent
         takes it: `turn_notes_accepted`.) Never raises."""
         kind = envelope.get("type")
-        if kind not in ("turn.result", "session.state"):
+        if kind not in ("turn.result", "session.state", "session.updated"):
             return
         session_id = envelope.get("session_id")
-        if not isinstance(session_id, str) or not self._is_bot_session(session_id):
+        if not isinstance(session_id, str):
             return
         data = envelope.get("data") or {}
+        if kind == "session.updated":
+            # A chat that was closed is read by nobody: the questions it read end now.
+            if (data.get("finished") or data.get("mark") == "discarded") and self._loop_running():
+                self._spawn(self.reconcile_questions(session_id))
+            return
+        if not self._is_bot_session(session_id):
+            return
         try:
             if kind == "turn.result":
                 self._on_turn_result(session_id, data)
@@ -339,6 +351,14 @@ class BotService:
                 self._on_turn_broken(session_id, data.get("error"))
         except Exception:
             logger.exception("Falha ao registrar o turno da sessão %s do bot", session_id)
+
+    @staticmethod
+    def _loop_running() -> bool:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        return True
 
     def _on_turn_result(self, session_id: str, data: dict) -> None:
         """The end of a turn of a bot's conversation, with its result (see `_end_turn`)."""
@@ -953,6 +973,77 @@ class BotService:
             self._spawn(self._flush(session_id))
         elif session_id in self._retry_kickoffs:
             self._start_kickoff(self._retry_kickoffs.pop(session_id), retry=True)
+        if self._is_bot_session(session_id):
+            self._spawn(self.reconcile_questions(session_id))
+
+    async def reconcile_questions(self, session_id: str | None = None) -> None:
+        """The questions a chat read and did not answer end as `unanswered`, and their senders are
+        told, once the chat is idle and nothing would still wake it (RB D.3.2): no turn running or
+        settling, nothing owed to the person, no worker it started still running and no card of mail
+        waiting for it. A chat that was closed (finished, discarded) is read by nobody again: its
+        questions end at once. It runs when a turn ends (after the queue), when a chat is closed,
+        when the orchestration commits something (a worker may have ended with no mail) and at the
+        start, for what a restart left; without `session_id` it looks at every chat. What may still
+        wake a chat is read again inside the write (`requests.reconcile_questions`); in doubt the
+        question stays open. The reads are in a thread; never raises."""
+        try:
+            candidates = await asyncio.to_thread(
+                self._read_questions, session_id, frozenset(self._deleting)
+            )
+            idle: list[str] = []
+            closed: set[str] = set()
+            owners = dict(candidates)
+            for candidate in owners:
+                if candidate in self._no_flush:
+                    continue  # the Home Chat being replaced: its requests are dropped, not ended
+                state = await self.sessions.mail_state(candidate, for_person=True)
+                if state == "parked":
+                    closed.add(candidate)
+                elif not self.mail_hold(candidate) and await self.sessions.mail_state(candidate) == "idle":
+                    idle.append(candidate)
+            # Looked at again, with nothing awaited since: what a close drops is not the reconciler's.
+            idle = [chat for chat in idle if chat not in self._no_flush]
+            closed = {chat for chat in closed if chat not in self._no_flush}
+            if not idle and not closed:
+                return
+            deciding = [*idle, *closed]
+            written, cards = await asyncio.to_thread(
+                self._reconcile_questions, deciding, closed, {chat: owners[chat] for chat in deciding}
+            )
+        except Exception:
+            logger.exception("Falha ao decidir as perguntas sem resposta dos bots")
+            return
+        self._wake_notices(written, cards)
+
+    def _read_questions(self, session_id: str | None, deleting: frozenset[str]) -> list[tuple[str, str]]:
+        with closing(db.connect(self.db_path)) as conn:
+            return requests.chats_with_read_questions(conn, session_id, except_bots=deleting)
+
+    def _reconcile_questions(
+        self, session_ids: list[str], closed: set[str], owners: dict[str, str]
+    ) -> tuple[list[dict[str, Any]], dict[str, tuple[str, str]]]:
+        """The write, in a thread. The loop's looks are a moment old: with the write lock taken and
+        before each chat is decided, a Home Chat that is being replaced (`_no_flush`) or a bot that is
+        being deleted (`_deleting`) is left alone, since what it read is dropped right after. Both
+        marks go up before anything is closed and come down after the drop is committed."""
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            session_ids = [
+                chat for chat in session_ids
+                if chat not in self._no_flush and owners.get(chat) not in self._deleting
+            ]
+            written = requests.reconcile_questions(
+                conn, session_ids, now=int(self.clock()), clock=self.clock, closed=closed
+            )
+            return written, queue_cards(conn, written)
+
+    def _orchestration_committed(self) -> None:
+        """Something the orchestration committed may have ended a worker that mailed nothing: the
+        questions the chats read are decided again."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._spawn(self.reconcile_questions())
 
     async def person_send(
         self, session_id: str, text: str, images: list[dict[str, Any]]

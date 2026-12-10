@@ -251,12 +251,6 @@ REQUEST_ITEM_FOLLOW_UP_ONLY = (
     "--item com --to dispatch:<id> só vale para o worker que já terminou: o novo pedido começa o "
     "follow-up para esse item."
 )  # decisão do Claude: a RB não dá o texto
-# The items come with their own milestone: until then a status and `--item` have nothing to land on.
-REQUEST_NO_ITEM = (
-    "Nenhum item aberto para registrar. Um status é registrado no item a que se refere; sem item, "
-    "não há o que registrar: diga isso ao seu dono."
-)
-
 # What the receiving bot reads beside the request (RB `botRequestView`).
 REQUEST_KIND = {
     "status": "status: para sua informação; não há trabalho a pegar nem nada a responder",
@@ -294,6 +288,8 @@ REQUEST_SENT = {
         "{bot} está com isso no correio; a resposta de {bot} volta a você por correio, e você a "
         "repassa. Diga a quem pediu, numa linha, que {bot} está com isso."
     ),
+    # RB `botRequestSentNext`: a status of someone who is no bot, delivered as information.
+    "status": "{bot} recebe isto como informação; nada volta.",
 }
 # A chat stopped at its usage limit holds the request (RB `heldChatSentNext`, without the automatic
 # continue: the Maestro has none, so only the owner continues the chat).
@@ -376,15 +372,18 @@ CLI_ROSTER_IN_UNTITLED = "você está num chat sem título; "
 CLI_ROSTER_HOME_PLUS = "Home mais {count} {others}; "
 CLI_ROSTER_OTHER = ("outro", "outros")
 CLI_ROSTER_ONLY_HOME = "só o Home; "
+# The end of the third line of the roster, after the status rule (RB `BOT_ROSTER_COMMANDS`).
+ROSTER_STATUS_TAIL = (
+    'O seu: maestro bot item comment <n> --text "<em que pé está>"; o de outro bot: '
+    "maestro bot item show <n>."
+)
 CLI_ROSTER_COMMANDS = "\n".join([
     'Passe um trabalho a um bot (ele assume; a resposta dele aparece no Chat dele): '
     'maestro orchestration send --to bot:<nome> --type handoff --subject "<a tarefa>" '
     '--body "<o que a limita; o que é um bom resultado>"',
     "Peça input a um bot (a resposta dele volta a você como correio e acorda você; você termina o "
     'trabalho): maestro orchestration send --to bot:<nome> --type question --subject "<a pergunta>"',
-    # marco 47: acrescentar ao fim, como no Orca: O seu: maestro bot item comment <n> --text
-    # "<em que pé está>"; o de outro bot: maestro bot item show <n>.
-    AGENT_STATUS_RULE,
+    AGENT_STATUS_RULE + " " + ROSTER_STATUS_TAIL,
 ])
 CLI_CHATS_NONE = "{bot} não tem chat que receba correio."
 CLI_CHAT_HOME = "Home Chat (atual)"

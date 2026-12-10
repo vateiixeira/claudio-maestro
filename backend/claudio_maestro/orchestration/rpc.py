@@ -82,7 +82,7 @@ PASSTHROUGH_CODES = frozenset({
     "worker_cannot_take_over_run", "nested_worker_depth_exceeded", "no_active_sender_terminal",
     "request_mismatch", "check_connection_closed", "ask_connection_closed",
     "bots_disabled", "bot_not_found", "bot_chat_not_found", "bot_paused", "bot_self",
-    "bot_request_type", "bot_request_worker",
+    "bot_request_type", "bot_request_worker", "bot_ask_waiting",
     # `worker-start --item`: the item is not there, or is closed (the codes of the bot items).
     "not_found", "item_closed",
     "unsupported_capability", "stale_delivery", "task_run_mismatch", "recipient_run_mismatch",

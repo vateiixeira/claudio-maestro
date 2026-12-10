@@ -179,6 +179,13 @@ async def test_new_home_chat_steps(bot_env, monkeypatch):
     bot = await env.create(name="Ana", model="haiku")
     old = bot.chat_session_id
     await env.sent(old)
+    # The kickoff is over (its end has run the reconciler) before a question is read: the setup
+    # must not race the reconciler it did not mean to test (a read question of an idle chat is
+    # exactly what it ends).
+    async with asyncio.timeout(5):
+        while await env.sessions.mail_state(old) != "idle":
+            await asyncio.sleep(0.02)
+    await env.service.settled()
     with env.conn() as conn, conn:
         conn.execute(
             "INSERT INTO bot_pending_sends (session_id, text, images, created_at)"

@@ -79,6 +79,51 @@ async def test_add_set_comment_done_cancel_link_list_show(server, bot_env, monke
     assert await cli("bot", "item", "cancel", "2", "--reason", "não vale") == 0
     assert capsys.readouterr().out.strip() == "item 2 · Canceled · Outro · Home Chat"
 
+async def test_add_for_another_bot_and_in_another_chat(server, bot_env, monkeypatch, capsys):  # noqa: F811
+    ana = await home(bot_env, monkeypatch)
+    bia = await ready_bot(bot_env, "Bia")
+    side = side_chat(bot_env, ana, "Lateral")
+    assert await cli(
+        "bot", "item", "add", "--title", "Revisar o PR", "--for", "bot:Bia", "--done-means", "PR revisado",
+    ) == 0
+    assert capsys.readouterr().out.strip() == "item 1 · Planned · para Bia · Revisar o PR · Home Chat"
+    assert rows(bot_env, "SELECT owner_bot_id, chat_id FROM bot_items WHERE number = 1") == [
+        {"owner_bot_id": bia.id, "chat_id": bia.chat_session_id}
+    ]
+    assert await cli("bot", "item", "add", "--title", "Para a lateral", "--chat", f"chat:{side}") == 0
+    assert capsys.readouterr().out.strip().startswith("item 2 · Planned · Para a lateral · chat:")
+    result = await run_json(capsys, "bot", "item", "add", "--title", "De novo", "--for", "bot:Bia")
+    assert result["for"] == "Bia" and result["item"]["number"] == 3
+    # The flags are read as the plan words them.
+    assert await cli("bot", "item", "add", "--title", "x", "--for", "bot:") == 1
+    assert T.ITEM_FOR_FLAG in capsys.readouterr().err
+    assert await cli("bot", "item", "add", "--title", "x", "--chat", "new") == 1
+    assert T.ITEM_CHAT_NEW in capsys.readouterr().err
+    assert rows(bot_env, "SELECT COUNT(*) AS n FROM bot_items")[0]["n"] == 3
+
+
+async def test_a_status_to_a_bot_prints_where_it_was_recorded(server, bot_env, monkeypatch, capsys):  # noqa: F811
+    await home(bot_env, monkeypatch)
+    await ready_bot(bot_env, "Bia")
+    assert await cli("bot", "item", "add", "--title", "Subir o deploy") == 0
+    capsys.readouterr()
+    send = ("orchestration", "send", "--to", "bot:Bia", "--type", "status", "--subject", "Parei no deploy")
+    assert await cli(*send) == 0
+    short = capsys.readouterr().out
+    assert short.startswith("recordedOnItem=1\nNext: ") and "NÃO entregue" in short
+    assert await cli(*send, "--full") == 0
+    full = capsys.readouterr().out.strip()
+    assert full == T.STATUS_RECORDED.format(n=1, reader="Bia")
+    assert await cli("--json", *send) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["result"]["recorded"] == {"item": 1, "bot": "Ana"}
+    # With no open item left there is nothing to record on, and the refusal says why.
+    assert await cli("bot", "item", "done", "1") == 0
+    capsys.readouterr()
+    assert await cli(*send) == 1
+    assert T.STATUS_NONE in capsys.readouterr().err
+
+
 
 async def test_show_after_an_event_and_json_and_full(server, bot_env, monkeypatch, capsys):  # noqa: F811
     await home(bot_env, monkeypatch)

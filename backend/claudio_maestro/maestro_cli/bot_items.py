@@ -52,7 +52,7 @@ _VALUE_FLAGS = frozenset({
     "--title", "--description", "--done-means", "--status", "--comment", "--note", "--reason", "--text",
     "--expected-version", "--file", "--link", "--bot", "--chat", "--limit", "--cursor", "--after",
     "--description-file", "--done-means-file", "--comment-file", "--note-file", "--reason-file",
-    "--text-file", "--ask", "--option", "--recommended",
+    "--text-file", "--ask", "--option", "--recommended", "--for",
 })
 
 
@@ -252,6 +252,14 @@ def _add_flags(parser: argparse.ArgumentParser) -> None:
         "--link", action="append", help="um worker (dispatch:<id>), um PR (pr:<dono/repo#n> ou a URL), "
         "uma URL ou um caminho de arquivo; repita para vários",
     )
+    parser.add_argument(
+        "--for", dest="for_bot", metavar="bot:<nome>",
+        help="faz o item para outro bot, que o recebe no correio como um handoff",
+    )
+    parser.add_argument(
+        "--chat", metavar="chat:<id>",
+        help="o chat que fica com o item (do bot do --for, ou outro chat deste bot); sem ele, o Home Chat",
+    )
 
 
 def _add_params(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -259,7 +267,7 @@ def _add_params(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
         "title": args.title, "description": _text(args, "description"),
         "doneMeans": _text(args, "done_means"),
         "status": _status(args.status, add=True) if args.status is not None else None,
-        "links": args.link or None,
+        "links": args.link or None, "for": args.for_bot, "chat": args.chat,
     }), []
 
 

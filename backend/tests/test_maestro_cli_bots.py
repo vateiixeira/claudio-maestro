@@ -80,9 +80,8 @@ async def test_bot_list_short_for_a_bot(server, bot_env, monkeypatch, capsys):  
     assert "  Chats: 1 (você está no Home; liste com: maestro bot chats)" in out
     assert '  Chats: 2 (Home mais 1 outro; liste com: maestro bot chats --bot "Bia Maria")' in out
     # The three commands that say how to hand work over, ask, and tell where it stands.
-    # marco 47: the status rule will name `bot item comment` and `bot item show` again.
-    assert "bot item" not in out
-    assert out.rstrip().endswith(texts.AGENT_STATUS_RULE)
+    # The status rule ends with where each bot's status lives: its item.
+    assert out.rstrip().endswith(texts.AGENT_STATUS_RULE + " " + texts.ROSTER_STATUS_TAIL)
     assert "--type handoff" in out and "--type question" in out
     assert "slack" not in out.lower() and "--on" not in out
 
@@ -415,10 +414,17 @@ async def test_skills_get_bots_prints_the_core_guide(capsys):
     for left_out in ("slack", "linear", "automations", "composio", "connectors", "bot reply", "--on "):
         assert left_out not in lowered
     assert "orca" not in lowered
-    # Only commands that exist in this milestone: items and work are milestone 47's.
-    for later in ("bot item", "work list", "--item", "--text-file", "--repo", "new-child", "--worktree"):
-        assert later not in guide
-    assert "<!-- marco 47: itens e trabalho -->" in guide and "<!-- marco 47 -->" in guide
+    # The items and the work the bot started, the worker flags, and `--item` on a send.
+    for command in (
+        "maestro bot item add", "maestro bot item set", "maestro bot item comment",
+        "maestro bot item show", "maestro bot item list", "maestro bot work list",
+        "--for bot:", "--item <n>", "--repo <projeto>", "--worktree <seletor>",
+    ):
+        assert command in guide, command
+    assert "<!-- marco 47" not in guide
+    # The two phrases of the Orca guide the first version left out.
+    assert "ou o que o SOUL.md nomear" in guide
+    assert "`--type status` com `--item <n>` é registrado no item n" in guide
 
 
 def test_the_bots_skill_has_a_stub_that_points_to_the_guide():

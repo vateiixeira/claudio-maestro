@@ -2,6 +2,7 @@
 the status graph (RB C.2.3), the order of the events of one write, when a write owes a mail, comments
 and links on another bot's item, and the tip back to a hard-to-read ask."""
 
+import time
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -500,7 +501,10 @@ def test_cancel_keeps_the_reason_as_the_close_note(conn, w):
 
 
 def comment(conn, bot, item, chat, text="oi", files=None):
-    return tx(conn, items.comment, conn, bot, chat, item["number"], text=text, files=files, now=NOW)
+    return tx(
+        conn, items.comment, conn, bot, chat, item["number"], text=text, files=files, now=NOW,
+        clock=time.time,
+    )
 
 
 def test_comment_goes_on_any_status_and_changes_nothing_else(conn, w):
@@ -523,9 +527,12 @@ def test_comment_on_other_bot_item(conn, w):
         "UPDATE bot_items SET made_by = ? WHERE uid = ?",
         ('{"botId": "%s", "chatId": "a-home"}' % w.ada.id, made_for_bia["uid"]),
     )
-    # The bot that made it with --for comments, and its caller's request is the mail.
+    # The bot that made it with --for comments: the event owes no mail of the items, the comment goes
+    # as a status request to the chat of the item.
     result = comment(conn, w.ada, made_for_bia_by_ada, "a-home", "andamento")
     assert result.events[0]["mail"] is None
+    [message] = result.sent
+    assert (message["type"], message["to_address"]) == ("status", "maestro_session_id:b-home")
     assert result.events[0]["actor"]["botId"] == w.ada.id
     # Any other bot does not.
     stranger = tx(conn, store.insert_bot, conn, name="Cris", folder="/tmp/x", project_id=12, mascot="A1",
