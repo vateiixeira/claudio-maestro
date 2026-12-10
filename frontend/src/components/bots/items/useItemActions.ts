@@ -1,6 +1,6 @@
 import { ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 import { cancelStaleItems, setItemsStatus, snoozeItem } from '../../../api/botItems'
-import { errorMessage } from '../../../api/http'
+import { ApiError, errorMessage } from '../../../api/http'
 import { useBotItemsStore } from '../../../stores/botItems'
 import { useNoticeStore } from '../../../stores/notice'
 import type { BotItem, BotItemStatus, BotItemWrite } from '../../../types/api'
@@ -27,6 +27,8 @@ export interface ItemActions {
   busy: Ref<boolean>
 }
 
+const isItemChanged = (failure: unknown): boolean => failure instanceof ApiError && failure.data?.code === 'item_changed'
+
 export function useItemActions(botId: MaybeRefOrGetter<string>): ItemActions {
   const store = useBotItemsStore()
   const notice = useNoticeStore()
@@ -52,6 +54,8 @@ export function useItemActions(botId: MaybeRefOrGetter<string>): ItemActions {
       for (const write of done) store.applyWrite(write)
       // Whatever happened, the list is read again: a write that went through changed it, and a refusal means the screen was behind.
       if (failed) notice.show(errorMessage(failure))
+      // The page of an item that is open was behind too (the refusal answers for the version it showed): it reads the item again.
+      if (results.some((result) => result.status === 'rejected' && isItemChanged(result.reason))) store.touch(toValue(botId))
       void store.reload(toValue(botId))
       return !failed
     } finally {

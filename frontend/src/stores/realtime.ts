@@ -128,7 +128,11 @@ export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {})
       // The chats the bots' pages already show are reread too (`load` reads the list, the summary and the switches only).
       void useBotsStore().reload()
       // The items that wait for you may have changed while the socket was down (the Inbox lists them).
-      void useBotItemsStore().reloadNeedsYou()
+      const items = useBotItemsStore()
+      void items.reloadNeedsYou()
+      // The boards and the item pages on screen are behind too: the groups already read, and every open page of an item.
+      for (const botId of Object.keys(items.groups)) void items.reload(botId)
+      items.touch()
       loadEverything().catch(() => {
         // The projects store keeps the error; the sidebar shows it.
       })

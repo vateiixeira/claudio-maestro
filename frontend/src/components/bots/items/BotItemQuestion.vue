@@ -138,9 +138,9 @@ function send() {
   const picks = heldPicks(held.value, open.value)
   const text = answerText(decisions.value, picks)
   if (!text) return
-  // The backend closes the whole question when an answer carries `skipped`, so with any skip every line left without an answer
-  // goes in it, saying what happens anyway; with none, the lines still open stay open.
-  const skipped = held.value.skips.some((index) => open.value.includes(index)) ? skippedLines(decisions.value, open.value, picks) : []
+  // The backend closes the whole question when an answer carries `skipped`, so every line left without an answer goes in it, as
+  // in the Orca: the question leaves the screen with the send, and one left open in the backend would take the next comment as its answer.
+  const skipped = skippedLines(decisions.value, open.value, picks)
   submitted.value = true
   setTimeout(() => {
     if (!props.disabled) submitted.value = false
@@ -242,7 +242,7 @@ function foldedAnswer(index: number): string {
 defineExpose({
   /** 1 to 9 pick the row (or tick it) and the one after the last opens "Outra…"; bare keys outside a field only. `true` when used. */
   handleKey(event: KeyboardEvent): boolean {
-    if (!question.value || props.disabled || event.repeat || !/^[1-9]$/.test(event.key) || !isBareShortcut(event, event.key)) return false
+    if (!question.value || props.disabled || event.repeat || !/^[1-9]$/.test(event.key) || !isBareShortcut(event, event.key, { within: root.value })) return false
     const at = Number(event.key) - 1
     if (decisions.value.length === 0) {
       if (at !== 0) return false

@@ -359,14 +359,22 @@ describe('BotItemQuestion em passos', () => {
     expect(answers(wrapper)).toEqual([{ text: 'Qual banco? → SQLite\nPosso apagar tmp? → Sim', answers: 'e7', skipped: [] }])
   })
 
-  it('o botão Enviar do rodapé manda o que já foi respondido e deixa o resto aberto', async () => {
+  it('o botão Enviar do rodapé manda o que já foi respondido e fecha o resto em skipped, como o Orca', async () => {
     const wrapper = mountQuestion(asked([bank, envs, erase]))
     const send = wrapper.get('[data-test="ask-footer-send"]')
     expect(send.attributes('disabled')).toBeDefined()
     await options(wrapper)[0]!.trigger('click')
     expect(send.attributes('disabled')).toBeUndefined()
     await send.trigger('click')
-    expect(answers(wrapper)).toEqual([{ text: 'Qual banco? → Postgres', answers: 'e7', skipped: [] }])
+    // Sem isto a pergunta sumiria da tela e continuaria aberta no backend, e o próximo comentário viraria resposta a ela.
+    expect(answers(wrapper)).toEqual([{ text: 'Qual banco? → Postgres', answers: 'e7', skipped: ['Quais ambientes?', 'Posso apagar tmp?'] }])
+  })
+
+  it('o envio parcial só fecha as decisões ainda abertas, não as já respondidas antes', async () => {
+    const wrapper = mountQuestion(asked([bank, envs, erase], [0, 2]))
+    await options(wrapper)[0]!.trigger('click')
+    await wrapper.get('[data-test="ask-footer-send"]').trigger('click')
+    expect(answers(wrapper)).toEqual([{ text: 'Qual banco? → Postgres', answers: 'e7', skipped: ['Posso apagar tmp?'] }])
   })
 
   it('com algum pulo o envio parcial leva em skipped todas as sem resposta, pulada ou pendente', async () => {
@@ -488,5 +496,63 @@ describe('BotItemQuestion pergunta substituída (409 item_changed)', () => {
     await wrapper.setProps({ item: makeBotItem({ question: null }) })
     await wrapper.setProps({ item: asked([erase], undefined, 'e9') })
     expect(wrapper.find('[data-test="ask-replaced"]').exists()).toBe(false)
+  })
+})
+
+describe('BotItemQuestion teclas dentro de um diálogo que contém a pergunta (painel da Inbox, gaveta do bot)', () => {
+  afterEach(() => {
+    document.querySelectorAll('[role="dialog"], [role="menu"]').forEach((node) => node.remove())
+  })
+
+  function inDialog(item: BotItem, levels = 1) {
+    let host: HTMLElement = document.body
+    for (let level = 0; level < levels; level++) {
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      dialog.setAttribute('aria-modal', 'true')
+      host.appendChild(dialog)
+      host = dialog
+    }
+    const mount_ = mount(BotItemQuestion, { props: { item, botName: 'Ana', disabled: false }, attachTo: host })
+    return { wrapper: mount_, host }
+  }
+
+  it('a tecla 1 escolhe a resposta mesmo com o diálogo da própria página aberto', () => {
+    const { wrapper } = inDialog(asked([bank]))
+    const { handled } = press(wrapper, '1')
+    expect(handled).toBe(true)
+    expect(answers(wrapper)).toEqual([{ text: 'Postgres', answers: 'e7', skipped: [] }])
+  })
+
+  it('vale também com diálogos aninhados em volta (a gaveta dentro de outra camada)', () => {
+    const { wrapper } = inDialog(asked([bank]), 2)
+    expect(press(wrapper, '2').handled).toBe(true)
+    expect(answers(wrapper)).toEqual([{ text: 'SQLite', answers: 'e7', skipped: [] }])
+  })
+
+  it('um menu aberto dentro da página continua bloqueando as teclas', () => {
+    const { wrapper, host } = inDialog(asked([bank]))
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    host.appendChild(menu)
+    expect(press(wrapper, '1').handled).toBe(false)
+    expect(answers(wrapper)).toEqual([])
+  })
+
+  it('outro diálogo aberto por cima (que não contém a pergunta) também bloqueia', () => {
+    const { wrapper } = inDialog(asked([bank]))
+    const other = document.createElement('div')
+    other.setAttribute('role', 'dialog')
+    document.body.appendChild(other)
+    expect(press(wrapper, '1').handled).toBe(false)
+    expect(answers(wrapper)).toEqual([])
+  })
+
+  it('sem diálogo em volta, um diálogo qualquer aberto bloqueia como antes', () => {
+    const wrapper = mountQuestion(asked([bank]))
+    const other = document.createElement('div')
+    other.setAttribute('role', 'dialog')
+    document.body.appendChild(other)
+    expect(press(wrapper, '1').handled).toBe(false)
   })
 })

@@ -18,7 +18,7 @@ import { useBotsStore } from '../bots'
 import { useBotItemsStore } from '../botItems'
 import { notificationPrefs, DEFAULT_NOTIFICATION_PREFS } from '../../notificationPrefs'
 import { installFakeNotification } from '../../test/fakeNotification'
-import { jsonResponse, makeBot, makeBotItem, makeGroup, makeLabel, makeProject, makeSession } from '../../test/factories'
+import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, makeGroup, makeLabel, makeProject, makeSession } from '../../test/factories'
 
 class FakeSocket implements SocketLike {
   onopen: ((ev: unknown) => void) | null = null
@@ -470,5 +470,27 @@ describe('reconexão e os itens dos bots', () => {
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledWith('/api/bot-items/needs-you', expect.anything())
     expect(useBotItemsStore().needsYouAll.map((i) => i.uid)).toEqual(['i1'])
+  })
+
+  it('ao reconectar relê os grupos de cada bot lido e avisa as páginas de item abertas (touch sem bot)', async () => {
+    const sockets: FakeSocket[] = []
+    const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
+    const fetchMock = vi.fn(async (url: string) => (url.startsWith('/api/bots/') && url.endsWith('/items') ? jsonResponse(makeBotItemGroups()) : jsonResponse([])))
+    vi.stubGlobal('fetch', fetchMock)
+    const items = useBotItemsStore()
+    items.groups.b1 = makeBotItemGroups()
+    items.groups.b2 = makeBotItemGroups()
+    bindRealtime(socket)
+    socket.connect()
+    sockets[0]!.onopen?.({})
+    expect(items.touched['*']).toBeUndefined()
+    sockets[0]!.onclose?.({})
+    vi.advanceTimersByTime(10)
+    sockets[1]!.onopen?.({})
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith('/api/bots/b1/items', expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith('/api/bots/b2/items', expect.anything())
+    expect(items.touched['*']).toBe(1)
   })
 })

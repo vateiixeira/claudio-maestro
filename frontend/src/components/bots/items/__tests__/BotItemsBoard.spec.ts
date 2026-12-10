@@ -394,6 +394,74 @@ describe('quadro: seleção', () => {
     expect(wrapper.find('[data-test="selection-pill"]').exists()).toBe(false)
   })
 
+  describe('dentro de uma gaveta (role="dialog" que contém o quadro)', () => {
+    const closeDrawer = vi.fn()
+    // The drawer of `BotView` listens on `window` and closes unless someone took the key, like this.
+    const drawerKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) closeDrawer() }
+    let drawer: HTMLElement
+
+    async function mountInDrawer() {
+      drawer = document.createElement('div')
+      drawer.setAttribute('role', 'dialog')
+      drawer.setAttribute('aria-modal', 'true')
+      document.body.appendChild(drawer)
+      window.addEventListener('keydown', drawerKey)
+      setGroups({ working: [item(1), item(2)] })
+      const bots = useBotsStore(pinia)
+      bots.bots = [bot]
+      bots.loaded = true
+      const router = createAppRouter(createMemoryHistory())
+      await router.push('/bots/b1')
+      await router.isReady()
+      const wrapper = mount(BotItemsBoard, { props: { bot, pendingCount: 0 }, global: { plugins: [pinia, router] }, attachTo: drawer })
+      await flushPromises()
+      await select(wrapper, 0)
+      return wrapper
+    }
+    afterEach(() => {
+      window.removeEventListener('keydown', drawerKey)
+      closeDrawer.mockClear()
+      drawer?.remove()
+    })
+
+    it('Esc limpa a seleção e não fecha a gaveta', async () => {
+      const wrapper = await mountInDrawer()
+      expect(wrapper.find('[data-test="selection-pill"]').exists()).toBe(true)
+      wrapper.get('[data-test="item-row"]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(wrapper.find('[data-test="selection-pill"]').exists()).toBe(false)
+      expect(closeDrawer).not.toHaveBeenCalled()
+    })
+
+    it('sem seleção o Esc segue para a gaveta, que fecha', async () => {
+      const wrapper = await mountInDrawer()
+      await wrapper.get('[data-test="selection-clear"]').trigger('click')
+      wrapper.get('[data-test="item-row"]').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      expect(closeDrawer).toHaveBeenCalledTimes(1)
+    })
+
+    it('um menu aberto dentro do quadro fica com o Esc: a seleção continua', async () => {
+      const wrapper = await mountInDrawer()
+      const menu = document.createElement('div')
+      menu.setAttribute('role', 'menu')
+      drawer.appendChild(menu)
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(wrapper.find('[data-test="selection-pill"]').exists()).toBe(true)
+    })
+
+    it('outro diálogo aberto por cima fica com o Esc: a seleção continua', async () => {
+      const wrapper = await mountInDrawer()
+      const other = document.createElement('div')
+      other.setAttribute('role', 'dialog')
+      document.body.appendChild(other)
+      other.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+      other.remove()
+      expect(wrapper.find('[data-test="selection-pill"]').exists()).toBe(true)
+    })
+  })
+
   it('"Limpar seleção" tira a seleção', async () => {
     setGroups({ working: [item(1), item(2)] })
     const { wrapper } = await mountBoard()

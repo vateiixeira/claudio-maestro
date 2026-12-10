@@ -529,6 +529,50 @@ describe('bots.items_changed', () => {
   })
 })
 
+describe('trocar "Parado depois de" reagrupa o quadro (m5)', () => {
+  async function tracked() {
+    const send = connect()
+    groupsBody.b1 = makeBotItemGroups({ working: [item('w1', { lastActivityAt: NOW - 4 * DAY })] })
+    const store = useBotItemsStore()
+    await useBotsStore().load()
+    await store.load('b1')
+    calls = []
+    return { send, store }
+  }
+
+  it('o bots.changed que traz outro items_stale relê os grupos do bot', async () => {
+    const { send, store } = await tracked()
+    bot = makeBot({ id: 'b1', items_stale: '3', items_seen: 10 })
+    groupsBody.b1 = makeBotItemGroups({ stale: [item('w1', { lastActivityAt: NOW - 4 * DAY })] })
+    send('bots.changed', {})
+    await vi.advanceTimersByTimeAsync(700)
+    await flushPromises()
+    expect(calls).toContain('groups:b1')
+    expect(store.groups.b1?.stale.items.map((i) => i.uid)).toEqual(['w1'])
+  })
+
+  it('um bots.changed sem mudança no items_stale não relê os grupos', async () => {
+    const { send } = await tracked()
+    bot = makeBot({ id: 'b1', items_stale: '7', items_seen: 10, name: 'Outro nome' })
+    send('bots.changed', {})
+    await vi.advanceTimersByTimeAsync(700)
+    await flushPromises()
+    expect(calls).not.toContain('groups:b1')
+  })
+
+  it('um bot cujos grupos nunca foram lidos não é lido', async () => {
+    const send = connect()
+    await useBotsStore().load()
+    useBotItemsStore()
+    calls = []
+    bot = makeBot({ id: 'b1', items_stale: '3', items_seen: 10 })
+    send('bots.changed', {})
+    await vi.advanceTimersByTimeAsync(700)
+    await flushPromises()
+    expect(calls).not.toContain('groups:b1')
+  })
+})
+
 describe('bots.items_changed: a contagem que a página do item observa', () => {
   it('cada evento soma um ao bot citado, e um evento sem botId soma ao "*"', () => {
     const send = connect()

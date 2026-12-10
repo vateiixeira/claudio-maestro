@@ -10,6 +10,7 @@ import {
   ITEMS_RETRY, ITEMS_STALE_REASON,
 } from '../../../bots/textsItems'
 import { CHATS_HOME, ITEMS_ALL_CLEAR } from '../../../bots/textsPage'
+import { overlayOpen } from '../../../keyboardShortcutGuard'
 import { useMinuteClock } from '../../../minuteClock'
 import { GROUP_ORDER, useBotItemsStore } from '../../../stores/botItems'
 import { useNoticeStore } from '../../../stores/notice'
@@ -327,15 +328,17 @@ const sharedSnooze = computed<number | null>(() => {
   return times.size === 1 ? [...times][0]! : null
 })
 
-// Esc clears the selection, wherever the focus is, unless something else took the key (a menu, a dialog).
+// Esc clears the selection, wherever the focus is, unless something else took the key (a menu, a dialog). The dialog the board sits
+// in (the drawer of the bot on narrow screens) does not count: Esc clears the selection first and the drawer stays. It listens on the
+// `document`, which comes before the `window` where the drawer listens, and takes the key (`preventDefault`) when it uses it.
 function onEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || selected.value.length === 0 || event.defaultPrevented || waitFor.value) return
-  const target = event.target as HTMLElement | null
-  if (target?.closest?.('[role="menu"], [role="dialog"], [role="alertdialog"]')) return
+  if (overlayOpen(null, root.value)) return
+  event.preventDefault()
   clearSelection()
 }
-onMounted(() => window.addEventListener('keydown', onEscape))
-onBeforeUnmount(() => window.removeEventListener('keydown', onEscape))
+onMounted(() => document.addEventListener('keydown', onEscape))
+onBeforeUnmount(() => document.removeEventListener('keydown', onEscape))
 
 /** With pendings above, the Needs you group is one section with them: no header, always shown. */
 const headless = (id: BotItemGroupId) => id === 'needs_you' && (props.pendingCount ?? 0) > 0

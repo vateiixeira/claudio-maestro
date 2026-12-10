@@ -5,6 +5,7 @@ import { commentItem, showItem } from '../../../api/botItems'
 import { ApiError } from '../../../api/http'
 import { type CommentDraft, type PendingComment, type SendResult, commentBodyOf, newRequestId } from '../../../bots/itemComments'
 import { eventNumber } from '../../../bots/itemActivity'
+import { dropHeld, noteQuestion } from '../../../bots/itemAsk'
 import { botRoute } from '../../../bots/routes'
 import { fill } from '../../../bots/texts'
 import {
@@ -225,12 +226,25 @@ async function sendEntry(entry: PendingComment): Promise<SendResult> {
 const send = (draft: CommentDraft) =>
   sendEntry({ ...draft, skipped: [], at: Date.now(), sending: false })
 
-function onAnswer(answer: { text: string; answers: string; skipped: string[] }) {
-  void sendEntry({
+async function onAnswer(answer: { text: string; answers: string; skipped: string[] }) {
+  const uid = props.uid
+  const result = await sendEntry({
     requestId: newRequestId(), text: answer.text, images: [], answers: answer.answers, plain: false,
     skipped: answer.skipped, at: Date.now(), sending: false,
   })
+  // The answer is taken: what was picked for that question is no longer waiting to be sent, so a later question of the item (the
+  // bot asking again) never shows it as "not sent yet". A refused or queued answer keeps the picks, to be sent again.
+  if (result === 'sent') dropHeld(uid, answer.answers)
 }
+
+// The question went away from the item (answered, closed, the item moved on): nothing is held for it nor remembered as the last
+// one seen. The component of the question is gone by then (`v-if`), so it cannot do this itself. A question swapped for another
+// one with no pause in between is not this: the component sees it and shows the notice if there were unsent picks.
+watch([() => props.uid, () => item.value?.question?.eventId], ([uid, now], [before, was]) => {
+  if (now || !was || uid !== before) return
+  noteQuestion(uid, null)
+  dropHeld(uid, was)
+})
 
 // A comment that waits to be sent again can be answering a question the bot has since replaced: the backend refuses it
 // (`item_changed`) every time. The item is read again, and if its question is no longer the one the comment answered, the comment

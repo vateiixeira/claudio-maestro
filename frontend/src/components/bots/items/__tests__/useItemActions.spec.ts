@@ -85,6 +85,21 @@ describe('useItemActions.move', () => {
     expect(consoleError).not.toHaveBeenCalled()
   })
 
+  it('uma recusa item_changed também avisa as páginas de item abertas do bot (touch), para relerem', async () => {
+    statusAnswer = () => REFUSED('item_changed', 'O item mudou. Veja a versão nova.')
+    const store = useBotItemsStore()
+    const { move } = useItemActions('b1')
+    await move([items[0]!], 'done')
+    expect(store.touched.b1).toBe(1)
+  })
+
+  it('uma escrita que deu certo não faz touch', async () => {
+    statusAnswer = () => jsonResponse([write(items[0]!)])
+    const store = useBotItemsStore()
+    await useItemActions('b1').move([items[0]!], 'done')
+    expect(store.touched.b1).toBeUndefined()
+  })
+
   it('uma recusa item_closed também mostra a mensagem e relê', async () => {
     statusAnswer = () => REFUSED('item_closed', 'O item já foi fechado.')
     const { move } = useItemActions('b1')

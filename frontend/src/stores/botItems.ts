@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import * as api from '../api/botItems'
 import { ApiError } from '../api/http'
 import type { Bot, BotItem, BotItemGroupId, BotItemGroups, BotItemShow, BotItemWrite } from '../types/api'
@@ -311,6 +311,16 @@ export const useBotItemsStore = defineStore('botItems', () => {
       events: [...current.events, ...write.events.filter((event) => !known.has(event.id))],
     }
   }
+
+  // "Parado depois de" of a bot changed (it comes with `bots.changed`, not with an item event): which items are Stale changes with it,
+  // so the groups of the bots already read are read again. A bot that shows up with the period it has, or never read, is not.
+  const botsStore = useBotsStore()
+  let periods = new Map<string, Bot['items_stale']>()
+  watch(() => botsStore.bots.map((bot) => `${bot.id}\u0000${bot.items_stale}`).join('\u0001'), () => {
+    const now = new Map(botsStore.bots.map((bot) => [bot.id, bot.items_stale]))
+    for (const [id, period] of now) if (periods.has(id) && periods.get(id) !== period && tracks(id)) void reload(id)
+    periods = now
+  }, { immediate: true })
 
   return {
     groups, loading, failed, filter, needsYouAll, open, seenMark, groupsOpen, touched,
