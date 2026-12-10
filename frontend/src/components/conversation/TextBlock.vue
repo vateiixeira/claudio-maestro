@@ -9,6 +9,7 @@ import { useSmoothText } from '../../conversation/useSmoothText'
 import { MESSAGE_FOCUS_KEY } from '../../conversation/find'
 import { SESSION_ID_KEY } from '../../stores/changesPanel'
 import { useTerminalStore } from '../../stores/terminal'
+import { NOTHING_TO_REPORT } from '../../bots/textsChat'
 import type { TextItem } from '../../types/conversation'
 
 // The reply is running text over the background, with no box: only the work has a frame.
@@ -33,6 +34,8 @@ const html = computed(() => renderMarkdown(shown.value, {
 // Only a reply in a conversation can run commands; the store is not needed (nor Pinia) without one.
 const terminal = sessionId ? useTerminalStore() : null
 const body = ref<HTMLElement | null>(null)
+// A bot's turn that ended in the "nothing to report" marker, with nothing before it: a neutral line instead of an empty block.
+const nothingToReport = computed(() => props.item.quiet === true && !props.item.text.trim())
 
 // `v-html` redoes the blocks whenever the text changes, so the run states are put back after each render.
 function showRunStates() {
@@ -93,7 +96,9 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
+  <p v-if="nothingToReport" data-test="nothing-to-report" :data-item-id="item.id" class="m-0 text-[0.84375rem] leading-[1.6] text-fg-subtle">{{ NOTHING_TO_REPORT }}</p>
   <div
+    v-else
     :data-item-id="item.id"
     tabindex="-1"
     :data-highlighted="highlighted ? 'true' : undefined"

@@ -34,6 +34,12 @@ export interface UserItem {
   remote?: boolean
   /** Set when the orchestration wrote the message (mail of agents handed over as a card): shown as a compact row, not a bubble. */
   origin?: MessageOrigin | null
+  /** The notes a bot's turn carried before the words, by kind (`soul`, `memory`); the text may be empty. */
+  bot_notes?: string[]
+  /** The message that starts the setup of a bot (marked on every kickoff of the conversation): shown as a line, not a bubble. */
+  kickoff?: boolean
+  /** A message of the person that waits for the chat to be free; the item is replaced, with the same id, when it leaves. */
+  pending?: boolean
   /** When the item was created (Unix seconds); absent or null when the history does not say. Same on every item type. */
   at?: number | null
 }
@@ -46,6 +52,29 @@ export interface OriginMessage {
   priority: string
   subject: string
   first_line: string
+  /** Set when the message is a request between bots the Maestro recorded. */
+  bot_request?: BotRequest | null
+}
+
+/** A bot of a request. After the bot was deleted only `name` is left (`id`, `mascot` and `color` are null). */
+export interface BotRequestBot {
+  id: string | null
+  name: string
+  mascot: string | null
+  color: string | null
+}
+
+/**
+ * What the card of a request between bots says. `verb` is the heading ("asked" for a question, "handed_to" for the rest,
+ * "not_sent_to" for a request refused before any message). A request that did not arrive has `state` `dropped` or `failed`,
+ * and `reason` says why (`paused`, or another).
+ */
+export interface BotRequest {
+  verb: 'asked' | 'handed_to' | 'not_sent_to'
+  fromBot: BotRequestBot | null
+  toBot: BotRequestBot | null
+  state: string | null
+  reason: string | null
 }
 
 /** `pointer`: the card only points at the messages (too big for the chat), the agent reads them with `check`. */
@@ -62,6 +91,8 @@ export interface TextItem {
   streaming: boolean
   parent_tool_use_id: string | null
   at?: number | null
+  /** The reply of a bot's turn ended in the "nothing to report" marker; `text` is what came before it (maybe nothing). */
+  quiet?: boolean
 }
 
 export interface ToolResult {
@@ -117,6 +148,17 @@ export interface NoticeItem {
   level: 'info' | 'warning' | 'error'
   text: string
   at?: number | null
+  /** The card of a bot's memory update; secrets are already hidden. */
+  memory?: { added: string[]; removed: string[]; files: string[] } | null
+  /** The note of a change on a bot's items; `text` is the written line. */
+  item_note?: ItemNote | null
+}
+
+/** The items a note names, in the order of the line. */
+export interface ItemNote {
+  actor: 'bot' | 'owner' | 'other_chat' | 'agent'
+  words: string
+  items: { uid: string; number: number; title: string }[]
 }
 
 export type ConversationItem = UserItem | TextItem | ToolItem | NoticeItem

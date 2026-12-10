@@ -13,7 +13,11 @@ import WorkerDock from '../orchestration/WorkerDock.vue'
 import TurnLiveLine from './TurnLiveLine.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
+import { PAUSED_COMPOSER } from '../../bots/textsChat'
+import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
+import BotChatEmpty from '../bots/BotChatEmpty.vue'
+import BotFirstScreen from '../bots/BotFirstScreen.vue'
 import { useOrchestrationStore } from '../../stores/orchestration'
 import { hasMarks, marksFor, placeTimeline } from '../../orchestration/timeline'
 import { dispatchTitles, mailTurnLabel } from '../../orchestration/mail'
@@ -190,6 +194,30 @@ const turns = computed(() => {
   })
 })
 const composerSession = computed(() => conv.value?.sessionId ?? props.id)
+// The bot this chat belongs to, when it is a bot's: what the lists say of the session, kept fresh by what the bots store read.
+const botsStore = useBotsStore()
+const chatBot = computed(() => {
+  const ofSession = listedSession.value?.bot
+  if (!ofSession) return null
+  const read = botsStore.byId(ofSession.id)
+  return {
+    name: read?.name ?? ofSession.name,
+    mascot: read?.mascot ?? ofSession.mascot,
+    color: read?.color ?? ofSession.color,
+    paused: read?.paused ?? ofSession.paused ?? false,
+    firstRun: read?.first_run ?? ofSession.first_run ?? false,
+    description: read?.description ?? null,
+  }
+})
+// The first screen stays until the bot says something (a quiet reply counts: the bot answered).
+const botSpoke = computed(() => (conv.value?.items ?? []).some((item) => item.type === 'text'))
+const showFirstScreen = computed(() => !!chatBot.value?.firstRun && !botSpoke.value)
+const kickoffSent = computed(() => (conv.value?.items ?? []).some((item) => item.type === 'user' && item.kickoff))
+// The first kickoff of the conversation is the creation; the ones after it restart the setup.
+const kickoffAgain = computed(() => {
+  const ids = (conv.value?.items ?? []).filter((item) => item.type === 'user' && item.kickoff).map((item) => item.id)
+  return new Set(ids.slice(1))
+})
 const composerState = computed(() => conv.value?.state ?? 'idle')
 // The line of the running turn: what it does now (a request waits, an action runs, a reply is written, or it thinks).
 const liveText = computed(() => {
@@ -556,7 +584,9 @@ function resolvePrompt(promptId: string) {
             data-test="history-truncated"
             class="m-0 rounded-md border border-line bg-card px-3 py-1.5 text-center text-xs text-fg-muted"
           >Mostrando as mensagens mais recentes.</p>
-          <p v-if="rows.length === 0" class="m-0 py-8 text-center text-sm text-fg-muted">
+          <BotFirstScreen v-if="chatBot && showFirstScreen" :bot="chatBot" :started="kickoffSent" :failed="conv.state === 'error'" />
+          <BotChatEmpty v-else-if="chatBot && rows.length === 0" :bot="chatBot" :description="chatBot.description" />
+          <p v-else-if="rows.length === 0" class="m-0 py-8 text-center text-sm text-fg-muted">
             Nenhuma mensagem ainda. Escreva abaixo para começar.
           </p>
           <template v-for="({ turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks }) in turns" :key="turn.user?.id ?? 'before-first-message'">
@@ -571,7 +601,13 @@ function resolvePrompt(promptId: string) {
               :tabindex="turn.user ? undefined : -1"
               class="flex scroll-mt-9 flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
             >
-              <UserMessage v-if="turn.user" :item="turn.user" :class="{ 'animate-enter': isLive(turn.user.id) }" />
+              <UserMessage
+                v-if="turn.user"
+                :item="turn.user"
+                :kickoff-again="kickoffAgain.has(turn.user.id)"
+                :bot-name="chatBot?.name"
+                :class="{ 'animate-enter': isLive(turn.user.id) }"
+              />
               <TurnEntries
                 v-if="turn.entries.length || hasMarks(marks)"
                 :entries="turn.entries"
@@ -654,7 +690,17 @@ function resolvePrompt(promptId: string) {
           <StalledNotice v-if="listedSession" :session="listedSession" />
           <WorkerApprovals v-if="isCoordinator" :session-id="composerSession" />
           <WorkerDock v-if="isCoordinator" :session-id="composerSession" />
-          <MessageComposer ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
+          <!-- A paused bot does not take messages: the field is replaced by the reason, and the draft stays saved for when it returns. -->
+          <p
+            v-if="chatBot?.paused"
+            data-test="composer-paused"
+            role="status"
+            class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-card/60 px-3.5 text-sm text-fg-muted"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" class="shrink-0 fill-current" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
+            {{ PAUSED_COMPOSER }}
+          </p>
+          <MessageComposer v-else ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>
             <template #controls><SessionControls :session-id="composerSession" /></template>
           </MessageComposer>

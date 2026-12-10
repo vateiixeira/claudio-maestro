@@ -18,10 +18,17 @@ export const typeWord = (type: string): string => TYPE_WORDS[type] ?? type
 export const MAIL_ROWS = 5
 
 /**
- * Who sent it: the coordinator (`run:<id>`) or a worker (`dispatch:<id>`), named by the title of its Task when
- * `titleOf` knows the dispatch and by the id otherwise. Any other address shows as it came.
+ * Who sent it: the coordinator (`run:<id>`), a worker (`dispatch:<id>`), named by the title of its Task when
+ * `titleOf` knows the dispatch and by the id otherwise, or a bot (`bot:<id>`) or the Maestro on a bot's behalf
+ * (`maestro:<id>`), named by `botNameOf` and never by the address. Any other address shows as it came.
  */
-export function senderLabel(from: string, titleOf: (dispatchId: string) => string | undefined): string {
+export function senderLabel(
+  from: string,
+  titleOf: (dispatchId: string) => string | undefined,
+  botNameOf: (ref: string) => string | undefined = () => undefined,
+): string {
+  if (from.startsWith('bot:')) return botNameOf(from.slice('bot:'.length)) ?? 'Bot'
+  if (from.startsWith('maestro:')) return botNameOf(from.slice('maestro:'.length)) ?? 'Maestro'
   if (from.startsWith('run:')) return 'Coordenador'
   if (from.startsWith('dispatch:')) {
     const id = from.slice('dispatch:'.length)
