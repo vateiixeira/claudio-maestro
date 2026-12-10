@@ -417,12 +417,15 @@ class BotService:
         silence is planned again (`_close_turn`). With `require_open` it closes only a turn that is
         open (an end with no result). `read_offered` false leaves out of the requests it read the
         cards handed to the chat and not yet marked read (see `requests.read_by_turn`). The write
-        goes through the line of the conversation's turn writes (`_write_in_order`)."""
+        goes through the line of the conversation's turn writes (`_write_in_order`). What the turn said
+        is read now, at the event, not when the write runs: it may wait in the line while the
+        conversation goes on."""
+        said_nothing = good and self._kickoff_may_retry(session_id) and self._said_nothing(session_id)
 
         def work(busy_ms: int | None) -> "_Ended | None":
             return self._record_end(
                 session_id, busy_ms=busy_ms, good=good, reason=reason, require_open=require_open,
-                mark_held=mark_held, read_offered=read_offered,
+                mark_held=mark_held, read_offered=read_offered, said_nothing=said_nothing,
             )
 
         self._write_in_order(session_id, work, lambda ended: self._after_end(session_id, ended))
@@ -480,7 +483,7 @@ class BotService:
 
     def _record_end(
         self, session_id: str, *, good: bool, reason: str | None, require_open: bool,
-        mark_held: bool, read_offered: bool, busy_ms: int | None,
+        mark_held: bool, read_offered: bool, said_nothing: bool, busy_ms: int | None,
     ) -> "_Ended | None":
         """The writes of the end of a turn, in one transaction (None: there was nothing to end)."""
         with closing(db.connect(self.db_path)) as conn:
@@ -489,15 +492,16 @@ class BotService:
             with db.transaction(conn):
                 return self._end_in(
                     conn, session_id, good=good, reason=reason, require_open=require_open,
-                    mark_held=mark_held, read_offered=read_offered,
+                    mark_held=mark_held, read_offered=read_offered, said_nothing=said_nothing,
                 )
 
     def _end_in(
         self, conn: sqlite3.Connection, session_id: str, *, good: bool, reason: str | None,
-        require_open: bool, mark_held: bool, read_offered: bool,
+        require_open: bool, mark_held: bool, read_offered: bool, said_nothing: bool = False,
     ) -> "_Ended | None":
         """The end of a turn, inside the transaction of the caller: the turn that is open now (the
-        writes before this one are in the database), or none."""
+        writes before this one are in the database), or none. `said_nothing`: the turn had no words
+        to show when it ended (only a turn that ended well, in the first run, looks at it)."""
         now = self.clock()
         bot = store.bot_of_session(conn, session_id)
         if bot is None:
@@ -514,7 +518,7 @@ class BotService:
         retries = (
             good and not require_open and bot.first_run and not bot.kickoff_retried
             and bot.chat_session_id == session_id
-            and self._turns_ended(conn, session_id) == 1 and self._said_nothing(session_id)
+            and self._turns_ended(conn, session_id) == 1 and said_nothing
         )
         changes: dict[str, Any] = {}
         if ends_first_run:
@@ -546,6 +550,14 @@ class BotService:
             "SELECT turns_ended FROM bot_session_context WHERE session_id = ?", (session_id,)
         ).fetchone()
         return row["turns_ended"] if row is not None else 0
+
+    def _kickoff_may_retry(self, session_id: str) -> bool:
+        """Memory only: the conversation is the Home Chat of a bot still in its first run whose kickoff
+        has not been sent again, the one case `_end_in` asks what the turn said. The bot in memory
+        never reads first run later than the database does (it only goes from true to false)."""
+        record = self.sessions.loaded_record(session_id)
+        bot = self._by_project.get(record.project_id) if record is not None else None
+        return bot is not None and bot.first_run and not bot.kickoff_retried and bot.chat_session_id == session_id
 
     def _said_nothing(self, session_id: str) -> bool:
         """The turn that just ended has no words to show (none, or only `NO_REPLY`)."""
@@ -1175,15 +1187,22 @@ class BotService:
         before each chat is decided, a Home Chat that is being replaced (`_no_flush`) or a bot that is
         being deleted (`_deleting`) is left alone, since what it read is dropped right after. Both
         marks go up before anything is closed and come down after the drop is committed."""
-        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
-            session_ids = [
-                chat for chat in session_ids
-                if chat not in self._no_flush and owners.get(chat) not in self._deleting
-            ]
-            written = requests.reconcile_questions(
-                conn, session_ids, now=int(self.clock()), clock=self.clock, closed=closed
-            )
-            return written, queue_cards(conn, written)
+        with closing(db.connect(self.db_path)) as conn:
+            # A look without the write lock first: every batch of commits of the orchestration comes
+            # here, and a chat a worker still holds should not cost a `BEGIN IMMEDIATE` to be left
+            # alone. It only spares the write; the same look is taken again inside it.
+            session_ids = requests.undecided(conn, session_ids, closed)
+            if not session_ids:
+                return [], {}
+            with db.transaction(conn):
+                session_ids = [
+                    chat for chat in session_ids
+                    if chat not in self._no_flush and owners.get(chat) not in self._deleting
+                ]
+                written = requests.reconcile_questions(
+                    conn, session_ids, now=int(self.clock()), clock=self.clock, closed=closed
+                )
+                return written, queue_cards(conn, written)
 
     def _orchestration_committed(self) -> None:
         """Something the orchestration committed may have ended a worker that mailed nothing: the

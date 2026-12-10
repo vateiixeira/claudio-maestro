@@ -11,6 +11,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal
 
 from claudio_maestro.orchestration import texts
@@ -89,6 +90,43 @@ def active_dispatch_for_session(conn: sqlite3.Connection, session_id: str) -> di
         (session_id,),
     ).fetchone()
     return dict(row) if row else None
+
+
+# How many Dispatches `creator_line` climbs through: a worker that starts a worker is one level more.
+CREATOR_HOPS = 100
+
+
+@dataclass(frozen=True)
+class CreatorLine:
+    """A Dispatch and the ones that started it, from the Dispatch itself up. `end` says why the climb
+    stopped: `root` (the last one was started by a conversation, not by a Dispatch), `gone` (the
+    Dispatch that started the last one is no longer there), `loop` (it started itself again: `again`
+    is the Dispatch met a second time) or `limit` (more levels than `CREATOR_HOPS`)."""
+
+    dispatches: list[dict]
+    end: Literal["root", "gone", "loop", "limit"]
+    again: dict | None = None
+
+
+def creator_line(conn: sqlite3.Connection, first: dict, *, hops: int = CREATOR_HOPS) -> CreatorLine:
+    """Climbs from `first` through `creator_dispatch_id`, each Dispatch once, at most `hops` of them.
+    The one climb the bots' lines of workers share (`started_for_bot`, `acting_sender` and the
+    `worktree ps` bot of a conversation)."""
+    line = [first]
+    seen = {first["id"]}
+    while True:
+        creator = line[-1].get("creator_dispatch_id")
+        if not creator:
+            return CreatorLine(line, "root")
+        if creator in seen:
+            return CreatorLine(line, "loop", next(d for d in line if d["id"] == creator))
+        if len(line) >= hops:
+            return CreatorLine(line, "limit")
+        row = conn.execute("SELECT * FROM orch_dispatches WHERE id = ?", (creator,)).fetchone()
+        if row is None:
+            return CreatorLine(line, "gone")
+        line.append(dict(row))
+        seen.add(creator)
 
 
 def takes_follow_up(dispatch_status: str, worker_state: str | None) -> bool:

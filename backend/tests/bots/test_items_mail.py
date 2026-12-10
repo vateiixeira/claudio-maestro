@@ -138,6 +138,30 @@ def test_pages_of_fifty_actions(conn, w):
     assert mail.pending(conn) == []
 
 
+def test_the_page_cursor_survives_mail_settled_between_two_pages(conn, w):
+    """The cursor is the last `action` read, not a position: an event marked `sent` between two pages
+    (the last one of the first page, the first one of the second, one far ahead) makes the next
+    page neither skip a mail still owed nor repeat one already read."""
+    item = make(conn)
+    events = [event(conn, item, data={"text": f"c{index}"}) for index in range(120)]
+    first_page = mail.pending(conn)
+    assert [m.action for m in first_page] == [e["id"] for e in events[:50]]
+    cursor = first_page[-1].action
+    with db.transaction(conn):
+        for settled in (events[49], events[50], events[100]):
+            conn.execute("UPDATE bot_item_events SET mail = 'sent' WHERE id = ?", (settled["id"],))
+    second_page = mail.pending(conn, after=cursor)
+    expected = [e["id"] for e in events[51:] if e["id"] != events[100]["id"]][:50]
+    assert [m.action for m in second_page] == expected
+    third_page = mail.pending(conn, after=second_page[-1].action)
+    assert [m.action for m in third_page] == [e["id"] for e in events[51:] if e["id"] != events[100]["id"]][50:]
+    assert {m.action for m in first_page} & {m.action for m in second_page + third_page} == set()
+    # send_owed walks the same pages and sends what is still owed once: 120 - 3 settled by hand
+    send(conn)
+    assert len(messages(conn)) == 117
+    assert mail.pending(conn) == []
+
+
 # --- The words -----------------------------------------------------------------------------------------------
 
 CLOSING = T.MAIL_CLOSING.format(n="<n>")

@@ -61,7 +61,7 @@ ASK_OPTIONS_MAX = 8
 
 _PR_REF = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$", re.ASCII)
 _PR_URL = re.compile(r"^https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?$", re.ASCII | re.IGNORECASE)
-_EVENT_ID = re.compile(r"^e?(\d+)$")
+_EVENT_ID = re.compile(r"^e?(\d+)$", re.ASCII)
 
 
 @dataclass
@@ -320,7 +320,7 @@ def new_item(
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)",
         (
             uid, number, owner_bot_id, chat_id, json.dumps(source, ensure_ascii=False),
-            json.dumps(made_by) if made_by else None, title, description, done_means, status,
+            json.dumps(made_by, ensure_ascii=False) if made_by else None, title, description, done_means, status,
             now, now, now,
         ),
     )

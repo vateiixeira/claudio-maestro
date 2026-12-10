@@ -41,26 +41,6 @@ GROUP_IDS = ("needs_you", "working", "waiting", "planned", "snoozed", "stale", "
 ROW_PRS = 5
 SHOWN_LINKS = 50
 
-# Texts the plan's "Textos" section does not give (decisão do Claude): the words of the events and
-# links in `show`, the count past the PR cap in a list row, and a refused cursor.
-CURSOR_INVALID = "--cursor é o `<atividade>:<número>` que a lista imprimiu; passe-o como está."
-FOR_PART = "para {bot} · "   # CLI_WRITE_LINE's `for_part`
-LIST_PR_MORE = " · +{k} PRs"
-LINK_NOW = " (agora {latest})"
-LINK_WORKER = "worker"
-LINK_REPORT = "    relato: {subject}"
-EVENT_MADE = 'criou "{title}"'
-EVENT_EDITED = "editou {fields}"
-EVENT_EDITED_NOTE = " ({note})"
-EVENT_STATUS = "{from_} → {to}"
-EVENT_STATUS_NOTE = ": {note}"
-EVENT_IMAGES = "\n    imagens: {paths}"
-EVENT_LINKED = "ligou {links}"
-EVENT_SNOOZED = "adiou até {when}"
-EVENT_SNOOZED_NO_TIME = "adiou"
-EVENT_UNSNOOZED_EARLY = "voltou do adiamento antes da hora"
-EVENT_UNSNOOZED = "voltou do adiamento"
-
 # The live work a turn carries (RB 6.1): rows, bytes of UTF-8 of the whole block, a title's characters
 # and the PRs of a row.
 LIVE_WORK_ROWS = 12
@@ -501,7 +481,7 @@ def _parse_cursor(cursor: str | None) -> tuple[int, int] | None:
         return None
     match = _CURSOR.match(cursor.strip())
     if match is None:
-        raise BotError("invalid_argument", CURSOR_INVALID)
+        raise BotError("invalid_argument", T.CURSOR_INVALID)
     return int(match.group(1)), int(match.group(2))
 
 
@@ -614,7 +594,7 @@ def format_write(result: store.WriteResult, bot_name: str, chat_label: str) -> s
     the tip of a Needs you ask on the next line."""
     item = result.item
     made_by = item["made_by"]
-    for_part = FOR_PART.format(bot=bot_name) if made_by and made_by["botId"] != item["owner_bot_id"] else ""
+    for_part = T.FOR_PART.format(bot=bot_name) if made_by and made_by["botId"] != item["owner_bot_id"] else ""
     line = T.CLI_WRITE_LINE.format(
         n=item["number"], Status=_status_name(item["status"]), for_part=for_part,
         title=_one_line(item["title"]), chat=chat_label,
@@ -645,7 +625,7 @@ def _row_extra(links: list[dict]) -> str:
     return (
         (T.CLI_LIST_WORKERS.format(k=workers) if workers else "")
         + "".join(T.CLI_LIST_PR.format(pr=number) for number in shown)
-        + (LIST_PR_MORE.format(k=len(prs) - len(shown)) if len(prs) > len(shown) else "")
+        + (T.LIST_PR_MORE.format(k=len(prs) - len(shown)) if len(prs) > len(shown) else "")
     )
 
 
@@ -680,47 +660,44 @@ def format_list(result: dict, bot_name: str, *, now: int) -> str:
 def _link_lines(link: dict) -> list[str]:
     if link["kind"] != "dispatch":
         return [f"  {link['kind']}:{link['ref']}"]
-    now_part = LINK_NOW.format(latest=link["latest"]) if link["latest"] else ""
-    lines = [f"  dispatch:{link['ref']}{now_part} · {link['title'] or LINK_WORKER} · {link['state']}"]
+    now_part = T.LINK_NOW.format(latest=link["latest"]) if link["latest"] else ""
+    lines = [f"  dispatch:{link['ref']}{now_part} · {link['title'] or T.LINK_WORKER} · {link['state']}"]
     if link["report"]:
-        lines.append(LINK_REPORT.format(subject=link["report"]["subject"]))
+        lines.append(T.LINK_REPORT.format(subject=link["report"]["subject"]))
     return lines
 
 
 def _event_words(event: dict) -> str | None:
     data, kind = event["data"], event["kind"]
     if kind == "made":
-        return EVENT_MADE.format(title=data.get("title", ""))
+        return T.EVENT_MADE.format(title=data.get("title", ""))
     if kind == "edited":
         fields = data.get("fields")
-        words = EVENT_EDITED.format(fields=", ".join(fields) if isinstance(fields, dict) else "")
-        return words + (EVENT_EDITED_NOTE.format(note=data["note"]) if data.get("note") else "")
+        words = T.EVENT_EDITED.format(fields=", ".join(fields) if isinstance(fields, dict) else "")
+        return words + (T.EVENT_EDITED_NOTE.format(note=data["note"]) if data.get("note") else "")
     if kind == "status":
-        words = EVENT_STATUS.format(from_=_status_name(data.get("from")), to=_status_name(data.get("to")))
-        return words + (EVENT_STATUS_NOTE.format(note=data["note"]) if data.get("note") else "")
+        words = T.EVENT_STATUS.format(from_=_status_name(data.get("from")), to=_status_name(data.get("to")))
+        return words + (T.EVENT_STATUS_NOTE.format(note=data["note"]) if data.get("note") else "")
     if kind == "commented":
         text = data.get("text") if isinstance(data.get("text"), str) else ""
         images = [image["path"] for image in data.get("images", []) if isinstance(image, dict) and "path" in image]
-        return text + (EVENT_IMAGES.format(paths=", ".join(images)) if images else "")
+        return text + (T.EVENT_IMAGES.format(paths=", ".join(images)) if images else "")
     if kind == "linked":
         links = data.get("links")
-        return EVENT_LINKED.format(links=", ".join(links) if isinstance(links, list) else "")
+        return T.EVENT_LINKED.format(links=", ".join(links) if isinstance(links, list) else "")
     if kind == "snoozed":
         until = data.get("until")
-        return EVENT_SNOOZED.format(when=local_time(until)) if isinstance(until, int) else EVENT_SNOOZED_NO_TIME
+        return T.EVENT_SNOOZED.format(when=local_time(until)) if isinstance(until, int) else T.EVENT_SNOOZED_NO_TIME
     if kind == "unsnoozed":
-        return EVENT_UNSNOOZED_EARLY if data.get("early") else EVENT_UNSNOOZED
+        return T.EVENT_UNSNOOZED_EARLY if data.get("early") else T.EVENT_UNSNOOZED
     return None
-
-
-_WHO = {"bot": "", "owner": "Dono: ", "maestro": "Maestro: "}
 
 
 def _event_line(event: dict) -> str | None:
     words = _event_words(event)
     if words is None:
         return None
-    who = _WHO.get(event["actor"].get("kind"), "")
+    who = T.EVENT_WHO.get(event["actor"].get("kind"), "")
     return T.CLI_SHOW_EVENT.format(id=event["id"][1:], who=who, words=words)
 
 
@@ -785,12 +762,6 @@ class NeedsYou:
 
 
 _PR_NUMBER = re.compile(r"#(\d+)$")
-# What an item says in a row: its status in the Orca's words.
-_LIVE_LABEL = {"needs_you": "needs you", "working": "in progress", "waiting": "waiting"}
-_WORKER_LABEL = {
-    "working": "working", "idle": "working", "unknown": "state can't be read",
-    "out_of_contact": "out of contact", "finished": "finished",
-}
 _LIVE_WORKER_STATES = ("working", "idle", "unknown", "out_of_contact")
 
 
@@ -907,20 +878,20 @@ class TurnItems:
         times; with nothing live the text says so and the key is `NOTHING_LIVE_KEY`."""
         linked = self._linked_dispatches()
         own = [w for w in workers if not linked.intersection(w["dispatches"])]
-        by_status: dict[str, list[dict]] = {status: [] for status in _LIVE_LABEL}
+        by_status: dict[str, list[dict]] = {status: [] for status in T.LIVE_LABEL}
         for item in self.items:
             by_status[item["status"]].append(item)
         finished = [w for w in own if w["state"] == "finished" and w["prs"]]
         closed = self._closed_linked(finished) if finished else set()
         rows = [
-            *(self._item_row(item, _LIVE_LABEL["needs_you"]) for item in sorted(
+            *(self._item_row(item, T.LIVE_LABEL["needs_you"]) for item in sorted(
                 by_status["needs_you"], key=lambda item: (item["last_activity_at"], item["number"]))),
-            *(self._worker_row(w, _WORKER_LABEL[w["state"]]) for w in own if w["state"] in _LIVE_WORKER_STATES),
-            *(self._item_row(item, _LIVE_LABEL["working"]) for item in sorted(
+            *(self._worker_row(w, T.WORKER_LABEL[w["state"]]) for w in own if w["state"] in _LIVE_WORKER_STATES),
+            *(self._item_row(item, T.LIVE_LABEL["working"]) for item in sorted(
                 by_status["working"], key=lambda item: (-item["last_activity_at"], -item["number"]))),
             *(self._item_row(item, self._waiting_label(item)) for item in sorted(
                 by_status["waiting"], key=lambda item: (item["last_activity_at"], item["number"]))),
-            *(self._worker_row(w, _WORKER_LABEL["finished"]) for w in finished
+            *(self._worker_row(w, T.WORKER_LABEL["finished"]) for w in finished
               if not closed.intersection(w["dispatches"])),
         ]
         if not rows:
@@ -931,7 +902,7 @@ class TurnItems:
 
     def _waiting_label(self, item: dict) -> str:
         wait = self.views[item["uid"]]["wait"]
-        return T.LIVE_ROW_WAITING_ON.format(note=_live_text(wait["text"])) if wait else _LIVE_LABEL["waiting"]
+        return T.LIVE_ROW_WAITING_ON.format(note=_live_text(wait["text"])) if wait else T.LIVE_LABEL["waiting"]
 
     # --- What one chat is told ---
 

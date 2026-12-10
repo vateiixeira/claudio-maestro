@@ -20,12 +20,14 @@ PERSON = {"kind": "owner"}
 
 
 @contextmanager
-def refused(code: str, message: str):
-    """A BotError with this code and exactly this message."""
+def refused(conn, code: str, message: str):
+    """A BotError with this code and exactly this message, and no event written meanwhile."""
+    before = conn.execute("SELECT COUNT(*) FROM bot_item_events").fetchone()[0]
     with pytest.raises(BotError) as info:
         yield
     assert info.value.code == code
     assert info.value.message == message
+    assert conn.execute("SELECT COUNT(*) FROM bot_item_events").fetchone()[0] == before
 
 
 def tx(conn, fn, *args, **kwargs):
@@ -112,7 +114,7 @@ def test_writer_is_a_chat_of_the_bot(conn, w):
 
 
 def test_writer_refuses_a_conversation_of_nobody(conn, w):
-    with refused("forbidden", T.WRITER_ONLY_CHAT):
+    with refused(conn, "forbidden", T.WRITER_ONLY_CHAT):
         items.writer(conn, "plain")
 
 
@@ -131,13 +133,13 @@ def test_writer_refuses_worker_in_bot_folder(conn, w):
     # would make it a chat of the bot; its Dispatch says it is a worker.
     _worker(conn, "a-worker", "a-home", 10)
     assert store.bot_of_session(conn, "a-worker").id == w.ada.id
-    with refused("forbidden", T.WRITER_ONLY_CHAT):
+    with refused(conn, "forbidden", T.WRITER_ONLY_CHAT):
         items.writer(conn, "a-worker")
 
 
 def test_writer_refuses_worker_in_bot_folder_started_by_nobody_of_a_bot(conn, w):
     _worker(conn, "a-worker", "plain", 10)
-    with refused("forbidden", T.WRITER_ONLY_CHAT):
+    with refused(conn, "forbidden", T.WRITER_ONLY_CHAT):
         items.writer(conn, "a-worker")
 
 
@@ -146,7 +148,7 @@ def test_writer_refuses_a_worker_whose_dispatch_ended(conn, w, state):
     # It is, or was, a worker: the folder it lives in does not make it a chat of the bot.
     _worker(conn, "a-late", "a-home", 10)
     conn.execute("UPDATE orch_dispatches SET status = ?", (state,))
-    with refused("forbidden", T.WRITER_ONLY_CHAT):
+    with refused(conn, "forbidden", T.WRITER_ONLY_CHAT):
         items.writer(conn, "a-late")
 
 
@@ -176,19 +178,19 @@ def test_add_in_a_side_chat_names_the_chat_as_source(conn, w):
 
 @pytest.mark.parametrize("title", ["", "   ", "\n"])
 def test_add_refuses_an_empty_title(conn, w, title):
-    with refused("invalid_argument", T.TITLE_EMPTY):
+    with refused(conn, "invalid_argument", T.TITLE_EMPTY):
         add(conn, w.ada, title=title)
     assert conn.execute("SELECT COUNT(*) FROM bot_items").fetchone()[0] == 0
 
 
 def test_add_status_and_limits(conn, w):
-    with refused("invalid_argument", T.ADD_STATUS_FLAG):
+    with refused(conn, "invalid_argument", T.ADD_STATUS_FLAG):
         add(conn, w.ada, status="needs-you")
-    with refused("invalid_argument", T.STATUS_FLAG):
+    with refused(conn, "invalid_argument", T.STATUS_FLAG):
         add(conn, w.ada, status="soon")
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="title", n=201, limit=200)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="title", n=201, limit=200)):
         add(conn, w.ada, title="x" * 201)
-    with refused("invalid_argument", T.LINK_PR_INVALID.format(value="pr:nope")):
+    with refused(conn, "invalid_argument", T.LINK_PR_INVALID.format(value="pr:nope")):
         add(conn, w.ada, links=["pr:nope"])
 
 
@@ -261,7 +263,7 @@ ILLEGAL = [
 def test_illegal_moves_are_refused_and_write_nothing(conn, w, origin, kwargs, code, message):
     item = item_in(conn, w.ada, origin)
     before = count_events(conn)
-    with refused(code, message(item["number"])):
+    with refused(conn, code, message(item["number"])):
         set_(conn, w.ada, item, **kwargs)
     assert count_events(conn) == before
     assert istore.get_item(conn, item["uid"])["status"] == origin
@@ -269,7 +271,7 @@ def test_illegal_moves_are_refused_and_write_nothing(conn, w, origin, kwargs, co
 
 def test_the_owner_canceled_item_is_not_reopened_by_the_bot(conn, w):
     item = item_in(conn, w.ada, "canceled", by_person=True)
-    with refused("item_closed", T.OWNER_CANCELED.format(n=item["number"])):
+    with refused(conn, "item_closed", T.OWNER_CANCELED.format(n=item["number"])):
         set_(conn, w.ada, item, status="planned")
     # The bot can still comment on it.
     assert tx(conn, items.comment, conn, w.ada, "a-home", item["number"], text="oi", files=None, now=NOW).events
@@ -291,19 +293,19 @@ def test_the_same_status_with_nothing_new_changes_nothing(conn, w, status):
 
 def test_the_stored_word_is_not_a_status_flag(conn, w):
     item = item_in(conn, w.ada, "planned")
-    with refused("invalid_argument", T.STATUS_FLAG):
+    with refused(conn, "invalid_argument", T.STATUS_FLAG):
         set_(conn, w.ada, item, status="working")
-    with refused("invalid_argument", T.STATUS_FLAG):
+    with refused(conn, "invalid_argument", T.STATUS_FLAG):
         add(conn, w.ada, status="working")
 
 
 def test_set_checks_its_input_before_it_looks_for_the_item(conn, w):
     # `set 999 --status done --reason r`: the flags are wrong whatever item 999 is.
-    with refused("invalid_argument", items.REASON_WITH_CANCELED):
+    with refused(conn, "invalid_argument", T.REASON_WITH_CANCELED):
         tx(conn, items.set_item, conn, w.ada, "a-home", 999, status="done", reason="r", now=NOW)
-    with refused("invalid_argument", T.WAIT_NOTE_NEEDED):
+    with refused(conn, "invalid_argument", T.WAIT_NOTE_NEEDED):
         tx(conn, items.set_item, conn, w.ada, "a-home", 999, status="waiting", now=NOW)
-    with refused("not_found", T.ITEM_NOT_FOUND.format(n=999)):
+    with refused(conn, "not_found", T.ITEM_NOT_FOUND.format(n=999)):
         tx(conn, items.set_item, conn, w.ada, "a-home", 999, status="done", now=NOW)
 
 
@@ -342,7 +344,7 @@ def test_waiting_with_another_note_writes_again(conn, w):
 def test_expected_version_must_match(conn, w):
     item = item_in(conn, w.ada, "planned")
     version = item["version"]
-    with refused("item_changed", T.ITEM_CHANGED.format(n=item["number"], version=version, expected=version + 1)):
+    with refused(conn, "item_changed", T.ITEM_CHANGED.format(n=item["number"], version=version, expected=version + 1)):
         set_(conn, w.ada, item, status="in-progress", expected_version=version + 1)
     assert istore.get_item(conn, item["uid"])["status"] == "planned"
     assert set_(conn, w.ada, item, status="in-progress", expected_version=version).item["status"] == "working"
@@ -350,27 +352,27 @@ def test_expected_version_must_match(conn, w):
 
 def test_a_bot_does_not_set_another_bots_item(conn, w):
     item = item_in(conn, w.ada, "planned")
-    with refused("not_owner", T.NOT_OWNER.format(n=item["number"])):
+    with refused(conn, "not_owner", T.NOT_OWNER.format(n=item["number"])):
         set_(conn, w.bia, item, "b-home", status="done")
 
 
 def test_waiting_needs_one_short_line(conn, w):
     item = item_in(conn, w.ada, "working")
-    with refused("invalid_argument", T.WAIT_NOTE_NEEDED):
+    with refused(conn, "invalid_argument", T.WAIT_NOTE_NEEDED):
         set_(conn, w.ada, item, status="waiting")
-    with refused("invalid_argument", T.WAIT_NOTE_NEEDED):
+    with refused(conn, "invalid_argument", T.WAIT_NOTE_NEEDED):
         set_(conn, w.ada, item, status="waiting", note="   ")
     for note in ("duas\nlinhas", "x" * 201):
-        with refused("invalid_argument", T.WAIT_NOTE_LINE):
+        with refused(conn, "invalid_argument", T.WAIT_NOTE_LINE):
             set_(conn, w.ada, item, status="waiting", note=note)
     assert set_(conn, w.ada, item, status="waiting", note="x" * 200).item["status"] == "waiting"
 
 
 def test_canceling_needs_a_reason(conn, w):
     item = item_in(conn, w.ada, "working")
-    with refused("invalid_argument", T.CANCEL_NEEDS_REASON):
+    with refused(conn, "invalid_argument", T.CANCEL_NEEDS_REASON):
         set_(conn, w.ada, item, status="canceled")
-    with refused("invalid_argument", T.CANCEL_NEEDS_REASON):
+    with refused(conn, "invalid_argument", T.CANCEL_NEEDS_REASON):
         tx(conn, items.cancel, conn, w.ada, "a-home", item["number"], reason="  ", now=NOW)
     result = set_(conn, w.ada, item, status="canceled", reason="não vale")
     assert (result.item["status"], result.item["close_note"]) == ("canceled", "não vale")
@@ -379,25 +381,25 @@ def test_canceling_needs_a_reason(conn, w):
 
 def test_flags_that_go_together(conn, w):
     item = item_in(conn, w.ada, "working")
-    with refused("invalid_argument", items.REASON_WITH_CANCELED):
+    with refused(conn, "invalid_argument", T.REASON_WITH_CANCELED):
         set_(conn, w.ada, item, status="done", reason="r")
-    with refused("invalid_argument", items.ASK_WITH_NEEDS_YOU):
+    with refused(conn, "invalid_argument", T.ASK_WITH_NEEDS_YOU):
         set_(conn, w.ada, item, status="in-progress", asks=[{"prompt": "Qual?", "options": []}])
-    with refused("invalid_argument", items.COMMENT_WITH_STATUS):
+    with refused(conn, "invalid_argument", T.COMMENT_WITH_STATUS):
         set_(conn, w.ada, item, comment="oi")
-    with refused("invalid_argument", items.FILES_WITH_COMMENT):
+    with refused(conn, "invalid_argument", T.FILES_WITH_COMMENT):
         set_(conn, w.ada, item, status="needs_you", files=[{"path": "/a.txt", "name": "a.txt", "bytes": 1, "image": False}])
-    with refused("invalid_argument", T.TITLE_EMPTY):
+    with refused(conn, "invalid_argument", T.TITLE_EMPTY):
         set_(conn, w.ada, item, title="  ")
-    with refused("invalid_argument", T.STATUS_FLAG):
+    with refused(conn, "invalid_argument", T.STATUS_FLAG):
         set_(conn, w.ada, item, status="almost")
 
 
 def test_fields_limits_and_clearing(conn, w):
     item = add(conn, w.ada, description="velha", done_means="pronto").item
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="doneMeans", n=2001, limit=2000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="doneMeans", n=2001, limit=2000)):
         set_(conn, w.ada, item, done_means="x" * 2001)
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8001, limit=8000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8001, limit=8000)):
         set_(conn, w.ada, item, status="in-progress", comment="x" * 8001)
     result = set_(conn, w.ada, item, description="", done_means="novo", title="Outro")
     assert event_kinds(result) == ["edited"]
@@ -481,11 +483,11 @@ def test_done_closes_with_an_optional_note(conn, w):
     plain = item_in(conn, w.ada, "working")
     result = tx(conn, items.done, conn, w.ada, "a-home", plain["number"], note=None, now=NOW)
     assert result.events[0]["data"] == {"from": "working", "to": "done"}
-    with refused("item_closed", T.CLOSED_REOPEN.format(n=plain["number"], status="done")):
+    with refused(conn, "item_closed", T.CLOSED_REOPEN.format(n=plain["number"], status="done")):
         tx(conn, items.done, conn, w.ada, "a-home", plain["number"], note=None, now=NOW)
-    with refused("not_owner", T.NOT_OWNER.format(n=item["number"])):
+    with refused(conn, "not_owner", T.NOT_OWNER.format(n=item["number"])):
         tx(conn, items.done, conn, w.bia, "b-home", item["number"], note=None, now=NOW)
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="note", n=8001, limit=8000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="note", n=8001, limit=8000)):
         tx(conn, items.done, conn, w.ada, "a-home", item["number"], note="x" * 8001, now=NOW)
 
 
@@ -493,7 +495,7 @@ def test_cancel_keeps_the_reason_as_the_close_note(conn, w):
     item = item_in(conn, w.ada, "planned")
     result = tx(conn, items.cancel, conn, w.ada, "a-home", item["number"], reason="mudou", now=NOW)
     assert (result.item["status"], result.item["close_note"]) == ("canceled", "mudou")
-    with refused("item_closed", T.CLOSED_REOPEN.format(n=item["number"], status="canceled")):
+    with refused(conn, "item_closed", T.CLOSED_REOPEN.format(n=item["number"], status="canceled")):
         tx(conn, items.cancel, conn, w.ada, "a-home", item["number"], reason="de novo", now=NOW)
 
 
@@ -514,9 +516,9 @@ def test_comment_goes_on_any_status_and_changes_nothing_else(conn, w):
         assert event_kinds(result) == ["commented"]
         assert result.events[0]["data"] == {"text": "uma nota"}
         assert result.item["status"] == status
-    with refused("invalid_argument", T.COMMENT_EMPTY):
+    with refused(conn, "invalid_argument", T.COMMENT_EMPTY):
         comment(conn, w.ada, item, "a-home", "  ")
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8001, limit=8000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8001, limit=8000)):
         comment(conn, w.ada, item, "a-home", "x" * 8001)
 
 
@@ -537,10 +539,10 @@ def test_comment_on_other_bot_item(conn, w):
     # Any other bot does not.
     stranger = tx(conn, store.insert_bot, conn, name="Cris", folder="/tmp/x", project_id=12, mascot="A1",
                   color="#b3dbf4", model=None, effort=None, permission_mode=None)
-    with refused("not_owner", T.OTHER_COMMENT.format(n=made_for_bia["number"])):
+    with refused(conn, "not_owner", T.OTHER_COMMENT.format(n=made_for_bia["number"])):
         comment(conn, stranger, made_for_bia_by_ada, "plain")
     unmade = item_in(conn, w.bia, "working", chat="b-home")
-    with refused("not_owner", T.OTHER_COMMENT.format(n=unmade["number"])):
+    with refused(conn, "not_owner", T.OTHER_COMMENT.format(n=unmade["number"])):
         comment(conn, w.ada, unmade, "a-home")
 
 
@@ -652,7 +654,7 @@ def test_link_waiting_moves_to_working(conn, w):
 
 def test_link_on_a_closed_own_item_is_refused(conn, w):
     item = item_in(conn, w.ada, "done")
-    with refused("item_closed", T.CLOSED_REOPEN.format(n=item["number"], status="done")):
+    with refused(conn, "item_closed", T.CLOSED_REOPEN.format(n=item["number"], status="done")):
         link(conn, w.ada, item, "a-home", ["pr:o/r#3"])
 
 
@@ -671,28 +673,28 @@ def test_link_on_another_bots_item(conn, w):
     assert result.item["status"] == "working"
     assert result.events[0]["mail"] == "owed"
     for ref in ("ctx_bia", "ctx_plain", "ctx_by_worker", "ctx_nobody"):
-        with refused("not_owner", T.OTHER_DISPATCH.format(n=theirs["number"], id=ref)):
+        with refused(conn, "not_owner", T.OTHER_DISPATCH.format(n=theirs["number"], id=ref)):
             link(conn, w.ada, theirs, "a-home", [f"dispatch:{ref}"])
     # One bad worker fails the whole call, even beside good ones.
-    with refused("not_owner", T.OTHER_DISPATCH.format(n=theirs["number"], id="ctx_bia")):
+    with refused(conn, "not_owner", T.OTHER_DISPATCH.format(n=theirs["number"], id="ctx_bia")):
         link(conn, w.ada, theirs, "a-home", ["pr:o/r#10", "dispatch:ctx_bia"])
     assert ("pr", "o/r#10") not in {(r["kind"], r["ref"]) for r in istore.get_links(conn, theirs["uid"])}
     # A waiting item of the other bot is not moved by Ada.
     waiting = item_in(conn, w.bia, "waiting", chat="b-home")
     assert link(conn, w.ada, waiting, "a-home", ["dispatch:ctx_ada"]).item["status"] == "waiting"
     closed = item_in(conn, w.bia, "done", chat="b-home")
-    with refused("item_closed", T.OTHER_CLOSED.format(n=closed["number"])):
+    with refused(conn, "item_closed", T.OTHER_CLOSED.format(n=closed["number"])):
         link(conn, w.ada, closed, "a-home", ["pr:o/r#11"])
 
 
 def test_link_bad_refs_and_the_limit(conn, w):
     item = item_in(conn, w.ada, "working")
-    with refused("invalid_argument", T.LINK_EMPTY):
+    with refused(conn, "invalid_argument", T.LINK_EMPTY):
         link(conn, w.ada, item, "a-home", ["  "])
-    with refused("invalid_argument", T.LINK_PR_INVALID.format(value="pr:x")):
+    with refused(conn, "invalid_argument", T.LINK_PR_INVALID.format(value="pr:x")):
         link(conn, w.ada, item, "a-home", ["pr:x"])
     link(conn, w.ada, item, "a-home", [f"f{i}.md" for i in range(1000)])
-    with refused("invalid_argument", T.LINKS_LIMIT):
+    with refused(conn, "invalid_argument", T.LINKS_LIMIT):
         link(conn, w.ada, item, "a-home", ["one-more.md"])
     assert len(istore.get_links(conn, item["uid"])) == 1000
 
@@ -757,3 +759,14 @@ def test_the_tip_comes_back_with_a_needs_you_write(conn, w):
     # Not on a write that changed nothing, nor on another status.
     assert set_(conn, w.ada, good.item, status="needs_you").tip is None
     assert set_(conn, w.ada, good.item, status="in-progress", comment="Posso seguir").tip is None
+
+
+# --- Minors of the milestone (task 13b) -------------------------------------------------------------
+
+
+def test_repeated_link_refs_count_once_against_the_limit(conn, w):
+    item = item_in(conn, w.ada, "working")
+    result = link(conn, w.ada, item, "a-home", ["same.md"] * 1500 + ["other.md"])
+    assert [e["kind"] for e in result.events] == ["linked"]
+    assert result.events[0]["data"]["links"] == ["file:same.md", "file:other.md"]
+    assert len(istore.get_links(conn, item["uid"])) == 2

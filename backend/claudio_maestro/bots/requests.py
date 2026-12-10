@@ -37,7 +37,12 @@ from claudio_maestro.orchestration.addressing import (
 )
 from claudio_maestro.orchestration.delivery import resolve_session
 from claudio_maestro.orchestration.ids import new_id
-from claudio_maestro.orchestration.store.dispatches import active_dispatch_for_session
+from claudio_maestro.orchestration.store.dispatches import (
+    ACTIVE_DISPATCH_STATES,
+    CREATOR_HOPS,
+    active_dispatch_for_session,
+    creator_line,
+)
 from claudio_maestro.orchestration.store.messages import (
     insert_message,
     retract_for_messages,
@@ -55,13 +60,13 @@ REASON_PAUSED = "paused"
 REASON_DELETED = "deleted"
 REASON_SENDER_DELETED = "sender_deleted"
 REASON_ENDED = "ended"
-# A worker is followed to the chat that started it through this many creators (RB MAX_CREATOR_HOPS).
-MAX_CREATOR_HOPS = 8
 # The sender of what the Maestro tells by itself, as `delivery.SYSTEM_SENDER_PREFIX`.
 NOTICE_SENDER = "maestro:"
 TITLE_MAX = 80
 # A sender's share of a title, so the subject always has room.
 TITLE_SENDER_MAX = 40
+# How many ids one read of the helpers of a level takes (SQLite bounds its variables).
+_IN_BATCH = 500
 
 _USAGE_LIMIT = "usage_limit"
 
@@ -92,22 +97,9 @@ class Recipient:
 
 def dispatch_chain(conn: sqlite3.Connection, session_id: str) -> list[dict]:
     """The Dispatches of a worker conversation, from its own up through the Dispatches that started
-    them (at most `MAX_CREATOR_HOPS` creators); empty for a conversation that is no worker."""
+    them (`creator_line`); empty for a conversation that is no worker."""
     dispatch = active_dispatch_for_session(conn, session_id)
-    if dispatch is None:
-        return []
-    chain = [dispatch]
-    seen = {dispatch["id"]}
-    for _ in range(MAX_CREATOR_HOPS):
-        creator = chain[-1].get("creator_dispatch_id")
-        if not creator or creator in seen:
-            break
-        seen.add(creator)
-        row = conn.execute("SELECT * FROM orch_dispatches WHERE id = ?", (creator,)).fetchone()
-        if row is None:
-            break
-        chain.append(dict(row))
-    return chain
+    return creator_line(conn, dispatch).dispatches if dispatch is not None else []
 
 
 def acting_sender(conn: sqlite3.Connection, session_id: str | None) -> Acting:
@@ -519,12 +511,33 @@ def drop_for_deletion(conn: sqlite3.Connection, bot_id: str, now: int) -> list[d
 
 
 def _live_workers(conn: sqlite3.Connection, session_id: str) -> bool:
-    """The chat started workers that still run: their reports wake it again, still on its requests."""
-    return conn.execute(
-        "SELECT 1 FROM orch_dispatches WHERE creator_session_id = ?"
-        " AND status IN ('pending', 'dispatched') LIMIT 1",
-        (session_id,),
-    ).fetchone() is not None
+    """The chat started workers that still run, or helpers of theirs, however far down (as the Orca's
+    `linkedDispatches`): the report of a worker wakes the chat again, still on its requests, and a
+    helper still running keeps the one that started it from being the last word. The line is followed
+    level by level, a batch of reads each, up to `CREATOR_HOPS` levels."""
+    rows = conn.execute(
+        "SELECT id, status FROM orch_dispatches WHERE creator_session_id = ?", (session_id,)
+    ).fetchall()
+    seen: set[str] = set()
+    for _ in range(CREATOR_HOPS):
+        fresh = [row for row in rows if row["id"] not in seen]
+        if any(row["status"] in ACTIVE_DISPATCH_STATES for row in fresh):
+            return True
+        seen.update(row["id"] for row in fresh)
+        if not fresh:
+            return False
+        for start in range(0, len(fresh), _IN_BATCH):
+            ids = [row["id"] for row in fresh[start:start + _IN_BATCH]]
+            found = conn.execute(
+                "SELECT id, status FROM orch_dispatches WHERE creator_dispatch_id IN (%s)"
+                % ",".join("?" for _ in ids),
+                ids,
+            ).fetchall()
+            if start == 0:
+                rows = list(found)
+            else:
+                rows += found
+    return False
 
 
 # The requests the end of a turn of the chat settles: read (their card reached the chat whole, or was
@@ -659,6 +672,25 @@ def _turn_possible(conn: sqlite3.Connection, session_id: str) -> bool:
     ).fetchone() is not None
 
 
+def _holds_questions(conn: sqlite3.Connection, session_id: str, closed: frozenset[str] | set[str]) -> bool:
+    """Whether something may still answer what the chat read, so its questions stay open: a worker it
+    started that still runs (its report comes back to the chat, closed or not, and a chat nobody
+    reads again answers nothing itself), and for a chat still in use also a turn open or held and a
+    card waiting for it."""
+    if _live_workers(conn, session_id):
+        return True
+    return session_id not in closed and (_turn_possible(conn, session_id) or _card_waits(conn, session_id))
+
+
+def undecided(
+    conn: sqlite3.Connection, session_ids: list[str], closed: frozenset[str] | set[str] = frozenset()
+) -> list[str]:
+    """The chats among `session_ids` whose questions nothing holds open right now. The same look
+    `reconcile_questions` takes in the write, made on a connection without the write lock: it only
+    spares the write for the chats that would be left alone, and never decides."""
+    return [chat for chat in session_ids if not _holds_questions(conn, chat, closed)]
+
+
 def reconcile_questions(
     conn: sqlite3.Connection, session_ids: list[str], *, now: int, clock: Any,
     closed: frozenset[str] | set[str] = frozenset(),
@@ -667,8 +699,9 @@ def reconcile_questions(
     their senders are told. The caller says the chats are idle (no turn, nothing owed to the
     person) and looked at them a moment ago, so what may still wake a chat is read again here, in
     the write: no turn open or message held for it, no worker it started still running and no card
-    waiting. A chat in `closed` (finished, discarded) is read by nobody again: its questions end
-    whatever else is going on. A turn that read a question and ended with a reply is `answered`
+    waiting. A chat in `closed` (finished, discarded) is read by nobody again, so it has no turn or
+    card to wait for, but the workers it started still hold its questions until they finish (as the
+    Orca's `linkedWorking`). A turn that read a question and ended with a reply is `answered`
     already, so what is still `read` was not answered. In doubt it stays open: a later turn or
     report may still answer it. The notices written are returned: the caller wakes them."""
     written: list[dict] = []
@@ -678,12 +711,7 @@ def reconcile_questions(
             " AND type = 'question' ORDER BY created_at, message_id",
             (session_id,),
         ).fetchall()
-        if not rows:
-            continue
-        if session_id not in closed and (
-            _turn_possible(conn, session_id) or _live_workers(conn, session_id)
-            or _card_waits(conn, session_id)
-        ):
+        if not rows or _holds_questions(conn, session_id, closed):
             continue
         for row in rows:
             changed = conn.execute(

@@ -19,11 +19,14 @@ def formatted_mail(
     messages: list[dict],
     bot_requests: set[str] = frozenset(),  # type: ignore[assignment]
     sender_names: dict[str, str] | None = None,
+    hints: dict[str, str] | None = None,
 ) -> str:
     """The messages of a batch as chat banners, as `check --full` prints them. `bot_requests` are
     the ids of those that are recorded requests between bots; `sender_names` the names the Maestro
-    knows for their senders' addresses (`messages.sender_names`)."""
+    knows for their senders' addresses (`messages.sender_names`); `hints` the line each report of a
+    worker started for an item carries under its body, by message id (`delivery.report_hint`)."""
     names = sender_names or {}
+    hints = hints or {}
     banners = []
     for item in messages:
         action = None
@@ -32,7 +35,7 @@ def formatted_mail(
         banners.append(
             formatting.banner(
                 item, action_line=action, agent_mail=False, bot_request=item["id"] in bot_requests,
-                sender_name=names.get(item["from_address"]),
+                sender_name=names.get(item["from_address"]), hint=hints.get(item["id"]),
             )
         )
     return formatting.batch(banners)

@@ -3,6 +3,7 @@
 In progress; a follow-up or a retry stays on the first link; the report names the item (the hint
 under its body)."""
 
+import json
 from contextlib import closing
 
 import pytest
@@ -291,6 +292,34 @@ async def test_send_item_only_starts_a_follow_up(env):
     assert env.links_of(item["uid"]) == [] and env.written == []
 
 
+async def test_send_item_keeps_the_cause_the_send_would_give_without_it(env):
+    """A `--item` that cannot start a follow-up still says what the same send says without it
+    (the Dispatch gone, a worker that ended taking only follow-up types): the generic refusal of
+    `--item` is for a send that would otherwise have gone through."""
+    from claudio_maestro.orchestration import texts as orchestration_texts
+
+    item = env.make_item(env.chat)
+    receipt = await env.bot_start(item=str(item["number"]))
+    await finish(env, receipt)
+    before = env.everything()
+    target = f"dispatch:{receipt['dispatchId']}"
+    plain = await refused(env.call(
+        "send", env.session(env.chat), to=target, subject="x", body="y", type="question",
+    ))
+    assert (plain.code, plain.message) == ("dispatch_inactive", orchestration_texts.FOLLOW_UP_ONLY_PLAIN)
+    error = await refused(env.call(
+        "send", env.session(env.chat), to=target, subject="x", body="y", type="question",
+        item=str(item["number"]),
+    ))
+    assert (error.code, error.message) == (plain.code, plain.message)
+    gone = await refused(env.call(
+        "send", env.session(env.chat), to="dispatch:ctx_nope", subject="x", body="y", type="question",
+        item=str(item["number"]),
+    ))
+    assert gone.code == "dispatch_not_found"
+    assert env.everything() == before
+
+
 async def test_retry_keeps_the_origin_without_a_new_link(env):
     item = env.make_item(env.chat)
     first = await env.bot_start(item=str(item["number"]))
@@ -374,3 +403,31 @@ async def test_report_hint_without_done_means_and_on_a_follow_up(env):
     await env.report(follow)
     await settle(lambda: len([t for t in env.sent(env.chat) if "(worker_done)" in t]) == 2)
     assert "Este worker foi iniciado para o item" in report_card(env, env.chat, 1)
+
+
+async def test_check_full_gives_the_hint_of_a_report_too_big_for_a_card(env):
+    """A report over 256 KiB reaches the chat as a pointer to `check`; `check --full` builds the
+    banner, which carries the hint under the body as the card of a small report does."""
+    item = env.make_item(env.chat, done_means="Os testes passam")
+    receipt = await env.bot_start(item=str(item["number"]))
+    await env.call(
+        "send", env.session(receipt["sessionId"]), type="worker_done", subject="done",
+        body="Começo. " + "x" * (300 * 1024) + " Fim.",
+        payload=json.dumps({
+            "taskId": receipt["taskId"], "dispatchId": receipt["dispatchId"], "outcome": "succeeded",
+        }),
+    )
+    await settle(lambda: any("maestro orchestration check" in text for text in env.sent(env.chat)))
+    assert not any("Este worker foi iniciado" in text for text in env.sent(env.chat))  # a pointer: no body
+
+    checked = await env.call("check", env.session(env.chat), all=True)
+    banner = checked["formatted"]
+    hint = (
+        f'Este worker foi iniciado para o item {item["number"]}, "Corrigir o bug" (In progress). '
+        "Done means: Os testes passam. Se este resultado muda o item, atualize-o com "
+        f'maestro bot item <cancel|comment|done|set> {item["number"]}.'
+    )
+    lines = banner.splitlines()
+    body = next(i for i, line in enumerate(lines) if line.endswith(" Fim."))
+    assert lines[body + 1] == hint
+    assert lines[body + 2].startswith("[Payload:")

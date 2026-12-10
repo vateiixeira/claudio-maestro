@@ -29,13 +29,6 @@ from claudio_maestro.orchestration.store.dispatches import BOT_ITEM_ORIGIN
 
 CLOSED = istore.CLOSED_STATUSES
 
-# Refusals of `set` that need no text of the plan (the Orca's `--reason`, `--ask`, `--comment` and `--file`
-# pairings), in the words of the other flag texts.
-REASON_WITH_CANCELED = "--reason vai com --status canceled."
-ASK_WITH_NEEDS_YOU = "--ask vai com --status needs-you."
-COMMENT_WITH_STATUS = "--comment vai com --status; senão use `maestro bot item comment`."
-FILES_WITH_COMMENT = "--file vai com --comment." + T.NOTHING_POSTED
-
 
 # --- Who writes -------------------------------------------------------------------------------
 
@@ -391,15 +384,15 @@ def _check_set_input(
     if target == "canceled" and not (reason or "").strip():
         raise BotError("invalid_argument", T.CANCEL_NEEDS_REASON)
     if reason is not None and target != "canceled":
-        raise BotError("invalid_argument", REASON_WITH_CANCELED)
+        raise BotError("invalid_argument", T.REASON_WITH_CANCELED)
     if asks and target != "needs_you":
-        raise BotError("invalid_argument", ASK_WITH_NEEDS_YOU)
+        raise BotError("invalid_argument", T.ASK_WITH_NEEDS_YOU)
     if comment is not None and target is None:
-        raise BotError("invalid_argument", COMMENT_WITH_STATUS)
+        raise BotError("invalid_argument", T.COMMENT_WITH_STATUS)
     if title is not None and not title.strip():
         raise BotError("invalid_argument", T.TITLE_EMPTY)
     if files and not (comment or "").strip() and not asks:
-        raise BotError("invalid_argument", FILES_WITH_COMMENT)
+        raise BotError("invalid_argument", T.FILES_WITH_COMMENT)
     raw_ask = _ask_of(asks, comment)
     if raw_ask is not None:
         body, images = _compose((raw_ask.get("context") or ""), files)

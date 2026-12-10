@@ -19,11 +19,14 @@ DAY = 86_400_000
 
 
 @contextmanager
-def refused(code: str, message: str):
+def refused(conn, code: str, message: str):
+    """A BotError with this code and exactly this message, and no event written meanwhile."""
+    before = conn.execute("SELECT COUNT(*) FROM bot_item_events").fetchone()[0]
     with pytest.raises(BotError) as info:
         yield
     assert info.value.code == code
     assert info.value.message == message
+    assert conn.execute("SELECT COUNT(*) FROM bot_item_events").fetchone()[0] == before
 
 
 def make_bot(conn):
@@ -148,12 +151,12 @@ def test_owner_status_bulk_limit(conn):
     # each item has its own event, in the same transaction, in order
     ids = [r.events[0]["id"] for r in results]
     assert ids == sorted(ids) and len(set(ids)) == 3
-    with refused("invalid_argument", T.OWNER_STATUS_COUNT):
+    with refused(conn, "invalid_argument", T.OWNER_STATUS_COUNT):
         move(conn, [], "working")
-    with refused("invalid_argument", T.OWNER_STATUS_COUNT):
+    with refused(conn, "invalid_argument", T.OWNER_STATUS_COUNT):
         move(conn, list(range(1, 202)), "working")
     # 200 is the edge: it gets past the count, and fails later on the first missing item
-    with refused("not_found", T.ITEM_NOT_FOUND.format(n=4)):
+    with refused(conn, "not_found", T.ITEM_NOT_FOUND.format(n=4)):
         move(conn, [1, 2, 3, *range(4, 201)], "done")
     # all or nothing: the first three did not move
     assert [e["kind"] for e in store.get_events(conn, items[0]["uid"])] == ["made", "status"]
@@ -175,7 +178,7 @@ def test_owner_waiting_note(conn):
         ("a\nb", T.WAIT_NOTE_LINE),
         ("x" * 201, T.WAIT_NOTE_LINE),
     ]:
-        with refused("invalid_argument", message):
+        with refused(conn, "invalid_argument", message):
             move(conn, [n], "waiting", note=bad)
     assert status_of(conn, n) == "planned"
     results = move(conn, [n], "waiting", note="  o deploy  ")
@@ -238,9 +241,9 @@ def test_owner_status_always_ends_the_snooze(conn):
 
 def test_owner_status_checks_text_limits(conn):
     item = make(conn)
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8_001, limit=8_000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8_001, limit=8_000)):
         move(conn, [item["number"]], "done", comment="x" * 8_001)
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="note", n=8_001, limit=8_000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="note", n=8_001, limit=8_000)):
         move(conn, [item["number"]], "done", reason="x" * 8_001)
     assert status_of(conn, item["number"]) == "planned"
 
@@ -308,18 +311,18 @@ def test_answer_to_a_bot_question_without_ask(conn):
 def test_owner_answer_refusals(conn):
     # closed
     closed = make(conn, "done")
-    with refused("item_closed", T.OWNER_ITEM_CLOSED.format(n=closed["number"])):
+    with refused(conn, "item_closed", T.OWNER_ITEM_CLOSED.format(n=closed["number"])):
         comment(conn, closed["number"], "Sim", answers="e1")
     # nothing asks
     quiet = make(conn, "working")
-    with refused("item_changed", T.OWNER_NO_LONGER_WAITING.format(n=quiet["number"])):
+    with refused(conn, "item_changed", T.OWNER_NO_LONGER_WAITING.format(n=quiet["number"])):
         comment(conn, quiet["number"], "Sim", answers="e1")
     # Review Focus 1: the bot asks again between the read and the reply
     item = make(conn, "working")
     old = ask(conn, item, "Primeira?")
     new = ask(conn, item, "Segunda?", now=1_700)
     before = len(events_of(conn, item))
-    with refused("item_changed", T.OWNER_NEW_QUESTION.format(n=item["number"])):
+    with refused(conn, "item_changed", T.OWNER_NEW_QUESTION.format(n=item["number"])):
         comment(conn, item["number"], "Sim", answers=f"e{old['id']}")
     assert len(events_of(conn, item)) == before  # nothing was written
     assert status_of(conn, item["number"]) == "needs_you"
@@ -333,7 +336,7 @@ def test_refused_answer_leaves_the_snooze_alone(conn):
     item = make(conn, "working")
     ask(conn, item)
     snooze(conn, item["number"], 9_000, 2_000)
-    with refused("item_changed", T.OWNER_NEW_QUESTION.format(n=item["number"])):
+    with refused(conn, "item_changed", T.OWNER_NEW_QUESTION.format(n=item["number"])):
         comment(conn, item["number"], "Sim", answers="e999999")
     assert store.by_number(conn, item["number"])["snoozed_until"] == 9_000
 
@@ -394,14 +397,14 @@ def test_comment_ends_the_snooze(conn):
 
 def test_comment_empty_and_images(conn):
     item = make(conn, "working")
-    with refused("invalid_argument", T.OWNER_COMMENT_EMPTY):
+    with refused(conn, "invalid_argument", T.OWNER_COMMENT_EMPTY):
         comment(conn, item["number"], "   ")
-    with refused("invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8_001, limit=8_000)):
+    with refused(conn, "invalid_argument", T.FIELD_TOO_LONG.format(field="text", n=8_001, limit=8_000)):
         comment(conn, item["number"], "x" * 8_001)
     images = [{"path": "/data/bot-items/files/u/img.png", "name": "img.png", "bytes": 12}]
     result = comment(conn, item["number"], "", images=images)
     assert result.events[0]["data"] == {"text": "", "images": images}
-    with refused("not_found", T.ITEM_NOT_FOUND.format(n=99)):
+    with refused(conn, "not_found", T.ITEM_NOT_FOUND.format(n=99)):
         comment(conn, 99, "oi")
 
 
@@ -451,7 +454,7 @@ def test_snooze_rules(conn):
     n = item["number"]
     now = 10_000
     for bad in (now, now - 1, now + 366 * DAY + 1):
-        with refused("invalid_argument", T.OWNER_SNOOZE_RANGE):
+        with refused(conn, "invalid_argument", T.OWNER_SNOOZE_RANGE):
             snooze(conn, n, bad, now)
     edge = snooze(conn, n, now + 366 * DAY, now)
     assert edge.item["snoozed_until"] == now + 366 * DAY
@@ -475,11 +478,11 @@ def test_snooze_rules(conn):
 
 def test_snooze_refuses_a_closed_item(conn):
     item = make(conn, "done")
-    with refused("item_closed", T.OWNER_ITEM_CLOSED.format(n=item["number"])):
+    with refused(conn, "item_closed", T.OWNER_ITEM_CLOSED.format(n=item["number"])):
         snooze(conn, item["number"], 9_000, 2_000)
-    with refused("item_closed", T.OWNER_ITEM_CLOSED.format(n=item["number"])):
+    with refused(conn, "item_closed", T.OWNER_ITEM_CLOSED.format(n=item["number"])):
         snooze(conn, item["number"], None, 2_000)
-    with refused("not_found", T.ITEM_NOT_FOUND.format(n=77)):
+    with refused(conn, "not_found", T.ITEM_NOT_FOUND.format(n=77)):
         snooze(conn, 77, 9_000, 2_000, seen=0)
 
 
@@ -494,7 +497,7 @@ def test_snooze_refused_after_a_move_by_someone_else(conn):
     seen_now = store.by_number(conn, n)["last_event_id"]
     # a new question after the view does, and the snooze it brought back is not set again
     ask(conn, item, now=2_100)
-    with refused("item_changed", T.OWNER_SNOOZE_CHANGED.format(n=n)):
+    with refused(conn, "item_changed", T.OWNER_SNOOZE_CHANGED.format(n=n)):
         snooze(conn, n, 9_500, 2_200, seen=seen_now)
     assert store.by_number(conn, n)["snoozed_until"] is None
     # the person's own move never refuses
@@ -509,7 +512,7 @@ def test_snooze_refused_after_a_move_by_someone_else(conn):
     # a bot's move of the same kind refuses a snooze, too
     view = store.by_number(conn, n)["last_event_id"]
     _bot_move(conn, store.by_number(conn, n), "working", now=2_700)
-    with refused("item_changed", T.OWNER_SNOOZE_CHANGED.format(n=n)):
+    with refused(conn, "item_changed", T.OWNER_SNOOZE_CHANGED.format(n=n)):
         snooze(conn, n, 9_500, 2_800, seen=view)
 
 
@@ -541,3 +544,22 @@ def test_event_actor_is_always_the_person(conn):
         "SELECT actor FROM bot_item_events WHERE id IN (%s)" % ",".join(str(e["id"]) for e in result.events)
     ).fetchall()
     assert {json.loads(row["actor"])["kind"] for row in stored} == {"owner"}
+
+
+# --- Minors of the milestone (task 13b) -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("answers", [4, 4.5, ["e1"], {"id": 1}, True])
+def test_answers_that_is_not_a_text_is_an_invalid_argument(conn, answers):
+    item = make(conn, "working")
+    ask(conn, item)
+    with refused(conn, "invalid_argument", T.OWNER_ANSWERS_NOT_TEXT):
+        comment(conn, item["number"], "Sim", answers=answers)
+
+
+def test_repeated_numbers_count_once_against_the_bulk_limit(conn):
+    items = [make(conn) for _ in range(2)]
+    numbers = [items[0]["number"]] * 150 + [items[1]["number"]] * 150  # 300 given, 2 distinct
+    results = move(conn, numbers, "working")
+    assert [r.item["number"] for r in results] == [i["number"] for i in items]
+    assert all(len(r.events) == 1 for r in results)

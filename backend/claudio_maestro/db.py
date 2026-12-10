@@ -1942,6 +1942,10 @@ MIGRATIONS.append([
     "CREATE INDEX orch_messages_from_type ON orch_messages(from_address, type, sequence)",
     "CREATE INDEX orch_dispatches_follow_up ON orch_dispatches(follow_up_of_dispatch_id)",
     "CREATE INDEX orch_dispatches_retry ON orch_dispatches(retry_of_dispatch_id)",
+    # The workers a chat started, and the helpers each one started (`bots/requests.py` `_live_workers`
+    # follows them level by level, inside the write that decides a question).
+    "CREATE INDEX orch_dispatches_creator_session ON orch_dispatches(creator_session_id)",
+    "CREATE INDEX orch_dispatches_creator_dispatch ON orch_dispatches(creator_dispatch_id)",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

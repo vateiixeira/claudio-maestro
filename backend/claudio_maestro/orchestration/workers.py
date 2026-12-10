@@ -37,6 +37,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     SETTLED_WORKER_STATES,
     active_dispatch_for_session,
     create_dispatch,
+    creator_line,
     get_worker,
     latest_dispatch,
     max_depth_check,
@@ -95,8 +96,6 @@ START_CEILING_SECONDS = 600.0
 POLL_SECONDS = 0.1
 POLL_CEILING_SECONDS = 2.0
 VALUE_MAX = 512
-# How far up the creators `started_for_bot` follows a worker (the line of workers that started workers).
-BOT_LINE_HOPS = 100
 READ_DEFAULT_LIMIT = 40
 READ_MAX_LIMIT = 50
 READ_BLOCKS = 6
@@ -258,7 +257,7 @@ class Prepared:
 
 def started_for_bot(conn: "sqlite3.Connection", origin: dict[str, Any] | str | None) -> "Bot | None":
     """The bot whose chat started the work of `origin`, a Dispatch row or a conversation: following
-    the creators up (a worker that starts a worker is still the bot's), at most `BOT_LINE_HOPS`
+    the creators up (a worker that starts a worker is still the bot's), at most `CREATOR_HOPS`
     levels. A conversation that is no worker's and lives in the folder of a bot is that bot's own
     chat. `None` for any other line (a coordinator of the person's, an unknown session)."""
     from claudio_maestro.bots import store  # local: `bots` imports this package
@@ -272,21 +271,14 @@ def started_for_bot(conn: "sqlite3.Connection", origin: dict[str, Any] | str | N
         ).fetchone()
         if row is None:
             return store.bot_of_session(conn, origin)
-        dispatch: dict[str, Any] | None = dict(row)
+        dispatch: dict[str, Any] = dict(row)
     else:
         dispatch = origin
-    seen: set[str] = set()
-    for _ in range(BOT_LINE_HOPS):
-        if dispatch is None or dispatch.get("id") in seen:
-            return None
-        seen.add(dispatch["id"])
-        creator = dispatch.get("creator_dispatch_id")
-        if not creator:
-            session_id = dispatch.get("creator_session_id")
-            return store.bot_of_session(conn, session_id) if session_id else None
-        row = conn.execute("SELECT * FROM orch_dispatches WHERE id = ?", (creator,)).fetchone()
-        dispatch = dict(row) if row is not None else None
-    return None
+    line = creator_line(conn, dispatch)
+    if line.end != "root":
+        return None
+    session_id = line.dispatches[-1].get("creator_session_id")
+    return store.bot_of_session(conn, session_id) if session_id else None
 
 
 def _inside_hidden(conn: "sqlite3.Connection", folder: Path) -> bool:

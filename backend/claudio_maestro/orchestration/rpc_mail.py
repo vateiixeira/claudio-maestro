@@ -27,6 +27,7 @@ from claudio_maestro.orchestration.addressing import (
     run_address,
     session_address,
 )
+from claudio_maestro.orchestration.delivery import report_hint
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.rpc import (
     method,
@@ -407,7 +408,8 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         # Only a follow-up takes `--item`: the worker it gives more work to is started for that item.
         if not (to and to.startswith("dispatch:")):
             raise arguments.invalid(bot_texts.REQUEST_ITEM_NEEDS_BOT)
-        if kind not in FOLLOW_UP_TYPES:
+        if kind in ("worker_done", "heartbeat"):
+            # A report writes through the lifecycle of its Dispatch: never attempted for an item.
             raise arguments.invalid(bot_texts.REQUEST_ITEM_FOLLOW_UP_ONLY)
         send_params["item"] = item
     states = service.sessions.session_states() if to and to.startswith("@idle") else {}
@@ -440,8 +442,11 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         try:
             answered = _send_one(unit, sender, to, send_params)
             if item is not None:
-                # Not a follow-up (the worker still works): nothing is written for a `--item` that
-                # could not start anything.
+                if answered[1] is not None:
+                    return answered  # the refusal of the send itself says why, as it does without `--item`
+                # Not a follow-up (the worker still works, or the type gives it no more work): nothing
+                # is written for a `--item` that could not start anything. What `_send_one` raises
+                # (a Dispatch that is gone, one that ended and takes no such mail) comes first.
                 raise arguments.invalid(bot_texts.REQUEST_ITEM_FOLLOW_UP_ONLY)
             return answered
         except _FollowUp as follow:
@@ -761,6 +766,10 @@ def _check_once(
         answer["formatted"] = views.formatted_mail(
             messages, bot_request_ids(unit.conn, [item["id"] for item in messages]),
             sender_names(unit.conn, [item["from_address"] for item in messages]),
+            {
+                item["id"]: hint for item in messages
+                if (hint := report_hint(unit.conn, item)) is not None
+            },
         )
     next_hint = None if check["peek"] or check["all"] else _check_next(unit, sender, box["mailbox"], messages)
     if next_hint:

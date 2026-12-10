@@ -132,6 +132,8 @@ def owner_comment(
     - `skipped` (question lines) closes the lines the answer leaves open, and counts only on an answer
       that names its ask;
     - in any other status it only writes the comment."""
+    if answers is not None and not isinstance(answers, str):
+        raise BotError("invalid_argument", T.OWNER_ANSWERS_NOT_TEXT)
     store.check_length("text", text)
     if not text.strip() and not images:
         raise BotError("invalid_argument", T.OWNER_COMMENT_EMPTY)

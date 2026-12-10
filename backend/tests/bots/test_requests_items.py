@@ -9,8 +9,8 @@ import json
 from contextlib import closing
 
 import pytest
+from orchestration.helpers import insert_dispatch, insert_run, insert_task
 from orchestration.helpers import insert_message as insert_orch_message
-from orchestration.helpers import insert_run
 
 from bots.test_requests import (
     add_worker,
@@ -768,6 +768,64 @@ async def test_add_for_makes_the_home_chat_the_bot_lacks(bot_env):
     hold.release_all()
 
 
+async def test_add_for_makes_no_home_chat_it_will_not_need(bot_env, monkeypatch):
+    """`--for me` or the bot's own name makes an ordinary item, and a worker in the folder of a bot is
+    refused: neither lands a request, so neither makes the Home Chat of the bot it names."""
+    env = bot_env
+    hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
+    side = side_chat(env, ana, "Lateral")
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE bots SET chat_session_id = NULL WHERE id IN (?, ?)", (ana.id, bia.id))
+    made_for: list[str] = []
+    real = chats.ensure_home_chat
+
+    async def watching(service, bot):
+        made_for.append(bot.name)
+        return await real(service, bot)
+
+    monkeypatch.setattr(chats, "ensure_home_chat", watching)
+    for target in ("me", "bot:ana", "Ana", "bot:me"):
+        await add_for(env, side, f"Meu {target}", **{"for": target})
+    assert made_for == []
+    assert env.rows("SELECT chat_session_id FROM bots WHERE id = ?", ana.id)[0]["chat_session_id"] is None
+    assert [item_row(env, n)["chat_id"] for n in (1, 2, 3, 4)] == [side] * 4
+    # A worker of the bot (a conversation in its folder, started by one of its chats) writes nothing.
+    with closing(env.conn()) as conn, conn:
+        insert_run(conn, "run_w")
+        insert_task(conn, "task_w", "run_w")
+        insert_dispatch(
+            conn, "ctx_w", "run_w", "task_w", status="dispatched", assignee_session_id=side,
+            creator_session_id=ana.chat_session_id,
+        )
+    error = await refuse_add(env, side, "Para a Bia", **{"for": "bot:bia"})
+    assert error.code == "forbidden"
+    assert made_for == []
+    assert env.rows("SELECT chat_session_id FROM bots WHERE id = ?", bia.id)[0]["chat_session_id"] is None
+    # The same refusal as the write's own (`items.writer`): a conversation that was the assignee of a
+    # Dispatch long over, and a worker that a conversation of nobody's bot started.
+    over, stray = side_chat(env, ana, "Ex-worker"), side_chat(env, ana, "De um coordenador")
+    with closing(env.conn()) as conn, conn:
+        insert_run(conn, "run_o")
+        insert_task(conn, "task_o", "run_o")
+        insert_dispatch(
+            conn, "ctx_over", "run_o", "task_o", status="completed", assignee_session_id=over,
+            creator_session_id=ana.chat_session_id,
+        )
+        insert_dispatch(
+            conn, "ctx_stray", "run_o", "task_o", status="dispatched", assignee_session_id=stray,
+            creator_session_id=env.regular_session(),
+        )
+    for chat in (over, stray):
+        error = await refuse_add(env, chat, "Para a Bia", **{"for": "bot:bia"})
+        assert error.code == "forbidden", chat
+    assert made_for == []
+    assert env.rows("SELECT chat_session_id FROM bots WHERE id = ?", bia.id)[0]["chat_session_id"] is None
+    # What a chat of a bot writes for another bot still makes the Home Chat that bot lacks.
+    await add_for(env, side_chat(env, ana, "Outra lateral"), "Para a Bia", **{"for": "bot:bia"})
+    assert made_for == ["Bia"]
+    hold.release_all()
+
+
 async def test_for_oneself_is_an_ordinary_item(bot_env):
     env = bot_env
     hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
@@ -901,11 +959,90 @@ async def test_closing_the_chat_that_read_a_question_decides_it(bot_env):
     hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
     side = side_chat(env, ana, "Lateral")
     _read_question(env, ana, bia, side)
-    add_worker(env, side)  # a worker still runs: it reports to a chat nobody reads
     await env.sessions.update(side, finished=True)
     await wait_for(lambda: requests_of(env)[0]["state"] == "unanswered", "the question to end")
     [notice] = notices_of(env)
     assert notice["to_address"] == addressing.session_address(bia.chat_session_id)
+    hold.release_all()
+
+
+async def test_a_closed_chat_still_holds_the_question_while_a_worker_it_started_runs(bot_env):
+    """As in the Orca (`linkedWorking`): closing the chat that read the question does not end it
+    while the workers the chat started still work; it ends when they finish without an answer."""
+    env = bot_env
+    hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
+    side = side_chat(env, ana, "Lateral")
+    _read_question(env, ana, bia, side)
+    add_worker(env, side, "ctx_side")  # still runs: its report would wake a chat nobody reads
+    await env.sessions.update(side, finished=True)
+    await env.service.reconcile_questions()
+    await settle(env)
+    assert requests_of(env)[0]["state"] == "read" and notices_of(env) == []
+    # The worker ends with no mail: the commit of the orchestration decides it again.
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE orch_dispatches SET status = 'completed'")
+    await env.orchestration.run(lambda unit: None)
+    await wait_for(lambda: requests_of(env)[0]["state"] == "unanswered", "the question to end")
+    [notice] = notices_of(env)
+    assert notice["to_address"] == addressing.session_address(bia.chat_session_id)
+    hold.release_all()
+
+
+async def test_a_helper_of_a_finished_worker_still_holds_the_question(bot_env):
+    """As the Orca's `linkedDispatches`: W1 (started by the closed chat) is over, but the helper W2 it
+    started still runs, so the question stays open until W2 is done too."""
+    env = bot_env
+    hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
+    side = side_chat(env, ana, "Lateral")
+    _read_question(env, ana, bia, side)
+    w1 = add_worker(env, side, "ctx_w1")
+    with closing(env.conn()) as conn, conn:
+        insert_dispatch(
+            conn, "ctx_w2", "run_ctx_w1", "task_ctx_w1", status="dispatched",
+            assignee_session_id=env.regular_session(), creator_session_id=w1, creator_dispatch_id="ctx_w1",
+        )
+        conn.execute("UPDATE orch_dispatches SET status = 'completed' WHERE id = 'ctx_w1'")
+    await env.sessions.update(side, finished=True)
+    await env.service.reconcile_questions()
+    await settle(env)
+    assert requests_of(env)[0]["state"] == "read" and notices_of(env) == []
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE orch_dispatches SET status = 'completed' WHERE id = 'ctx_w2'")
+    await env.orchestration.run(lambda unit: None)
+    await wait_for(lambda: requests_of(env)[0]["state"] == "unanswered", "the question to end")
+    hold.release_all()
+
+
+async def test_the_reconciler_opens_no_write_for_a_question_a_live_worker_holds(bot_env, monkeypatch):
+    """Every batch of commits of the orchestration wakes the reconciler. While a worker keeps the
+    question the look without the write lock sees it, so no `BEGIN IMMEDIATE` is taken to find out
+    again inside the write (which stays, as the guarantee)."""
+    env = bot_env
+    hold, (ana, bia) = await two_bots(bot_env, "Ana", "Bia")
+    chat = _read_question(env, ana, bia)
+    add_worker(env, chat, "ctx_ana")
+    await wait_idle(env, chat)
+    await settle(env)
+    statements: list[str] = []
+    real_connect = db.connect
+
+    def traced(path):
+        conn = real_connect(path)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(db, "connect", traced)
+    for _ in range(10):
+        await env.service.reconcile_questions()
+    await env.service.settled()
+    assert [text for text in statements if text.startswith("BEGIN")] == []
+    assert requests_of(env)[0]["state"] == "read" and notices_of(env) == []
+    # Once the worker is gone the same look lets the write through.
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE orch_dispatches SET status = 'completed'")
+    await env.service.reconcile_questions()
+    assert [text for text in statements if text.startswith("BEGIN")] == ["BEGIN IMMEDIATE"]
+    assert requests_of(env)[0]["state"] == "unanswered"
     hold.release_all()
 
 

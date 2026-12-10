@@ -231,6 +231,7 @@ def test_comment_route_refusals(api):
     assert api.post("/api/bot-items/999/comments", json={"text": "oi"}).status_code == 404
     for body in ({"text": 3}, {"text": "oi", "plain": "sim"}, {"text": "oi", "skipped": "x"},
                  {"text": "oi", "images": "x"}, {"text": "oi", "request_id": 4}, {"text": "oi", "answers": 4},
+                 {"text": "oi", "answers": ["e1"]}, {"text": "oi", "answers": {"id": 1}},
                  {"text": "oi", "inventado": 1}):
         response = api.post(url, json=body)
         assert response.status_code == 400 and detail_of(response)["code"] == "invalid_argument", body

@@ -45,16 +45,6 @@ from claudio_maestro.orchestration.delivery import queue_cards
 
 METHODS: dict[str, Handler] = {}
 
-# Texts the plan's "Textos" section does not give (decisão do Claude).
-ITEM_ID_MISSING = "Diga o número do item."
-PARAM_NOT_LIST = "{name} precisa ser uma lista de textos."
-LIMIT_FLAG = "--limit precisa de um inteiro positivo."
-AFTER_FLAG = "--after é o id de um evento, como e41."
-HERE_NEEDS_CHAT = "--here vale só dentro de um chat."
-CHAT_AND_HERE = "Use --chat ou --here, não os dois."
-WRITE_NEXT = "maestro bot item show {n}"
-INTERNAL_EVENT = "O evento criado não é o previsto; nada foi gravado."
-
 
 def method(name: str) -> Callable[[Handler], Handler]:
     """Register the method; a `BotError` it raises leaves as an `RpcError`."""
@@ -85,14 +75,14 @@ def _texts(params: dict[str, Any], name: str, *, required: bool = False) -> list
     if value is None and not required:
         return None
     if not isinstance(value, list) or not value or not all(isinstance(entry, str) for entry in value):
-        raise BotError("invalid_argument", PARAM_NOT_LIST.format(name=name))
+        raise BotError("invalid_argument", T.PARAM_NOT_LIST.format(name=name))
     return value
 
 
 def _ref(params: dict[str, Any]) -> int | str:
     value = params.get("id")
     if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).strip():
-        raise BotError("invalid_argument", ITEM_ID_MISSING)
+        raise BotError("invalid_argument", T.ITEM_ID_MISSING)
     return value
 
 
@@ -152,11 +142,11 @@ async def items_list(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     here = _optional_flag(params, "here")
     link = _optional_text(params, "link")
     cursor = _optional_text(params, "cursor")
-    limit = _int_param(params, "limit", LIMIT_FLAG)
+    limit = _int_param(params, "limit", T.LIMIT_FLAG)
     if chat and here:
-        raise BotError("invalid_argument", CHAT_AND_HERE)
+        raise BotError("invalid_argument", T.CHAT_AND_HERE)
     if here and session_id is None:
-        raise BotError("invalid_argument", HERE_NEEDS_CHAT)
+        raise BotError("invalid_argument", T.HERE_NEEDS_CHAT)
     now = _now_ms(service)
 
     def read() -> dict[str, Any]:
@@ -187,7 +177,7 @@ async def items_show(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     if raw_after is not None:
         after = istore.parse_event_id(raw_after)
         if after is None:
-            raise BotError("invalid_argument", AFTER_FLAG)
+            raise BotError("invalid_argument", T.AFTER_FLAG)
     now = _now_ms(service)
 
     def read() -> dict[str, Any]:
@@ -265,7 +255,7 @@ def _answer(
         "item": view,
         "events": [_event_view(event) for event in result.events],
         "unchanged": result.unchanged,
-        "next": WRITE_NEXT.format(n=result.item["number"]),
+        "next": T.WRITE_NEXT.format(n=result.item["number"]),
         "short": views.format_write(result, owner, views.chat_label(view["chat"])),
     }
     if result.tip:
@@ -335,23 +325,29 @@ def _staged(
 
 def _check_first_event(result: istore.WriteResult, first: int) -> None:
     if first and (not result.events or result.events[0]["id"] != first):
-        raise BotError("internal_error", INTERNAL_EVENT)
+        raise BotError("internal_error", T.INTERNAL_EVENT)
 
 
 async def _home_chat_for(service: Any, session_id: str | None, for_bot: str, title: str) -> None:
     """`--for` a bot with no Home Chat makes it, as `send --to bot:` does (the request needs a chat to
-    land in). A request that will be refused makes none: the checks that need no chat come first."""
+    land in). A request that will be refused makes none: the checks that need no chat come first, and
+    so does one that lands no request (`--for me`, the bot's own name) or whose writer is refused
+    (`items.writer`: a worker, past or present, or a conversation that is no chat of a bot)."""
 
     def look() -> Bot | None:
         with closing(db.connect(service.db_path)) as conn:
-            writer = store.bot_of_session(conn, session_id) if session_id else None
-            if writer is None or not store.bots_enabled(conn):
+            if not session_id or not store.bots_enabled(conn):
                 return None
+            try:
+                writer, _ = items.writer(conn, session_id)  # the rule of the write itself
+            except BotError:
+                return None  # refused below: it makes no chat
             ref = items.for_ref(for_bot, writer)
             found = store.find_bot(conn, ref) if ref is not None else None
             if found is None or found.paused or found.chat_session_id is not None:
                 return None
-            return found
+            # Nothing lands in a chat for oneself: an ordinary item.
+            return None if found.id == writer.id else found
 
     try:
         istore.check_length("title", title)
@@ -394,7 +390,7 @@ async def items_set(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     fields = {name: _text(params, name) for name in ("title", "description", "doneMeans", "status", "comment", "note", "reason")}
     asks = params.get("asks")
     if asks is not None and not isinstance(asks, list):
-        raise BotError("invalid_argument", PARAM_NOT_LIST.format(name="asks"))
+        raise BotError("invalid_argument", T.PARAM_NOT_LIST.format(name="asks"))
     uploads = _texts(params, "files")
     service = _service(context)
     session_id = _session_id(context)

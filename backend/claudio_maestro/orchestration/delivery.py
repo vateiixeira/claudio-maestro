@@ -75,9 +75,10 @@ def is_fyi(message: dict) -> bool:
     )
 
 
-def _report_hint(conn: sqlite3.Connection, message: dict) -> str | None:
+def report_hint(conn: sqlite3.Connection, message: dict) -> str | None:
     """The line a report of a worker started for an item of a bot carries, as the item is now (RB
-    C.5.3); None for anything else. Never raises: a card without its hint is still a card."""
+    C.5.3); None for anything else. Never raises: a card without its hint is still a card. The card
+    and `check --full` both put it under the report."""
     if message["type"] != "worker_done":
         return None
     parsed = addressing.parse(message["from_address"])
@@ -351,7 +352,7 @@ class Delivery:
                     row["op"], row["box"], row["send_state"], message, images=images, payload=payload,
                     bot_request=message["id"] in requests,
                     sender_name=names.get(message["from_address"]),
-                    hint=_report_hint(conn, message),
+                    hint=report_hint(conn, message),
                 )
             )
         return entries, stale

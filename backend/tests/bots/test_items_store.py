@@ -351,3 +351,42 @@ def test_open_ask_skipped_closes_the_rest():
     later = _asked(3, "Outra?")
     assert store.open_ask([two, _ev(2, "commented", PERSON,
                                     {"text": "Qual? → a", "answers": "e1", "skipped": ["Quando?"]}), later])["event_id"] == 3
+
+
+# --- Minors of the milestone (task 13b) -------------------------------------------------------------
+
+
+def test_an_event_id_is_ascii_digits_only():
+    assert store.parse_event_id("e12") == 12
+    assert store.parse_event_id(" 12 ") == 12
+    assert store.parse_event_id("e\u0661\u0662") is None  # Arabic-Indic digits
+    assert store.parse_event_id("\u0661\u0662") is None
+    assert store.parse_event_id("e\uff11") is None  # fullwidth digit
+    assert store.parse_event_id(12) is None
+    assert store.parse_event_id(["e1"]) is None
+
+
+def test_made_by_keeps_accents_readable_in_the_table(conn):
+    item, _ = make(conn, made_by={"botId": "bot-b", "name": "Assistente Vovó"})
+    raw = conn.execute("SELECT made_by FROM bot_items WHERE uid = ?", (item["uid"],)).fetchone()[0]
+    assert "Vovó" in raw and "\\u" not in raw
+    assert store.get_item(conn, item["uid"])["made_by"] == {"botId": "bot-b", "name": "Assistente Vovó"}
+
+
+def test_new_item_with_over_a_thousand_links_is_refused_and_writes_nothing(conn):
+    links = [("file", f"/f{i}") for i in range(1001)]
+    with pytest.raises(BotError) as info:
+        make(conn, links=links)
+    assert (info.value.code, info.value.message) == ("invalid_argument", T.LINKS_LIMIT)
+    for table in ("bot_items", "bot_item_events", "bot_item_links"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    # the edge: 1000 get through
+    item, _ = make(conn, links=links[:1000])
+    assert len(store.get_links(conn, item["uid"])) == 1000
+
+
+def test_repeated_links_are_counted_once_against_the_limit(conn):
+    links = [("file", "/same")] * 1500 + [("file", "/other")]
+    item, events = make(conn, links=links)
+    assert sorted(link["ref"] for link in store.get_links(conn, item["uid"])) == ["/other", "/same"]
+    assert events[0]["data"]["links"] == ["file:/same", "file:/other"]

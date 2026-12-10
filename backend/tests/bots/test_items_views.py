@@ -527,7 +527,7 @@ def test_list_cursor_pages(conn):
     assert len(page(0)["items"]) == 1
     with pytest.raises(BotError) as info:
         page(3, "abc")
-    assert info.value.code == "invalid_argument" and info.value.message == views.CURSOR_INVALID
+    assert info.value.code == "invalid_argument" and info.value.message == T.CURSOR_INVALID
 
 
 # --- Show -----------------------------------------------------------------------------------------------

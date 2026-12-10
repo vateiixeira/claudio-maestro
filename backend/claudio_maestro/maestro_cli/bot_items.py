@@ -37,10 +37,6 @@ from claudio_maestro.maestro_cli.orchestration import (
 
 PIECE_BYTES = items_files.CHUNK_MAX
 
-# The texts of this module, none of them in the plan's "Textos" (decisão do Claude).
-USAGE_ERROR = "maestro bot item {command}: erro: {error}"
-CHAT_AND_HERE = "Use --chat ou --here, não os dois."
-
 _STATUS_WORDS = {
     "planned": "planned", "in-progress": "in_progress", "in_progress": "in_progress",
     "waiting": "waiting", "needs-you": "needs_you", "needs_you": "needs_you", "done": "done",
@@ -373,7 +369,7 @@ def _list_flags(parser: argparse.ArgumentParser) -> None:
 
 def _list_params(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
     if args.chat and args.here:
-        raise UsageError(CHAT_AND_HERE)
+        raise UsageError(T.CHAT_AND_HERE)
     return _compact({
         "bot": args.bot, "status": _statuses(args.status), "all": args.all, "chat": args.chat,
         "here": args.here, "link": args.link, "limit": args.limit, "cursor": args.cursor,
@@ -447,7 +443,7 @@ def run(args: argparse.Namespace, *, socket_path: Path, token: str | None) -> in
     try:
         params, paths = spec.build(args)
     except UsageError as error:
-        print(USAGE_ERROR.format(command=spec.name, error=error), file=sys.stderr)
+        print(T.USAGE_ERROR.format(command=spec.name, error=error), file=sys.stderr)
         return output.EXIT_USAGE
     try:
         try:

@@ -61,6 +61,7 @@ OWNER_SNOOZE_RANGE = "Adie até um horário dentro do próximo ano."
 OWNER_SNOOZE_CHANGED = "O item {n} mudou desde que você olhou. Confira e adie de novo."
 OWNER_STATUS_COUNT = "Mude de 1 a 200 itens de uma vez."
 OWNER_COMMENT_EMPTY = "Escreva um comentário ou anexe uma imagem."
+OWNER_ANSWERS_NOT_TEXT = "answers precisa ser um texto."
 STALE_CANCEL_REASON = "Sem atividade há {count} dias."
 
 MAIL_SENDER = "maestro:items"
@@ -248,6 +249,45 @@ NOTE_WORDS = {"made": "Adicionou {refs}", "edited": "Atualizou {refs}", "comment
 NOTE_ACTOR = {"bot": "", "owner": "Você ", "other_chat": "Outro chat ", "agent": "Outro agente "}
 
 
+# Words of `show`, the list rows and a refused cursor (decisão do Claude: not in the plan)
+CURSOR_INVALID = "--cursor é o `<atividade>:<número>` que a lista imprimiu; passe-o como está."
+FOR_PART = "para {bot} · "
+LIST_PR_MORE = " · +{k} PRs"
+LINK_NOW = " (agora {latest})"
+LINK_WORKER = "worker"
+LINK_REPORT = "    relato: {subject}"
+EVENT_MADE = 'criou "{title}"'
+EVENT_EDITED = "editou {fields}"
+EVENT_EDITED_NOTE = " ({note})"
+EVENT_STATUS = "{from_} → {to}"
+EVENT_STATUS_NOTE = ": {note}"
+EVENT_IMAGES = "\n    imagens: {paths}"
+EVENT_LINKED = "ligou {links}"
+EVENT_SNOOZED = "adiou até {when}"
+EVENT_SNOOZED_NO_TIME = "adiou"
+EVENT_UNSNOOZED_EARLY = "voltou do adiamento antes da hora"
+EVENT_UNSNOOZED = "voltou do adiamento"
+EVENT_WHO = {"bot": "", "owner": "Dono: ", "maestro": "Maestro: "}
+LIVE_LABEL = {"needs_you": "needs you", "working": "in progress", "waiting": "waiting"}
+WORKER_LABEL = {"working": "working", "idle": "working", "unknown": "state can't be read",
+                "out_of_contact": "out of contact", "finished": "finished"}
+# The four refusals of `set` about flags that go together
+REASON_WITH_CANCELED = "--reason vai com --status canceled."
+ASK_WITH_NEEDS_YOU = "--ask vai com --status needs-you."
+COMMENT_WITH_STATUS = "--comment vai com --status; senão use `maestro bot item comment`."
+FILES_WITH_COMMENT = "--file vai com --comment. Nada foi postado."
+# The runtime methods of the items and the CLI
+ITEM_ID_MISSING = "Diga o número do item."
+PARAM_NOT_LIST = "{name} precisa ser uma lista de textos."
+LIMIT_FLAG = "--limit precisa de um inteiro positivo."
+AFTER_FLAG = "--after é o id de um evento, como e41."
+HERE_NEEDS_CHAT = "--here vale só dentro de um chat."
+CHAT_AND_HERE = "Use --chat ou --here, não os dois."
+WRITE_NEXT = "maestro bot item show {n}"
+INTERNAL_EVENT = "O evento criado não é o previsto; nada foi gravado."
+USAGE_ERROR = "maestro bot item {command}: erro: {error}"
+
+
 EXPECTED = {
     name: value
     for name, value in list(globals().items())
@@ -256,7 +296,7 @@ EXPECTED = {
 
 
 def test_every_literal_is_covered():
-    assert len(EXPECTED) == 164
+    assert len(EXPECTED) == 198
 
 
 @pytest.mark.parametrize("name,literal", EXPECTED.items())
