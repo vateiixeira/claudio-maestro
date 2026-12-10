@@ -1,5 +1,7 @@
 import type { EventSocket } from '../api/socket'
 import type { AgentProvider } from '../types/api'
+import type { WsEvent } from '../types/events'
+import { useBotsStore } from './bots'
 import { useClaudeCliStore } from './claudeCli'
 import { useClosureStore } from './closure'
 import { useDeliveriesStore } from './deliveries'
@@ -20,6 +22,8 @@ import { useUsageStore } from './usage'
 export async function loadEverything(): Promise<void> {
   const projects = useProjectsStore()
   const sessions = useSessionsStore()
+  // The bots are secondary and do not wait for the projects: a failure leaves the section empty until the next load.
+  void useBotsStore().load().catch(() => {})
   await projects.load()
   const git = useGitStore()
   // Branches are secondary: a failure leaves the project without them.
@@ -45,10 +49,22 @@ export async function loadEverything(): Promise<void> {
  */
 export function bindRealtime(socket: EventSocket): () => void {
   const sessions = useSessionsStore()
+  // What a bot's conversation does changes what the bot shows (unread, replying, pending, its chats): the summary and the chats of that bot are read again.
+  const touchBot = (event: WsEvent) => {
+    const botId = sessions.find(event.session_id)?.bot?.id
+    if (botId) void useBotsStore().reload({ botId })
+  }
   const offs = [
-    socket.on('session.state', (event) => sessions.applyEvent(event)),
+    socket.on('session.state', (event) => { sessions.applyEvent(event); touchBot(event) }),
     socket.on('session.title', (event) => sessions.applyEvent(event)),
-    socket.on('session.updated', (event) => sessions.applyEvent(event)),
+    socket.on('session.updated', (event) => { sessions.applyEvent(event); touchBot(event) }),
+    // A bot was created, changed, paused or removed, or the section's switches changed (global events).
+    socket.on('bots.changed', () => void useBotsStore().reload()),
+    // An item of a bot changed: its summary (Needs you, pending) changes with it.
+    socket.on('bots.items_changed', (event) => {
+      const botId = (event.data as { botId?: unknown } | null)?.botId
+      void useBotsStore().reload(typeof botId === 'string' ? { botId } : { overviewOnly: true })
+    }),
     // The index was reread from the CLI history: sessions and hidden counts changed.
     socket.on('project.synced', (event) => {
       const projectId = (event.data as { project_id?: number } | null)?.project_id
@@ -80,7 +96,11 @@ export function bindRealtime(socket: EventSocket): () => void {
     // A delivery record was created or changed (global event).
     socket.on('delivery.updated', (event) => useDeliveriesStore().applyEvent(event.data)),
     // Workers started, finished or asked something (global event, already spaced out by the backend): only the dock on screen is read again.
-    socket.on('orchestration.changed', () => useOrchestrationStore().reloadWatched()),
+    socket.on('orchestration.changed', () => {
+      useOrchestrationStore().reloadWatched()
+      // The workers of the bots are in their summary.
+      void useBotsStore().reload({ overviewOnly: true })
+    }),
     socket.onReconnect(() => {
       useOrchestrationStore().reloadWatched()
       useDigestStore().invalidate()

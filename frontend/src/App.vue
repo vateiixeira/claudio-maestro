@@ -20,7 +20,7 @@ import { useUpdatesStore } from './stores/updates'
 const layout = useLayoutStore()
 const sessions = useSessionsStore()
 
-const waiting = computed(() => sessions.all.filter((s) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)).length)
+const waiting = computed(() => sessions.withBots.filter((s) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)).length)
 const route = useRoute()
 const router = useRouter()
 const compactViewport = ref(window.innerWidth < 1024)

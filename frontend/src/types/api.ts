@@ -166,6 +166,21 @@ export interface Session {
   provider?: AgentProvider
   /** Native conversation identifier used by `codex resume`. */
   codex_thread_id?: string | null
+  /** The bot the conversation belongs to; null (or absent) for a conversation that is no bot's. */
+  bot?: SessionBot | null
+}
+
+/** The bot of a conversation, as `session.bot` carries it (`SessionBotOut`). `home` is whether it is the Home Chat. */
+export interface SessionBot {
+  id: string
+  name: string
+  mascot: string
+  color: string
+  home: boolean
+  /** The bot is still in its first run (the setup the kickoff starts). */
+  first_run?: boolean
+  paused?: boolean
+  notifications?: BotNotifications
 }
 
 /** A session found by the search; `match` is present when the term is in the text of its messages. */
@@ -859,4 +874,165 @@ export interface WorkerLifetime {
   /** `user_kept` is the person's choice (the person undoes it); `user_requested` is the coordinator's. */
   keptOpenBy: 'user_kept' | 'user_requested' | null
   autoReleaseEnabled: boolean
+}
+
+/** What the person wants to hear from a bot (`PATCH /api/bots/{id}`, key `notifications`). */
+export interface BotNotifications {
+  needsPermission: boolean
+  taskComplete: boolean
+  couldNotFinish: boolean
+  muted: boolean
+}
+
+/** How long an open item may rest before the bot counts it as stale. */
+export type BotItemsStale = '3' | '5' | '7' | '14' | 'never'
+
+/** A bot as `GET /api/bots` lists it (`BotService.view`). */
+export interface Bot {
+  id: string
+  name: string
+  mascot: string
+  color: string
+  paused: boolean
+  model: string | null
+  effort: Effort | null
+  permission_mode: PermissionMode | null
+  notifications: BotNotifications
+  sidebar_order: number | null
+  /** Session id of the Home Chat; null while the bot has none. */
+  chat_session_id: string | null
+  first_run: boolean
+  items_stale: BotItemsStale
+  project_id: number
+  folder: string
+  /** Absolute path of the bot's folder. */
+  home: string
+  /** First paragraph of the SOUL.md; null for the initial template. */
+  description: string | null
+  created_at: number
+  updated_at: number
+}
+
+/** What a bot waits on from the person (`BotOverview.pending`). */
+export interface BotPending {
+  /** Session of the chat or of the worker that asks. */
+  sessionId: string
+  kind: 'permission' | 'question'
+  /** Tool of an approval; null for a question and for a plan. */
+  tool: string | null
+  plan: boolean
+  title: string
+  source: 'chat' | 'worker'
+  /** Plain id of the session of the bot's chat it belongs to. */
+  chatId: string
+}
+
+/** What the sidebar and the panel show of a bot (`GET /api/bots/overview`). `lastActivityAt` is in seconds. */
+export interface BotOverview {
+  botId: string
+  unread: boolean
+  lastActivityAt: number | null
+  replying: boolean
+  needsYou: number
+  working: number
+  pending: BotPending[]
+}
+
+/** A worker a chat of the bot started. */
+export interface BotChatWorker {
+  dispatchId: string
+  sessionId: string | null
+  title: string
+  state: string
+}
+
+/** One chat of a bot (`GET /api/bots/{id}/chats`). `id` has the `chat:` prefix (for the CLI); `sessionId` is the plain id the screen uses. */
+export interface BotChat {
+  id: string
+  sessionId: string
+  title: string | null
+  lastActivityAt: number
+  lastAsked: string | null
+  lastSaid: string | null
+  home: boolean
+  self: boolean
+  closed: boolean
+  reason: string | null
+  state: DisplayState | null
+  unread: boolean
+  workers: BotChatWorker[]
+}
+
+/** The global switches of the section (`GET/PUT /api/bots/settings`). */
+export interface BotsSettings {
+  enabled: boolean
+  confirm_new_home: boolean
+}
+
+/** Fields of `POST /api/bots`. */
+export interface BotCreate {
+  name?: string | null
+  identity?: string | null
+  mascot?: string | null
+  color?: string | null
+  model?: string | null
+  effort?: Effort | null
+}
+
+/** Fields of `PATCH /api/bots/{id}`; a key set to null clears the choice. */
+export interface BotUpdate {
+  name?: string
+  mascot?: string
+  color?: string
+  model?: string | null
+  effort?: Effort | null
+  permission_mode?: PermissionMode | null
+  notifications?: BotNotifications
+  items_stale?: BotItemsStale
+  sidebar_order?: number | null
+}
+
+/** The SOUL.md and the version to send back when saving it. */
+export interface BotSoul {
+  text: string
+  version: string
+}
+
+export interface BotMemoryFact {
+  /** The line as written in the MEMORY.md; it names the fact when editing or forgetting. */
+  line: string
+  text: string
+  source: string | null
+}
+
+export interface BotMemory {
+  facts: BotMemoryFact[]
+  /** Lines the sessions load, against `cap`. */
+  lines: number
+  cap: number
+  topics: { name: string; path: string }[]
+  path: string
+}
+
+/** One change of the memory (`GET .../memory/history`), newest first. `author` is the object the history keeps (the chat, the person...). */
+export interface BotMemoryChange {
+  id: number
+  bot_id: string
+  session_id: string | null
+  author: Record<string, unknown>
+  added: string[]
+  removed: string[]
+  files: string[]
+  /** Seconds; null while the change stands. */
+  undone_at: number | null
+  /** Seconds. */
+  created_at: number
+  /** Milliseconds. */
+  at: number
+}
+
+export interface BotSkill {
+  name: string
+  description: string
+  path: string
 }

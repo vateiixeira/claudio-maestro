@@ -36,7 +36,7 @@ const marking = ref(false)
 
 const visible = computed(() => {
   const q = search.value.trim().toLocaleLowerCase('pt-BR')
-  return sessions.all.filter((s) =>
+  return sessions.withBots.filter((s) =>
     inInbox(s, tab.value)
     && (!projectFilter.value || s.project_id === Number(projectFilter.value))
     && (!q || s.title.toLocaleLowerCase('pt-BR').includes(q)),

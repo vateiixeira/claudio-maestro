@@ -1,9 +1,16 @@
 import {
   createRouter,
   createWebHistory,
+  type RouteLocationNormalized,
+  type RouteLocationRaw,
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router'
+import { botRoute } from '../bots/routes'
+import { useBotsStore } from '../stores/bots'
+import { useSessionsStore } from '../stores/sessions'
+import { getSession } from '../api/http'
+import BotView from '../views/BotView.vue'
 import StartView from '../views/StartView.vue'
 import ConversationView from '../views/ConversationView.vue'
 import ConversationsView from '../views/ConversationsView.vue'
@@ -16,6 +23,26 @@ import NewProjectView from '../views/NewProjectView.vue'
 import PreferencesView from '../views/PreferencesView.vue'
 import ProjectView from '../views/ProjectView.vue'
 import ProjectsView from '../views/ProjectsView.vue'
+
+/**
+ * A bot's conversation opens on the bot's page, not on its own page. The bot is found by what the screen knows (the Home
+ * Chat, the chats read, the list of sessions); a conversation it does not know is asked of the backend, and only when the
+ * person has bots at all. Whatever fails, the conversation opens as it always did.
+ */
+async function openBotConversation(to: RouteLocationNormalized): Promise<RouteLocationRaw | true> {
+  const sessionId = String(to.params.id)
+  try {
+    const bots = useBotsStore()
+    await bots.ensureLoaded()
+    let owner = bots.bySession(sessionId)
+    if (!owner && bots.bots.length && !useSessionsStore().find(sessionId)) {
+      owner = bots.byProject((await getSession(sessionId)).project_id)
+    }
+    return owner ? botRoute(owner.id, sessionId) : true
+  } catch {
+    return true
+  }
+}
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/inicio' },
@@ -41,10 +68,15 @@ export const routes: RouteRecordRaw[] = [
       return { id: Number(route.params.id), session: typeof session === 'string' && session ? session : undefined }
     },
   },
+  // `?chat=` is the conversation open on the page (the bot's Home Chat when absent).
+  { path: '/bots/:id', name: 'bot', component: BotView, props: true },
   { path: '/preferencias', alias: '/settings', name: 'preferences', component: PreferencesView },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
-  return createRouter({ history, routes })
+  const router = createRouter({ history, routes })
+  // A global guard, not `beforeEnter`: that one does not run when only the `:id` changes within /sessions/:id.
+  router.beforeEach((to) => (to.name === 'session' ? openBotConversation(to) : true))
+  return router
 }

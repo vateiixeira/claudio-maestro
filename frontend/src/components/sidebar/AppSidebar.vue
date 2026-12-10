@@ -83,7 +83,8 @@ function resetResize() {
 
 // Only the waits that need you count; an ordinary wait with nothing new is not a reason to look.
 const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)
-const waitingCount = computed(() => sessions.all.filter(isWaitingOnYou).length)
+// The Inbox lists the bots' conversations too, so its count does.
+const waitingCount = computed(() => sessions.withBots.filter(isWaitingOnYou).length)
 function waitingIn(projectId: number): number {
   return sessions.forProject(projectId).filter(isWaitingOnYou).length
 }

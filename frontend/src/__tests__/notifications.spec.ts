@@ -328,6 +328,20 @@ describe('bindNotifications', () => {
     expect(fake.instances).toHaveLength(1)
   })
 
+  it('um bot que passa a esperar a pessoa avisa como qualquer conversa', async () => {
+    const fake = installFakeNotification('granted')
+    const bot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true }
+    sessions.upsert(running({ session_id: 'bs1', project_id: 90, title: 'Home Chat', bot }))
+    sessions.loaded = true
+    stop = bindNotifications(sessions, open)
+    await nextTick()
+    sessions.upsert(asking({ session_id: 'bs1', project_id: 90, title: 'Home Chat', bot }))
+    await nextTick()
+    expect(fake.instances).toHaveLength(1)
+    fake.instances[0]!.click()
+    expect(open).toHaveBeenCalledWith('bs1')
+  })
+
   it('o clique no aviso abre a conversa', async () => {
     const fake = installFakeNotification('granted')
     vi.spyOn(window, 'focus').mockImplementation(() => {})

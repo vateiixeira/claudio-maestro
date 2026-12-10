@@ -61,6 +61,17 @@ describe('estrutura do app', () => {
     expect(document.title).toBe('(2) Cláudio Maestro')
   })
 
+  it('o título da aba conta também o bot que espera a pessoa, como o contador da Inbox', async () => {
+    const sessions = useSessionsStore(pinia)
+    sessions.setForProject(1, [makeSession({ session_id: 'a', display_state: 'waiting', unread: true })])
+    sessions.upsert(makeSession({ session_id: 'bs1', project_id: 90, display_state: 'waiting', pending_kind: 'tool', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true } }))
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/preferencias')
+    mount(App, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    expect(document.title).toBe('(2) Cláudio Maestro')
+  })
+
   it('o título da aba ignora sessões descartadas', async () => {
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'a', display_state: 'waiting', pending_kind: 'tool' }),

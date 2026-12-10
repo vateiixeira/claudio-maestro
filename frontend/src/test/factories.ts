@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { Delivery, Label, Project, Session, SessionGroup } from '../types/api'
+import type { Bot, BotChat, BotOverview, Delivery, Label, Project, Session, SessionGroup } from '../types/api'
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
   return {
@@ -32,6 +32,63 @@ export function makeSession(overrides: Partial<Session> = {}): Session {
     display_state: 'waiting',
     unread: false,
     awaiting_decision: false,
+    ...overrides,
+  }
+}
+
+export function makeBot(overrides: Partial<Bot> = {}): Bot {
+  return {
+    id: 'b1',
+    name: 'Ana',
+    mascot: 'A1',
+    color: '#b3dbf4',
+    paused: false,
+    model: null,
+    effort: null,
+    permission_mode: null,
+    notifications: { needsPermission: true, taskComplete: true, couldNotFinish: true, muted: false },
+    sidebar_order: null,
+    chat_session_id: 'home1',
+    first_run: false,
+    items_stale: '7',
+    project_id: 90,
+    folder: 'ana-1a2b',
+    home: '/home/vi/.local/share/claudio-maestro/bots/ana-1a2b',
+    description: null,
+    created_at: 1_790_000_000,
+    updated_at: 1_790_000_000,
+    ...overrides,
+  }
+}
+
+export function makeBotOverview(overrides: Partial<BotOverview> = {}): BotOverview {
+  return {
+    botId: 'b1',
+    unread: false,
+    lastActivityAt: null,
+    replying: false,
+    needsYou: 0,
+    working: 0,
+    pending: [],
+    ...overrides,
+  }
+}
+
+export function makeBotChat(overrides: Partial<BotChat> = {}): BotChat {
+  return {
+    id: 'chat:home1',
+    sessionId: 'home1',
+    title: 'Home Chat',
+    lastActivityAt: 1_790_000_000,
+    lastAsked: null,
+    lastSaid: null,
+    home: true,
+    self: false,
+    closed: false,
+    reason: null,
+    state: 'waiting',
+    unread: false,
+    workers: [],
     ...overrides,
   }
 }

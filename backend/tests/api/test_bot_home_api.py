@@ -415,7 +415,6 @@ def test_paused_bot_can_edit_soul_and_memory(api):
 # --- The lists of the screen --------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="a Tarefa 5 cria frontend/src/bots/mascots.ts e tira a marca")
 def test_mascots_and_colors_match_frontend():
     source = (ROOT / "frontend" / "src" / "bots" / "mascots.ts").read_text(encoding="utf-8")
 

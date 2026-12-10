@@ -23,10 +23,20 @@ export const useSessionsStore = defineStore('sessions', () => {
   // Each listing of a project takes a ticket; only the newest ticket may write.
   const listTicket = new Map<number, number>()
 
+  // The conversations of the bots, by session id. A bot's conversation never sits under a project (its hidden project is
+  // no project of the person's), so `all` leaves them out: only the screens that list bots' conversations ask for `withBots`.
+  const botSessions = ref<Record<string, Session>>({})
+
+  /** The conversations of the projects, newest first. */
   const all = computed<Session[]>(() =>
     Object.values(byProject.value)
       .flat()
       .sort((a, b) => b.last_activity_at - a.last_activity_at),
+  )
+
+  /** `all` plus the conversations of the bots (Início, Inbox and the Inbox counter). */
+  const withBots = computed<Session[]>(() =>
+    [...all.value, ...Object.values(botSessions.value)].sort((a, b) => b.last_activity_at - a.last_activity_at),
   )
 
   function forProject(projectId: number): Session[] {
@@ -34,6 +44,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   function find(sessionId: string): Session | undefined {
+    const ofBot = botSessions.value[sessionId]
+    if (ofBot) return ofBot
     for (const list of Object.values(byProject.value)) {
       const session = list.find((s) => s.session_id === sessionId)
       if (session) return session
@@ -60,8 +72,25 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   function setForProject(projectId: number, sessions: Session[], sentAt = Infinity): void {
-    byProject.value[projectId] = merged(projectId, sessions, sentAt)
     failed.value.delete(projectId)
+    const heldHere = Object.values(botSessions.value).filter((s) => s.project_id === projectId)
+    if (heldHere.length || sessions.some((s) => s.bot)) {
+      // The hidden project of a bot: its conversations are the bot's, and the project itself holds none.
+      // Like a project's list, the listing also takes out what it no longer has, unless an event announced it after the request.
+      const listed = new Set(sessions.map((s) => s.session_id))
+      for (const held of heldHere) {
+        if (!listed.has(held.session_id) && !((lastEventAt.get(held.session_id) ?? 0) > sentAt)) delete botSessions.value[held.session_id]
+      }
+      for (const session of sessions) if (session.bot && !isNewerThanListing(session.session_id, sentAt)) botSessions.value[session.session_id] = session
+      delete byProject.value[projectId]
+      return
+    }
+    byProject.value[projectId] = merged(projectId, sessions, sentAt)
+  }
+
+  /** An event about the session arrived after the listing that holds it was requested. */
+  function isNewerThanListing(sessionId: string, sentAt: number): boolean {
+    return sessionId in botSessions.value && (lastEventAt.get(sessionId) ?? 0) > sentAt
   }
 
   function forgetProject(projectId: number): void {
@@ -93,7 +122,11 @@ export const useSessionsStore = defineStore('sessions', () => {
   /** Reloads the given projects and drops any other. A failing project keeps what it had. */
   async function loadAll(projectIds: number[]): Promise<void> {
     const tickets = projectIds.map(takeTicket)
+    const botTicket = ++clock
+    // One listing of everything brings the conversations of every bot, with no call per bot. It is secondary: a failure keeps what the bots had.
+    const botListing = api.listAllSessions().catch(() => null)
     const results = await Promise.allSettled(projectIds.map((id) => api.listSessions(id)))
+    const listedAll = await botListing
     const next: Record<number, Session[]> = {}
     // A rejected project with nothing to keep (or already failed before) stays "unknown"; a reload that
     // fails over data from an earlier load keeps that data and is not counted as a failure.
@@ -106,11 +139,35 @@ export const useSessionsStore = defineStore('sessions', () => {
     })
     byProject.value = next
     failed.value = nextFailed
+    if (listedAll) setBotSessions(listedAll.filter((s) => s.bot), botTicket)
     loaded.value = true
+  }
+
+  /** The conversations of the bots as the listing says, keeping the ones an event touched after it was requested. */
+  function setBotSessions(listed: Session[], sentAt: number): void {
+    const next: Record<string, Session> = {}
+    for (const session of listed) {
+      const known = botSessions.value[session.session_id]
+      next[session.session_id] = known && (lastEventAt.get(session.session_id) ?? 0) > sentAt ? known : session
+    }
+    for (const [id, known] of Object.entries(botSessions.value)) {
+      if (!(id in next) && (lastEventAt.get(id) ?? 0) > sentAt) next[id] = known
+    }
+    botSessions.value = next
   }
 
   /** Puts a whole session in place (new ones go to the top of their project). */
   function upsert(session: Session): void {
+    if (session.bot) {
+      // A bot's conversation lives apart from the projects (and leaves one that held it before the bot was known).
+      for (const other of Object.values(byProject.value)) {
+        const at = other.findIndex((s) => s.session_id === session.session_id)
+        if (at >= 0) other.splice(at, 1)
+      }
+      botSessions.value[session.session_id] = session
+      return
+    }
+    delete botSessions.value[session.session_id]
     // A session that moved to another project leaves the old one.
     for (const [id, other] of Object.entries(byProject.value)) {
       if (Number(id) === session.project_id) continue
@@ -228,7 +285,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   return {
-    byProject, loaded, complete, all, forProject, find, setForProject, forgetProject,
-    loadForProject, loadAll, sync, create, setFinished, rename, setGroup, setLabels, setMark, setPriority, applyEvent,
+    byProject, botSessions, loaded, complete, all, withBots, forProject, find, setForProject, forgetProject,
+    loadForProject, loadAll, sync, create, upsert, setFinished, rename, setGroup, setLabels, setMark, setPriority, applyEvent,
   }
 })

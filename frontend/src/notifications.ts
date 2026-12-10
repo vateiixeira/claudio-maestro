@@ -172,12 +172,12 @@ export function sendTestNotification(): boolean {
  * list loaded is only remembered. Returns the function that stops it.
  */
 export function bindNotifications(
-  sessions: { loaded: boolean; all: Session[] },
+  sessions: { loaded: boolean; withBots: Session[] },
   open: (sessionId: string) => void,
 ): () => void {
   let known: Map<string, Snapshot> | null = null
   return watch(
-    () => (sessions.loaded ? sessions.all.map((s) => [s, snapshotOf(s)] as const) : null),
+    () => (sessions.loaded ? sessions.withBots.map((s) => [s, snapshotOf(s)] as const) : null),
     (entries) => {
       if (!entries) return
       const previous = known

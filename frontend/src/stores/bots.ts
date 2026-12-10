@@ -1,0 +1,159 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import * as api from '../api/bots'
+import type { Bot, BotChat, BotOverview, BotsSettings } from '../types/api'
+import { useSessionsStore } from './sessions'
+
+/** Events that come close together become one reading. */
+const COALESCE_MS = 250
+
+/** What a coalesced reading has to read: everything, or the summary and the chats of the bots named. */
+interface Pending {
+  all: boolean
+  overview: boolean
+  chatsOf: Set<string>
+}
+
+export interface ReloadScope {
+  /** Only the summary (`GET /api/bots/overview`). */
+  overviewOnly?: boolean
+  /** The summary and the chats of this bot (when they are loaded). */
+  botId?: string
+}
+
+/**
+ * The bots, what the sidebar and the panel show of each one (`overview`), the global switches and the chats already opened.
+ * The socket keeps it up to date (`bindRealtime`): `reload` reads again, and readings that come within 250 ms are one.
+ */
+export const useBotsStore = defineStore('bots', () => {
+  const bots = ref<Bot[]>([])
+  const overview = ref<Record<string, BotOverview>>({})
+  const settings = ref<BotsSettings>({ enabled: true, confirm_new_home: true })
+  const chats = ref<Record<string, BotChat[]>>({})
+  const loaded = ref(false)
+
+  // A reading only writes if no newer one of the same thing started after it.
+  let listTicket = 0
+  let overviewTicket = 0
+  const chatTicket = new Map<string, number>()
+  // The bots whose chats were read with the closed ones, so a new reading keeps asking for them.
+  const withClosed = new Set<string>()
+  let loading: Promise<void> | null = null
+
+  function byId(id: string): Bot | undefined {
+    return bots.value.find((bot) => bot.id === id)
+  }
+
+  /** The bot whose hidden project holds a conversation. */
+  function byProject(projectId: number): Bot | undefined {
+    return bots.value.find((bot) => bot.project_id === projectId)
+  }
+
+  /** The bot that owns a conversation: its Home Chat, one of its chats already read, or one the list of sessions marks as its. */
+  function bySession(sessionId: string): Bot | undefined {
+    const home = bots.value.find((bot) => bot.chat_session_id === sessionId)
+    if (home) return home
+    for (const [botId, list] of Object.entries(chats.value)) {
+      if (list.some((chat) => chat.sessionId === sessionId)) return byId(botId)
+    }
+    const botId = useSessionsStore().find(sessionId)?.bot?.id
+    return botId ? byId(botId) : undefined
+  }
+
+  /** Reads the bots, their summary and the switches. The parts that arrive are kept even when another fails; the first failure is thrown. */
+  function load(): Promise<void> {
+    const reading = read().finally(() => { if (loading === reading) loading = null })
+    loading = reading
+    return reading
+  }
+
+  async function read(): Promise<void> {
+    const mineList = ++listTicket
+    const mineOverview = ++overviewTicket
+    const [list, summary, switches] = await Promise.allSettled([api.listBots(), api.getBotsOverview(), api.getBotsSettings()])
+    if (mineList === listTicket) {
+      if (list.status === 'fulfilled') {
+        bots.value = list.value
+        loaded.value = true
+      }
+      if (switches.status === 'fulfilled') settings.value = switches.value
+    }
+    if (mineOverview === overviewTicket && summary.status === 'fulfilled') overview.value = indexed(summary.value)
+    const failure = [list, summary, switches].find((result) => result.status === 'rejected')
+    if (failure) throw (failure as PromiseRejectedResult).reason
+  }
+
+  /** Waits for the bots to be read: joins the reading in progress, or starts one if they never were. */
+  function ensureLoaded(): Promise<void> {
+    if (loaded.value) return Promise.resolve()
+    return loading ?? load()
+  }
+
+  function indexed(list: BotOverview[]): Record<string, BotOverview> {
+    return Object.fromEntries(list.map((entry) => [entry.botId, entry]))
+  }
+
+  async function loadOverview(): Promise<void> {
+    const mine = ++overviewTicket
+    const list = await api.getBotsOverview()
+    if (mine === overviewTicket) overview.value = indexed(list)
+  }
+
+  async function loadChats(botId: string, includeClosed = false): Promise<void> {
+    const mine = (chatTicket.get(botId) ?? 0) + 1
+    chatTicket.set(botId, mine)
+    if (includeClosed) withClosed.add(botId)
+    else withClosed.delete(botId)
+    const list = await api.listBotChats(botId, includeClosed)
+    if (chatTicket.get(botId) === mine) chats.value[botId] = list
+  }
+
+  // --- Coalesced reading ---------------------------------------------------------------------------------
+
+  let pending: Pending | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let waiting: { promise: Promise<void>; resolve: () => void } | null = null
+
+  /**
+   * Reads again, after 250 ms; whatever asks during that time shares the reading. Without a scope it reads everything
+   * (bots, summary, switches and the chats loaded); the scopes narrow it down to what an event changed.
+   */
+  function reload(scope: ReloadScope = {}): Promise<void> {
+    pending ??= { all: false, overview: false, chatsOf: new Set() }
+    if (scope.botId) {
+      pending.overview = true
+      pending.chatsOf.add(scope.botId)
+    } else if (scope.overviewOnly) {
+      pending.overview = true
+    } else {
+      pending.all = true
+    }
+    if (!waiting) {
+      let resolve!: () => void
+      const promise = new Promise<void>((done) => { resolve = done })
+      waiting = { promise, resolve }
+    }
+    timer ??= setTimeout(run, COALESCE_MS)
+    return waiting.promise
+  }
+
+  async function run(): Promise<void> {
+    const job = pending!
+    const done = waiting!
+    pending = null
+    waiting = null
+    timer = null
+    try {
+      const reads: Promise<unknown>[] = []
+      if (job.all) reads.push(load())
+      else if (job.overview) reads.push(loadOverview())
+      const botIds = job.all ? Object.keys(chats.value) : [...job.chatsOf].filter((id) => id in chats.value)
+      for (const botId of botIds) reads.push(loadChats(botId, withClosed.has(botId)))
+      await Promise.allSettled(reads)
+    } finally {
+      done.resolve()
+    }
+  }
+
+  return { bots, overview, settings, chats, loaded, byId, byProject, bySession, load, ensureLoaded, loadOverview, loadChats, reload }
+})

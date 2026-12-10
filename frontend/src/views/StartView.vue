@@ -24,13 +24,13 @@ const navigation = inject(MOBILE_NAVIGATION_KEY, undefined)
 
 // "Com você": the conversations waiting for the user (the ones that ask first).
 const waiting = computed(() =>
-  sessions.all
+  sessions.withBots
     .filter((s) => s.display_state === 'waiting' && !isRestingWorker(s) && markLane(s) === 'now')
     .sort((a, b) => Number(needsYou(b)) - Number(needsYou(a))),
 )
 const withYouText = computed(() => (waiting.value.length ? `${waiting.value.length} ${waiting.value.length === 1 ? 'conversa' : 'conversas'}` : ''))
 
-const running = computed(() => sessions.all.filter((s) => isWorking(s) && !isDiscarded(s)))
+const running = computed(() => sessions.withBots.filter((s) => isWorking(s) && !isDiscarded(s)))
 
 // "Entregue hoje": the store is shared with the Entregas screen, which may have left another day in it.
 // The day follows the clock, so a screen left open past midnight moves on to the new day.

@@ -5,6 +5,7 @@ import DisplayStateIcon from '../DisplayStateIcon.vue'
 import MarkIcon from '../MarkIcon.vue'
 import MarkPopover from '../marks/MarkPopover.vue'
 import { contextPoint } from '../marks/menuPoint'
+import BotTag from '../bots/BotTag.vue'
 import ClosureBadge from '../ClosureBadge.vue'
 import CronBadge from '../CronBadge.vue'
 import GroupTag from '../groups/GroupTag.vue'
@@ -13,6 +14,7 @@ import WorktreeLabel from '../git/WorktreeLabel.vue'
 import PlanSegments from './PlanSegments.vue'
 import ProjectTag from './ProjectTag.vue'
 import { errorMessage, markSessionSeen } from '../../api/http'
+import { botRoute } from '../../bots/routes'
 import { markChipText, markLabels } from '../../conversation/marks'
 import { waitingReason } from '../../conversationList'
 import { needsYou } from '../../conversation/needsYou'
@@ -34,7 +36,12 @@ const props = withDefaults(
   defineProps<{ session: Session; variant?: 'inbox' | 'list'; to?: RouteLocationRaw; active?: boolean; focused?: boolean; projectContextId?: number }>(),
   { variant: 'list' },
 )
-const target = computed<RouteLocationRaw>(() => props.to ?? { name: 'session', params: { id: props.session.session_id } })
+// A bot's conversation opens on the bot's page, and the bot takes the place of the project.
+const target = computed<RouteLocationRaw>(() => {
+  if (props.to) return props.to
+  const bot = props.session.bot
+  return bot ? botRoute(bot.id, props.session.session_id) : { name: 'session', params: { id: props.session.session_id } }
+})
 const emit = defineEmits<{ error: [message: string] }>()
 
 const git = useGitStore()
@@ -117,7 +124,8 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
         <span v-if="projectLayout && worktree" data-test="row-branch" class="flex min-w-0 max-w-full text-fg-subtle">
           <WorktreeLabel :text="worktree" muted />
         </span>
-        <ProjectTag v-if="projectLayout && !sameProjectContext" :project-id="session.project_id" :branch="branchText" />
+        <BotTag v-if="projectLayout && session.bot" :bot="session.bot" />
+        <ProjectTag v-else-if="projectLayout && !sameProjectContext" :project-id="session.project_id" :branch="branchText" />
       </div>
     </div>
     <span class="sr-only">{{ srState }}{{ session.unread ? ', com novidade' : '' }}</span>
@@ -147,7 +155,7 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
       v-if="!projectLayout"
       data-test="row-project"
       class="hidden min-w-0 xl:flex"
-    ><ProjectTag :project-id="session.project_id" :branch="branchText" /></span>
+    ><BotTag v-if="session.bot" :bot="session.bot" /><ProjectTag v-else :project-id="session.project_id" :branch="branchText" /></span>
     <span
       data-test="row-activity"
       class="whitespace-nowrap text-right text-xs text-fg-subtle max-xl:col-start-3 max-xl:row-start-1"
