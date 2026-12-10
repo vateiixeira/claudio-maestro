@@ -127,7 +127,7 @@ const drawerOpen = ref(false)
 const panelOpen = computed(() => (wideScreen.value ? sideOpen.value : drawerOpen.value))
 
 const panelTab = ref<BotPanelTab>(readPanelTab(props.id))
-watch(() => props.id, (id) => { panelTab.value = readPanelTab(id) })
+watch(() => props.id, (id) => { panelTab.value = itemQuery.value ? 'home' : readPanelTab(id) })
 
 // `persist: false` opens the panel without changing what the person chose to leave open. Closing it with the settings in view asks
 // first: a soul that waits for a choice would be lost.
@@ -207,6 +207,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onDrawerKey))
 // straight on the settings goes through the same path as the button: initial focus inside, Esc closes, the focus goes back.
 watch(settingsOpen, (open) => {
   if (!open) return
+  panelTab.value = 'home'
+  void setPanel(true, false)
+}, { immediate: true })
+
+// An item to open (`?item=<uid>`: the chip of a conversation, a step of the list, a link) shows on "Início", in the panel beside the
+// page or in the drawer, without changing what the person left open on wide screens.
+const itemQuery = computed(() => (typeof route.query.item === 'string' && route.query.item ? route.query.item : null))
+watch(itemQuery, (item) => {
+  if (!item) return
   panelTab.value = 'home'
   void setPanel(true, false)
 }, { immediate: true })

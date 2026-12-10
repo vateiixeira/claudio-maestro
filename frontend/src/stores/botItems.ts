@@ -71,6 +71,14 @@ export const useBotItemsStore = defineStore('botItems', () => {
   const seenMark = ref<Record<string, number>>({})
   /** The groups the person opened or folded, against the defaults. */
   const groupsOpen = ref<Record<string, Partial<Record<BotItemGroupId, boolean>>>>({})
+  /** How many times the socket said the items of a bot changed (`*` for an event that did not name the bot): the page of an item
+   *  that is open watches its bot's count and reads the item again. */
+  const touched = ref<Record<string, number>>({})
+
+  function touch(botId?: string): void {
+    const key = botId ?? '*'
+    touched.value[key] = (touched.value[key] ?? 0) + 1
+  }
 
   // A reading only writes if no newer one of the same bot started after it.
   const tickets = new Map<string, number>()
@@ -305,8 +313,8 @@ export const useBotItemsStore = defineStore('botItems', () => {
   }
 
   return {
-    groups, loading, failed, filter, needsYouAll, open, seenMark, groupsOpen,
-    load, reload, reloadNeedsYou, enter, leave, tracks,
+    groups, loading, failed, filter, needsYouAll, open, seenMark, groupsOpen, touched,
+    touch, load, reload, reloadNeedsYou, enter, leave, tracks,
     setFilter, clearFilter, hasFilter, filtered, isGroupOpen, toggleGroup, orderedUids,
     unseen, captureSeen, readItem, applyWrite,
   }

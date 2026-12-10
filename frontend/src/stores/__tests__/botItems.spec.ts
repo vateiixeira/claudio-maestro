@@ -529,6 +529,18 @@ describe('bots.items_changed', () => {
   })
 })
 
+describe('bots.items_changed: a contagem que a página do item observa', () => {
+  it('cada evento soma um ao bot citado, e um evento sem botId soma ao "*"', () => {
+    const send = connect()
+    const store = useBotItemsStore()
+    send('bots.items_changed', { botId: 'b1' })
+    send('bots.items_changed', { botId: 'b1' })
+    send('bots.items_changed', { botId: 'b2' })
+    send('bots.items_changed', {})
+    expect(store.touched).toEqual({ b1: 2, b2: 1, '*': 1 })
+  })
+})
+
 describe('item aberto', () => {
   it('readItem guarda a visão cheia pelo uid, e applyWrite a atualiza', async () => {
     const full = item('u1', { description: 'Texto', version: 3 })

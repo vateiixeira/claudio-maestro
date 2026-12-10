@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { createMemoryHistory } from 'vue-router'
+import BotSidePanel from '../BotSidePanel.vue'
+import { createAppRouter } from '../../../router'
+import { useBotsStore } from '../../../stores/bots'
+import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, routeFetch } from '../../../test/factories'
+import type { BotOverview } from '../../../types/api'
+
+enableAutoUnmount(afterEach)
+
+let pinia: Pinia
+
+async function mountPanel(overview: Partial<BotOverview> = {}, path = '/bots/b1', tab: 'home' | 'chats' = 'home') {
+  const store = useBotsStore()
+  store.bots = [makeBot({ id: 'b1', name: 'Ana' })]
+  store.loaded = true
+  store.overview = { b1: makeBotOverview({ botId: 'b1', ...overview }) }
+  const router = createAppRouter(createMemoryHistory())
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(BotSidePanel, { props: { bot: store.bots[0]!, tab }, global: { plugins: [pinia, router] } })
+  await flushPromises()
+  return { wrapper, router }
+}
+
+beforeEach(() => {
+  pinia = createPinia()
+  setActivePinia(pinia)
+  localStorage.clear()
+  vi.stubGlobal('fetch', routeFetch({
+    'GET /api/bot-items/it1': () => jsonResponse({ item: makeBotItem({ uid: 'it1', title: 'Revisar o orçamento' }), events: [], more_after: null }),
+    'GET /api/bots/b1/items': () => jsonResponse(makeBotItemGroups()),
+    'GET /api/bots/b1/chats': () => jsonResponse([]),
+  }))
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('painel do bot: o selo da aba Início', () => {
+  it('soma as pendências e os itens que precisam da pessoa', async () => {
+    const pending = [
+      { sessionId: 's1', kind: 'permission', title: 'Rodar', chatId: 'c1', tool: 'Bash', createdAt: 1 },
+      { sessionId: 's2', kind: 'question', title: 'Qual?', chatId: 'c2', createdAt: 2 },
+    ] as unknown as BotOverview['pending']
+    const { wrapper } = await mountPanel({ pending, needsYou: 3 })
+    const badge = wrapper.get('[data-test="panel-tab-home"] [data-test="panel-tab-badge"]')
+    expect(badge.text()).toBe('5')
+    expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('5 precisam de você')
+  })
+
+  it('com um só, o texto de leitor de tela fica no singular', async () => {
+    const { wrapper } = await mountPanel({ needsYou: 1 })
+    expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('1 precisa de você')
+  })
+
+  it('sem nada esperando não há selo, e a aba Conversas nunca tem', async () => {
+    const { wrapper } = await mountPanel({ needsYou: 0, pending: [] })
+    expect(wrapper.find('[data-test="panel-tab-badge"]').exists()).toBe(false)
+    const other = await mountPanel({ needsYou: 2 })
+    expect(other.wrapper.find('[data-test="panel-tab-chats"] [data-test="panel-tab-badge"]').exists()).toBe(false)
+  })
+
+  it('o selo continua enquanto a página de um item está aberta', async () => {
+    const { wrapper } = await mountPanel({ needsYou: 2 }, '/bots/b1?item=it1')
+    expect(wrapper.find('[data-test="item-view"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="panel-tab-badge"]').text()).toBe('2')
+  })
+})
+
+describe('painel do bot: a página do item', () => {
+  it('com ?item= no Início mostra a página do item no lugar do Início', async () => {
+    const { wrapper } = await mountPanel({}, '/bots/b1?item=it1')
+    expect(wrapper.get('[data-test="item-view"]').text()).toContain('Revisar o orçamento')
+    expect(wrapper.find('[data-test="bot-start-tab"]').exists()).toBe(false)
+  })
+
+  it('sem ?item= mostra o Início', async () => {
+    const { wrapper } = await mountPanel({}, '/bots/b1')
+    expect(wrapper.find('[data-test="item-view"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="bot-start-tab"]').exists()).toBe(true)
+  })
+
+  it('na aba Conversas o item da URL não aparece', async () => {
+    const { wrapper } = await mountPanel({}, '/bots/b1?item=it1', 'chats')
+    expect(wrapper.find('[data-test="item-view"]').exists()).toBe(false)
+  })
+
+  it('"Início" da página tira só o item da URL', async () => {
+    const { wrapper, router } = await mountPanel({}, '/bots/b1?item=it1&chat=side1')
+    await wrapper.get('[data-test="item-back"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ chat: 'side1' })
+  })
+})

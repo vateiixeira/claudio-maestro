@@ -66,6 +66,7 @@ export function bindRealtime(socket: EventSocket): () => void {
       const botId = (event.data as { botId?: unknown } | null)?.botId
       void useBotsStore().reload(typeof botId === 'string' ? { botId } : { overviewOnly: true })
       const items = useBotItemsStore()
+      items.touch(typeof botId === 'string' ? botId : undefined)
       if (typeof botId === 'string' && items.tracks(botId)) void items.reload(botId)
       void items.reloadNeedsYou()
     }),

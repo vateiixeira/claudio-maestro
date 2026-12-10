@@ -20,7 +20,7 @@ import { registerLeaveGuard } from '../../bots/leaveGuard'
 import { useBotsStore } from '../../stores/bots'
 import { useNoticeStore } from '../../stores/notice'
 import { useSessionsStore } from '../../stores/sessions'
-import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../test/factories'
+import { jsonResponse, makeBot, makeBotChat, makeBotItem, makeBotItemGroups, makeBotOverview, makeSession, routeFetch } from '../../test/factories'
 
 enableAutoUnmount(afterEach)
 
@@ -789,5 +789,60 @@ describe('página do bot: painel lateral', () => {
     const { wrapper } = await open('/bots/b1')
     await wrapper.get('[data-test="panel-toggle"]').trigger('click')
     expect(wrapper.get('[data-test="panel-toggle"]').attributes('aria-label')).toBe('Mostrar painel · 2 precisam de você')
+  })
+})
+
+describe('página do bot: um item na URL (?item=)', () => {
+  function stubItem() {
+    extra['GET /api/bot-items/it1'] = () => jsonResponse({ item: makeBotItem({ uid: 'it1', title: 'Revisar o orçamento' }), events: [], more_after: null })
+    extra['GET /api/bots/b1/items'] = () => jsonResponse(makeBotItemGroups())
+    stubBackend()
+  }
+
+  it('mostra a página do item no painel, no lugar do Início', async () => {
+    stubItem()
+    const { wrapper } = await open('/bots/b1?item=it1')
+    expect(wrapper.get('[data-test="item-view"]').text()).toContain('Revisar o orçamento')
+    expect(wrapper.find('[data-test="bot-start-tab"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="panel-tab-home"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('abre o painel no Início mesmo que ele estivesse fechado e na aba Conversas', async () => {
+    stubItem()
+    localStorage.setItem('maestro:bot-panel-open', '0')
+    localStorage.setItem('maestro:bot-panel-tab:b1', 'chats')
+    const { wrapper } = await open('/bots/b1?item=it1')
+    expect(wrapper.find('[data-test="bot-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="item-view"]').exists()).toBe(true)
+    // A escolha da pessoa para as próximas visitas não muda.
+    expect(localStorage.getItem('maestro:bot-panel-open')).toBe('0')
+    expect(localStorage.getItem('maestro:bot-panel-tab:b1')).toBe('chats')
+  })
+
+  it('na tela estreita abre a gaveta com o item', async () => {
+    stubItem()
+    stubMedia(false)
+    const { wrapper } = await open('/bots/b1?item=it1')
+    expect(wrapper.get('[data-test="bot-drawer"] [data-test="item-view"]').text()).toContain('Revisar o orçamento')
+  })
+
+  it('"Início" tira o item da URL e mostra de novo o Início', async () => {
+    stubItem()
+    const { wrapper, router } = await open('/bots/b1?item=it1&chat=side1')
+    await wrapper.get('[data-test="item-back"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ chat: 'side1' })
+    expect(wrapper.find('[data-test="item-view"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="bot-start-tab"]').exists()).toBe(true)
+  })
+
+  it('trocar o item pela URL troca a página, e o painel continua aberto', async () => {
+    stubItem()
+    extra['GET /api/bot-items/it2'] = () => jsonResponse({ item: makeBotItem({ uid: 'it2', number: 2, title: 'Outro item' }), events: [], more_after: null })
+    stubBackend()
+    const { wrapper, router } = await open('/bots/b1?item=it1')
+    await router.push('/bots/b1?item=it2')
+    await flushPromises()
+    expect(wrapper.get('[data-test="item-view"]').text()).toContain('Outro item')
   })
 })

@@ -1,18 +1,42 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { DETAILS_DEFAULT_WIDTH, DETAILS_KEY_STEP, DETAILS_MIN_WIDTH, clampDetailsWidth, detailsMaxWidth } from '../../detailsWidthPref'
 import { readPanelWidth, writePanelWidth, type BotPanelTab } from '../../bots/botPanelPref'
+import { ROW_NEEDS_YOU_ONE, ROW_NEEDS_YOU_OTHER, fill } from '../../bots/texts'
 import { PANEL_HIDE, PANEL_RESIZE, PANEL_RESIZE_HINT, PANEL_SETTINGS_TITLE, PANEL_TAB_CHATS, PANEL_TAB_HOME } from '../../bots/textsPage'
+import { useBotsStore } from '../../stores/bots'
 import type { Bot } from '../../types/api'
 import IconClose from '../icons/IconClose.vue'
+import BotItemView from './items/BotItemView.vue'
 import BotChatsTab from './BotChatsTab.vue'
 import BotStartTab from './BotStartTab.vue'
 
 // The side panel of the bot: "Início" (the bot, what needs the person) and "Conversas" (its chats and workers). Same mold as
 // the details panel of a conversation: fixed beside the page from 1200 px, a drawer below that; the width is dragged and kept
-// under a key of its own. With `settings` the body is the `settings` slot (the page puts `BotSettings` there).
+// under a key of its own. With `settings` the body is the `settings` slot (the page puts `BotSettings` there). With `?item=<uid>` on
+// "Início" the body is the page of that item instead of the start tab; the tab itself stays the current one, with the count of
+// what waits on the person (the approvals and questions, and the items in Needs you) on it.
 const props = defineProps<{ bot: Bot; tab: BotPanelTab; drawer?: boolean; settings?: boolean }>()
 const emit = defineEmits<{ close: []; 'update:tab': [tab: BotPanelTab] }>()
+
+const route = useRoute()
+const router = useRouter()
+const bots = useBotsStore()
+
+const itemUid = computed(() => (typeof route.query.item === 'string' && route.query.item ? route.query.item : null))
+
+// Back from the item: the same page without `item`, in place (the stepper replaces too, so "back" is one step whatever came before).
+function closeItem() {
+  const { item: _item, ...rest } = route.query
+  void router.replace({ query: rest })
+}
+
+// What waits on the person: the pending approvals and questions of the bot's chats and workers, and its Needs you items.
+const waiting = computed(() => {
+  const overview = bots.overview[props.bot.id]
+  return overview ? overview.pending.length + overview.needsYou : 0
+})
 
 const TABS: Array<{ id: BotPanelTab; label: string }> = [
   { id: 'home', label: PANEL_TAB_HOME },
@@ -116,7 +140,10 @@ function resetWidth() {
           :class="current === item.id ? 'text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
           @click="select(item.id)"
           @keydown="onTabKey($event, index)"
-        >{{ item.label }}</button>
+        >{{ item.label }}<template v-if="item.id === 'home' && waiting > 0">
+          <span data-test="panel-tab-badge" aria-hidden="true" class="ml-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-secondary-tint px-1 text-[0.6875rem] leading-4 font-semibold text-secondary">{{ waiting }}</span>
+          <span class="sr-only">, {{ fill(waiting === 1 ? ROW_NEEDS_YOU_ONE : ROW_NEEDS_YOU_OTHER, { count: waiting }) }}</span>
+        </template></button>
       </div>
       <button
         v-if="drawer"
@@ -128,13 +155,14 @@ function resetWidth() {
         @click="emit('close')"
       ><IconClose :size="14" /></button>
     </header>
-    <div id="bot-panel-tabpanel" role="tabpanel" :aria-labelledby="settings ? 'bot-panel-settings-title' : `bot-panel-tab-${tab}`" class="min-h-0 grow overflow-y-auto">
+    <div id="bot-panel-tabpanel" role="tabpanel" :aria-labelledby="settings ? 'bot-panel-settings-title' : `bot-panel-tab-${tab}`" class="min-h-0 grow" :class="itemUid && tab === 'home' && !settings ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'">
       <template v-if="settings">
         <h2 id="bot-panel-settings-title" class="m-0 px-4 pt-4 text-base font-semibold text-fg">{{ PANEL_SETTINGS_TITLE }}</h2>
         <slot name="settings">
           <div data-test="bot-settings-slot" />
         </slot>
       </template>
+      <BotItemView v-else-if="tab === 'home' && itemUid" :uid="itemUid" :bot-id="bot.id" stepper @back="closeItem" />
       <BotStartTab v-else-if="tab === 'home'" :bot="bot" />
       <BotChatsTab v-else :bot="bot" />
     </div>
