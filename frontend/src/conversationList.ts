@@ -88,14 +88,19 @@ export function dateLabel(seconds: number, now: Date, withWeek: boolean): DateLa
 
 const ORDER: DateLabel[] = ['Hoje', 'Ontem', 'Esta semana', 'Antes']
 
-/** Sessions split by `dateLabel` of their last activity, keeping the list order. */
-export function groupByDate(list: Session[], now: Date, withWeek: boolean): { label: DateLabel; sessions: Session[] }[] {
-  const groups = new Map<DateLabel, Session[]>()
-  for (const session of list) {
-    const label = dateLabel(session.last_activity_at, now, withWeek)
+/** Rows split by `dateLabel` of their time (`seconds` of each), keeping the list order. */
+export function groupRowsByDate<T>(list: T[], seconds: (row: T) => number, now: Date, withWeek: boolean): { label: DateLabel; rows: T[] }[] {
+  const groups = new Map<DateLabel, T[]>()
+  for (const row of list) {
+    const label = dateLabel(seconds(row), now, withWeek)
     const bucket = groups.get(label) ?? []
-    bucket.push(session)
+    bucket.push(row)
     groups.set(label, bucket)
   }
-  return ORDER.filter((label) => groups.has(label)).map((label) => ({ label, sessions: groups.get(label)! }))
+  return ORDER.filter((label) => groups.has(label)).map((label) => ({ label, rows: groups.get(label)! }))
+}
+
+/** Sessions split by `dateLabel` of their last activity, keeping the list order. */
+export function groupByDate(list: Session[], now: Date, withWeek: boolean): { label: DateLabel; sessions: Session[] }[] {
+  return groupRowsByDate(list, (session) => session.last_activity_at, now, withWeek).map(({ label, rows }) => ({ label, sessions: rows }))
 }

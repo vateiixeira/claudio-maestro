@@ -2,13 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { FakeAudioContext, FakeNotification, installFakeNotification } from '../test/fakeNotification'
-import { makeBot, makeSession } from '../test/factories'
+import { flushPromises } from '@vue/test-utils'
+import { jsonResponse, makeBot, makeSession } from '../test/factories'
 import { useSessionsStore } from '../stores/sessions'
 import { useBotsStore } from '../stores/bots'
 import { notificationPrefs, setNotificationPref, DEFAULT_NOTIFICATION_PREFS } from '../notificationPrefs'
 import {
   bindNotifications,
   notificationPermission,
+  notifyItemAsked,
   notifySession,
   playAlertSound,
   reasonOf,
@@ -579,5 +581,173 @@ describe('os interruptores do bot', () => {
       installFakeNotification('granted')
       expect(notifySession('permission', worker({ acting_for_bot: null }), open)).toBe(true)
     })
+  })
+})
+
+describe('aviso de pergunta de um item (bots.item_asked)', () => {
+  const open = vi.fn()
+  const asked = (extra = {}) => ({ botId: 'b1', uid: 'it7', number: 7, title: 'Publicar a versão', question: 'Posso publicar agora?', eventId: 'e9', ...extra })
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    open.mockReset()
+    useBotsStore().bots = [makeBot({ id: 'b1', name: 'Ana' })]
+  })
+
+  it('mostra "{bot} perguntou a você" com "#N título · pergunta"', () => {
+    const fake = installFakeNotification('granted')
+    expect(notifyItemAsked(asked(), open)).toBe(true)
+    expect(fake.instances).toHaveLength(1)
+    expect(fake.instances[0]!.title).toBe('Ana perguntou a você')
+    expect(fake.instances[0]!.options.body).toBe('#7 Publicar a versão · Posso publicar agora?')
+    expect(fake.instances[0]!.options.tag).toBe('bot-item:it7')
+  })
+
+  it('sem pergunta o corpo é só "#N título"', () => {
+    const fake = installFakeNotification('granted')
+    notifyItemAsked(asked({ question: '' }), open)
+    expect(fake.instances[0]!.options.body).toBe('#7 Publicar a versão')
+  })
+
+  it('clicar foca a janela, fecha o aviso e abre o item do bot', () => {
+    const fake = installFakeNotification('granted')
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    notifyItemAsked(asked(), open)
+    fake.instances[0]!.click()
+    expect(focus).toHaveBeenCalled()
+    expect(fake.instances[0]!.closed).toBe(true)
+    expect(open).toHaveBeenCalledWith('b1', 'it7')
+    focus.mockRestore()
+  })
+
+  it('segue a preferência de "Precisa de permissão": desligada, não avisa', () => {
+    const fake = installFakeNotification('granted')
+    setNotificationPref('permission', false)
+    expect(notifyItemAsked(asked(), open)).toBe(false)
+    setNotificationPref('permission', true)
+    expect(notifyItemAsked(asked(), open)).toBe(true)
+    // As outras categorias não mudam nada.
+    setNotificationPref('question', false)
+    expect(notifyItemAsked(asked(), open)).toBe(true)
+    expect(fake.instances).toHaveLength(2)
+  })
+
+  it('não mostra sem permissão do navegador, nem com a aba visível e "só fora de foco"', () => {
+    for (const permission of ['default', 'denied'] as const) {
+      const fake = installFakeNotification(permission)
+      expect(notifyItemAsked(asked(), open)).toBe(false)
+      expect(fake.instances).toHaveLength(0)
+    }
+    const fake = installFakeNotification('granted')
+    setHidden(false)
+    expect(notifyItemAsked(asked(), open)).toBe(false)
+    setNotificationPref('onlyWhenHidden', false)
+    expect(notifyItemAsked(asked(), open)).toBe(true)
+    expect(fake.instances).toHaveLength(1)
+  })
+
+  it('toca o som das perguntas, se ligado', () => {
+    installFakeNotification('granted')
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    notifyItemAsked(asked(), open)
+    expect(FakeAudioContext.created).toHaveLength(0)
+    setNotificationPref('sound', true)
+    notifyItemAsked(asked(), open)
+    expect(FakeAudioContext.created).toHaveLength(1)
+  })
+
+  it('com os bots desligados não avisa', () => {
+    const fake = installFakeNotification('granted')
+    const bots = useBotsStore()
+    bots.settings = { ...bots.settings, enabled: false }
+    expect(notifyItemAsked(asked(), open)).toBe(false)
+    expect(fake.instances).toHaveLength(0)
+  })
+
+  it('não filtra por pausa nem por silêncio: o backend já decidiu', () => {
+    const fake = installFakeNotification('granted')
+    useBotsStore().bots = [makeBot({ id: 'b1', name: 'Ana', paused: true, notifications: { needsPermission: false, taskComplete: true, couldNotFinish: true, muted: true } })]
+    expect(notifyItemAsked(asked(), open)).toBe(true)
+    expect(fake.instances).toHaveLength(1)
+  })
+
+  it('um evento sem o que mostrar não avisa', () => {
+    const fake = installFakeNotification('granted')
+    expect(notifyItemAsked(null, open)).toBe(false)
+    expect(notifyItemAsked({ botId: 'b1' }, open)).toBe(false)
+    expect(notifyItemAsked(asked({ number: 'x' }), open)).toBe(false)
+    expect(fake.instances).toHaveLength(0)
+  })
+
+  describe('um bot que ainda não está na lista', () => {
+    const botsList = (names: Record<string, string>) => vi.fn(async (url: string) =>
+      url === '/api/bots' ? jsonResponse(Object.entries(names).map(([id, name]) => makeBot({ id, name })))
+        : url === '/api/bots/settings' ? jsonResponse({ enabled: true, confirm_new_home: true })
+        : jsonResponse([]),
+    )
+
+    it('relê os bots e mostra o aviso, com o nome, em seguida', async () => {
+      vi.useFakeTimers()
+      const fake = installFakeNotification('granted')
+      const fetchMock = botsList({ b1: 'Ana', novo: 'Duda' })
+      vi.stubGlobal('fetch', fetchMock)
+      expect(notifyItemAsked(asked({ botId: 'novo' }), open)).toBe(false)
+      expect(fake.instances).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+      expect(fake.instances.map((n) => [n.title, n.options.body])).toEqual([['Duda perguntou a você', '#7 Publicar a versão · Posso publicar agora?']])
+      vi.useRealTimers()
+    })
+
+    it('o clique desse aviso abre o item', async () => {
+      vi.useFakeTimers()
+      const fake = installFakeNotification('granted')
+      vi.stubGlobal('fetch', botsList({ novo: 'Duda' }))
+      vi.spyOn(window, 'focus').mockImplementation(() => {})
+      notifyItemAsked(asked({ botId: 'novo' }), open)
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+      fake.instances[0]!.click()
+      expect(open).toHaveBeenCalledWith('novo', 'it7')
+      vi.useRealTimers()
+    })
+
+    it('se o bot continua fora da lista (foi apagado), não avisa nem insiste', async () => {
+      vi.useFakeTimers()
+      const fake = installFakeNotification('granted')
+      const fetchMock = botsList({ b1: 'Ana' })
+      vi.stubGlobal('fetch', fetchMock)
+      notifyItemAsked(asked({ botId: 'fantasma' }), open)
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+      expect(fake.instances).toHaveLength(0)
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/bots')).toHaveLength(1)
+      vi.useRealTimers()
+    })
+
+    it('uma leitura que falha não derruba nada', async () => {
+      vi.useFakeTimers()
+      const fake = installFakeNotification('granted')
+      vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
+      notifyItemAsked(asked({ botId: 'novo' }), open)
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+      expect(fake.instances).toHaveLength(0)
+      vi.useRealTimers()
+    })
+
+    it('com os bots desligados não relê a lista', () => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+      const bots = useBotsStore()
+      bots.settings = { ...bots.settings, enabled: false }
+      expect(notifyItemAsked(asked({ botId: 'novo' }), open)).toBe(false)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+  })
+
+  it('um Notification que lança não derruba o app', () => {
+    vi.stubGlobal('Notification', Object.assign(function Broken() { throw new Error('x') }, { permission: 'granted' }))
+    expect(notifyItemAsked(asked(), open)).toBe(false)
   })
 })

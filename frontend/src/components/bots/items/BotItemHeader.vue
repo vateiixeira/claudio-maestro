@@ -23,6 +23,8 @@ const props = defineProps<{
   stepper: boolean
   /** Where the item sits in that list (1-based), or null when it is not in the list (a closed item, a filter). */
   position: { index: number; total: number } | null
+  /** What the back button says; "Início" (the tab it goes back to) unless the page sits somewhere else. */
+  backLabel?: string
 }>()
 const emit = defineEmits<{ back: []; step: [delta: -1 | 1] }>()
 
@@ -64,7 +66,7 @@ const BUTTON = 'flex size-8 cursor-pointer items-center justify-center rounded-m
         @click="emit('back')"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
-        {{ PANEL_TAB_HOME }}
+        {{ backLabel ?? PANEL_TAB_HOME }}
       </button>
       <div
         v-if="stepper"

@@ -9,8 +9,9 @@ function isHidden(el: Element): boolean {
   return false
 }
 
-function overlayOpen(): boolean {
-  return Array.from(document.querySelectorAll(OVERLAYS)).some((el) => !isHidden(el))
+/** Whether a dialog or a menu is open (one that is `ignore` itself does not count, but what is inside it does). */
+export function overlayOpen(ignore?: Element | null): boolean {
+  return Array.from(document.querySelectorAll(OVERLAYS)).some((el) => el !== ignore && !isHidden(el))
 }
 
 /**

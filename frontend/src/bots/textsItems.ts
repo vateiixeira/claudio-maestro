@@ -198,6 +198,7 @@ export const INBOX_ITEM_CONTEXT = '#{number} · {text}'
 export const INBOX_OPEN_IN_BOT = 'Abrir no bot'
 export const INBOX_ITEM_ARIA = '{bot}: item {number}, {title}'
 export const INBOX_PANEL_ARIA = 'Item {number} de {bot}'
+export const INBOX_PANEL_CLOSE = 'Fechar'
 
 // 7. Despacho de workers
 

@@ -14,7 +14,11 @@ import { useClosureStore } from '../closure'
 import { useDeliveriesStore } from '../deliveries'
 import { useClaudeCliStore } from '../claudeCli'
 import { useOrchestrationStore } from '../orchestration'
-import { jsonResponse, makeGroup, makeLabel, makeProject, makeSession } from '../../test/factories'
+import { useBotsStore } from '../bots'
+import { useBotItemsStore } from '../botItems'
+import { notificationPrefs, DEFAULT_NOTIFICATION_PREFS } from '../../notificationPrefs'
+import { installFakeNotification } from '../../test/fakeNotification'
+import { jsonResponse, makeBot, makeBotItem, makeGroup, makeLabel, makeProject, makeSession } from '../../test/factories'
 
 class FakeSocket implements SocketLike {
   onopen: ((ev: unknown) => void) | null = null
@@ -402,5 +406,69 @@ describe('bindRealtime', () => {
     }
     await flushPromises()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('bots.item_asked', () => {
+  function connect(options?: Parameters<typeof bindRealtime>[1]) {
+    const sockets: FakeSocket[] = []
+    const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
+    bindRealtime(socket, options)
+    socket.connect()
+    sockets[0]!.onopen?.({})
+    return (data: unknown) => sockets[0]!.onmessage?.({ data: JSON.stringify({ session_id: null, seq: 0, type: 'bots.item_asked', data }) })
+  }
+  const data = { botId: 'b1', uid: 'it7', number: 7, title: 'Publicar', question: 'Posso?', eventId: 'e1' }
+
+  beforeEach(() => {
+    notificationPrefs.value = { ...DEFAULT_NOTIFICATION_PREFS }
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    useBotsStore().bots = [makeBot({ id: 'b1', name: 'Ana' })]
+  })
+  beforeEach(() => { vi.spyOn(window, 'focus').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks(); Object.defineProperty(document, 'hidden', { value: false, configurable: true }) })
+
+  it('mostra o aviso do navegador e o clique abre o item do bot', () => {
+    const fake = installFakeNotification('granted')
+    const openItem = vi.fn()
+    connect({ openItem })(data)
+    expect(fake.instances.map((n) => [n.title, n.options.body])).toEqual([['Ana perguntou a você', '#7 Publicar · Posso?']])
+    fake.instances[0]!.click()
+    expect(openItem).toHaveBeenCalledWith('b1', 'it7')
+  })
+
+  it('sem quem abra o item, o aviso aparece e o clique só foca a janela', () => {
+    const fake = installFakeNotification('granted')
+    connect()(data)
+    expect(fake.instances).toHaveLength(1)
+    expect(() => fake.instances[0]!.click()).not.toThrow()
+  })
+
+  it('com os bots desligados não mostra nada', () => {
+    const fake = installFakeNotification('granted')
+    const bots = useBotsStore()
+    bots.settings = { ...bots.settings, enabled: false }
+    connect({ openItem: vi.fn() })(data)
+    expect(fake.instances).toHaveLength(0)
+  })
+})
+
+describe('reconexão e os itens dos bots', () => {
+  it('relê os itens que esperam você ao reconectar', async () => {
+    const sockets: FakeSocket[] = []
+    const socket = new EventSocket({ url: 'ws://x/ws', createSocket: () => { const s = new FakeSocket(); sockets.push(s); return s }, initialDelay: 10 })
+    const needsYou = [makeBotItem({ uid: 'i1', status: 'needs_you' })]
+    const fetchMock = vi.fn(async (url: string) => (url === '/api/bot-items/needs-you' ? jsonResponse(needsYou) : jsonResponse([])))
+    vi.stubGlobal('fetch', fetchMock)
+    bindRealtime(socket)
+    socket.connect()
+    sockets[0]!.onopen?.({})
+    sockets[0]!.onclose?.({})
+    vi.advanceTimersByTime(10)
+    sockets[1]!.onopen?.({})
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledWith('/api/bot-items/needs-you', expect.anything())
+    expect(useBotItemsStore().needsYouAll.map((i) => i.uid)).toEqual(['i1'])
   })
 })

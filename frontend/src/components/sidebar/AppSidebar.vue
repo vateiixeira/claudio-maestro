@@ -26,6 +26,7 @@ import { useMinuteClock } from '../../minuteClock'
 import { matchesSidebarFilter, sidebarFilter, sidebarFilterLabel, type SidebarFilter } from '../../sidebarFilter'
 import { filteredProjectTree, splitProjects } from '../../sidebarTree'
 import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_KEY_STEP, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, clampSidebarWidth, sidebarWidth, writeSidebarWidth } from '../../sidebarWidthPref'
+import { useBotsStore } from '../../stores/bots'
 import { repoLabel, useGitStore } from '../../stores/git'
 import { useGroupsStore } from '../../stores/groups'
 import { useLayoutStore } from '../../stores/layout'
@@ -85,8 +86,10 @@ function resetResize() {
 
 // Only the waits that need you count; an ordinary wait with nothing new is not a reason to look.
 const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)
-// The Inbox lists the bots' conversations too, so its count does.
-const waitingCount = computed(() => sessions.withBots.filter(isWaitingOnYou).length)
+// The Inbox lists the bots' conversations and the items that wait for you too, so its count does. With the bots off there are no items.
+const bots = useBotsStore()
+const botItemsWaiting = computed(() => (bots.settings.enabled ? Object.values(bots.overview).reduce((sum, entry) => sum + entry.needsYou, 0) : 0))
+const waitingCount = computed(() => sessions.withBots.filter(isWaitingOnYou).length + botItemsWaiting.value)
 function waitingIn(projectId: number): number {
   return sessions.forProject(projectId).filter(isWaitingOnYou).length
 }

@@ -31,7 +31,7 @@ import BotItemQuestion from './BotItemQuestion.vue'
 // - The comment is sent from here, because the Activity keeps what did not go: a comment the backend did not receive waits there
 //   as "Não enviado" and is sent again with the same `request_id`. A refusal (the question was replaced, the bot is paused) keeps
 //   what the person wrote, shows the backend's message and reads the item again.
-const props = defineProps<{ uid: string; botId: string; stepper: boolean }>()
+const props = defineProps<{ uid: string; botId: string; stepper: boolean; backLabel?: string }>()
 const emit = defineEmits<{ back: [] }>()
 
 const store = useBotItemsStore()
@@ -294,7 +294,7 @@ function onKeydown(event: KeyboardEvent) {
     <div data-test="item-live" role="status" aria-live="polite" class="sr-only">{{ announcement }}</div>
     <template v-if="item && !deleted">
       <div class="min-h-0 grow overflow-y-auto">
-        <BotItemHeader :item="item" :stepper="stepper" :position="position" @back="emit('back')" @step="step" />
+        <BotItemHeader :item="item" :stepper="stepper" :position="position" :back-label="backLabel" @back="emit('back')" @step="step" />
         <div class="flex flex-col gap-4 px-4 py-3">
           <div v-if="item.description">
             <div
@@ -365,7 +365,7 @@ function onKeydown(event: KeyboardEvent) {
         data-test="item-back"
         class="h-8 cursor-pointer rounded-md border-0 bg-transparent px-1 text-sm font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
         @click="emit('back')"
-      >{{ PANEL_TAB_HOME }}</button>
+      >{{ backLabel ?? PANEL_TAB_HOME }}</button>
       <p v-if="deleted" data-test="item-deleted" role="status" class="m-0 text-sm text-fg-muted">{{ ITEM_VIEW_DELETED }}</p>
       <template v-else-if="failed">
         <p data-test="item-failed" role="alert" class="m-0 text-sm text-fg-muted">{{ ITEMS_READ_FAILED }}</p>

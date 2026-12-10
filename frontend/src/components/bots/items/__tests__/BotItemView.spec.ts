@@ -65,7 +65,7 @@ function stub() {
   vi.stubGlobal('fetch', fetchMock)
 }
 
-async function mountView(props: { uid?: string; botId?: string; stepper?: boolean } = {}, path = '/bots/b1?item=it1') {
+async function mountView(props: { uid?: string; botId?: string; stepper?: boolean; backLabel?: string } = {}, path = '/bots/b1?item=it1') {
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
   await router.isReady()
@@ -124,6 +124,15 @@ describe('página do item: carga', () => {
     expect(wrapper.get('[data-test="item-description"] strong').text()).toBe('descrição')
   })
 
+  it('o botão de voltar diz "Início" e a página pode dar outro rótulo', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.get('[data-test="item-back"]').text()).toBe('Início')
+    await wrapper.setProps({ backLabel: 'Fechar' })
+    expect(wrapper.get('[data-test="item-back"]').text()).toBe('Fechar')
+    await wrapper.get('[data-test="item-back"]').trigger('click')
+    expect(wrapper.emitted('back')).toHaveLength(1)
+  })
+
   it('um item que não existe (404) diz "Este item foi apagado.", sem console.error', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -131,6 +140,9 @@ describe('página do item: carga', () => {
     expect(wrapper.get('[data-test="item-deleted"]').text()).toBe('Este item foi apagado.')
     expect(error).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="item-back"]').text()).toBe('Início')
+    await wrapper.setProps({ backLabel: 'Fechar' })
+    expect(wrapper.get('[data-test="item-back"]').text()).toBe('Fechar')
     await wrapper.get('[data-test="item-back"]').trigger('click')
     expect(wrapper.emitted('back')).toHaveLength(1)
   })

@@ -18,7 +18,7 @@ const app = createApp(App).use(createPinia()).use(router)
 // The reader page (a bare route) opens no WebSocket and shows no notifications.
 void startLive(router, () => {
   const socket = useEventSocket()
-  bindRealtime(socket)
+  bindRealtime(socket, { openItem: (id, item) => void router.push({ name: 'bot', params: { id }, query: { item } }) })
   socket.connect()
 
   // System notifications when a conversation needs the user. Permission is only asked from Preferences.

@@ -3,21 +3,28 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConversationRow from '../components/conversation/ConversationRow.vue'
 import FirstSteps from '../components/FirstSteps.vue'
+import InboxItemPanel from '../components/inbox/InboxItemPanel.vue'
+import InboxItemRow from '../components/inbox/InboxItemRow.vue'
 import InboxTriageRow from '../components/inbox/InboxTriageRow.vue'
 import LoadStatus from '../components/LoadStatus.vue'
 import { errorMessage, markSessionsSeen } from '../api/http'
-import { isBareShortcut } from '../keyboardShortcutGuard'
+import { isBareShortcut, overlayOpen } from '../keyboardShortcutGuard'
 import { useLoadState } from '../loadState'
-import { INBOX_TABS, groupByDate, inInbox, isInboxTab, type InboxTab } from '../conversationList'
+import { INBOX_TABS, groupRowsByDate, inInbox, isInboxTab, type InboxTab } from '../conversationList'
+import { useBotItemsStore } from '../stores/botItems'
+import { useBotsStore } from '../stores/bots'
 import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
+import type { BotItem, Session } from '../types/api'
 
 const route = useRoute()
 const router = useRouter()
 const sessions = useSessionsStore()
 const projects = useProjectsStore()
 const git = useGitStore()
+const bots = useBotsStore()
+const botItems = useBotItemsStore()
 const loadState = useLoadState()
 
 // The tab comes from `?aba=`; without it (or with one that no longer exists) it opens on the conversations waiting for you.
@@ -42,16 +49,37 @@ const visible = computed(() => {
     && (!q || s.title.toLocaleLowerCase('pt-BR').includes(q)),
   )
 })
-const groups = computed(() => groupByDate(visible.value, new Date(), false))
+
+// A row of the list: a conversation or an item of a bot that waits for you. The items show in the tabs of what waits for you
+// and in "Todas", and only while the bots are on.
+type Row = { key: string; at: number; session?: Session; item?: BotItem }
+const itemsShown = computed(() => bots.settings.enabled && (tab.value === 'pede-voce' || tab.value === 'todas'))
+const visibleItems = computed(() => {
+  if (!itemsShown.value) return []
+  const q = search.value.trim().toLocaleLowerCase('pt-BR')
+  return botItems.needsYouAll.filter((item) => {
+    if (projectFilter.value && bots.byId(item.owner.botId)?.project_id !== Number(projectFilter.value)) return false
+    if (!q) return true
+    const botName = (bots.byId(item.owner.botId)?.name ?? item.owner.name ?? '').toLocaleLowerCase('pt-BR')
+    return item.title.toLocaleLowerCase('pt-BR').includes(q) || botName.includes(q)
+  })
+})
+// The items come in the same order by time as the conversations (the newest first; on a tie the conversation goes first).
+const rows = computed<Row[]>(() => [
+  ...visible.value.map((session): Row => ({ key: session.session_id, at: session.last_activity_at, session })),
+  ...visibleItems.value.map((item): Row => ({ key: `item-${item.uid}`, at: item.lastActivityAt / 1000, item })),
+].sort((a, b) => b.at - a.at))
+const groups = computed(() => groupRowsByDate(rows.value, (row) => row.at, new Date(), false))
 watch(() => projects.projects.map((p) => p.id), (ids) => ids.forEach((id) => git.ensure(id)), { immediate: true })
 
 // Keyboard triage of "Aguardando você": a listbox with a cursor (`focusedId`) that j/k and the arrows move.
 // Nothing is under the cursor until the first move, so a stray `a` never answers a row nobody looked at.
 const triage = computed(() => tab.value === 'pede-voce')
-const flat = computed(() => groups.value.flatMap((g) => g.sessions))
+const flat = computed(() => groups.value.flatMap((g) => g.rows))
 const focusedId = ref<string | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 const rowRefs = new Map<string, InstanceType<typeof InboxTriageRow>>()
+const itemRefs = new Map<string, InstanceType<typeof InboxItemRow>>()
 const announcement = ref('')
 const kbdClass = 'rounded-sm border border-line-strong px-1.5 py-0.5 font-mono text-[0.6875rem] text-fg-muted'
 let focusedIndex = -1
@@ -65,6 +93,10 @@ function setRow(id: string, el: unknown) {
   if (el) rowRefs.set(id, el as InstanceType<typeof InboxTriageRow>)
   else rowRefs.delete(id)
 }
+function setItemRow(uid: string, el: unknown) {
+  if (el) itemRefs.set(uid, el as InstanceType<typeof InboxItemRow>)
+  else itemRefs.delete(uid)
+}
 
 function focusRow(id: string | null) {
   focusedId.value = id
@@ -76,26 +108,27 @@ function move(step: 1 | -1) {
   const rows = flat.value
   if (!rows.length) return
   if (listEl.value && !listEl.value.contains(document.activeElement)) listEl.value.focus({ preventScroll: true })
-  const current = focusedId.value ? rows.findIndex((s) => s.session_id === focusedId.value) : -1
+  const current = focusedId.value ? rows.findIndex((r) => r.key === focusedId.value) : -1
   const next = current === -1 ? 0 : Math.min(rows.length - 1, Math.max(0, current + step))
-  focusRow(rows[next]!.session_id)
+  focusRow(rows[next]!.key)
 }
 
 // The row under the cursor left the list (answered, marked, filtered): the cursor stays at the same place.
 watch(flat, (rows) => {
   if (!focusedId.value) return
-  const index = rows.findIndex((s) => s.session_id === focusedId.value)
+  const index = rows.findIndex((r) => r.key === focusedId.value)
   if (index !== -1) focusedIndex = index
   else {
     lockDeciding()
-    focusRow(rows.length ? rows[Math.min(Math.max(focusedIndex, 0), rows.length - 1)]!.session_id : null)
+    focusRow(rows.length ? rows[Math.min(Math.max(focusedIndex, 0), rows.length - 1)]!.key : null)
   }
 })
-watch(focusedId, (id) => { focusedIndex = id ? flat.value.findIndex((s) => s.session_id === id) : -1 })
+watch(focusedId, (id) => { focusedIndex = id ? flat.value.findIndex((r) => r.key === id) : -1 })
 
 async function decideFocused(choice: 'allow_once' | 'deny') {
   if (Date.now() < decideLockedUntil) return
-  const session = flat.value.find((s) => s.session_id === focusedId.value)
+  // An item has nothing to allow or deny here: its answers are in its panel.
+  const session = flat.value.find((r) => r.key === focusedId.value)?.session
   if (!session) return
   if (session.pending_kind === 'question' || session.pending_kind === 'plan') {
     announcement.value = `${session.pending_kind === 'question' ? 'Pergunta' : 'Plano'} em ${session.title}: abra a conversa para responder.`
@@ -105,23 +138,36 @@ async function decideFocused(choice: 'allow_once' | 'deny') {
   if (!row || !(await row.decide(choice))) return
   announcement.value = `${choice === 'allow_once' ? 'Permitido uma vez' : 'Negado'}: ${session.title}`
   const rows = flat.value
-  const at = rows.findIndex((s) => s.session_id === session.session_id)
+  const at = rows.findIndex((r) => r.key === session.session_id)
   if (at !== -1 && at < rows.length - 1) {
     lockDeciding()
-    focusRow(rows[at + 1]!.session_id)
+    focusRow(rows[at + 1]!.key)
   }
 }
 
 // The arrows scroll the page, so they only move the cursor while the focus is in the list.
 const inList = (event: KeyboardEvent) => event.target instanceof Node && !!listEl.value?.contains(event.target)
 
+// Esc closes the panel of an item wherever the focus is, unless a dialog or a menu is open (it closes with its own Esc). What happens
+// inside the panel is the panel's: its head and its page take their own Esc (a field or a menu of the page keeps it).
+function onEscape(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  const panel = document.querySelector('[data-test="inbox-item-panel"]')
+  if (!panel || (event.target instanceof Node && panel.contains(event.target)) || overlayOpen(panel)) return
+  event.preventDefault()
+  void closePanel()
+}
+
 function onKey(event: KeyboardEvent) {
+  if (event.key === 'Escape' && panelItem.value) return onEscape(event)
   if (!triage.value) return
   if (event.key === 'Enter') {
     // Only from the list itself: on a link or a button, Enter already does its own thing.
     if (event.target !== listEl.value || !isBareShortcut(event, 'Enter') || !focusedId.value) return
     event.preventDefault()
-    void router.push({ name: 'session', params: { id: focusedId.value } })
+    const focused = flat.value.find((r) => r.key === focusedId.value)
+    if (focused?.item) openPanel(focused.item)
+    else void router.push({ name: 'session', params: { id: focusedId.value } })
   } else if (isBareShortcut(event, 'j') || (inList(event) && isBareShortcut(event, 'ArrowDown'))) {
     event.preventDefault()
     move(1)
@@ -143,6 +189,33 @@ function onKey(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 watch(tab, () => { focusedId.value = null })
+
+// --- The panel of an item ---------------------------------------------------------------------------
+// It keeps the item it was opened with, so it stays open when the answer moves the item out of Needs you and the row goes away.
+const panelItem = ref<BotItem | null>(null)
+
+function openPanel(item: BotItem) {
+  panelItem.value = item
+  // The cursor goes to the row the person opened, so closing the panel comes back to it.
+  if (triage.value) focusRow(`item-${item.uid}`)
+}
+
+async function closePanel() {
+  const item = panelItem.value
+  panelItem.value = null
+  if (!item) return
+  await nextTick()
+  const row = itemRefs.get(item.uid)
+  if (row) row.focus()
+  // The row left the list (the item was answered): the focus stays in the list, where the cursor already moved on.
+  else if (triage.value) listEl.value?.focus({ preventScroll: true })
+}
+
+// The items are read when the Inbox opens (the socket keeps them after that) and again when the bots come back on.
+watch(() => bots.settings.enabled, (enabled) => {
+  if (enabled) void botItems.reloadNeedsYou()
+  else panelItem.value = null
+}, { immediate: true })
 
 async function markAll() {
   const ids = visible.value.filter((s) => s.unread).map((s) => s.session_id)
@@ -204,18 +277,23 @@ async function markAll() {
             <div class="flex items-center gap-3 py-2">
               <span class="h-px grow bg-line" /><span data-test="date-group" class="font-mono text-[0.6875rem] tracking-[0.08em] text-fg-subtle uppercase">{{ group.label }}</span><span class="h-px grow bg-line" />
             </div>
-            <template v-if="triage">
+            <template v-for="row in group.rows" :key="row.key">
+              <InboxItemRow
+                v-if="row.item"
+                :ref="(el) => setItemRow(row.item!.uid, el)"
+                :item="row.item"
+                :option="triage"
+                :focused="triage && row.key === focusedId"
+                @open="openPanel(row.item!)"
+              />
               <InboxTriageRow
-                v-for="s in group.sessions"
-                :key="s.session_id"
-                :ref="(el) => setRow(s.session_id, el)"
-                :session="s"
-                :focused="s.session_id === focusedId"
+                v-else-if="triage"
+                :ref="(el) => setRow(row.key, el)"
+                :session="row.session!"
+                :focused="row.key === focusedId"
                 @error="error = $event"
               />
-            </template>
-            <template v-else>
-              <ConversationRow v-for="s in group.sessions" :key="s.session_id" :session="s" variant="inbox" @error="error = $event" />
+              <ConversationRow v-else :session="row.session!" variant="inbox" @error="error = $event" />
             </template>
           </section>
         </div>
@@ -227,6 +305,7 @@ async function markAll() {
         </p>
       </template>
     </template>
+    <InboxItemPanel v-if="panelItem" :item="panelItem" @close="closePanel" />
     <p data-test="inbox-announce" role="status" class="sr-only">{{ announcement }}</p>
   </div>
 </template>

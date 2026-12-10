@@ -12,6 +12,7 @@ vi.mock('../../../api/socket', () => ({
 
 import AppSidebar from '../AppSidebar.vue'
 import { createAppRouter } from '../../../router'
+import { useBotsStore } from '../../../stores/bots'
 import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
 import { useNewConversationStore } from '../../../stores/newConversation'
@@ -23,7 +24,7 @@ import { useUsageStore } from '../../../stores/usage'
 import { setCollapsed, setSectionCollapsed, setSectionOpened } from '../../../sidebarCollapse'
 import { sidebarFilter } from '../../../sidebarFilter'
 import { sidebarWidth } from '../../../sidebarWidthPref'
-import { makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
+import { makeBotOverview, makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -106,6 +107,33 @@ describe('menu lateral', () => {
     const wrapper = mountSidebar()
     expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('2')
     expect(wrapper.find('[data-test="nav-inbox"] .sr-only').text()).toContain('aguardando você')
+  })
+
+  it('soma na Inbox os itens Needs you de todos os bots às conversas que aguardam você', () => {
+    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', display_state: 'waiting', unread: true })])
+    useBotsStore(pinia).overview = {
+      b1: makeBotOverview({ botId: 'b1', needsYou: 2 }),
+      b2: makeBotOverview({ botId: 'b2', needsYou: 3 }),
+      b3: makeBotOverview({ botId: 'b3', needsYou: 0 }),
+    }
+    const wrapper = mountSidebar()
+    expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('6')
+    expect(wrapper.get('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox?aba=pede-voce')
+  })
+
+  it('só itens Needs you também acendem o selo da Inbox', () => {
+    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
+    useBotsStore(pinia).overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 1 }) }
+    expect(mountSidebar().find('[data-test="inbox-count"]').text()).toBe('1')
+  })
+
+  it('com os bots desligados os itens não contam', () => {
+    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
+    const bots = useBotsStore(pinia)
+    bots.overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 4 }) }
+    bots.settings = { ...bots.settings, enabled: false }
+    expect(mountSidebar().find('[data-test="inbox-count"]').exists()).toBe(false)
   })
 
   it('com o selo de aguardando você, a Inbox abre direto nessa aba; sem selo, abre sem aba', async () => {

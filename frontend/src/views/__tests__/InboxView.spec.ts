@@ -4,12 +4,30 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import InboxView from '../InboxView.vue'
 import { createAppRouter } from '../../router'
+import { useBotItemsStore } from '../../stores/botItems'
+import { useBotsStore } from '../../stores/bots'
 import { useLabelsStore } from '../../stores/labels'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
-import { jsonResponse, makeLabel, makeProject, makeSession, routeFetch } from '../../test/factories'
+import { jsonResponse, makeBot, makeBotItem, makeLabel, makeProject, makeSession, routeFetch } from '../../test/factories'
 
 vi.mock('../../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resolve()) }))
+// The page of the item has its own tests: in the Inbox's panel it is a stub with a field and a "back".
+vi.mock('../../components/bots/items/BotItemView.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'BotItemView',
+      props: ['uid', 'botId', 'stepper'],
+      emits: ['back'],
+      setup(props, { emit }) {
+        return () => h('section', { 'data-test': 'item-view', tabindex: -1, 'data-uid': props.uid }, [
+          h('button', { 'data-test': 'item-back', onClick: () => emit('back') }, 'voltar'),
+        ])
+      },
+    }),
+  }
+})
 import { loadEverything } from '../../stores/realtime'
 
 enableAutoUnmount(afterEach)
@@ -543,5 +561,306 @@ describe('Inbox: só conversas', () => {
     expect(wrapper.text()).not.toContain('Criar o primeiro projeto')
     expect(wrapper.get('[data-test="load-error"]').text()).toContain('Falha de rede')
     expect(wrapper.find('[data-test="load-retry"]').exists()).toBe(true)
+  })
+})
+
+
+describe('Inbox: itens dos bots que esperam você', () => {
+  const asking = (uid: string, number: number, title: string, minutesAgo: number, extra = {}) =>
+    makeBotItem({
+      uid, number, title, status: 'needs_you',
+      question: { eventId: 'e5', text: 'Posso publicar?', gist: 'Posso publicar?' },
+      lastActivityAt: Date.now() - minutesAgo * 60_000,
+      ...extra,
+    })
+  let needsYou: ReturnType<typeof makeBotItem>[]
+  let fetch: ReturnType<typeof routeFetch>
+
+  beforeEach(() => {
+    needsYou = [asking('i1', 1, 'Publicar a versão', 5), asking('i2', 2, 'Revisar o orçamento', 90, { owner: { botId: 'b2', name: 'Caio' }, question: null })]
+    useBotsStore(pinia).bots = [makeBot({ id: 'b1', name: 'Ana', project_id: 90 }), makeBot({ id: 'b2', name: 'Caio', mascot: 'A2', project_id: 91 })]
+    useBotsStore(pinia).loaded = true
+    useBotItemsStore(pinia).needsYouAll = needsYou
+    useSessionsStore(pinia).setForProject(1, [])
+    useSessionsStore(pinia).setForProject(2, [])
+    fetch = routeFetch({
+      'GET /api/projects/1/git': () => jsonResponse({ repos: [] }),
+      'GET /api/projects/2/git': () => jsonResponse({ repos: [] }),
+      'GET /api/bot-items/needs-you': () => jsonResponse(needsYou),
+    })
+    vi.stubGlobal('fetch', fetch)
+  })
+
+  async function mountAttached(path = '/inbox') {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    const wrapper = mount(InboxView, { attachTo: document.body, global: { plugins: [pinia, router] } })
+    await flushPromises()
+    return { wrapper, router }
+  }
+  type Mounted = Awaited<ReturnType<typeof mountAttached>>['wrapper']
+  const itemRows = (w: Mounted) => w.findAll('[data-test="inbox-item-row"]')
+  const itemTitles = (w: Mounted) => w.findAll('[data-test="inbox-item-title"]').map((t) => t.text())
+  const listbox = (w: Mounted) => w.get('[role="listbox"]')
+  const key = async (w: Mounted, k: string) => {
+    await listbox(w).trigger('keydown', { key: k })
+    await flushPromises()
+  }
+  const focusedRow = (w: Mounted) => (w.find('[data-focused="true"]').exists() ? w.get('[data-focused="true"]').attributes('id') : undefined)
+
+  it('mostra uma linha por item Needs you nas abas Aguardando você e Todas, e em nenhuma outra', async () => {
+    for (const aba of ['pede-voce', 'todas']) {
+      const { wrapper } = await mountAttached(`/inbox?aba=${aba}`)
+      expect(itemTitles(wrapper)).toEqual(['Publicar a versão', 'Revisar o orçamento'])
+      wrapper.unmount()
+    }
+    for (const aba of ['nao-lidas', 'em-execucao', 'para-revisar', 'pode-fechar', 'depois']) {
+      const { wrapper } = await mountAttached(`/inbox?aba=${aba}`)
+      expect(itemRows(wrapper)).toHaveLength(0)
+      wrapper.unmount()
+    }
+  })
+
+  it('a linha tem o bot, o título, o contexto com a pergunta ou "Precisa de você" e a hora', async () => {
+    const { wrapper } = await mountAttached()
+    const [first, second] = itemRows(wrapper)
+    expect(first!.get('[data-test="inbox-item-bot"]').text()).toBe('Ana')
+    expect(first!.get('[data-test="inbox-item-context"]').text()).toBe('#1 · Posso publicar?')
+    expect(first!.get('[data-test="inbox-item-time"]').text()).toBe('há 5 min')
+    expect(second!.get('[data-test="inbox-item-bot"]').text()).toBe('Caio')
+    expect(second!.get('[data-test="inbox-item-context"]').text()).toBe('#2 · Precisa de você')
+    expect(first!.get('[data-test="inbox-item-open"]').attributes('aria-label')).toBe('Ana: item 1, Publicar a versão')
+  })
+
+  it('lê os itens que esperam você ao abrir', async () => {
+    useBotItemsStore(pinia).needsYouAll = []
+    const { wrapper } = await mountAttached()
+    await vi.waitFor(() => expect(itemRows(wrapper)).toHaveLength(2))
+    expect(fetch.mock.calls.some(([url]) => url === '/api/bot-items/needs-you')).toBe(true)
+  })
+
+  it('entram na ordem por hora das conversas, no grupo do dia', async () => {
+    useSessionsStore(pinia).setForProject(1, [
+      makeSession({ session_id: 'w1', title: 'Espera 1', display_state: 'waiting', pending_kind: 'question', last_activity_at: now - 60 * 60 }),
+      makeSession({ session_id: 'w2', title: 'Espera 2', display_state: 'waiting', pending_kind: 'question', last_activity_at: now - 3 * 3600 }),
+    ])
+    const { wrapper } = await mountAttached()
+    const order = wrapper.findAll('[data-test="row-link"], [data-test="inbox-item-title"]').map((r) => r.text())
+    expect(order).toEqual(['Publicar a versão', 'Espera 1', 'Revisar o orçamento', 'Espera 2'])
+  })
+
+  it('um item velho cai no grupo "Antes"', async () => {
+    needsYou = [asking('i3', 3, 'Antigo', 4 * 24 * 60)]
+    useBotItemsStore(pinia).needsYouAll = needsYou
+    const { wrapper } = await mountAttached()
+    expect(wrapper.findAll('[data-test="date-group"]').map((g) => g.text())).toContain('Antes')
+  })
+
+  it('só itens, sem conversas, não mostra o aviso de vazio', async () => {
+    useSessionsStore(pinia).setForProject(1, [])
+    useSessionsStore(pinia).setForProject(2, [])
+    const { wrapper } = await mountAttached()
+    expect(wrapper.find('[data-test="empty"]').exists()).toBe(false)
+    expect(itemRows(wrapper)).toHaveLength(2)
+  })
+
+  it('a busca e o filtro de projeto valem para os itens', async () => {
+    const { wrapper } = await mountAttached('/inbox?aba=todas')
+    await wrapper.find('[data-test="inbox-search"]').setValue('orçamento')
+    expect(itemTitles(wrapper)).toEqual(['Revisar o orçamento'])
+    await wrapper.find('[data-test="inbox-search"]').setValue('ana')
+    expect(itemTitles(wrapper)).toEqual(['Publicar a versão'])
+    await wrapper.find('[data-test="inbox-search"]').setValue('')
+    await wrapper.find('[data-test="inbox-project"]').setValue('1')
+    expect(itemRows(wrapper)).toHaveLength(0)
+  })
+
+  it('com os bots desligados não há linha de item nem leitura deles', async () => {
+    const bots = useBotsStore(pinia)
+    bots.settings = { ...bots.settings, enabled: false }
+    useBotItemsStore(pinia).needsYouAll = []
+    const { wrapper } = await mountAttached()
+    expect(itemRows(wrapper)).toHaveLength(0)
+    expect(fetch.mock.calls.some(([url]) => url === '/api/bot-items/needs-you')).toBe(false)
+    // O que já estava lido também some.
+    useBotItemsStore(pinia).needsYouAll = needsYou
+    await flushPromises()
+    expect(itemRows(wrapper)).toHaveLength(0)
+  })
+
+  it('j e k passam pelas linhas de item, junto das conversas', async () => {
+    useSessionsStore(pinia).setForProject(1, [
+      makeSession({ session_id: 'w1', title: 'Espera 1', display_state: 'waiting', pending_kind: 'question', last_activity_at: now - 60 * 60 }),
+    ])
+    const { wrapper } = await mountAttached()
+    expect(focusedRow(wrapper)).toBeUndefined()
+    await key(wrapper, 'j')
+    expect(focusedRow(wrapper)).toBe('inbox-option-item-i1')
+    expect(listbox(wrapper).attributes('aria-activedescendant')).toBe('inbox-option-item-i1')
+    expect(wrapper.get('#inbox-option-item-i1').attributes('aria-selected')).toBe('true')
+    await key(wrapper, 'j')
+    expect(focusedRow(wrapper)).toBe('inbox-option-w1')
+    await key(wrapper, 'j')
+    expect(focusedRow(wrapper)).toBe('inbox-option-item-i2')
+    await key(wrapper, 'k')
+    expect(focusedRow(wrapper)).toBe('inbox-option-w1')
+  })
+
+  it('Enter na linha de item abre o painel com a página do item e "Abrir no bot"', async () => {
+    const { wrapper, router } = await mountAttached()
+    await key(wrapper, 'j')
+    await key(wrapper, 'Enter')
+    const panel = wrapper.get('[data-test="inbox-item-panel"]')
+    expect(panel.attributes('aria-label')).toBe('Item 1 de Ana')
+    expect(panel.get('[data-test="item-view"]').attributes('data-uid')).toBe('i1')
+    expect(panel.get('[data-test="inbox-open-in-bot"]').attributes('href')).toBe('/bots/b1?item=i1')
+    expect(router.currentRoute.value.name).toBe('inbox')
+  })
+
+  it('o clique também abre o painel, e o cursor passa para essa linha', async () => {
+    const { wrapper } = await mountAttached()
+    await wrapper.findAll('[data-test="inbox-item-open"]')[1]!.trigger('click')
+    expect(wrapper.get('[data-test="inbox-item-panel"]').attributes('aria-label')).toBe('Item 2 de Caio')
+    expect(focusedRow(wrapper)).toBe('inbox-option-item-i2')
+  })
+
+  it('a e d não fazem nada numa linha de item', async () => {
+    const { wrapper } = await mountAttached()
+    await key(wrapper, 'j')
+    await key(wrapper, 'a')
+    await key(wrapper, 'd')
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
+    expect(wrapper.get('[data-test="inbox-announce"]').text()).toBe('')
+    expect(focusedRow(wrapper)).toBe('inbox-option-item-i1')
+  })
+
+  it('na aba Todas o clique abre o painel, sem listbox', async () => {
+    const { wrapper } = await mountAttached('/inbox?aba=todas')
+    await wrapper.get('[data-test="inbox-item-open"]').trigger('click')
+    expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(true)
+  })
+
+  it('Esc fecha o painel e devolve o foco à linha', async () => {
+    const { wrapper } = await mountAttached()
+    await key(wrapper, 'j')
+    await key(wrapper, 'Enter')
+    expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(true)
+    await wrapper.get('[data-test="inbox-open-in-bot"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('#inbox-option-item-i1 [data-test="inbox-item-open"]').element)
+  })
+
+  it('o botão fechar e o voltar da página também devolvem o foco à linha', async () => {
+    const { wrapper } = await mountAttached()
+    await wrapper.findAll('[data-test="inbox-item-open"]')[1]!.trigger('click')
+    await wrapper.get('[data-test="inbox-panel-close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('#inbox-option-item-i2 [data-test="inbox-item-open"]').element)
+    await wrapper.findAll('[data-test="inbox-item-open"]')[0]!.trigger('click')
+    await wrapper.get('[data-test="item-back"]').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('#inbox-option-item-i1 [data-test="inbox-item-open"]').element)
+  })
+
+  it('com o painel aberto, j e k não mexem na lista', async () => {
+    const { wrapper } = await mountAttached()
+    await key(wrapper, 'j')
+    await key(wrapper, 'Enter')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
+    await flushPromises()
+    expect(focusedRow(wrapper)).toBe('inbox-option-item-i1')
+  })
+
+  describe('Esc com o foco fora do painel', () => {
+    const escape = async (target: Element = document.body) => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+    }
+    const open = async (w: Mounted) => {
+      await w.findAll('[data-test="inbox-item-open"]')[0]!.trigger('click')
+      ;(document.activeElement as HTMLElement | null)?.blur()
+    }
+
+    it('fecha o painel e devolve o foco à linha', async () => {
+      const { wrapper } = await mountAttached()
+      await open(wrapper)
+      await escape()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('#inbox-option-item-i1 [data-test="inbox-item-open"]').element)
+    })
+
+    it('fecha também com o foco num campo da própria Inbox', async () => {
+      const { wrapper } = await mountAttached()
+      await open(wrapper)
+      await escape(wrapper.get('[data-test="inbox-search"]').element)
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+    })
+
+    it('não fecha com um menu aberto', async () => {
+      const { wrapper } = await mountAttached()
+      await open(wrapper)
+      const menu = document.createElement('div')
+      menu.setAttribute('role', 'menu')
+      document.body.appendChild(menu)
+      await escape()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(true)
+      menu.remove()
+      await escape()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+    })
+
+    it('não fecha com outro diálogo aberto, dentro ou fora do painel', async () => {
+      const { wrapper } = await mountAttached()
+      await open(wrapper)
+      const outside = document.createElement('div')
+      outside.setAttribute('role', 'dialog')
+      document.body.appendChild(outside)
+      await escape()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(true)
+      outside.remove()
+      const inside = document.createElement('div')
+      inside.setAttribute('role', 'alertdialog')
+      wrapper.get('[data-test="inbox-item-panel"]').element.appendChild(inside)
+      await escape()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(true)
+    })
+
+    it('um Esc já tratado, com modificador ou sem painel aberto não faz nada', async () => {
+      const { wrapper } = await mountAttached()
+      await escape()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+      await open(wrapper)
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', shiftKey: true, bubbles: true }))
+      const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      handled.preventDefault()
+      document.body.dispatchEvent(handled)
+      await flushPromises()
+      expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(true)
+    })
+  })
+
+  it('o item respondido sai da lista na próxima leitura e o painel continua aberto', async () => {
+    const { wrapper } = await mountAttached()
+    await wrapper.findAll('[data-test="inbox-item-open"]')[0]!.trigger('click')
+    useBotItemsStore(pinia).needsYouAll = [needsYou[1]!]
+    await flushPromises()
+    expect(itemTitles(wrapper)).toEqual(['Revisar o orçamento'])
+    expect(wrapper.get('[data-test="inbox-item-panel"]').get('[data-test="item-view"]').attributes('data-uid')).toBe('i1')
+    // Ao fechar, o foco não fica perdido: vai para a lista.
+    await wrapper.get('[data-test="inbox-panel-close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(listbox(wrapper).element)
+  })
+
+  it('desligar os bots com o painel aberto fecha o painel', async () => {
+    const { wrapper } = await mountAttached()
+    await wrapper.findAll('[data-test="inbox-item-open"]')[0]!.trigger('click')
+    const bots = useBotsStore(pinia)
+    bots.settings = { ...bots.settings, enabled: false }
+    await flushPromises()
+    expect(wrapper.find('[data-test="inbox-item-panel"]').exists()).toBe(false)
   })
 })

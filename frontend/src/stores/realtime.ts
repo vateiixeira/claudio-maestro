@@ -3,6 +3,7 @@ import type { AgentProvider } from '../types/api'
 import type { WsEvent } from '../types/events'
 import { useBotsStore } from './bots'
 import { useBotItemsStore } from './botItems'
+import { notifyItemAsked } from '../notifications'
 import { useClaudeCliStore } from './claudeCli'
 import { useClosureStore } from './closure'
 import { useDeliveriesStore } from './deliveries'
@@ -48,7 +49,12 @@ export async function loadEverything(): Promise<void> {
  * Feeds `session.state` and `session.title` into the sessions store, and reloads
  * everything after the socket comes back (events sent while it was down are lost).
  */
-export function bindRealtime(socket: EventSocket): () => void {
+export interface RealtimeOptions {
+  /** Where the click on the notice of a bot's question goes: the item, in the page of its bot. */
+  openItem?: (botId: string, uid: string) => void
+}
+
+export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {}): () => void {
   const sessions = useSessionsStore()
   // What a bot's conversation does changes what the bot shows (unread, replying, pending, its chats): the summary and the chats of that bot are read again.
   const touchBot = (event: WsEvent) => {
@@ -70,6 +76,8 @@ export function bindRealtime(socket: EventSocket): () => void {
       if (typeof botId === 'string' && items.tracks(botId)) void items.reload(botId)
       void items.reloadNeedsYou()
     }),
+    // A bot asked the person something on an item (the backend already left out the paused and muted bots).
+    socket.on('bots.item_asked', (event) => { notifyItemAsked(event.data, options.openItem ?? (() => {})) }),
     // The index was reread from the CLI history: sessions and hidden counts changed.
     socket.on('project.synced', (event) => {
       const projectId = (event.data as { project_id?: number } | null)?.project_id
@@ -119,6 +127,8 @@ export function bindRealtime(socket: EventSocket): () => void {
       if (!layout.loadedFromServer) void layout.restore()
       // The chats the bots' pages already show are reread too (`load` reads the list, the summary and the switches only).
       void useBotsStore().reload()
+      // The items that wait for you may have changed while the socket was down (the Inbox lists them).
+      void useBotItemsStore().reloadNeedsYou()
       loadEverything().catch(() => {
         // The projects store keeps the error; the sidebar shows it.
       })

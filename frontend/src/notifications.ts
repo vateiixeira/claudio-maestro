@@ -1,6 +1,8 @@
 import { ref, watch } from 'vue'
 import { hasRequest, isDiscarded } from './conversation/marks'
 import { needsYou } from './conversation/needsYou'
+import { fill } from './bots/texts'
+import { NOTICE_ASKED_YOU } from './bots/textsItems'
 import { notificationPrefs, type NotificationPrefs } from './notificationPrefs'
 import { useBotsStore } from './stores/bots'
 import type { Session } from './types/api'
@@ -181,6 +183,55 @@ export function notifySession(kind: NotifyKind, session: Session, open: (session
     open(session.session_id)
   }
   if (prefs.sound && SOUND_KINDS.includes(kind)) playAlertSound()
+  return true
+}
+
+/** What `bots.item_asked` carries: a bot moved its item to Needs you and asked something. */
+interface ItemAsked {
+  botId: string
+  uid: string
+  number: number
+  title: string
+  question: string
+}
+
+function asItemAsked(data: unknown): ItemAsked | null {
+  if (!data || typeof data !== 'object') return null
+  const { botId, uid, number, title, question } = data as Record<string, unknown>
+  if (typeof botId !== 'string' || typeof uid !== 'string' || typeof number !== 'number' || typeof title !== 'string') return null
+  return { botId, uid, number, title, question: typeof question === 'string' ? question : '' }
+}
+
+/**
+ * The notice of a bot that asked the person something on an item (SPEC 4.11): "{bot} perguntou a você", with `#N title · question`.
+ * It follows the category and the preference of the permission notices (and its beep). The backend already left out the paused
+ * and muted bots, so no switch of the bot is read here; with the bots off nothing is shown. Clicking it focuses the window and
+ * calls `open` with the bot and the item. A bot that is not in the list yet (it was just made, and the list is still on its way)
+ * is looked up once more: the bots are read again and the notice comes right after, with its name. A bot that is still missing
+ * then is gone, and says nothing.
+ */
+export function notifyItemAsked(data: unknown, open: (botId: string, uid: string) => void, reread = false): boolean {
+  const asked = asItemAsked(data)
+  if (!asked) return false
+  const bots = useBotsStore()
+  if (!bots.settings.enabled) return false
+  const bot = bots.byId(asked.botId)
+  if (!bot) {
+    if (!reread) void bots.reload().then(() => notifyItemAsked(data, open, true)).catch(() => {})
+    return false
+  }
+  const prefs = notificationPrefs.value
+  if (!prefs.permission) return false
+  if (prefs.onlyWhenHidden && !document.hidden) return false
+  const body = `#${asked.number} ${asked.title}${asked.question ? ` · ${asked.question}` : ''}`
+  const shown = show(fill(NOTICE_ASKED_YOU, { bot: bot.name }), body, `bot-item:${asked.uid}`)
+  if (!shown) return false
+  shown.onclick = () => {
+    window.focus()
+    shown.close()
+    open(asked.botId, asked.uid)
+  }
+  if (prefs.sound) playAlertSound()
   return true
 }
 
