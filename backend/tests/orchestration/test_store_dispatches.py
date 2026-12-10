@@ -15,6 +15,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     max_depth_check,
     set_progress_note,
     settle_worker_report,
+    takes_follow_up,
 )
 from claudio_maestro.orchestration.store.questions import create_question, get_question
 from claudio_maestro.orchestration.store.runs import create_run
@@ -756,3 +757,13 @@ def test_create_worker_needs_a_dispatch_without_one(conn, run):
     assert worker["worktree_path"] == "/tmp/wt" and worker["start_options"] == {"agent": "claude"}
     assert code_of(lambda: create_worker(conn, dispatch["id"])) == "invalid_argument"
     assert code_of(lambda: create_worker(conn, "ctx_nope")) == "dispatch_not_found"
+
+
+@pytest.mark.parametrize(("status", "worker_state", "expected"), [
+    ("completed", None, True), ("completed", "succeeded", True), ("failed", "failed", True),
+    ("failed", None, True), ("failed", "ready", False), ("failed", "stopped", False),
+    ("completed", "abandoned", False), ("circuit_broken", "failed", False),
+    ("dispatched", "ready", False), ("pending", None, False),
+])
+def test_takes_follow_up_rule(status, worker_state, expected):
+    assert takes_follow_up(status, worker_state) is expected

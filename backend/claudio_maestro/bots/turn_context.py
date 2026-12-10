@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro.botnotes import NOTES_CLOSE, NOTES_OPEN, wrap
-from claudio_maestro.bots import chats, memory, preamble, texts
+from claudio_maestro.bots import chats, items_views, memory, preamble, texts, work
 from claudio_maestro.bots import home as bot_home
+from claudio_maestro.bots import items_texts as item_texts
 from claudio_maestro.bots.store import Bot
 
 __all__ = [
@@ -44,6 +45,9 @@ logger = logging.getLogger(__name__)
 # Reading the bot's files and chats for a turn may take this long (seconds); what is not read by
 # then is left for the next turn, with no receipt.
 PLAN_BUDGET_SECONDS = 1.5
+# A note asks the bot to put its owner's unanswered questions on items every this many ended turns:
+# when `(turns_ended + 1) % 5 == 0`.
+UNANSWERED_EVERY_TURNS = 5
 # Set in `given` when the agent takes a message the person wrote; the end of the next turn consumes it.
 OWNER_TURN = "owner_turn_open"
 # Set in `pending` by a turn that ended while the message it holds was not taken yet.
@@ -377,6 +381,64 @@ def _chats_key(found: list[dict]) -> str:
     return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
 
 
+def _safely(read, *args):
+    """What a note reads, or None when it cannot be read now: the turn goes without that note (and
+    without its receipt), never fails."""
+    try:
+        return read(*args)
+    except Exception:
+        logger.exception("Falha ao ler o trabalho do bot para as notas do turno")
+        return None
+
+
+def _worker_note(conn: sqlite3.Connection, session_id: str, now_ms: int) -> tuple[str, str] | None:
+    """The note of the worker the conversation handed its code work to, and its key (the Dispatch and
+    its state), or None when the conversation has none. A worker that takes no message (circuit
+    broken, stopped) is not asked for follow-ups: the note says to start another."""
+    found = work.conversation_worker(conn, session_id, now=now_ms, close=False)
+    if found is None:
+        return None
+    dispatch = found["dispatch"]
+    if not found["readable"]:
+        return item_texts.WORKER_NOTE_UNREADABLE.format(id=dispatch), f"{dispatch}:unknown"
+    takes = found["takes_messages"]
+    folder = memory.clean_work_text(Path(found["workspace"]).name) if found["workspace"] else ""
+    text = (item_texts.WORKER_NOTE if takes else item_texts.WORKER_NOTE_CLOSED).format(
+        title=memory.clean_work_text(found["title"]) or dispatch,
+        agent=memory.clean_work_text(found["agent"]),
+        where=item_texts.WORKER_NOTE_WHERE.format(workspace=folder) if folder else "",
+        state=item_texts.WORKER_NOTE_STATES[found["state"]],
+        id=dispatch,
+    )
+    return text, f"{dispatch}:{found['state']}:{'send' if takes else 'closed'}"
+
+
+def _read_items(
+    conn: sqlite3.Connection, bot: Bot, now_ms: int
+) -> tuple[items_views.TurnItems, str, str]:
+    """The bot's open items and its work, read once: with the live work block and its key."""
+    workers = work.list_work(conn, bot.id, now=now_ms, chains=True, close=False)
+    read = items_views.TurnItems(conn, bot.id, now=now_ms)
+    text, key = read.live_work(workers)
+    return read, text, key
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+
+
+def _unanswered_due(conn: sqlite3.Connection, session_id: str) -> bool:
+    row = conn.execute(
+        "SELECT turns_ended FROM bot_session_context WHERE session_id = ?", (session_id,)
+    ).fetchone()
+    return row is not None and (row["turns_ended"] + 1) % UNANSWERED_EVERY_TURNS == 0
+
+
+def _needs_you_note(found: list[items_views.NeedsYou]) -> str:
+    lines = "\n".join(entry.line for entry in found)
+    return item_texts.NEEDS_YOU_HEAD + "\n" + texts.fence(lines) + "\n" + item_texts.NEEDS_YOU_TAIL
+
+
 def plan(
     conn: sqlite3.Connection,
     bot: Bot,
@@ -389,9 +451,11 @@ def plan(
     last_texts: LastTexts | None = None,
 ) -> Plan | None:
     """The notes for the message about to go to the conversation `session_id` of `bot`, in the order
-    of RB A.3.1: the rules, the first run, the SOUL.md, the MEMORY.md, the topic files and the other
-    chats. `carried` is whether the message carries the person's words; one that does not (mail, the
-    first message of a new bot) takes only the rules and the first run. None when there is nothing.
+    of RB A.3.1: the rules, the first run, the SOUL.md, the MEMORY.md, the topic files, the other
+    chats, the worker of the conversation, the live work and the items nothing runs for, the
+    unanswered questions (every fifth turn) and the Needs you items of the chat. `carried` is whether
+    the message carries the person's words; one that does not (mail, the first message of a new bot)
+    takes only the rules, the first run and the unanswered questions. None when there is nothing.
 
     `deadline` (a `time.monotonic()` value) is when to stop reading: what is not read by then is not
     in the plan nor in its receipt, so the next turn brings it."""
@@ -407,6 +471,9 @@ def plan(
 
     def late() -> bool:
         return deadline is not None and time.monotonic() > deadline
+
+    now_ms = int(now * 1000)
+    read: tuple[items_views.TurnItems, str, str] | None = None
 
     rules = preamble.rules_key(bot.name)
     if given.get("rules") != rules:
@@ -437,6 +504,38 @@ def plan(
             if listed and given.get("chats") != key:
                 lines = "\n".join(_chat_line(chat, now) for chat in listed)
                 add("chats", texts.RECENT_CHATS_HEAD + "\n" + texts.fence(lines), chats=key)
+        if not late():
+            note = _safely(_worker_note, conn, session_id, now_ms)
+            # Read too late: the next turn reads it again, and nothing of it is owed.
+            if note is not None and not late() and given.get("worker") != note[1]:
+                add("worker", note[0], worker=note[1])
+        if not late():
+            read = _safely(_read_items, conn, bot, now_ms)
+        if read is not None and late():
+            read = None  # it took too long: the next turn reads it again, and nothing of it is owed
+        if read is not None:
+            _, text, key = read
+            heard = given.get("work")
+            # Nothing live is said only to a chat that heard of some.
+            if key != heard and not (key == items_views.NOTHING_LIVE_KEY and heard is None):
+                add("work", text, work=key)
+            idle = read[0].idle(session_id)
+            said = given.get("idle") if isinstance(given.get("idle"), dict) else {}
+            fresh = [number for number, event in idle if said.get(str(number)) != event]
+            if fresh:
+                numbers = ", ".join(str(number) for number in fresh)
+                note = (
+                    item_texts.IDLE_ITEM_ONE.format(n=fresh[0]) if len(fresh) == 1
+                    else item_texts.IDLE_ITEM_MANY.format(list=numbers)
+                )
+                add("idle", note, idle={str(number): event for number, event in idle})
+    if not late() and _safely(_unanswered_due, conn, session_id):
+        add("unanswered", item_texts.UNANSWERED_NOTE)
+    if read is not None and not late():
+        mine = _safely(read[0].needs_you, session_id) or []
+        key = _digest([[entry.number, entry.event] for entry in mine])
+        if mine and not late() and given.get("needs_you") != key:
+            add("needs_you", _needs_you_note(mine), needs_you=key)
     if not parts:
         return None
     return Plan(text="\n\n".join(parts), receipt=receipt, kinds=kinds)

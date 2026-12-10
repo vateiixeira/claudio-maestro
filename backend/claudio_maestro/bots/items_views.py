@@ -16,17 +16,22 @@ event ids are `e41`, and the item view is camelCase. The functions that take an 
 (`is_stale`) take the store's dicts (snake_case).
 """
 
+import hashlib
+import json
 import re
 import sqlite3
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
 from claudio_maestro.bots import items_store as store
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots import store as bots_store
+from claudio_maestro.bots import texts
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.bots.memory import clean_work_text
 
 DAY_MS = 86_400_000
 DEFAULT_STALE_DAYS = 5
@@ -55,6 +60,15 @@ EVENT_SNOOZED = "adiou até {when}"
 EVENT_SNOOZED_NO_TIME = "adiou"
 EVENT_UNSNOOZED_EARLY = "voltou do adiamento antes da hora"
 EVENT_UNSNOOZED = "voltou do adiamento"
+
+# The live work a turn carries (RB 6.1): rows, bytes of UTF-8 of the whole block, a title's characters
+# and the PRs of a row.
+LIVE_WORK_ROWS = 12
+LIVE_WORK_BYTES = 1_500
+LIVE_WORK_TITLE = 60
+LIVE_WORK_PRS = 3
+# The key of the block that says nothing is live: said only to a chat that heard of live work.
+NOTHING_LIVE_KEY = "[]"
 
 _WIRE_STATUS = {"working": "in_progress"}
 _STORED_STATUS = {"in_progress": "working"}
@@ -749,3 +763,215 @@ def format_show(result: dict, *, now: int) -> str:
     if result.get("more_after"):
         lines.append(T.CLI_MORE_AFTER.format(id=result["more_after"][1:]))
     return "\n".join(lines)
+
+
+# --- What a turn's notes read of the bot's work (RB 6.1, 6.2) ---------------------------------------------
+
+
+@dataclass(frozen=True)
+class LiveRow:
+    """A line of the live work: `id` and `state` make its key (no times), `line` is what is said."""
+
+    id: str
+    state: str
+    line: str
+
+
+@dataclass(frozen=True)
+class NeedsYou:
+    number: int
+    event: int
+    line: str
+
+
+_PR_NUMBER = re.compile(r"#(\d+)$")
+# What an item says in a row: its status in the Orca's words.
+_LIVE_LABEL = {"needs_you": "needs you", "working": "in progress", "waiting": "waiting"}
+_WORKER_LABEL = {
+    "working": "working", "idle": "working", "unknown": "state can't be read",
+    "out_of_contact": "out of contact", "finished": "finished",
+}
+_LIVE_WORKER_STATES = ("working", "idle", "unknown", "out_of_contact")
+
+
+def _live_text(text: str) -> str:
+    """A title, a wait or a question in a row: one clean line of at most 60 characters, as the
+    inside of a JSON string (nothing in it reads as the Maestro's own brackets, quotes or code)."""
+    return json.dumps(clean_work_text(text)[:LIVE_WORK_TITLE], ensure_ascii=False)[1:-1]
+
+
+def _prs_text(refs: Iterable[str]) -> str:
+    """` · PR #1, PR #2, PR #3 +k`: the PRs of a row by number, the first three."""
+    numbers = list(dict.fromkeys(
+        match.group(1) for ref in refs if (match := _PR_NUMBER.search(ref)) is not None
+    ))
+    if not numbers:
+        return ""
+    shown = ", ".join(T.LIVE_ROW_PR.format(number=number) for number in numbers[:LIVE_WORK_PRS])
+    more = len(numbers) - LIVE_WORK_PRS
+    return T.LIVE_ROW_PRS.format(prs=shown + (T.LIVE_ROW_PRS_MORE.format(k=more) if more > 0 else ""))
+
+
+def render_live(rows: list[LiveRow], hidden: int) -> str:
+    """The head and the fenced block of the live work, with the count of what is left out."""
+    lines = [row.line for row in rows]
+    if hidden > 0:
+        lines.append(T.LIVE_WORK_MORE.format(k=hidden))
+    return T.LIVE_WORK_HEAD + "\n" + texts.fence("\n".join(lines))
+
+
+def _fits(text: str) -> bool:
+    return len(text.encode("utf-8")) <= LIVE_WORK_BYTES
+
+
+def _admitted(rows: list[LiveRow]) -> tuple[list[LiveRow], int]:
+    """The rows that go in, in order, while the whole block (fence and "more" included) fits in the
+    bytes; the first row always goes in, cut to fit. And how many are left out."""
+    shown: list[LiveRow] = []
+    for row in rows[:LIVE_WORK_ROWS]:
+        if _fits(render_live([*shown, row], len(rows) - len(shown) - 1)):
+            shown.append(row)
+        elif not shown:
+            line = row.line
+            while line and not _fits(render_live([replace(row, line=line)], len(rows) - 1)):
+                line = line[:-1]
+            shown.append(replace(row, line=line))
+        else:
+            break
+    return shown, len(rows) - len(shown)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+class TurnItems:
+    """What the notes of one turn read of a bot's open items, once: the Needs you, In progress and
+    Waiting items its owner did not snooze, with the states of their workers (a fixed number of
+    queries whatever the number of items). From it come the live work of the whole bot and, for one
+    chat, its idle items and its Needs you items."""
+
+    def __init__(self, conn: sqlite3.Connection, bot_id: str, *, now: int) -> None:
+        self.conn = conn
+        found = _items_of(
+            conn, "owner_bot_id = ? AND status IN ('needs_you', 'working', 'waiting')", [bot_id]
+        )
+        self.items = [item for item in found if not is_snoozed(item, now)]
+        ctx = _Context(conn, self.items)
+        self.views = {item["uid"]: _view(ctx, item, now=now, summary=True) for item in self.items}
+
+    # --- The live work ---
+
+    def _pr_refs(self, item: dict) -> list[str]:
+        return [link["ref"] for link in self.views[item["uid"]]["links"] if link["kind"] == "pr"]
+
+    def _item_row(self, item: dict, label: str) -> LiveRow:
+        prs = _prs_text(self._pr_refs(item))
+        return LiveRow(
+            f"#{item['number']}", item["status"] + prs,
+            T.LIVE_ROW_ITEM.format(n=item["number"], label=label, title=_live_text(item["title"]), prs=prs),
+        )
+
+    @staticmethod
+    def _worker_row(view: dict, label: str) -> LiveRow:
+        prs = _prs_text(pr["ref"] for pr in view["prs"])
+        title = _live_text(view["title"] or view["dispatch"])
+        return LiveRow(
+            f"dispatch:{view['dispatch']}", label + prs,
+            T.LIVE_ROW_WORKER.format(id=view["dispatch"], label=label, title=title, prs=prs),
+        )
+
+    def _linked_dispatches(self) -> set[str]:
+        return {
+            ref
+            for view in self.views.values() for link in view["links"] if link["kind"] == "dispatch"
+            for ref in (link["ref"], link["latest"] or link["ref"])
+        }
+
+    def _closed_linked(self, workers: list[dict]) -> set[str]:
+        """The Dispatches of these workers that a closed item links: what it did is done."""
+        refs = [ref for worker in workers for ref in worker["dispatches"]]
+        rows = by_key(
+            self.conn,
+            "SELECT l.ref FROM bot_item_links l JOIN bot_items i ON i.uid = l.item_uid"
+            " WHERE l.kind = 'dispatch' AND i.status IN ('done', 'canceled') AND l.ref IN (%s)",
+            refs,
+        )
+        return {row["ref"] for row in rows}
+
+    def live_work(self, workers: list[dict]) -> tuple[str, str]:
+        """The block of the live work (text and key) from `workers`, the bot's open work (`list_work`
+        with `chains`), in the order of RB 6.1: Needs you (the oldest first), the workers that live,
+        In progress (the newest first), Waiting (the oldest first) and the finished workers with a PR.
+        A worker an item links is on the item's row. The key is the rows and their states, with no
+        times; with nothing live the text says so and the key is `NOTHING_LIVE_KEY`."""
+        linked = self._linked_dispatches()
+        own = [w for w in workers if not linked.intersection(w["dispatches"])]
+        by_status: dict[str, list[dict]] = {status: [] for status in _LIVE_LABEL}
+        for item in self.items:
+            by_status[item["status"]].append(item)
+        finished = [w for w in own if w["state"] == "finished" and w["prs"]]
+        closed = self._closed_linked(finished) if finished else set()
+        rows = [
+            *(self._item_row(item, _LIVE_LABEL["needs_you"]) for item in sorted(
+                by_status["needs_you"], key=lambda item: (item["last_activity_at"], item["number"]))),
+            *(self._worker_row(w, _WORKER_LABEL[w["state"]]) for w in own if w["state"] in _LIVE_WORKER_STATES),
+            *(self._item_row(item, _LIVE_LABEL["working"]) for item in sorted(
+                by_status["working"], key=lambda item: (-item["last_activity_at"], -item["number"]))),
+            *(self._item_row(item, self._waiting_label(item)) for item in sorted(
+                by_status["waiting"], key=lambda item: (item["last_activity_at"], item["number"]))),
+            *(self._worker_row(w, _WORKER_LABEL["finished"]) for w in finished
+              if not closed.intersection(w["dispatches"])),
+        ]
+        if not rows:
+            return T.LIVE_WORK_NONE, NOTHING_LIVE_KEY
+        shown, hidden = _admitted(rows)
+        key = _digest([sorted([row.id, row.state, row.line] for row in shown), hidden])
+        return render_live(shown, hidden), key
+
+    def _waiting_label(self, item: dict) -> str:
+        wait = self.views[item["uid"]]["wait"]
+        return T.LIVE_ROW_WAITING_ON.format(note=_live_text(wait["text"])) if wait else _LIVE_LABEL["waiting"]
+
+    # --- What one chat is told ---
+
+    def idle(self, chat_id: str) -> list[tuple[int, int]]:
+        """`(number, last event)` of the In progress items of the chat with no live worker linked,
+        by number: nothing will move them on."""
+        return sorted(
+            (item["number"], item["last_event_id"]) for item in self.items
+            if item["status"] == "working" and item["chat_id"] == chat_id
+            and not _live_worker(self.views[item["uid"]]["links"])
+        )
+
+    def needs_you(self, chat_id: str) -> list[NeedsYou]:
+        """The Needs you items of the chat, by number, each with its question: the first decision of
+        its ask still open, else its first, else the first line of its comment."""
+        mine = sorted(
+            (item for item in self.items if item["status"] == "needs_you" and item["chat_id"] == chat_id),
+            key=lambda item: item["number"],
+        )
+        if not mine:
+            return []
+        events: dict[str, list[dict]] = {item["uid"]: [] for item in mine}
+        for row in by_key(
+            self.conn, "SELECT * FROM bot_item_events WHERE item_uid IN (%s) ORDER BY id", list(events)
+        ):
+            events[row["item_uid"]].append(store._event_of(row))
+        found = []
+        for item in mine:
+            asked = store.open_ask(events[item["uid"]])
+            question = ""
+            if asked is not None:
+                question = asked["ask"]["questions"][asked["open"][0]]["prompt"]
+            elif (view := self.views[item["uid"]]["question"]) is not None:
+                decisions = view.get("decisions")
+                question = decisions[0]["prompt"] if decisions else view["gist"]
+            title = _live_text(item["title"])
+            ask = _live_text(question)
+            line = (
+                T.NEEDS_YOU_LINE.format(n=item["number"], title=title, question=ask) if ask
+                else T.NEEDS_YOU_LINE_BARE.format(n=item["number"], title=title)
+            )
+            found.append(NeedsYou(item["number"], item["last_event_id"], line))
+        return found

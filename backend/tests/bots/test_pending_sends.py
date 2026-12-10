@@ -16,6 +16,7 @@ from claudio_maestro import botnotes, db
 from claudio_maestro.agent.fake import FakeAgentFactory, PauseStep, text_turn
 from claudio_maestro.app import create_app
 from claudio_maestro.bots import chats, store, texts
+from claudio_maestro.bots import items_texts as item_texts
 from claudio_maestro.bots import service as service_module
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.config import Settings
@@ -157,7 +158,9 @@ async def test_two_queued_and_mail_order(bot_env):
     await wait_idle(env, chat)
     set_script(env, lambda content: text_turn("s", "ok"))
     assert await env.sessions.send_mail(chat, "correio", operation_id="mail-1") == "started"
-    assert (await env.sent(chat, 5))[4] == "correio"
+    # Four turns ended: this one is the fifth, and a turn with no words of the person still takes the
+    # note about the owner's unanswered questions.
+    assert (await env.sent(chat, 5))[4] == botnotes.wrap(item_texts.UNANSWERED_NOTE, "correio")
     await wait_idle(env, chat)
 
 

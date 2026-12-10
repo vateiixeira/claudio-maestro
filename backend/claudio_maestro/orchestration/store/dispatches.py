@@ -91,6 +91,14 @@ def active_dispatch_for_session(conn: sqlite3.Connection, session_id: str) -> di
     return dict(row) if row else None
 
 
+def takes_follow_up(dispatch_status: str, worker_state: str | None) -> bool:
+    """Whether a Dispatch that is over continues as a follow-up: it completed or failed and its worker
+    (if it has one) settled. The rule of `prepare_follow_up`, and what the bots' notes read."""
+    return dispatch_status in ("completed", "failed") and (
+        worker_state is None or worker_state in ("succeeded", "failed")
+    )
+
+
 def get_worker(conn: sqlite3.Connection, dispatch_id: str) -> dict | None:
     row = conn.execute("SELECT * FROM orch_workers WHERE dispatch_id = ?", (dispatch_id,)).fetchone()
     if row is None:

@@ -44,6 +44,7 @@ from claudio_maestro.bots.items_views import (
 )
 from claudio_maestro.bots.memory import clean_work_text
 from claudio_maestro.bots.texts import inline_untrusted
+from claudio_maestro.orchestration.store.dispatches import takes_follow_up
 
 REASONS = (
     "stopped", "task_gone", "workspace_gone", "owner_reset", "superseded", "bot_gone", "start_failed",
@@ -85,6 +86,10 @@ class Seen:
     chain: tuple[str, ...] = ()
     prs: list[dict[str, str]] = field(default_factory=list)
     chat_title: str | None = None
+    # Whether a message to this worker is taken: it runs (it gets the mail), or it ended in a way the
+    # orchestration lets a follow-up continue. A Dispatch stopped (a termination reason, a worker
+    # stopped), circuit broken or not settled does not (`dispatch_inactive`).
+    takes_messages: bool = True
 
     @property
     def alive(self) -> bool:
@@ -117,6 +122,14 @@ def _proofs(dispatch: sqlite3.Row, worker: sqlite3.Row | None, workspace: str | 
     if started and workspace and not os.path.isdir(workspace):
         proofs.append("workspace_gone")
     return tuple(proofs)
+
+
+def _takes_messages(dispatch: sqlite3.Row, worker: sqlite3.Row | None, state: str) -> bool:
+    """The rule of a follow-up (`workers.prepare_follow_up`): the Dispatch completed or failed and its
+    worker settled. A worker that is still alive takes its mail."""
+    if state in _ALIVE:
+        return True
+    return takes_follow_up(dispatch["status"], worker["state"] if worker is not None else None)
 
 
 def _agent_of(worker: sqlite3.Row | None, session: sqlite3.Row | None) -> str:
@@ -186,6 +199,7 @@ def _observe(conn: sqlite3.Connection, rows: list[dict[str, Any]], *, detail: bo
         item.agent = _agent_of(worker, session)
         item.workspace = place or None
         item.state = _state_of(newest, worker)
+        item.takes_messages = _takes_messages(newest, worker, item.state)
         item.proofs = _proofs(newest, worker, item.workspace)
         item.progress = newest["progress_note"] if item.state in ("working", "idle") else None
         if detail:
@@ -341,10 +355,12 @@ def forget_bot(conn: sqlite3.Connection, bot_id: str, now: int) -> int:
 
 
 def _sweep(
-    conn: sqlite3.Connection, bot_id: str, now: int, *, chat: str | None = None, detail: bool = False
+    conn: sqlite3.Connection, bot_id: str, now: int, *, chat: str | None = None, detail: bool = False,
+    close: bool = True,
 ) -> list[Seen]:
     """The open rows of the bot (of one chat, if asked), newest first, after closing the ones the
-    records prove over. The rows left are the ones returned."""
+    records prove over. The rows left are the ones returned. With `close` false nothing is written (no
+    wait for the write lock): the rows the records prove over are only left out of what is returned."""
     rows = [
         dict(row) for row in conn.execute(
             "SELECT * FROM bot_work WHERE bot_id = ? AND closed_at IS NULL"
@@ -358,6 +374,9 @@ def _sweep(
     closes = _verdicts(seen)
     if not closes:
         return seen
+    if not close:
+        over = {row_id for row_id, _ in closes}
+        return [entry for entry in seen if entry.row["id"] not in over]
     wanted = {row_id for row_id, _ in closes}
 
     def apply() -> set[int]:
@@ -400,12 +419,16 @@ def reconcile(conn: sqlite3.Connection, bot_id: str, now: int, *, chat: str | No
     _sweep(conn, bot_id, now, chat=chat)
 
 
-def list_work(conn: sqlite3.Connection, bot_id: str, *, now: int) -> list[dict[str, Any]]:
-    """The open work of the bot, the newest first, each with its state read now."""
+def list_work(
+    conn: sqlite3.Connection, bot_id: str, *, now: int, chains: bool = False, close: bool = True
+) -> list[dict[str, Any]]:
+    """The open work of the bot, the newest first, each with its state read now. With `chains`, each
+    view also has `dispatches`: every Dispatch of its line (the first, its follow-ups). With `close`
+    false the read only reads (the turn's notes never wait for a write)."""
     bot = store.get_bot(conn, bot_id)
     home = bot.chat_session_id if bot is not None else None
     views = []
-    for entry in _sweep(conn, bot_id, now, detail=True):
+    for entry in _sweep(conn, bot_id, now, detail=True, close=close):
         row = entry.row
         is_home = row["external_id"] == home
         views.append({
@@ -426,26 +449,28 @@ def list_work(conn: sqlite3.Connection, bot_id: str, *, now: int) -> list[dict[s
             "session": entry.session,
             "current": bool(row["current"]),
             "prs": entry.prs,
+            **({"dispatches": list(entry.chain)} if chains else {}),
         })
     return views
 
 
 def conversation_worker(
-    conn: sqlite3.Connection, session_id: str, *, now: int | None = None
+    conn: sqlite3.Connection, session_id: str, *, now: int | None = None, close: bool = True
 ) -> dict[str, Any] | None:
     """The current worker of a conversation of a bot, if its row is open (what the note at the head of a
-    turn says): `{row, dispatch, title, agent, workspace, state, readable}`. `readable` is false when
-    the orchestration could not be read (the state is then `unknown`)."""
+    turn says): `{row, dispatch, title, agent, workspace, state, readable, takes_messages}`. `readable` is
+    false when the orchestration could not be read (the state is then `unknown`); `takes_messages` is
+    false for a worker that no longer accepts a message."""
     bot = store.bot_of_session(conn, session_id)
     if bot is None:
         return None
     stamp = int(time.time() * 1000) if now is None else now
-    for entry in _sweep(conn, bot.id, stamp, chat=session_id):
+    for entry in _sweep(conn, bot.id, stamp, chat=session_id, close=close):
         if entry.row["current"]:
             return {
                 "row": entry.row["id"], "dispatch": entry.row["dispatch_id"], "title": entry.title or "",
                 "agent": entry.agent, "workspace": entry.workspace, "state": entry.state,
-                "readable": entry.state != UNKNOWN,
+                "readable": entry.state != UNKNOWN, "takes_messages": entry.takes_messages,
             }
     return None
 

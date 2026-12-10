@@ -41,6 +41,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     latest_dispatch,
     max_depth_check,
     require_dispatch,
+    takes_follow_up,
 )
 from claudio_maestro.orchestration.store.messages import (
     insert_message,
@@ -968,8 +969,7 @@ class WorkerService:
             raise _refuse(texts.FOLLOW_UP_ONLY_PLAIN)
         self._follow_up_authority(unit, sender, previous)
         worker = get_worker(unit.conn, previous["id"])
-        settled = worker is None or worker["state"] in ("succeeded", "failed")
-        if previous["status"] not in ("completed", "failed") or not settled:
+        if not takes_follow_up(previous["status"], worker["state"] if worker else None):
             raise OrchestrationError(
                 "dispatch_inactive",
                 texts.FOLLOW_UP_NOT_ELIGIBLE.format(
