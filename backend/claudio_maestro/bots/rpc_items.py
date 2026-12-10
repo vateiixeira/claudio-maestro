@@ -27,7 +27,7 @@ from contextlib import closing
 from typing import Any
 
 from claudio_maestro import db
-from claudio_maestro.bots import items, items_files, store, texts
+from claudio_maestro.bots import items, items_files, store, texts, work
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots import items_views as views
@@ -199,6 +199,50 @@ async def items_show(context: Any, params: dict[str, Any]) -> dict[str, Any]:
             }
 
     return await asyncio.to_thread(read)
+
+
+# --- The work the bot's chats started ----------------------------------------------------------------
+
+
+@method("bots.work.list")
+async def work_list(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """The work the bot started, the newest first, each with its worker's state read now:
+    `{bot, work, short}`. A bot reaches only its own (`bot` may name it); anyone else names the bot."""
+    service = _service(context)
+    session_id = _session_id(context)
+    ref = _optional_text(params, "bot")
+    now = _now_ms(service)
+
+    def read() -> dict[str, Any]:
+        with closing(db.connect(service.db_path)) as conn:
+            bot = _reader_bot(conn, session_id, ref)
+            own = store.bot_of_session(conn, session_id) if session_id else None
+            if own is not None and own.id != bot.id:
+                raise BotError("forbidden", T.WORK_ONLY_OWN)
+            found = work.list_work(conn, bot.id, now=now)
+            return {"bot": bot.name, "work": found, "short": work.format_list(found)}
+
+    return await asyncio.to_thread(read)
+
+
+@method("bots.work.forget")
+async def work_forget(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Forget the work of the calling chat, so its next request starts from nothing: `{forgot, short}`.
+    Only a chat of a bot's own, never a worker, the person or another conversation."""
+    service = _service(context)
+    session_id = _session_id(context)
+    if session_id is None:
+        raise BotError("forbidden", work.FORGET_NEEDS_CHAT)
+    now = _now_ms(service)
+
+    def write() -> bool:
+        with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
+            if work.own_chat_bot(conn, session_id) is None:
+                raise BotError("forbidden", work.FORGET_ONLY_OWN_CHAT)
+            return work.forget(conn, session_id, now)
+
+    forgot = await asyncio.to_thread(write)
+    return {"forgot": forgot, "short": T.WORK_FORGOT if forgot else T.WORK_NOTHING}
 
 
 # --- Writing ----------------------------------------------------------------------------------------

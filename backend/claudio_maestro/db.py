@@ -1926,6 +1926,10 @@ MIGRATIONS.append([
     CREATE UNIQUE INDEX bot_work_current ON bot_work(bot_id, source, external_id)
       WHERE current = 1 AND closed_at IS NULL
     """,
+    # What the reads and the closings look up: a bot's open rows, a Dispatch's rows, a chat's rows.
+    "CREATE INDEX bot_work_bot_open ON bot_work(bot_id, closed_at)",
+    "CREATE INDEX bot_work_dispatch ON bot_work(dispatch_id)",
+    "CREATE INDEX bot_work_chat ON bot_work(external_id, closed_at)",
     # The item a worker was started for: `bot-item:<uid>`.
     "ALTER TABLE orch_dispatches ADD COLUMN origin_ref TEXT",
     # What an item's dispatch links read (`bots/items_views.py`): the chain of follow-ups and retries

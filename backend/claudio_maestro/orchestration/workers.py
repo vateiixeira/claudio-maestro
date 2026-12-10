@@ -517,6 +517,8 @@ class WorkerService:
             ),
         )
         item_write, linked_item = self._link_item(unit, origin, dispatch["id"])
+        if from_bot:
+            self._record_bot_work(unit, caller_session_id, task["id"], dispatch["id"])
         # A worker of a bot closes by default (RB D.4.4): the person did not ask for its workspace.
         for_bot = from_bot or started_for_bot(
             unit.conn, sender.dispatch or caller_session_id
@@ -540,6 +542,20 @@ class WorkerService:
             for_bot=for_bot, item_write=item_write, item_actor=caller_session_id,
             linked_item=linked_item,
         )
+
+    def _record_bot_work(
+        self, unit: "Unit", session_id: str | None, task_id: str, dispatch_id: str
+    ) -> None:
+        """The work a bot's own chat started is recorded in the transaction of its Dispatch (RB 4.6). A
+        worker of the bot, or any other conversation in its folder, is not a chat that asked for work."""
+        from claudio_maestro.bots import work
+
+        bot = work.own_chat_bot(unit.conn, session_id)
+        if bot is not None and session_id is not None:
+            work.started(
+                unit.conn, bot_id=bot.id, chat_session=session_id, task_id=task_id,
+                dispatch_id=dispatch_id, now=int(unit.clock() * 1000),
+            )
 
     def _item_origin(
         self, unit: "Unit", session_id: str | None, ref: str, *, continues: str | None
@@ -868,6 +884,7 @@ class WorkerService:
                 return
             dispatch = require_dispatch(unit.conn, dispatch_id)
             fail_worker_start(unit.conn, dispatch_id, reason, stage="agent_readiness", clock=unit.clock)
+            _close_bot_work(unit, dispatch_id)
             body = texts.START_FAILED.format(
                 worker=f"maestro_session_id:{prepared.session_id}",
                 task=f'"{prepared.task["task_title"]}" ({prepared.task["id"]})', cause=reason,
@@ -884,11 +901,13 @@ class WorkerService:
 
     async def _failed(self, prepared: Prepared, stage: str, error: str) -> dict:
         dispatch_id = prepared.dispatch_id
-        worker = await self._move_start(
-            dispatch_id,
-            lambda unit: fail_worker_start(unit.conn, dispatch_id, error, stage=stage, clock=unit.clock),
-            ("starting",),
-        )
+
+        def fail(unit: "Unit") -> dict:
+            worker = fail_worker_start(unit.conn, dispatch_id, error, stage=stage, clock=unit.clock)
+            _close_bot_work(unit, dispatch_id)
+            return worker
+
+        worker = await self._move_start(dispatch_id, fail, ("starting",))
         try:
             await self.sessions.close_silently(prepared.session_id)
         except Exception:
@@ -1588,6 +1607,13 @@ def _blank_request() -> StartRequest:
         run_id=None, agent=None, model=None, effort=None, worktree="current", name=None, repo=None,
         base_branch=None, keep_open=False, retry_of=None, timeout_ms=None, item=None,
     )
+
+
+def _close_bot_work(unit: "Unit", dispatch_id: str) -> None:
+    """The start failed: the work a bot's chat recorded for this Dispatch closes with it."""
+    from claudio_maestro.bots import work
+
+    work.start_failed(unit.conn, dispatch_id, int(unit.clock() * 1000))
 
 
 def _earlier_origin(conn: "sqlite3.Connection", dispatch_id: str | None) -> str | None:

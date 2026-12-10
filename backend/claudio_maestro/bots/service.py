@@ -36,6 +36,7 @@ from claudio_maestro.bots import (
     turn_context,
     turn_end,
     turns,
+    work,
 )
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots import items_store as istore
@@ -1476,6 +1477,7 @@ class BotService:
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
             session_ids = self._session_ids(conn, bot.project_id)
             unread = requests.drop_for_deletion(conn, bot.id, int(self.clock()))
+            work.forget_bot(conn, bot.id, int(self.clock() * 1000))
             conn.execute("DELETE FROM bot_memory_history WHERE bot_id = ?", (bot.id,))
             conn.execute("DELETE FROM bot_requests WHERE to_bot_id = ?", (bot.id,))
             store.delete_bot_row(conn, bot.id)

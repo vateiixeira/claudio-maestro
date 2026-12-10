@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from claudio_maestro import db, history, projects
-from claudio_maestro.bots import store
+from claudio_maestro.bots import store, work
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
@@ -528,6 +528,8 @@ def _replace_blocking(
                 (record.session_id, old),
             )
             dropped = _drop_unread_requests(conn, old, NEW_CHAT_REASON, now)
+            # The old conversation is closed to the person: what it started is forgotten with it.
+            work.forget(conn, old, int(service.clock() * 1000))
             conn.execute(
                 "INSERT INTO bot_session_context (session_id, bot_id, updated_at, closed_at)"
                 " SELECT session_id, ?, ?, ? FROM sessions WHERE session_id = ?"

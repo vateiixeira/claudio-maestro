@@ -1,7 +1,7 @@
 """`maestro bot <command>`: the bots as an agent reads them (RB B.4, D.1.5; SPEC 4.14).
 
 The commands are the ones of Orca's `orca bot` that a bot of the Maestro has: `list`, `chats`,
-`chats open`, `new-chat`, `memory forget` and `item` (`maestro_cli/bot_items.py`). Each builds the parameters of one `bots.*` method of
+`chats open`, `new-chat`, `memory forget`, `item` (`maestro_cli/bot_items.py`) and `work list|forget`. Each builds the parameters of one `bots.*` method of
 the runtime socket and prints the answer as the text the agent reads (`--json`: the answer line;
 `--full`: all of it, indented). `--bot` names a bot to read; the bot that acts is the one of the
 chat the call comes from, never a flag. The commands share the run loop of `maestro orchestration`.
@@ -173,6 +173,14 @@ def _forget_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--fact", help="as palavras do fato, ou a linha inteira dele")
 
 
+def _work_flags(parser: argparse.ArgumentParser) -> None:
+    _bot_flag(parser)
+
+
+def _none(parser: argparse.ArgumentParser) -> None:
+    return None
+
+
 LIST = Spec(
     "bot-list", "bots.list", "lista os bots, para que serve cada um e o endereço que o alcança",
     _list_flags, lambda args: {}, _list_short,
@@ -197,6 +205,19 @@ FORGET = Spec(
     "bot-memory-forget", "bots.memory.forget", "tira um fato do MEMORY.md",
     _forget_flags, lambda args: _compact({"fact": args.fact}),
     lambda result, args: texts.CLI_FORGOT.format(line=result["line"]), hidden=True,
+)
+
+
+WORK_LIST = Spec(
+    "bot-work-list", "bots.work.list",
+    "lista o trabalho que o bot iniciou: cada worker, o estado, o PR, a idade e o chat de origem",
+    _work_flags, lambda args: _compact({"bot": args.bot}), lambda result, args: result["short"],
+    hidden=True,
+)
+WORK_FORGET = Spec(
+    "bot-work-forget", "bots.work.forget",
+    "esquece o trabalho desta conversa: o próximo pedido começa um worker do zero",
+    _none, lambda args: {}, lambda result, args: result["short"], hidden=True,
 )
 
 
@@ -225,5 +246,11 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
     forget = memory_sub.add_parser("forget", parents=[flags])
     FORGET.flags(forget)
     forget.set_defaults(command_spec=FORGET)
+    work = sub.add_parser("work", parents=[flags])  # no `help`: hidden, as in Orca
+    work_sub = work.add_subparsers(dest="work_command", required=True, metavar="comando")
+    for name, spec in (("list", WORK_LIST), ("forget", WORK_FORGET)):
+        parser = work_sub.add_parser(name, parents=[flags])
+        spec.flags(parser)
+        parser.set_defaults(command_spec=spec)
     item = sub.add_parser("item", parents=[flags], help="os itens do bot: o que ele faz e espera do dono")
     bot_items.register(item, flags)

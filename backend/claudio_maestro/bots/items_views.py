@@ -123,21 +123,27 @@ def _chunks(values: list, size: int = 500):
         yield values[start:start + size]
 
 
-def _chains(conn: sqlite3.Connection, refs: list[str]) -> dict[str, list[sqlite3.Row]]:
-    """Each ref's chain: the Dispatch and everything that continued it (follow-ups and retries),
-    oldest first, in one recursive query per chunk of refs. A ref with no record is absent."""
+def dispatch_chains(
+    conn: sqlite3.Connection, refs: list[str], *, retries: bool = True
+) -> dict[str, list[sqlite3.Row]]:
+    """Each ref's chain: the Dispatch and everything that continued it (follow-ups and, unless `retries`
+    is false, retries), oldest first, in one recursive query per chunk of refs. A ref with no record is
+    absent."""
+    retry_step = (
+        " UNION SELECT chain.root, d.id FROM chain JOIN orch_dispatches d ON d.retry_of_dispatch_id = chain.id"
+        if retries else ""
+    )
     chains: dict[str, dict[str, sqlite3.Row]] = {}
     for part in _chunks(refs):
         marks = ",".join("?" * len(part))
-        rows = conn.execute(
+        sql = (
             "WITH RECURSIVE chain(root, id) AS ("
             " SELECT id, id FROM orch_dispatches WHERE id IN (%s)"
             " UNION SELECT chain.root, d.id FROM chain JOIN orch_dispatches d ON d.follow_up_of_dispatch_id = chain.id"
-            " UNION SELECT chain.root, d.id FROM chain JOIN orch_dispatches d ON d.retry_of_dispatch_id = chain.id)"
-            " SELECT chain.root AS root, d.rowid AS rid, d.* FROM chain JOIN orch_dispatches d ON d.id = chain.id"
-            % marks,
-            part,
+            + retry_step
+            + ") SELECT chain.root AS root, d.rowid AS rid, d.* FROM chain JOIN orch_dispatches d ON d.id = chain.id"
         )
+        rows = conn.execute(sql % marks, part)
         for row in rows:
             chains.setdefault(row["root"], {})[row["id"]] = row
     return {
@@ -146,7 +152,7 @@ def _chains(conn: sqlite3.Connection, refs: list[str]) -> dict[str, list[sqlite3
     }
 
 
-def _by_key(conn: sqlite3.Connection, sql: str, keys: list[str]) -> list[sqlite3.Row]:
+def by_key(conn: sqlite3.Connection, sql: str, keys: list[str]) -> list[sqlite3.Row]:
     """`sql` (one `%s` for the `IN` marks) over `keys`, a chunk at a time."""
     rows: list[sqlite3.Row] = []
     for part in _chunks(keys):
@@ -154,7 +160,7 @@ def _by_key(conn: sqlite3.Connection, sql: str, keys: list[str]) -> list[sqlite3
     return rows
 
 
-def _dispatch_state(dispatch: sqlite3.Row, worker: sqlite3.Row | None) -> str:
+def dispatch_state(dispatch: sqlite3.Row, worker: sqlite3.Row | None) -> str:
     """`working` while it runs, `completed` on success, `stopped` when it was stopped (a reason of
     termination, or a worker that ended `stopped`), `failed` otherwise."""
     if dispatch["status"] == "completed":
@@ -178,7 +184,7 @@ def _dispatch_view(
     latest = chain[-1]
     task = tasks.get(latest["task_id"])
     message = reports.get(f"dispatch:{latest['id']}")
-    state = _dispatch_state(latest, workers.get(latest["id"]))
+    state = dispatch_state(latest, workers.get(latest["id"]))
     settled = latest["completed_at"] if state != "working" else None
     started = latest["dispatched_at"] if latest["dispatched_at"] is not None else latest["created_at"]
     return {
@@ -202,20 +208,20 @@ def _read_dispatches(conn: sqlite3.Connection, refs: Iterable[str]) -> dict[str,
     if not refs:
         return {}
     try:
-        chains = _chains(conn, refs)
+        chains = dispatch_chains(conn, refs)
         latest = list({chain[-1]["id"] for chain in chains.values()})
         task_ids = list({chain[-1]["task_id"] for chain in chains.values()})
         workers = {
             row["dispatch_id"]: row
-            for row in _by_key(conn, "SELECT * FROM orch_workers WHERE dispatch_id IN (%s)", latest)
+            for row in by_key(conn, "SELECT * FROM orch_workers WHERE dispatch_id IN (%s)", latest)
         }
         tasks = {
             row["id"]: row
-            for row in _by_key(conn, "SELECT id, task_title, display_name FROM orch_tasks WHERE id IN (%s)", task_ids)
+            for row in by_key(conn, "SELECT id, task_title, display_name FROM orch_tasks WHERE id IN (%s)", task_ids)
         }
         reports = {
             row["from_address"]: row
-            for row in _by_key(
+            for row in by_key(
                 conn,
                 "SELECT from_address, subject, body FROM orch_messages WHERE type = 'worker_done'"
                 " AND from_address IN (%s) ORDER BY sequence",
@@ -292,7 +298,7 @@ class _Context:
         }
         chat_ids = list({item["chat_id"] for item in items})
         self.chat_titles: dict[str, str] = {}
-        for row in _by_key(conn, "SELECT session_id, title FROM sessions WHERE session_id IN (%s)", chat_ids):
+        for row in by_key(conn, "SELECT session_id, title FROM sessions WHERE session_id IN (%s)", chat_ids):
             self.chat_titles[row["session_id"]] = row["title"]
         quoted = list({
             event_id
@@ -302,10 +308,10 @@ class _Context:
         })
         self.events: dict[int, dict] = {
             row["id"]: store._event_of(row)
-            for row in _by_key(conn, "SELECT * FROM bot_item_events WHERE id IN (%s)", quoted)
+            for row in by_key(conn, "SELECT * FROM bot_item_events WHERE id IN (%s)", quoted)
         }
         self.links: dict[str, list[dict]] = {item["uid"]: [] for item in items}
-        rows = _by_key(
+        rows = by_key(
             conn,
             "SELECT item_uid, kind, ref, added_event FROM bot_item_links WHERE item_uid IN (%s)",
             list(self.links),
@@ -605,7 +611,7 @@ def format_write(result: store.WriteResult, bot_name: str, chat_label: str) -> s
     return line
 
 
-def _age(at: int, now: int) -> str:
+def age_text(at: int, now: int) -> str:
     minutes = max(0, round((now - at) / 60_000))
     if minutes < 60:
         return f"{minutes}m"
@@ -640,7 +646,7 @@ def format_row(view: dict, now: int) -> str:
     wait = view["wait"]
     return T.CLI_LIST_LINE.format(
         n=view["number"], Status=_status_name(_stored(view)), title=_one_line(view["title"]),
-        extra=_row_extra(view["links"]), chat=chat_label(view["chat"]), age=_age(view["updatedAt"], now),
+        extra=_row_extra(view["links"]), chat=chat_label(view["chat"]), age=age_text(view["updatedAt"], now),
         snoozed=snoozed,
         asks=T.CLI_LIST_ASKS.format(q=_first_line(question["text"])) if question else "",
         waits=T.CLI_LIST_WAITS.format(note=wait["text"]) if wait else "",
