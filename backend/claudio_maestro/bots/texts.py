@@ -298,6 +298,12 @@ REQUEST_HELD_USAGE_LIMIT = (
     "Roda quando o chat continuar: quando o dono de {bot} o continuar. A resposta de {bot} volta "
     "como de costume quando rodar. Diga a quem pediu, numa linha, que está esperando isso."
 )
+# The warning the person reads when a message of theirs that waited in a bot's queue is given up
+# after the sends kept failing (the queue goes on to the next one).
+PENDING_SEND_GIVEN_UP = (
+    "Não consegui enviar a mensagem \"{excerpt}\" depois de {attempts} tentativas e a descartei. "
+    "Envie de novo, se ainda for preciso."
+)  # decisão do Claude: a RB não dá o texto
 REQUEST_HELD_HOME_CHAT = "O Home Chat"
 REQUEST_HELD_CHAT = "O chat {chat}"
 

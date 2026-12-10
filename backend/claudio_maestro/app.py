@@ -339,7 +339,7 @@ def create_app(
         app.state.orchestration.on_item_written = app.state.bots.items_written
         try:
             # Every bot's folder is made whole (the files the Maestro writes, the skill links).
-            await app.state.bots.start()
+            await app.state.bots.start(agentd_held)
         except Exception:
             logger.exception("Falha ao conferir as pastas dos bots")
         try:

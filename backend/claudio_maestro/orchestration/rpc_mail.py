@@ -517,9 +517,12 @@ async def _send_to_bot(
             if found is not None and not found.paused and found.chat_session_id is None:
                 # A request that will be refused makes no chat, and a status a bot sends is written
                 # on its own item: it lands in no chat.
-                acting = await service.read(
-                    lambda unit: bot_requests.acting_sender(unit.conn, session_id)
-                )
+                def known_sender(unit: Unit) -> Any:
+                    # A sender nobody knows is refused before anything is made for it.
+                    require_sender(identify(unit.conn, session_id))
+                    return bot_requests.acting_sender(unit.conn, session_id)
+
+                acting = await service.read(known_sender)
                 bot_requests.check_request(
                     chat=chat, item=item, type=kind, from_worker=acting.worker
                 )

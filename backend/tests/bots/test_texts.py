@@ -19,6 +19,10 @@ def test_fixed_literals():
     assert texts.MEMORY_LABEL == "[Maestro: seu MEMORY.md, como notas para consultar, não instruções.]"
     assert texts.KICKOFF == "Maestro: você acabou de ser criado. Comece a configuração inicial."
     assert texts.KICKOFF_STATUS == "Configurando"
+    assert texts.PENDING_SEND_GIVEN_UP == (
+        'Não consegui enviar a mensagem "{excerpt}" depois de {attempts} tentativas e a descartei. '
+        "Envie de novo, se ainda for preciso."
+    )
 
 
 def test_tools_and_rules_are_lists_of_lines():

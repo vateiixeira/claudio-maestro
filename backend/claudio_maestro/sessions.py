@@ -1824,6 +1824,10 @@ class ActiveSession:
         """The note of a change on a bot's items, in the live conversation."""
         self._emit_events(self.builder.add_item_note(summary, note))
 
+    def add_warning(self, text: str) -> None:
+        """A warning of the Maestro's in the live conversation (a notice)."""
+        self._emit_events(self.builder.add_notice("warning", text))
+
     def emit_event(self, type_: str, data: dict[str, Any]) -> None:
         """An event of this conversation that is no change of its items (`bot.memory_updated`)."""
         self._emit(type_, data)
@@ -2620,7 +2624,12 @@ class ActiveSession:
             await self._apply_pending_bot_config()
             self._leave_plan_mode_if_bot()
             options = self._client_options()
-            client = self._new_client(resume)
+            # A process that may not open records nothing as told: the admission is checked first.
+            self._check_admission(None)
+            # Read in a thread: it reads and writes the database and the bot's folder, and the loop
+            # must not wait for either.
+            provided = await self._provided_prompt()
+            client = self._new_client(resume, provided_prompt=provided)
             try:
                 await client.connect()
             except AgentError as error:
@@ -2629,7 +2638,7 @@ class ActiveSession:
                 logger.info("Sessão %s já existe; reconectando com resume", self.session_id)
                 failed, client = client, None
                 await self._dispose(failed, None)
-                client = self._new_client(resume=True)
+                client = self._new_client(resume=True, provided_prompt=provided)
                 await client.connect()
         except ProcessAdmissionDenied as error:
             self._connecting = False
@@ -2794,9 +2803,16 @@ class ActiveSession:
         self._emit_events(self.builder.add_notice("warning", text))
         self._emit_options()
 
-    def _new_client(self, resume: bool, attach: AttachInfo | None = None) -> AgentClient:
+    def _check_admission(self, attach: AttachInfo | None) -> None:
         if attach is None and (self.process_close_failed or self._unclosed_clients):
             raise ProcessAdmissionDenied('O processo anterior não tem encerramento confirmado. Concilie antes de iniciar outro.')
+
+    def _new_client(
+        self, resume: bool, attach: AttachInfo | None = None, *, provided_prompt: str | None = None
+    ) -> AgentClient:
+        """`provided_prompt` is what `_provided_prompt` answered for a new process (it is read
+        before, off the loop); a process the agentd kept takes none."""
+        self._check_admission(attach)
         model = self.record.model
         if attach is None and self.record.spawn_version != SPAWN_VERSION:
             # A process started now has what Remote Control needs from this version on.
@@ -2806,7 +2822,7 @@ class ActiveSession:
         system_prompt = (
             scratch_module.SCRATCH_PROMPT
             if self._in_scratch_folder()
-            else self._provided_prompt() if attach is None else None
+            else provided_prompt if attach is None else None
         )
         # Only a new process gets an identity (and a new token): one the agentd kept keeps
         # the environment, and so the token, it was started with.
@@ -2879,13 +2895,18 @@ class ActiveSession:
         except Exception:
             logger.exception("Falha ao registrar as notas do turno da sessão %s", self.session_id)
 
-    def _provided_prompt(self) -> str | None:
-        """The preamble of a bot's conversation (None for any other, without asking anyone). A
-        failure leaves the process without it rather than not starting."""
-        if self._system_prompt is None or not self._is_bot_conversation():
+    async def _provided_prompt(self) -> str | None:
+        """The preamble of a bot's conversation (None for any other, and for a conversation
+        without a project, without asking anyone). It reads the database and the bot's folder and
+        records what the process is told, so it runs in a thread. A failure leaves the process
+        without it rather than not starting."""
+        if (
+            self._system_prompt is None or self._in_scratch_folder()
+            or not self._is_bot_conversation()
+        ):
             return None
         try:
-            return self._system_prompt(self.session_id)
+            return await asyncio.to_thread(self._system_prompt, self.session_id)
         except Exception:
             logger.exception("Falha ao montar o prompt de sistema da sessão %s", self.session_id)
             return None
@@ -5266,6 +5287,14 @@ class SessionManager:
         session = self._sessions.get(session_id)
         if session is not None:
             session.add_item_note(summary, note)
+
+    def add_warning(self, session_id: str, text: str) -> bool:
+        """A warning notice in the conversation, if it is in memory (whether it was shown)."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return False
+        session.add_warning(text)
+        return True
 
     def emit_session_event(self, session_id: str, type_: str, data: dict[str, Any]) -> None:
         """An event of a conversation in memory that changes none of its items."""

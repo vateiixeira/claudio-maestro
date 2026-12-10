@@ -530,21 +530,32 @@ def _live_workers(conn: sqlite3.Connection, session_id: str) -> bool:
 # The requests the end of a turn of the chat settles: read (their card reached the chat whole, or was
 # handed to it and the delivery has not marked it yet), and either never settled or a handoff its
 # workers still kept open.
-_TURN_READ = (
+_TURN_READ_OFFERED = (
     "SELECT b.* FROM bot_requests b JOIN orch_messages m ON m.id = b.message_id"
     " WHERE b.to_session_id = ?"
     " AND (m.read = 1 OR EXISTS (SELECT 1 FROM orch_chat_sends s WHERE s.message_id = b.message_id"
     " AND s.session_id = b.to_session_id AND s.state = 'offered'))"
     " AND (b.state = 'open' OR (b.state = 'read' AND b.type = 'handoff'))"
 )
+# The same, without the cards handed to the chat and not yet marked read.
+_TURN_READ_MARKED = (
+    "SELECT b.* FROM bot_requests b JOIN orch_messages m ON m.id = b.message_id"
+    " WHERE b.to_session_id = ? AND m.read = 1"
+    " AND (b.state = 'open' OR (b.state = 'read' AND b.type = 'handoff'))"
+)
+_TURN_READ = _TURN_READ_OFFERED
 
 
-def read_by_turn(conn: sqlite3.Connection, session_id: str) -> list[str]:
+def read_by_turn(conn: sqlite3.Connection, session_id: str, *, offered: bool = True) -> list[str]:
     """The message ids of the requests the turn of the chat that just ended read: what its end
-    settles (`settle_turn(only=...)`), and nothing a later turn reads."""
+    settles (`settle_turn(only=...)`), and nothing a later turn reads. With `offered` false only the
+    messages already marked read count: a turn left open that is closed because the next message
+    was just taken has not read the card of that message, which is handed to the chat and not yet
+    marked."""
+    query = _TURN_READ_OFFERED if offered else _TURN_READ_MARKED
     return [
         row["message_id"]
-        for row in conn.execute(_TURN_READ + " ORDER BY b.created_at, b.message_id", (session_id,))
+        for row in conn.execute(query + " ORDER BY b.created_at, b.message_id", (session_id,))
     ]
 
 

@@ -95,6 +95,13 @@ def open_turn(
     memory_text = start.get("memory")
     topics = start.get("topics")
     turn_id = f"turn_{uuid.uuid4().hex}"
+    if source in (OWNER, KICKOFF, AGENT):
+        # Kept apart from the row, which goes when the turn is settled: a turn the CLI opens by
+        # itself later takes it (`end`).
+        conn.execute(
+            "UPDATE bot_session_context SET last_turn_source = ? WHERE session_id = ?",
+            (source, session_id),
+        )
     conn.execute(
         "INSERT INTO bot_turns (id, session_id, bot_id, source, memory_start, topics_start, state,"
         " created_at)"
@@ -139,9 +146,10 @@ def end(
     now: float,
 ) -> Turn:
     """The turn ended (`failed`, with `reason` as the chat words it, or well) having read `requests`
-    (the message ids of the requests between bots its end settles). A turn with no row (nobody
-    recorded who opened it: a turn the CLI opened by itself, a message whose acceptance was not
-    recorded) gets one now, from outside."""
+    (the message ids of the requests between bots its end settles). A turn with no row (a turn the
+    CLI opened by itself, as the end of a Bash or subagent in the background wakes it; a message
+    whose acceptance was not recorded) gets one now, from whoever opened the last turn of the chat:
+    the work goes on for the same one. From outside when the chat has no such record."""
     values = (int(bool(failed)), reason, json.dumps(requests), int(now))
     if turn is not None:
         conn.execute(
@@ -155,12 +163,32 @@ def end(
     turn_id = f"turn_{uuid.uuid4().hex}"
     conn.execute(
         "INSERT INTO bot_turns (id, session_id, bot_id, source, state, failed, reason, requests,"
-        " ended_at, created_at) VALUES (?, ?, ?, NULL, 'ended', ?, ?, ?, ?, ?)",
-        (turn_id, session_id, bot_id, *values, int(now)),
+        " ended_at, created_at) VALUES (?, ?, ?, ?, 'ended', ?, ?, ?, ?, ?)",
+        (turn_id, session_id, bot_id, last_source(conn, session_id), *values, int(now)),
     )
     found = get(conn, turn_id)
     assert found is not None
     return found
+
+
+def last_source(conn: sqlite3.Connection, session_id: str) -> str | None:
+    """Who opened the last turn of the conversation the agent took (None: none recorded)."""
+    row = conn.execute(
+        "SELECT last_turn_source FROM bot_session_context WHERE session_id = ?", (session_id,)
+    ).fetchone()
+    source = row["last_turn_source"] if row is not None else None
+    return source if source in (OWNER, KICKOFF, AGENT) else None
+
+
+def memory_floor(conn: sqlite3.Connection, bot_id: str) -> str | None:
+    """The MEMORY.md as it was when the oldest turn of the bot still unsettled began (None when no
+    turn has one): the oldest text something of what is in the file now may be new to."""
+    row = conn.execute(
+        "SELECT memory_start FROM bot_turns WHERE bot_id = ? AND memory_start IS NOT NULL"
+        " ORDER BY created_at, rowid LIMIT 1",
+        (bot_id,),
+    ).fetchone()
+    return row["memory_start"] if row is not None else None
 
 
 def outside_beside(conn: sqlite3.Connection, bot_id: str, turn_id: str | None) -> bool:

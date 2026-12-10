@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, history, projects
-from claudio_maestro.bots import chats, memory, store, texts
+from claudio_maestro.bots import chats, memory, store, texts, turns
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.requests import MAX_CREATOR_HOPS
@@ -290,9 +290,8 @@ async def bots_memory_forget(context: Any, params: dict[str, Any]) -> dict[str, 
     The line leaves the file and the record of what the Maestro last saw of it (`memory_snapshot`)
     together, under the memory lock, and the history entry is written at once, by the bot's chat
     (RB B.4.6): the end of the turn of another chat of the same bot finds no difference, so it
-    cannot put the line back, and the end of this turn finds nothing left to record. `note_forgotten`
-    stays as the second guard (a bot with no snapshot yet leaves the record to the end of the
-    turn)."""
+    cannot put the line back, and the end of this turn finds nothing left to record. A bot with no
+    snapshot yet gets one now. `note_forgotten` stays as the second guard."""
     service = _service(context)
     session_id = _session_id(context)
     ref = _optional_text(params, "bot")
@@ -323,31 +322,43 @@ async def bots_memory_forget(context: Any, params: dict[str, Any]) -> dict[str, 
             # is still there is not put back by anyone.
             service.note_forgotten(session_id, line)
             memory._write_atomic(path, new_text)
-            _record_forget(service, bot, line, session_id)
+            _record_forget(service, bot, line, session_id, text)
         return {"bot": bot.name, "forgot": True, "line": line}
 
     return await asyncio.to_thread(work)
 
 
-def _record_forget(service: Any, bot: Bot, line: str, session_id: str) -> None:
-    """A chat of the bot forgot `line`: what the Maestro last saw of the file
-    (`bots.memory_snapshot`) loses the line too, and the history says the bot's chat did it, in
-    one transaction. What is not in the snapshot (a fact of this very turn, not yet settled) has no
-    entry: the end of the turn sees it neither added nor removed. A bot with no snapshot yet is left
-    to the end of the turn."""
+def _record_forget(service: Any, bot: Bot, line: str, session_id: str, text: str) -> None:
+    """A chat of the bot forgot `line` (`text` is the file as it was before): what the Maestro last
+    saw of the file (`bots.memory_snapshot`) loses the line too, and the history says the bot's chat
+    did it, in one transaction. What is not in the snapshot (a fact of this very turn, not yet
+    settled) has no entry: the end of the turn sees it neither added nor removed.
+
+    A bot with no snapshot yet (its first turns) gets one now, without the line: the file as it was
+    when its oldest turn still running began, or as it was before this `forget` when none is. Left
+    without, the end of another chat's turn would take the line from the file it began with and put
+    it back."""
     with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
         current = store.get_bot(conn, bot.id)
-        if current is None or current.memory_snapshot is None:
+        if current is None:
             return
+        base = current.memory_snapshot
+        if base is None:
+            base = turns.memory_floor(conn, bot.id)
+        if base is None:
+            base = text
         try:
-            snapshot, _ = memory.forget(current.memory_snapshot, line)
+            snapshot, _ = memory.forget(base, line)
         except BotError:
-            return  # the snapshot never had the line: it already agrees with the file
+            # The base never had the line: it already agrees with the file.
+            if current.memory_snapshot is None:
+                conn.execute("UPDATE bots SET memory_snapshot = ? WHERE id = ?", (base, bot.id))
+            return
         conn.execute("UPDATE bots SET memory_snapshot = ? WHERE id = ?", (snapshot, bot.id))
         memory.record_history(
             conn, bot_id=bot.id, session_id=session_id,
             author={"kind": "bot", "sessionId": session_id},
-            change=memory.diff(current.memory_snapshot, snapshot), files=["MEMORY.md"],
+            change=memory.diff(base, snapshot), files=["MEMORY.md"],
             clock=service.clock,
         )
 

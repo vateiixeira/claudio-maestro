@@ -236,8 +236,11 @@ async def test_topic_files_are_told_by_name_and_once(bot_env):
     env = bot_env
     bot = await quiet_bot(env)
     write(env, bot, "memory/cafe.md", "Torra média.\n")
+    # A chat with no record of what it was given starts from the files that exist.
+    with closing(env.conn()) as conn, conn:
+        conn.execute("DELETE FROM bot_session_context WHERE session_id = ?", (bot.chat_session_id,))
     spawn(env, bot)
-    assert plan(env, bot) is None  # what was there at the spawn is not news
+    assert plan(env, bot) is None  # what was there at the first spawn is not news
 
     write(env, bot, "memory/viagens.md", "Lisboa em maio.\n")
     write(env, bot, "memory/cafe.md", "Torra média.\nSem açúcar.\n")

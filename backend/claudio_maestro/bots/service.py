@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
@@ -69,6 +69,13 @@ PAUSED_SEND = "{name} está pausado. Retome-o para conversar."
 # whose hold ends with no change of state, doubled up to the ceiling.
 POLL_SECONDS = 1.0
 POLL_CEILING_SECONDS = 30.0
+# Sends of a queued message that fail in a row before the row is given up.
+PENDING_SEND_ATTEMPTS = 5
+# What the loop waits for the database (milliseconds) when it records the end of a turn: past it the
+# record goes on in a thread, with the usual wait, so a lock another writer holds never stops the loop.
+LOOP_BUSY_MS = 50
+# How long closing the service waits for the turn writes in line (seconds).
+DRAIN_SECONDS = 2.0
 IDENTITY_MAX_LENGTH = 1000
 IDENTITY_TOO_LONG = "A identidade vai até 1 000 caracteres."
 IDENTITY_NOT_TEXT = "A identidade precisa ser um texto."
@@ -163,6 +170,17 @@ class _ItemNews:
     closed: list[_Closing] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class _Ended:
+    """What the record of the end of a turn leaves for the loop to finish."""
+
+    bot: Bot
+    turn_id: str
+    changed: bool  # the bot's row changed (its first run ended, its kickoff was retried)
+    updated: Bot
+    retries: bool  # the kickoff goes once more
+
+
 class BotService:
     def __init__(
         self,
@@ -219,9 +237,14 @@ class BotService:
         # being closed (its queue goes to the new one).
         self._no_flush: set[str] = set()
         self._settling: dict[str, asyncio.Task[Any]] = {}
+        # The last write of the turns of each conversation that waits in line (`_write_in_order`).
+        self._writes: dict[str, asyncio.Task[Any]] = {}
         self._queue_lock = asyncio.Lock()
         self._flush_locks: dict[str, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
+        # Set when the service closes: no task is made for an end of turn after that (the next start
+        # settles what the turns left).
+        self._closed = False
         self._polls: dict[str, asyncio.TimerHandle] = {}
         self._poll_delay: dict[str, float] = {}
         listeners = getattr(orchestration, "commit_listeners", None)
@@ -248,8 +271,11 @@ class BotService:
 
     # --- Start, stop ----------------------------------------------------------------------------
 
-    async def start(self) -> None:
-        """Make every bot's folder complete (the files the Maestro writes, the skill links)."""
+    async def start(self, agentd_held: Collection[str] | None = frozenset()) -> None:
+        """Make every bot's folder complete (the files the Maestro writes, the skill links), settle
+        what the turns left and send what the person queued. `agentd_held` is what `reattach_all`
+        answered: the conversations whose process the agentd may still hold, or None when it could
+        not be asked; a turn left open is closed only when its process is known to be gone."""
 
         def work() -> None:
             for bot in list(self._by_project.values()):
@@ -259,7 +285,7 @@ class BotService:
                     logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
 
         await asyncio.to_thread(work)
-        self._close_turns_left()
+        self._close_turns_left(agentd_held)
         self._paused_sessions = await asyncio.to_thread(self._read_paused)
         # What the person queued before the Maestro stopped goes out now (or at the next idle moment).
         owed = await asyncio.to_thread(self._read_owed)
@@ -272,11 +298,13 @@ class BotService:
         # A question the chat read before the restart, left open for a worker that is gone, is decided now.
         self._spawn(self.reconcile_questions())
 
-    def _close_turns_left(self) -> None:
+    def _close_turns_left(self, agentd_held: Collection[str] | None = frozenset()) -> None:
         """What a restart left of the turns of the bots' chats: an end that was not settled is
         settled now; a turn still open whose conversation runs no turn now (its process is gone,
         or it ended while nobody listened) is closed, as one that failed unless its process is
-        there and idle."""
+        there and idle. Only a process the agentd confirmed gone counts as gone: one it may still
+        hold (`agentd_held`, or every one when the agentd could not be asked) keeps its turn open,
+        and its end comes as usual."""
         try:
             with closing(db.connect(self.db_path)) as conn:
                 ended, opened = turns.every(conn, turns.ENDED), turns.every(conn, turns.OPEN)
@@ -298,6 +326,8 @@ class BotService:
             state = facts["state"] if facts is not None else "closed"
             if state in ("running", "awaiting_decision", "connecting"):
                 continue  # the agentd kept its process: its end comes as usual
+            if state != "idle" and (agentd_held is None or turn.session_id in agentd_held):
+                continue  # nothing says its process is gone: in doubt the turn stays open
             try:
                 self._end_turn(
                     turn.session_id, good=state == "idle", reason=None, require_open=True,
@@ -307,6 +337,12 @@ class BotService:
                 logger.exception("Falha ao fechar o turno deixado aberto na sessão %s", turn.session_id)
 
     async def aclose(self) -> None:
+        self._closed = True
+        # The turn writes already in line get a moment to land (the shutdown never waits for more):
+        # what does not is settled at the next start.
+        lines = [task for task in self._writes.values() if not task.done()]
+        if lines:
+            await asyncio.wait(lines, timeout=DRAIN_SECONDS)
         for handle in self._polls.values():
             handle.cancel()
         self._polls.clear()
@@ -331,7 +367,7 @@ class BotService:
         closed then as a turn that failed. (What a message carried becomes given when the agent
         takes it: `turn_notes_accepted`.) Never raises."""
         kind = envelope.get("type")
-        if kind not in ("turn.result", "session.state", "session.updated"):
+        if self._closed or kind not in ("turn.result", "session.state", "session.updated"):
             return
         session_id = envelope.get("session_id")
         if not isinstance(session_id, str):
@@ -373,50 +409,136 @@ class BotService:
 
     def _end_turn(
         self, session_id: str, *, good: bool, reason: str | None, require_open: bool = False,
-        mark_held: bool = True,
+        mark_held: bool = True, read_offered: bool = True,
     ) -> None:
         """The end of a turn of a bot's conversation: it is counted (and may end the first run), its
         row ends with how it ended and the requests it read, then, in this order, the memory is
         settled and its card written, the requests it read are settled and a kickoff that ended in
         silence is planned again (`_close_turn`). With `require_open` it closes only a turn that is
-        open (an end with no result). Blocking, but a few small writes: it runs on the loop, so no
-        other event of the conversation comes between the end and its record."""
-        now = self.clock()
-        with closing(db.connect(self.db_path)) as conn:
-            bot = store.bot_of_session(conn, session_id)
-            if bot is None:
+        open (an end with no result). `read_offered` false leaves out of the requests it read the
+        cards handed to the chat and not yet marked read (see `requests.read_by_turn`). The write
+        goes through the line of the conversation's turn writes (`_write_in_order`)."""
+
+        def work(busy_ms: int | None) -> "_Ended | None":
+            return self._record_end(
+                session_id, busy_ms=busy_ms, good=good, reason=reason, require_open=require_open,
+                mark_held=mark_held, read_offered=read_offered,
+            )
+
+        self._write_in_order(session_id, work, lambda ended: self._after_end(session_id, ended))
+
+    # --- The writes of the turns of a conversation, in order ---------------------------------------
+
+    def _write_in_order(
+        self, session_id: str, work: Callable[[int | None], Any], follow: Callable[[Any], None]
+    ) -> None:
+        """Every write that opens or closes a turn of a conversation goes through here, so they land
+        in the order the events came. `work(busy_ms)` is the write: one transaction, safe to run in a
+        thread, deciding what it closes from the database as the writes before it left it (`busy_ms`
+        is how long to wait for the database, None for the usual wait). `follow(result)` runs in the
+        loop after it.
+
+        With nothing in line the write is made at once, in the loop, waiting for the database only a
+        moment (`LOOP_BUSY_MS`), so no other event of the conversation comes between an event and its
+        record. When something is in line, or another writer holds the database, it joins the line: a
+        task that runs the writes one at a time in a thread. While the line is not empty the
+        conversation counts as settling (the next message, the mail and a kickoff wait for it)."""
+        if session_id not in self._writes:
+            try:
+                result = work(LOOP_BUSY_MS)
+            except sqlite3.OperationalError as error:
+                if "locked" not in str(error).lower() or not self._loop_running():
+                    raise
+            else:
+                follow(result)
                 return
+        if self._closed or not self._loop_running():
+            return
+        previous = self._writes.get(session_id)
+        task = self._spawn(self._run_write(previous, session_id, work, follow))
+        self._writes[session_id] = task
+        task.add_done_callback(lambda done, sid=session_id: self._writes_done(sid, done))
+
+    async def _run_write(
+        self, previous: asyncio.Task[Any] | None, session_id: str,
+        work: Callable[[int | None], Any], follow: Callable[[Any], None],
+    ) -> None:
+        if previous is not None:
+            await asyncio.wait([previous])
+        try:
+            result = await asyncio.to_thread(work, None)
+            follow(result)
+        except Exception:
+            logger.exception("Falha ao gravar o turno da sessão %s do bot (gravação adiada)", session_id)
+
+    def _writes_done(self, session_id: str, task: asyncio.Task[Any]) -> None:
+        if self._writes.get(session_id) is not task:
+            return
+        del self._writes[session_id]
+        if not task.cancelled():
+            self.sessions.announce_idle(session_id)
+
+    def _record_end(
+        self, session_id: str, *, good: bool, reason: str | None, require_open: bool,
+        mark_held: bool, read_offered: bool, busy_ms: int | None,
+    ) -> "_Ended | None":
+        """The writes of the end of a turn, in one transaction (None: there was nothing to end)."""
+        with closing(db.connect(self.db_path)) as conn:
+            if busy_ms is not None:
+                conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
             with db.transaction(conn):
-                opened = turns.open_of(conn, session_id)
-                if require_open and opened is None:
-                    return
-                owner_turn = turn_context.turn_ended(
-                    conn, bot.id, session_id, good=good, now=now, mark_held=mark_held
+                return self._end_in(
+                    conn, session_id, good=good, reason=reason, require_open=require_open,
+                    mark_held=mark_held, read_offered=read_offered,
                 )
-                ends_first_run = owner_turn and bot.first_run and bot.chat_session_id == session_id
-                # The first turn of a new bot's Home Chat, over before it said a word: its kickoff
-                # goes once more (RB D.1.3).
-                retries = (
-                    good and not require_open and bot.first_run and not bot.kickoff_retried
-                    and bot.chat_session_id == session_id
-                    and self._turns_ended(conn, session_id) == 1 and self._said_nothing(session_id)
-                )
-                changes: dict[str, Any] = {}
-                if ends_first_run:
-                    changes["first_run"] = False
-                if retries:
-                    changes["kickoff_retried"] = True
-                updated = store.update_bot(conn, bot.id, clock=self.clock, **changes) if changes else bot
-                turn = turns.end(
-                    conn, opened, bot_id=bot.id, session_id=session_id, failed=not good,
-                    reason=reason, requests=requests.read_by_turn(conn, session_id), now=now,
-                )
-        if changes:
-            self._remember(updated)
-            self.changed()
+
+    def _end_in(
+        self, conn: sqlite3.Connection, session_id: str, *, good: bool, reason: str | None,
+        require_open: bool, mark_held: bool, read_offered: bool,
+    ) -> "_Ended | None":
+        """The end of a turn, inside the transaction of the caller: the turn that is open now (the
+        writes before this one are in the database), or none."""
+        now = self.clock()
+        bot = store.bot_of_session(conn, session_id)
+        if bot is None:
+            return None
+        opened = turns.open_of(conn, session_id)
+        if require_open and opened is None:
+            return None
+        owner_turn = turn_context.turn_ended(
+            conn, bot.id, session_id, good=good, now=now, mark_held=mark_held
+        )
+        ends_first_run = owner_turn and bot.first_run and bot.chat_session_id == session_id
+        # The first turn of a new bot's Home Chat, over before it said a word: its kickoff
+        # goes once more (RB D.1.3).
+        retries = (
+            good and not require_open and bot.first_run and not bot.kickoff_retried
+            and bot.chat_session_id == session_id
+            and self._turns_ended(conn, session_id) == 1 and self._said_nothing(session_id)
+        )
+        changes: dict[str, Any] = {}
+        if ends_first_run:
+            changes["first_run"] = False
         if retries:
-            self._retry_kickoffs[session_id] = updated
-        self._close_turn(bot, session_id, turn.id)
+            changes["kickoff_retried"] = True
+        updated = store.update_bot(conn, bot.id, clock=self.clock, **changes) if changes else bot
+        turn = turns.end(
+            conn, opened, bot_id=bot.id, session_id=session_id, failed=not good,
+            reason=reason, requests=requests.read_by_turn(conn, session_id, offered=read_offered),
+            now=now,
+        )
+        return _Ended(bot, turn.id, bool(changes), updated, bool(retries))
+
+    def _after_end(self, session_id: str, ended: "_Ended | None") -> None:
+        """What follows the commit of the end of a turn, in the loop."""
+        if ended is None:
+            return
+        if ended.changed:
+            self._remember(ended.updated)
+            self.changed()
+        if ended.retries:
+            self._retry_kickoffs[session_id] = ended.updated
+        self._close_turn(ended.bot, session_id, ended.turn_id)
 
     @staticmethod
     def _turns_ended(conn: sqlite3.Connection, session_id: str) -> int:
@@ -499,7 +621,10 @@ class BotService:
         """The memory of the turn that ended is settled in a thread, then its card is shown and the
         requests it read are settled, in the loop. What the turn left (who opened it, the files as
         they were when it began) is in its row (`bot_turns`); until the task ends the next message,
-        the mail and a kickoff wait for it."""
+        the mail and a kickoff wait for it. A service that closed makes no task: what the turn left
+        is settled at the next start."""
+        if self._closed:
+            return
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -543,10 +668,10 @@ class BotService:
 
     async def _wait_settled(self, session_id: str) -> None:
         """Wait for the end of the last turn's memory work, if it is still under way."""
-        task = self._settling.get(session_id)
+        task = self._writes.get(session_id) or self._settling.get(session_id)
         while task is not None and not task.done():
             await asyncio.wait([task])
-            task = self._settling.get(session_id)
+            task = self._writes.get(session_id) or self._settling.get(session_id)
 
     def _settle_memory_safely(
         self, bot: Bot, session_id: str, turn_id: str | None
@@ -575,7 +700,8 @@ class BotService:
             # The facts the turn takes are another agent's when it came from outside, or when a turn
             # of the bot's other chats did (open, or ended and not settled yet): it may have written
             # them (RB A.4.4).
-            outside = (turn is not None and turn.outside) or turns.outside_beside(conn, bot.id, turn_id)
+            beside = turns.outside_beside(conn, bot.id, turn_id)
+            outside = (turn is not None and turn.outside) or beside
             label = turn_end.OUTSIDE_LABEL if outside else None
             memory_start = turn.memory_start if turn is not None else None
             topics_before = turn.topics_start if turn is not None else None
@@ -610,7 +736,10 @@ class BotService:
                         turn_context.mark_memory_written(
                             conn, bot.id, session_id, memory_start, settled.final, now
                         )
-                turn_context.mark_topics_known(conn, bot.id, session_id, touched, now)
+                if not beside:
+                    # What changed in `memory/` is this turn's writing only when no turn from
+                    # outside ran beside it: the next turn tells the rest.
+                    turn_context.mark_topics_known(conn, bot.id, session_id, touched, now)
                 turn_context.clear_forgotten(conn, bot.id, session_id, now)
                 memory.record_history(
                     conn, bot_id=bot.id, session_id=session_id,
@@ -801,20 +930,40 @@ class BotService:
 
     def turn_notes_accepted(self, session_id: str) -> None:
         """The agent took the message the last notes of the conversation went with: what they
-        carried is given now (and the turn it opens is the person's, or not). Blocking, but a
-        single small write."""
+        carried is given now (and the turn it opens is the person's, or not). A turn of the
+        conversation still open then has its end never seen (no event told it): the message just
+        taken opens a turn of its own, so that one ended without a result. Both are one write, in
+        the line of the conversation's turn writes (`_write_in_order`). Whether the turn found open
+        may be closed (the conversation runs no other) is decided here, in the loop, at the event."""
         if not self._is_bot_session(session_id):
             return
+        only_new = self._only_turn_is_new(session_id)
+
+        def work(busy_ms: int | None) -> "_Ended | None":
+            return self._record_accepted(session_id, only_new, busy_ms)
+
+        self._write_in_order(session_id, work, lambda ended: self._after_end(session_id, ended))
+
+    def _record_accepted(
+        self, session_id: str, close_stale: bool, busy_ms: int | None
+    ) -> "_Ended | None":
+        """One transaction: the turn left open is ended (when `close_stale`), the receipt of the
+        message is given, and the turn it opens begins. The card of the message just taken is handed
+        to the chat, not read by the turn that ended."""
         with closing(db.connect(self.db_path)) as conn:
-            left_open = turns.open_of(conn, session_id) is not None
-        if left_open and self._only_turn_is_new(session_id):
-            # A turn of the conversation is still open: its end was never seen (no event told it).
-            # The message just taken opens a turn of its own, so that one ended without a result.
-            self._end_turn(session_id, good=False, reason=None, require_open=True, mark_held=False)
-        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
-            start = turn_context.promote(conn, session_id, self.clock())
-            if start is not None:
-                turns.open_turn(conn, session_id, start, self.clock())
+            if busy_ms is not None:
+                conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
+            with db.transaction(conn):
+                ended = None
+                if close_stale:
+                    ended = self._end_in(
+                        conn, session_id, good=False, reason=None, require_open=True,
+                        mark_held=False, read_offered=False,
+                    )
+                start = turn_context.promote(conn, session_id, self.clock())
+                if start is not None:
+                    turns.open_turn(conn, session_id, start, self.clock())
+        return ended
 
     def _only_turn_is_new(self, session_id: str) -> bool:
         """The conversation runs no turn but the one the message just taken opens (a chat of a bot
@@ -874,7 +1023,7 @@ class BotService:
         orchestration: a message waiting in the queue, or being written to it, or the memory of the
         turn that just ended, still being settled; or it belongs to a paused bot."""
         return (
-            session_id in self._owed or session_id in self._settling
+            session_id in self._owed or session_id in self._settling or session_id in self._writes
             or self._reserved.get(session_id, 0) > 0 or self._paused_chat(session_id)
         )
 
@@ -1106,7 +1255,10 @@ class BotService:
         """Nothing is owed to the person in the conversation any more (its queue is empty, or a
         message that was about to join it did not): the mail that waited may go, unless the end of
         a turn is still being settled (`_settling_done` says so then)."""
-        if session_id not in self._owed and session_id not in self._settling:
+        if (
+            session_id not in self._owed and session_id not in self._settling
+            and session_id not in self._writes
+        ):
             self.sessions.announce_idle(session_id)
 
     @staticmethod
@@ -1187,11 +1339,28 @@ class BotService:
             return "again"
         except Exception:
             # Anything else may pass (another process holds the conversation, a failed read): the
-            # message stays in the queue and goes again after a wait.
+            # message stays in the queue and goes again after a wait, but not for ever: after
+            # `PENDING_SEND_ATTEMPTS` failures in a row the row is given up like a refused one.
             logger.exception("Falha ao mandar a mensagem da fila da sessão %s", session_id)
+            if await self._count_failure(row["id"]) >= PENDING_SEND_ATTEMPTS:
+                await self._drop_row(row["id"], session_id)
+                self.sessions.remove_pending_message(session_id, item_id)
+                # The next message of the queue starts its own waits from the beginning.
+                self._poll_delay.pop(session_id, None)
+                warning = texts.PENDING_SEND_GIVEN_UP.format(
+                    excerpt=texts.inline_untrusted(row["text"], 60), attempts=PENDING_SEND_ATTEMPTS
+                )
+                if not self.sessions.add_warning(session_id, warning):
+                    # The conversation is not in memory: nobody sees a notice, and none is saved.
+                    logger.warning("Sessão %s: %s", session_id, warning)
+                self._release_mail(session_id)
+                return "again"
             self._poll(session_id)
             return "done"
         if sent.get("held"):
+            if row["failures"]:
+                # The send did not fail this time: the failures counted are not "in a row" any more.
+                await asyncio.to_thread(self._clear_failures, row["id"])
             state = await self.sessions.mail_state(session_id, for_person=True)
             if state == "soon":
                 self._poll(session_id)
@@ -1200,6 +1369,27 @@ class BotService:
         self._poll_delay.pop(session_id, None)
         await self._drop_row(row["id"], session_id)
         return "done"
+
+    async def _count_failure(self, row_id: int) -> int:
+        """A send of the row failed: how many have failed in a row now. When the count cannot be
+        written it counts for nothing: the message is tried again, never given up on a guess."""
+        try:
+            return await asyncio.to_thread(self._bump_failures, row_id)
+        except sqlite3.Error:
+            logger.exception("Falha ao contar o erro da mensagem da fila %s", row_id)
+            return 0
+
+    def _bump_failures(self, row_id: int) -> int:
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            conn.execute("UPDATE bot_pending_sends SET failures = failures + 1 WHERE id = ?", (row_id,))
+            found = conn.execute(
+                "SELECT failures FROM bot_pending_sends WHERE id = ?", (row_id,)
+            ).fetchone()
+            return found["failures"] if found is not None else 0
+
+    def _clear_failures(self, row_id: int) -> None:
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            conn.execute("UPDATE bot_pending_sends SET failures = 0 WHERE id = ?", (row_id,))
 
     async def _drop_row(self, row_id: int, session_id: str) -> None:
         # The row goes after the send, so a Maestro that falls between the two sends the message

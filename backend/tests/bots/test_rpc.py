@@ -438,7 +438,7 @@ async def test_forget_of_a_side_chat_survives_the_end_of_another_chats_turn(bot_
     assert [(e["author"], e["removed"]) for e in entries] == [({"kind": "bot", "sessionId": side}, [FACT])]
 
 
-async def test_forget_without_a_snapshot_is_left_to_the_end_of_the_turn(bot_env):
+async def test_forget_without_a_snapshot_makes_one_without_the_line(bot_env):
     env = bot_env
     ana = await ready_bot(env, "Ana")
     chat = ana.chat_session_id
@@ -446,9 +446,12 @@ async def test_forget_without_a_snapshot_is_left_to_the_end_of_the_turn(bot_env)
     with closing(env.conn()) as conn, conn:
         conn.execute("UPDATE bots SET memory_snapshot = NULL WHERE id = ?", (ana.id,))
     await call(env, as_session(chat), "bots.memory.forget", fact="curtas")
-    assert fresh(env, ana).memory_snapshot is None
+    assert fresh(env, ana).memory_snapshot == memory_text(env, ana)
+    assert FACT not in memory_text(env, ana) and OTHER in memory_text(env, ana)
     with closing(env.conn()) as conn:
-        assert memory.list_history(conn, ana.id) == []
+        entries = memory.list_history(conn, ana.id)
+        assert [(e["author"], e["removed"]) for e in entries] == [({"kind": "bot", "sessionId": chat}, [FACT])]
+        # The second guard stays: the end of this turn does not put the line back either.
         assert turn_context.forgotten_lines(conn, chat) == [FACT]
 
 

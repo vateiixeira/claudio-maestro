@@ -103,13 +103,18 @@ def record_spawn(
     home: Path, now: float,
 ) -> None:
     """A new process opened with a preamble that carried the rules, `soul` and `memory_text`: that is
-    what the conversation has been given now, and nothing is pending. The topic files that exist
-    are the starting point of their notes (the preamble does not list them)."""
-    try:
-        topics = memory.topic_changes(home, {})[1]
-    except OSError:
-        logger.exception("Falha ao ler os tópicos do bot %s", bot.id)
-        topics = {}
+    what the conversation has been given now, and nothing is pending. The preamble does not list the
+    topic files, so it gives none of them: a conversation that was told of some keeps what it was
+    told (a file made, changed or deleted while its process was closed is told at its next turn),
+    and one with no record yet takes the files that exist as the starting point of their notes."""
+    earlier = load_given(conn, session_id)
+    topics = earlier.get("topics")
+    if not isinstance(topics, dict):
+        try:
+            topics = memory.topic_changes(home, {})[1]
+        except OSError:
+            logger.exception("Falha ao ler os tópicos do bot %s", bot.id)
+            topics = {}
     given = {
         "rules": preamble.rules_key(bot.name),
         "soul": _fingerprint(soul),
@@ -117,7 +122,7 @@ def record_spawn(
         "topics": topics,
     }
     # What the agent forgot in a turn that is still open is not part of what the process was told.
-    forgotten = load_given(conn, session_id).get(FORGOTTEN)
+    forgotten = earlier.get(FORGOTTEN)
     if forgotten:
         given[FORGOTTEN] = forgotten
     conn.execute(
@@ -162,6 +167,11 @@ def promote(conn: sqlite3.Connection, session_id: str, now: float) -> dict | Non
     if pending.pop(ENDED_BEFORE, False):
         owner = False
         start = None
+        # Nobody recorded who opened that turn: it counts as from outside, not as the last one's.
+        conn.execute(
+            "UPDATE bot_session_context SET last_turn_source = NULL WHERE session_id = ?",
+            (session_id,),
+        )
     given.update(pending)
     # Only an acceptance sets the mark; the end of a turn consumes it. A message that is not the
     # person's leaves alone a mark that a turn still running holds.

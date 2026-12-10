@@ -1791,6 +1791,9 @@ MIGRATIONS.append([
       -- one started. (A side chat is closed when the person finishes it: `sessions.finished`.)
       closed_at    INTEGER,
       turns_ended  INTEGER NOT NULL DEFAULT 0,
+      -- Who opened the last turn the agent took (`bot_turns.source`): a turn the CLI opens by itself
+      -- (the end of a background Bash or subagent) has no row and takes it (`bots/turns.py`).
+      last_turn_source TEXT,
       updated_at   INTEGER NOT NULL
     )
     """,
@@ -1814,6 +1817,8 @@ MIGRATIONS.append([
       session_id  TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
       text        TEXT NOT NULL,
       images      TEXT NOT NULL DEFAULT '[]',
+      -- How many sends of this row failed in a row (`bots/service.py` gives it up at the ceiling).
+      failures    INTEGER NOT NULL DEFAULT 0,
       created_at  INTEGER NOT NULL
     )
     """,
