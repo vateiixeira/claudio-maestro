@@ -11,7 +11,7 @@ export interface Seed {
   description?: string
   done_means?: string
   wait?: string
-  question?: { text: string; ask?: unknown }
+  question?: { text: string; ask?: unknown; asks?: unknown[] }
 }
 
 export function headers(baseURL: string | undefined) {

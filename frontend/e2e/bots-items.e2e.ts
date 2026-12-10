@@ -217,3 +217,122 @@ test.describe('quadro de itens no Início do bot', () => {
     }
   })
 })
+
+// O percurso do marco 49: ver os itens, responder uma pergunta de duas decisões, comentar, adiar, mover e resolver pela Inbox.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+
+test.describe('percurso do marco: itens dos bots e Inbox', () => {
+  test.use({ viewport: { width: 1500, height: 900 } })
+
+  test('ver, responder duas decisões, comentar, adiar, mover e responder pela Inbox', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Percurso Marco')
+    try {
+      const needs = await seed(page, baseURL, bot, {
+        title: 'Escolher visual',
+        status: 'needs_you',
+        question: {
+          text: 'Duas decisões',
+          asks: [
+            { prompt: 'Qual cor?', options: [{ label: 'Azul' }, { label: 'Verde' }] },
+            { prompt: 'Qual forma?', options: [{ label: 'Círculo' }, { label: 'Quadrado' }] },
+          ],
+        },
+      })
+      await seed(page, baseURL, bot, { title: 'Item em curso', status: 'in_progress' })
+      await seed(page, baseURL, bot, { title: 'Item planejado' })
+
+      // Abrir o bot e ver os grupos.
+      await page.goto(`/bots/${bot.id}`)
+      await expect(rows(group(page, 'needs_you'))).toHaveCount(1)
+      await expect(rows(group(page, 'working'))).toHaveCount(1)
+      await expect(group(page, 'planned').getByTestId('group-count')).toContainText('1')
+
+      // Abrir o item Needs you pela linha.
+      await rowOf(page, 'Escolher visual').getByTestId('item-open').click()
+      await expect(page).toHaveURL(new RegExp(`\\?item=${needs.uid}$`))
+      const question = page.getByTestId('item-question')
+      await expect(question).toBeVisible()
+
+      // Primeira decisão pela tecla 1, segunda por "Outra…".
+      await page.getByTestId('item-title').click()
+      await page.keyboard.press('1')
+      await expect(question).toContainText('Azul')
+      await expect(question.getByTestId('ask-option').first()).toContainText('Círculo')
+      await question.getByTestId('ask-other-row').click()
+      const other = question.getByTestId('ask-other-input')
+      await expect(other).toBeFocused()
+      await other.fill('Triângulo')
+      await other.press('Enter')
+
+      // O item sai de Precisa de você.
+      await expect(question).toHaveCount(0)
+      const mineComment = page.getByTestId('activity-comment').filter({ has: page.getByTestId('comment-who').filter({ hasText: 'Você' }) })
+      await expect(mineComment.filter({ hasText: 'Triângulo' })).toHaveCount(1)
+      await expect(mineComment.filter({ hasText: 'Azul' })).toHaveCount(1)
+      await expect(page.getByTestId('item-header').getByTestId('item-status')).not.toContainText('Precisa de você')
+
+      // Comentar com uma imagem e vê-la na Atividade.
+      await page.locator('input[type="file"]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: PNG })
+      await expect(page.getByTestId('comment-draft-image')).toContainText('foto.png')
+      await page.getByRole('textbox', { name: 'Comentário' }).fill('Segue a imagem')
+      await page.getByTestId('comment-submit').click()
+      const withImage = page.getByTestId('activity-comment').filter({ hasText: 'Segue a imagem' })
+      await expect(withImage).toHaveCount(1)
+      await expect(withImage.getByTestId('comment-image').locator('img')).toBeVisible()
+
+      // Voltar ao quadro: o item não está mais em Precisa de você.
+      await page.getByTestId('item-back').click()
+      await expect(group(page, 'needs_you')).toHaveCount(0)
+
+      // Adiar o planejado para amanhã e vê-lo em Adiados.
+      await unfold(group(page, 'planned'))
+      const planned = rowOf(page, 'Item planejado')
+      await planned.hover()
+      await planned.getByTestId('item-snooze').click()
+      await page.getByRole('menuitem', { name: /^Amanhã/ }).click()
+      await expect(group(page, 'planned')).toHaveCount(0)
+      await unfold(group(page, 'snoozed'))
+      await expect(rows(group(page, 'snoozed')).filter({ hasText: 'Item planejado' })).toHaveCount(1)
+
+      // Selecionar dois e mover para Aguardando com a nota.
+      const working = rows(group(page, 'working'))
+      await expect(working).toHaveCount(2)
+      for (const index of [0, 1]) {
+        await working.nth(index).hover()
+        await working.nth(index).getByTestId('item-select').click()
+      }
+      await expect(page.getByTestId('selection-count')).toHaveText('2 selecionados')
+      await page.getByTestId('selection-move').click()
+      await page.getByRole('menuitemradio', { name: 'Aguardando…' }).click()
+      const dialog = page.getByRole('dialog', { name: 'O que 2 itens estão esperando?' })
+      await dialog.getByTestId('wait-note').fill('a revisão')
+      await dialog.getByRole('button', { name: 'Mover para Aguardando' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(rows(group(page, 'waiting'))).toHaveCount(2)
+      await expect(group(page, 'working')).toHaveCount(0)
+
+      // Outro Needs you aparece na Inbox e é respondido pelo painel.
+      const second = await seed(page, baseURL, bot, {
+        title: 'Escolher forma final',
+        status: 'needs_you',
+        question: { text: 'Qual forma?', ask: { prompt: 'Qual forma?', options: [{ label: 'Alta' }, { label: 'Baixa' }] } },
+      })
+      await page.goto('/inbox?aba=pede-voce')
+      const inboxRow = page.getByTestId('inbox-item-row').filter({ hasText: 'Bot Percurso Marco' })
+      await expect(inboxRow).toHaveCount(1)
+      await inboxRow.getByTestId('inbox-item-open').click()
+      const panel = page.getByTestId('inbox-item-panel')
+      await expect(panel).toBeVisible()
+      await panel.getByTestId('item-question').getByTestId('ask-option').first().click()
+      await expect(panel.getByTestId('item-question')).toHaveCount(0)
+      await expect(inboxRow).toHaveCount(0)
+
+      // "Abrir no bot" leva à página do item.
+      await panel.getByTestId('inbox-open-in-bot').click()
+      await expect(page).toHaveURL(new RegExp(`/bots/${bot.id}\\?item=${second.uid}`))
+      await expect(page.getByTestId('item-title')).toContainText('Escolher forma final')
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+})
