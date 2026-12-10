@@ -15,6 +15,7 @@ middle leaves exactly that, which the observation of the worker sessions settles
 import asyncio
 import json
 import logging
+import os
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -59,14 +60,19 @@ from claudio_maestro.orchestration.store.workers import (
     stop_outcome,
 )
 from claudio_maestro.orchestration.worktrees import (
+    _is_repo_root,
     create_worktree,
     resolve_target,
     valid_base,
     valid_name,
 )
+from claudio_maestro.security import PathNotAllowedError, resolve_within
 from claudio_maestro.sessions import SessionError, SessionNotFoundError
 
 if TYPE_CHECKING:
+    import sqlite3
+
+    from claudio_maestro.bots.store import Bot
     from claudio_maestro.orchestration import OrchestrationService, Unit
 
 logger = logging.getLogger(__name__)
@@ -87,6 +93,8 @@ START_CEILING_SECONDS = 600.0
 POLL_SECONDS = 0.1
 POLL_CEILING_SECONDS = 2.0
 VALUE_MAX = 512
+# How far up the creators `started_for_bot` follows a worker (the line of workers that started workers).
+BOT_LINE_HOPS = 100
 READ_DEFAULT_LIMIT = 40
 READ_MAX_LIMIT = 50
 READ_BLOCKS = 6
@@ -230,10 +238,132 @@ class Prepared:
     context: str = ""
     follow_up_of: str | None = None
     delivery: str | None = None
+    # The chat of a bot (or a worker of one) started this worker: it closes by default.
+    for_bot: bool = False
 
     @property
     def dispatch_id(self) -> str:
         return self.dispatch["id"]
+
+
+def started_for_bot(conn: "sqlite3.Connection", origin: dict[str, Any] | str | None) -> "Bot | None":
+    """The bot whose chat started the work of `origin`, a Dispatch row or a conversation: following
+    the creators up (a worker that starts a worker is still the bot's), at most `BOT_LINE_HOPS`
+    levels. A conversation that is no worker's and lives in the folder of a bot is that bot's own
+    chat. `None` for any other line (a coordinator of the person's, an unknown session)."""
+    from claudio_maestro.bots import store  # local: `bots` imports this package
+
+    if origin is None:
+        return None
+    if isinstance(origin, str):
+        row = conn.execute(
+            "SELECT * FROM orch_dispatches WHERE assignee_session_id = ? ORDER BY rowid DESC LIMIT 1",
+            (origin,),
+        ).fetchone()
+        if row is None:
+            return store.bot_of_session(conn, origin)
+        dispatch: dict[str, Any] | None = dict(row)
+    else:
+        dispatch = origin
+    seen: set[str] = set()
+    for _ in range(BOT_LINE_HOPS):
+        if dispatch is None or dispatch.get("id") in seen:
+            return None
+        seen.add(dispatch["id"])
+        creator = dispatch.get("creator_dispatch_id")
+        if not creator:
+            session_id = dispatch.get("creator_session_id")
+            return store.bot_of_session(conn, session_id) if session_id else None
+        row = conn.execute("SELECT * FROM orch_dispatches WHERE id = ?", (creator,)).fetchone()
+        dispatch = dict(row) if row is not None else None
+    return None
+
+
+def _inside_hidden(conn: "sqlite3.Connection", folder: Path) -> bool:
+    """Whether `folder` (resolved) lies in the folder of a bot or of the conversations without a
+    project, even when an ordinary project contains that folder too (the person may have
+    registered the folder that holds them)."""
+    return any(
+        folder.is_relative_to(Path(os.path.realpath(p.path)))
+        for p in projects.list_projects(conn, include_bots=True)
+        if p.kind != projects.REGULAR_KIND
+    )
+
+
+def _deepest(ordinary: list[projects.Project], folder: Path) -> projects.Project | None:
+    inside = [p for p in ordinary if folder.is_relative_to(Path(os.path.realpath(p.path)))]
+    return max(inside, key=lambda p: len(os.path.realpath(p.path)), default=None)
+
+
+def _bot_repo(conn: "sqlite3.Connection", repo: str) -> tuple[projects.Project, str | None]:
+    """`(project, repository)` that `--repo` names, from the chat of a bot. The project is an
+    ordinary registered one, chosen by the exact name `maestro repo list` shows (the repository is
+    then the root of the project: `None`) or by an absolute path: the folder of the project itself
+    (`None` again) or, resolved, the root of a git repository inside it (that folder is the
+    repository). The folders of the bots, the conversations without a project and anything not
+    registered are refused, with no effects."""
+    # Local import: `bots` imports this package.
+    from claudio_maestro.bots.items_texts import BOT_REPO_UNKNOWN
+
+    unknown = _refuse(BOT_REPO_UNKNOWN.format(repo=repo))
+    if "\x00" in repo:
+        raise unknown
+    ordinary = [p for p in projects.list_projects(conn) if p.kind == projects.REGULAR_KIND]
+    for project in ordinary:
+        if project.name == repo:
+            return project, None
+    if not os.path.isabs(repo):
+        raise unknown
+    real = os.path.realpath(repo)
+    for project in ordinary:
+        if os.path.realpath(project.path) == real:
+            return project, None
+    try:
+        folder = resolve_within(repo, [Path(p.path) for p in ordinary])
+    except PathNotAllowedError:
+        raise unknown from None
+    project = _deepest(ordinary, folder)
+    if project is None or _inside_hidden(conn, folder) or not _is_repo_root(folder):
+        raise unknown
+    return project, str(folder)
+
+
+def _bot_selector(
+    conn: "sqlite3.Connection", home: projects.Project, selector: str
+) -> tuple[projects.Project, str]:
+    """`(project, folder)` of `--worktree <selector>` from the chat of a bot: `id:<session>` (a
+    conversation of an ordinary project or of the bot's own folder) or an absolute path that lies,
+    once resolved, inside an ordinary registered project. Whether the folder is the project or a
+    proven worktree of it is for the session to decide."""
+    from claudio_maestro.bots.items_texts import BOT_SELECTOR_UNKNOWN  # local, as above
+
+    unknown = _refuse(BOT_SELECTOR_UNKNOWN.format(selector=selector))
+    if "\x00" in selector:
+        raise unknown
+    if selector.startswith("id:"):
+        row = conn.execute(
+            "SELECT cwd, project_id FROM sessions WHERE session_id = ?", (selector[3:],)
+        ).fetchone()
+        if row is None:
+            raise unknown
+        try:
+            project = projects.get_project(conn, row["project_id"])
+        except projects.ProjectError:
+            raise unknown from None
+        if project.kind != projects.REGULAR_KIND and project.id != home.id:
+            raise unknown
+        return project, row["cwd"]
+    if not os.path.isabs(selector):
+        raise unknown
+    ordinary = [p for p in projects.list_projects(conn) if p.kind == projects.REGULAR_KIND]
+    try:
+        folder = resolve_within(selector, [Path(p.path) for p in ordinary])
+    except PathNotAllowedError:
+        raise unknown from None
+    project = _deepest(ordinary, folder)
+    if project is None or _inside_hidden(conn, folder):
+        raise unknown
+    return project, str(folder)
 
 
 @dataclass(frozen=True)
@@ -331,16 +461,27 @@ class WorkerService:
             unit.settings.nested_worker_max_depth,
         )
         agent, model, effort = self._launch_options(unit, request)
-        if request.creates_worktree:
+        caller_cwd = caller["cwd"]
+        from_bot = caller["kind"] == projects.BOT_KIND
+        folder = None
+        if from_bot:
+            # The chat of a bot lives in a hidden folder that is no repository: the work happens in
+            # an ordinary registered project, which `--repo` or the selector names.
+            project, caller_cwd, folder, request_made = self._bot_target(
+                unit, project, caller["cwd"], request
+            )
+        else:
+            request_made = request
+        if request_made.creates_worktree:
             # Everything that can be refused without git is refused now, with no effects.
             resolve_target(
-                project.path, mode=request.worktree, coordinator_cwd=caller["cwd"], repo=request.repo
+                project.path, mode=request_made.worktree, coordinator_cwd=caller_cwd,
+                repo=request_made.repo,
             )
-        folder = None
-        if request.worktree == "current":
-            folder = caller["cwd"]
-        elif not request.creates_worktree:
-            folder = self._selector_folder(project, request.worktree)
+        elif not from_bot:
+            folder = caller["cwd"] if request.worktree == "current" else self._selector_folder(
+                project, request.worktree
+            )
         try:
             record = self.sessions.create_session_in_transaction(
                 unit.conn, project, None, model=model, effort=effort, cwd=folder, provider=agent
@@ -357,7 +498,11 @@ class WorkerService:
             creator_dispatch_id=sender.dispatch["id"] if sender.dispatch else None,
             retry_of=request.retry_of, depth=depth, status="pending", clock=unit.clock,
         )
-        kept = request.keep_open or request.creates_worktree
+        # A worker of a bot closes by default (RB D.4.4): the person did not ask for its workspace.
+        for_bot = from_bot or started_for_bot(
+            unit.conn, sender.dispatch or caller_session_id
+        ) is not None
+        kept = request.keep_open or (request.creates_worktree and not for_bot)
         create_worker(
             unit.conn, dispatch["id"], stage="accepted",
             start_options={
@@ -370,9 +515,10 @@ class WorkerService:
             retain(unit.conn, dispatch["id"], KEPT_BY_REQUEST)
         return Prepared(
             run=run, run_created=run_created, task=task, dispatch=dispatch,
-            session_id=record.session_id, project=project, caller_cwd=caller["cwd"],
-            request=request, agent=agent, model=record.model, effort=record.effort, mode=mode,
+            session_id=record.session_id, project=project, caller_cwd=caller_cwd,
+            request=request_made, agent=agent, model=record.model, effort=record.effort, mode=mode,
             depth=depth, max_depth=unit.settings.nested_worker_max_depth, kept_open=kept,
+            for_bot=for_bot,
         )
 
     def _helper_run(self, unit: "Unit", sender: Sender, request: StartRequest) -> dict:
@@ -433,6 +579,25 @@ class WorkerService:
                 "agent_unconfigured", texts.START_AGENT_UNCONFIGURED, {"effects_applied": False}
             )
         return agent, model, effort
+
+    def _bot_target(
+        self, unit: "Unit", home: projects.Project, caller_cwd: str, request: StartRequest
+    ) -> tuple[projects.Project, str, str | None, StartRequest]:
+        """`(project, caller_cwd, folder, request)` of a start from the chat of a bot (`home` is its
+        hidden project). A new worktree needs `--repo`: the repository is the root of the project it
+        names, or the repository folder it points to inside it, and the request goes on from the
+        project's own folder."""
+        if request.creates_worktree:
+            if request.repo is None:
+                from claudio_maestro.bots.items_texts import BOT_NEEDS_REPO
+
+                raise _refuse(BOT_NEEDS_REPO)
+            project, repository = _bot_repo(unit.conn, request.repo)
+            return project, project.path, None, replace(request, repo=repository)
+        if request.worktree == "current":
+            return home, caller_cwd, caller_cwd, request
+        project, folder = _bot_selector(unit.conn, home, request.worktree)
+        return project, caller_cwd, folder, request
 
     def _selector_folder(self, project: projects.Project, selector: str) -> str:
         """The folder of `--worktree <selector>`: absolute, or relative to the project. Whether it is
@@ -681,7 +846,7 @@ class WorkerService:
             "model": prepared.model, "effort": prepared.effort, "mode": prepared.mode,
             "workspace": workspace, "branch": branch, "keptOpen": kept or None,
             # A worker in its own new workspace stays open unless someone says otherwise (REF 7.5).
-            "keepOpenByDefault": prepared.request.creates_worktree or None,
+            "keepOpenByDefault": (prepared.request.creates_worktree and not prepared.for_bot) or None,
             "failedStage": failed_stage,
             "lastError": worker["last_error"] if worker and state in ("failed", "outcome_unknown") else None,
             "warning": warning,
