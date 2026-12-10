@@ -479,21 +479,60 @@ class Sent(NamedTuple):
     card: tuple[str, str] | None
 
 
-def send_one(
-    conn: sqlite3.Connection, mail: Mail, *, now: int, clock: Any, root: Path | None = None
-) -> Sent | None:
-    """Writes the message of one mail (once) and marks its events `sent`. Gives back the message and
-    its card, or None when nothing was written (an echo, a mail with nothing to say, a bot that is
-    gone, a message that was there already).
+class Prepared(NamedTuple):
+    """A mail read and composed, not yet written: `message` is None when nothing is to be written
+    for it (an echo, a mail with nothing to say, a bot that is gone, a message that was there)."""
 
-    A bot with no chat to take the mail raises `BotError`: the caller leaves the events owed."""
+    mail: Mail
+    message: dict | None
+
+
+def prepare(conn: sqlite3.Connection, mail: Mail, *, root: Path | None = None) -> Prepared:
+    """Reads and composes the message of one mail: the files of its images are read here, so the
+    caller does it with no write lock taken (`write_one` writes, in a short transaction)."""
     bot = store.get_bot(conn, mail.owner_bot_id)
     exists = conn.execute("SELECT 1 FROM orch_messages WHERE id = ?", (mail.message_id,)).fetchone()
     message = None if bot is None or exists is not None or is_self_echo(mail) else compose(mail, root=root)
-    if message is None:
+    return Prepared(mail, message)
+
+
+def prepare_page(
+    conn: sqlite3.Connection, *, after: int = 0, root: Path | None = None
+) -> tuple[list[Prepared], int | None]:
+    """The next page of owed mail (`pending`), composed, and the `action` to go on from (None: there
+    was no page). Mail that cannot be composed is logged and stays owed. Reads only."""
+    page = pending(conn, after=after)
+    if not page:
+        return [], None
+    prepared: list[Prepared] = []
+    for mail in page:
+        try:
+            prepared.append(prepare(conn, mail, root=root))
+        except Exception:
+            logger.exception("Falha ao compor o correio %s dos itens", mail.message_id)
+    return prepared, page[-1].action
+
+
+def write_one(conn: sqlite3.Connection, prepared: Prepared, *, now: int, clock: Any) -> Sent | None:
+    """Writes the message of one mail (once) and marks its events `sent`. Gives back the message and
+    its card, or None when nothing was written (an echo, a mail with nothing to say, a bot that is
+    gone, a message that was there already, a mail that was settled since it was read).
+
+    A bot with no chat to take the mail raises `BotError`: the caller leaves the events owed."""
+    mail = prepared.mail
+    marks = ",".join("?" for _ in mail.changes)
+    owed = conn.execute(
+        f"SELECT COUNT(*) FROM bot_item_events WHERE mail = 'owed' AND id IN ({marks})",
+        [change.event["id"] for change in mail.changes],
+    ).fetchone()[0]
+    if owed != len(mail.changes):
+        return None  # settled by someone else since it was read: nothing to send twice
+    bot = store.get_bot(conn, mail.owner_bot_id)
+    exists = conn.execute("SELECT 1 FROM orch_messages WHERE id = ?", (mail.message_id,)).fetchone()
+    message = prepared.message
+    if message is None or bot is None or exists is not None:
         _mark_sent(conn, mail)
         return None
-    assert bot is not None
     session_id = chats.mail_session(conn, bot, mail.chat_id)
     written = insert_message(
         conn, run_id=ensure_unbound_run(conn, now), from_address=T.MAIL_SENDER,
@@ -505,6 +544,36 @@ def send_one(
     card = queue_cards(conn, [written]).get(written["id"])
     _mark_sent(conn, mail)
     return Sent(written, card)
+
+
+def send_one(
+    conn: sqlite3.Connection, mail: Mail, *, now: int, clock: Any, root: Path | None = None
+) -> Sent | None:
+    """`prepare` and `write_one` together, in the transaction the caller holds."""
+    return write_one(conn, prepare(conn, mail, root=root), now=now, clock=clock)
+
+
+def write_prepared(
+    conn: sqlite3.Connection, prepared: list[Prepared], *, now: int, clock: Any
+) -> list[Sent]:
+    """Writes the mail of `prepared`, in the transaction the caller opened. Each mail has a savepoint
+    of its own: one that fails (no chat to take it, anything else) is logged, stays owed, and does
+    not stop the rest. Gives back the messages written and their cards, in order; the caller tells
+    the orchestration after the commit."""
+    sent: list[Sent] = []
+    for item in prepared:
+        try:
+            with savepoint(conn):
+                written = write_one(conn, item, now=now, clock=clock)
+        except BotError:
+            logger.warning("Sem chat para receber o correio dos itens do bot %s", item.mail.owner_bot_id)
+            continue
+        except Exception:
+            logger.exception("Falha ao entregar o correio %s dos itens", item.mail.message_id)
+            continue
+        if written is not None:
+            sent.append(written)
+    return sent
 
 
 def send_owed(

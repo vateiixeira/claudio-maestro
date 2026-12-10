@@ -423,19 +423,31 @@ def test_groups_cap_the_closed_page_but_count_all(conn):
 
 
 def test_needs_you_inbox_skips_stale_and_snoozed(conn):
-    fresh = make(conn, title="fresh", bot="bot-a", status="working", at=NOW - DAY)
+    bot_a = make_bot(conn, "Alfa").id
+    bot_b = make_bot(conn, "Beta").id
+    fresh = make(conn, title="fresh", bot=bot_a, status="working", at=NOW - DAY)
     needs_you(conn, fresh, at=NOW - DAY)
-    other = make(conn, title="other", bot="bot-b", chat="chat-9", status="working", at=NOW - 2 * DAY)
+    other = make(conn, title="other", bot=bot_b, chat="chat-9", status="working", at=NOW - 2 * DAY)
     needs_you(conn, other, at=NOW - 2 * DAY)
-    stale = make(conn, title="stale", status="working", at=NOW - 9 * DAY)
+    stale = make(conn, title="stale", bot=bot_a, status="working", at=NOW - 9 * DAY)
     needs_you(conn, stale, at=NOW - 9 * DAY)
-    asleep = make(conn, title="asleep", status="working", at=NOW - DAY)
+    asleep = make(conn, title="asleep", bot=bot_a, status="working", at=NOW - DAY)
     needs_you(conn, asleep, at=NOW - DAY)
     snooze(conn, asleep, NOW + DAY)
-    make(conn, title="working", status="working", at=NOW - DAY)
+    make(conn, title="working", bot=bot_a, status="working", at=NOW - DAY)
     inbox = views.needs_you_inbox(conn, now=NOW)
     assert [v["title"] for v in inbox] == ["other", "fresh"]
-    assert [v["owner"]["botId"] for v in inbox] == ["bot-b", "bot-a"]
+    assert [v["owner"]["botId"] for v in inbox] == [bot_b, bot_a]
+
+
+def test_needs_you_inbox_skips_the_items_of_a_deleted_bot(conn):
+    """As in the Orca (`botItemsNeedingOwnerByBot` skips unknown bots): nobody is left to answer."""
+    kept = make_bot(conn, "Alfa").id
+    here = make(conn, title="here", bot=kept, status="working", at=NOW - DAY)
+    needs_you(conn, here, at=NOW - DAY)
+    gone = make(conn, title="gone", bot="bot-deleted", status="working", at=NOW - 2 * DAY)
+    needs_you(conn, gone, at=NOW - 2 * DAY)
+    assert [v["title"] for v in views.needs_you_inbox(conn, now=NOW)] == ["here"]
 
 
 def test_needs_you_inbox_uses_each_bots_period(conn):

@@ -41,9 +41,12 @@ def set_script(env, script) -> None:
 
 
 async def wait_idle(env, chat):
+    """Idle, with nothing pending, and the end of its last turn settled (memory and requests are
+    written in threads, after the conversation reads as idle)."""
     async with asyncio.timeout(5):
         while env.sessions.get(chat).state != "idle" or env.sessions.get(chat).pending_turns:
             await asyncio.sleep(0.02)
+        await env.service.settled()
 
 
 async def ready_bot(env, name="Ada"):

@@ -1863,10 +1863,14 @@ class ActiveSession:
         images: list[dict[str, Any]] | None,
         operation_id: str,
         done: OrderedDict[str, None],
+        *,
+        resume_finished: bool = False,
     ) -> str:
         """Send a card of orchestration mail if it opens a turn of its own: `started`, or
         `queued` when it would join the turn in progress (or the conversation is held). `done`
-        holds the operations already sent, so repeating one sends nothing."""
+        holds the operations already sent, so repeating one sends nothing. `resume_finished` (the
+        Home Chat of a bot): a conversation the person finished reopens with the mail; any other
+        stays finished, whatever the mail did meanwhile."""
         async with self._message_lock:
             if operation_id in done:
                 return "started"
@@ -1880,6 +1884,10 @@ class ActiveSession:
                 await self._wait_disposal()
                 if self.client is None and not self._final and not await self._connect(quiet=True):
                     return "queued"
+            # The Home Chat of a bot, finished by the person, takes mail anyway: the mail resumes
+            # it, but leaves the mark as it is.
+            if resume_finished and self.record.finished:
+                self.save(finished=False, finished_at=None)
             # The delivery saved the card's hash when it offered it: the item says it is mail.
             if not await self._send_message(
                 text, images, reopen=False, origin=self._origin_for_text(text), carried=False
@@ -4509,6 +4517,7 @@ class SessionManager:
         # orchestration's mail back (the bots: the person's queue goes first).
         self._turn_unread_provider: Callable[[str, bool, bool], bool | None] | None = None
         self._mail_hold: Callable[[str], bool] | None = None
+        self._mail_resumes: Callable[[SessionRecord], bool] | None = None
         self._turn_notes_refused: Callable[[str], None] | None = None
         self._turn_notes_accepted: Callable[[str], None] | None = None
         # The messages of the person waiting in a bot's queue, shown again when the conversation
@@ -5452,6 +5461,30 @@ class SessionManager:
         stays queued, and the conversation reads as `busy` to it."""
         self._mail_hold = hold
 
+    def set_mail_resumes(self, resumes: Callable[[SessionRecord], bool]) -> None:
+        """`resumes(record)` is true for a conversation that is never closed to mail even when the
+        person finished it (the Home Chat of a bot): the mail reopens it, as a message would."""
+        self._mail_resumes = resumes
+
+    def _resumes_finished(self, record: SessionRecord) -> bool:
+        if self._mail_resumes is None:
+            return False
+        try:
+            return bool(self._mail_resumes(record))
+        except Exception:
+            logger.exception("Falha ao perguntar se a sessão %s retoma com o correio", record.session_id)
+            return False
+
+    async def is_finished(self, session_id: str) -> bool:
+        """The conversation is finished (the person closed it); false when it is gone."""
+        try:
+            record = self.loaded_record(session_id) or await asyncio.to_thread(
+                self.read_record, session_id
+            )
+        except SessionNotFoundError:
+            return False
+        return bool(record.finished)
+
     def _mail_held(self, session_id: str) -> bool:
         if self._mail_hold is None:
             return False
@@ -5692,7 +5725,7 @@ class SessionManager:
             )
         except SessionNotFoundError:
             return "parked"
-        if record.finished or record.mark == "discarded":
+        if record.mark == "discarded" or (record.finished and not self._resumes_finished(record)):
             return "parked"
         if not for_person and self._mail_held(session_id):
             return "busy"
@@ -5730,7 +5763,10 @@ class SessionManager:
             if self._cli_running(session_id):
                 return "queued"
             await self._prepare_send(session)
-            return await session.send_mail(text, images, operation_id, self._mail_done)
+            return await session.send_mail(
+                text, images, operation_id, self._mail_done,
+                resume_finished=self._resumes_finished(session.record),
+            )
         except SessionError as error:
             logger.warning("Correio para a sessão %s não saiu: %s", session_id, error)
             return "queued"

@@ -461,13 +461,15 @@ def groups(conn: sqlite3.Connection, bot: Any, *, now: int, closed_limit: int | 
 
 
 def needs_you_inbox(conn: sqlite3.Connection, *, now: int) -> list[dict]:
-    """The Needs you items of every bot that are neither stale nor snoozed, the oldest first."""
+    """The Needs you items of every bot that are neither stale nor snoozed, the oldest first. The
+    items of a bot that was deleted are left out: nobody is left to answer them (as in the Orca)."""
     periods = {row["id"]: row["items_stale"] for row in conn.execute("SELECT id, items_stale FROM bots")}
     items = [
         item
         for item in _items_of(conn, "status = 'needs_you'", [])
-        if not is_snoozed(item, now)
-        and not is_stale(item, periods.get(item["owner_bot_id"], str(DEFAULT_STALE_DAYS)), now=now, live_worker=False)
+        if item["owner_bot_id"] in periods
+        and not is_snoozed(item, now)
+        and not is_stale(item, periods[item["owner_bot_id"]], now=now, live_worker=False)
     ]
     items.sort(key=lambda item: (activity_at(item, now), item["number"]))
     return _views(conn, items, now=now, summary=True)

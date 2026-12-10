@@ -1886,6 +1886,9 @@ MIGRATIONS.append([
       PRIMARY KEY (item_uid, kind, ref)
     )
     """,
+    # The reads by what a link points at: the PRs next to a Dispatch (`bot work list`), the Dispatches
+    # a closed item links (the notes of every turn) and the filter of the list by link.
+    "CREATE INDEX bot_item_links_ref ON bot_item_links(kind, ref)",
     """
     CREATE TABLE bot_item_events (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -262,6 +262,7 @@ class BotService:
             ("add_tool_denial", (self.disallowed_tools,)),
             ("set_turn_unread", (self.turn_unread,)),
             ("set_mail_hold", (self.mail_hold,)),
+            ("set_mail_resumes", (self.resumes_when_finished,)),
             ("set_queued_sends", (self.queued_sends,)),
             ("on_idle", (self._on_idle,)),
         ):
@@ -374,7 +375,8 @@ class BotService:
             return
         data = envelope.get("data") or {}
         if kind == "session.updated":
-            # A chat that was closed is read by nobody: the questions it read end now.
+            # A chat that was closed is read by nobody: the questions it read end now (the Home Chat is
+            # never closed: the reconciler leaves it be).
             if (data.get("finished") or data.get("mark") == "discarded") and self._loop_running():
                 self._spawn(self.reconcile_questions(session_id))
             return
@@ -573,16 +575,19 @@ class BotService:
             reason or RESULT_ERROR_TEXT.get(data.get("subtype") or "", ""), 300
         )
 
-    def _settle_requests(self, session_id: str, turn_id: str) -> None:
+    def _settle_requests(
+        self, session_id: str, turn_id: str
+    ) -> tuple[list[dict[str, Any]], dict[str, tuple[str, str]]] | None:
         """The requests (mail between bots) the ended turn read are settled: a handoff it read and
         did not answer is left unanswered, a turn that failed fails them, and their senders are told
         (`requests.settle_turn`). Its row goes then: the turn is over. Blocking: a few small writes,
-        and the notices are woken after the commit."""
+        so the loop runs it in a thread; the notices it wrote (and the cards of their mail) are
+        returned, to be woken after the commit (`_wake_notices`)."""
         try:
             with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
                 turn = turns.get(conn, turn_id)
                 if turn is None:
-                    return
+                    return None
                 written = requests.settle_turn(
                     conn, session_id, failed=turn.failed, reason=turn.reason or None,
                     now=int(self.clock()), clock=self.clock, only=turn.requests,
@@ -594,7 +599,7 @@ class BotService:
             # as another agent's.
             self._forget_turn(turn_id)
             raise
-        self._wake_notices(written, cards)
+        return written, cards
 
     def _forget_turn(self, turn_id: str) -> None:
         try:
@@ -662,21 +667,46 @@ class BotService:
         if previous is not None:
             await asyncio.wait([previous])  # one end of turn at a time per conversation
         published = await asyncio.to_thread(self._settle_memory_safely, bot, session_id, turn_id)
-        self._finish_turn(session_id, turn_id, published)
+        await self._finish_turn_in_loop(session_id, turn_id, published)
+
+    def _show_card(self, session_id: str, published: tuple[memory.Change, list[str], int] | None) -> None:
+        if published is None:
+            return
+        try:
+            self._publish_card(session_id, *published)
+        except Exception:
+            logger.exception("Falha ao mostrar o cartão de memória da sessão %s", session_id)
 
     def _finish_turn(
         self, session_id: str, turn_id: str,
         published: tuple[memory.Change, list[str], int] | None,
     ) -> None:
-        if published is not None:
-            try:
-                self._publish_card(session_id, *published)
-            except Exception:
-                logger.exception("Falha ao mostrar o cartão de memória da sessão %s", session_id)
+        """No loop: everything in line."""
+        self._show_card(session_id, published)
         try:
-            self._settle_requests(session_id, turn_id)
+            settled = self._settle_requests(session_id, turn_id)
         except Exception:
             logger.exception("Falha ao fechar os pedidos do turno da sessão %s", session_id)
+            return
+        if settled:
+            self._wake_notices(*settled)
+
+    async def _finish_turn_in_loop(
+        self, session_id: str, turn_id: str,
+        published: tuple[memory.Change, list[str], int] | None,
+    ) -> None:
+        """The card is shown in the loop; the writes that settle the requests go to a thread (the
+        write lock may be taken for a while, and the loop serves everyone), and the notices are
+        woken back in the loop. The task of the turn waits for them, so the turns of a conversation
+        keep their order."""
+        self._show_card(session_id, published)
+        try:
+            settled = await asyncio.to_thread(self._settle_requests, session_id, turn_id)
+        except Exception:
+            logger.exception("Falha ao fechar os pedidos do turno da sessão %s", session_id)
+            return
+        if settled:
+            self._wake_notices(*settled)
 
     async def _wait_settled(self, session_id: str) -> None:
         """Wait for the end of the last turn's memory work, if it is still under way."""
@@ -1039,6 +1069,16 @@ class BotService:
             or self._reserved.get(session_id, 0) > 0 or self._paused_chat(session_id)
         )
 
+    def resumes_when_finished(self, record: Any) -> bool:
+        """The Home Chat is never closed (SPEC 8.1): finished by the person, it still takes mail,
+        which resumes it. A side chat does not, nor does a Home Chat being replaced or whose bot
+        is being deleted (the close of those is the service's own)."""
+        bot = self._by_project.get(record.project_id)
+        return (
+            bot is not None and bot.chat_session_id == record.session_id
+            and record.session_id not in self._no_flush and bot.id not in self._deleting
+        )
+
     def _paused_chat(self, session_id: str) -> bool:
         """The conversation is a chat of a paused bot: it takes no orchestration mail until the
         bot is resumed (RB D.2.3). Answered from memory: the conversation if it is loaded, else
@@ -1141,10 +1181,12 @@ class BotService:
         """The questions a chat read and did not answer end as `unanswered`, and their senders are
         told, once the chat is idle and nothing would still wake it (RB D.3.2): no turn running or
         settling, nothing owed to the person, no worker it started still running and no card of mail
-        waiting for it. A chat that was closed (finished, discarded) is read by nobody again: its
-        questions end at once. It runs when a turn ends (after the queue), when a chat is closed,
-        when the orchestration commits something (a worker may have ended with no mail) and at the
-        start, for what a restart left; without `session_id` it looks at every chat. What may still
+        waiting for it. A chat that was closed (a finished or discarded side chat, an earlier Home
+        Chat) is read by nobody again: its questions end at once. The Home Chat is never closed: one
+        the person finished keeps its questions `read` until the mail that resumes it is decided.
+        It runs when a turn ends (after the queue), when a chat is closed, when the orchestration
+        commits something (a worker may have ended with no mail) and at the start, for what a
+        restart left; without `session_id` it looks at every chat. What may still
         wake a chat is read again inside the write (`requests.reconcile_questions`); in doubt the
         question stays open. The reads are in a thread; never raises."""
         try:
@@ -1160,6 +1202,8 @@ class BotService:
                 state = await self.sessions.mail_state(candidate, for_person=True)
                 if state == "parked":
                     closed.add(candidate)
+                elif await self.sessions.is_finished(candidate):
+                    continue  # a Home Chat the person finished: it is not closed, the next mail resumes it
                 elif not self.mail_hold(candidate) and await self.sessions.mail_state(candidate) == "idle":
                     idle.append(candidate)
             # Looked at again, with nothing awaited since: what a close drops is not the reconciler's.
@@ -1806,9 +1850,9 @@ class BotService:
             logger.exception("Falha ao anunciar o evento %s", type_)
 
     async def flush_item_mail(self) -> None:
-        """Sends the mail the items owe the chats (`items_mail.send_owed`, in one transaction off the
-        loop) and tells the orchestration of each message written. Never raises: what could not go stays owed,
-        and the next write or the next start sends it."""
+        """Sends the mail the items owe the chats (`items_mail`, off the loop, the files read outside
+        the write lock) and tells the orchestration of each message written. Never raises: what could
+        not go stays owed, and the next write or the next start sends it."""
         async with self._mail_lock:
             try:
                 sent = await asyncio.to_thread(self._send_item_mail)
@@ -1820,11 +1864,26 @@ class BotService:
             self.orchestration.notify_message(message, card)
 
     def _send_item_mail(self) -> list[items_mail.Sent]:
-        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
-            return items_mail.send_owed(
-                conn, now=int(self.clock()), clock=self.clock,
-                root=items_mail.files_root(self.data_dir),
-            )
+        """A page of owed mail at a time: read and composed (the images are read and encoded here)
+        with no write lock taken, then written in a short transaction that checks the events are
+        still owed. `_mail_lock` keeps two sends from running together. Blocking."""
+        root = items_mail.files_root(self.data_dir)
+        sent: list[items_mail.Sent] = []
+        after = 0
+        while True:
+            with closing(db.connect(self.db_path)) as conn:
+                prepared, last = items_mail.prepare_page(conn, after=after, root=root)
+            if last is None:
+                return sent
+            if prepared:
+                try:
+                    with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+                        sent += items_mail.write_prepared(conn, prepared, now=int(self.clock()), clock=self.clock)
+                except Exception:
+                    # What went before is committed and is told; the rest stays owed.
+                    logger.exception("Falha ao gravar o correio dos itens")
+                    return sent
+            after = last
 
     async def items_written(self, results: list[Any], *, actor_session: str | None) -> None:
         """What follows a write on the items (the caller already committed it), in this order: the
