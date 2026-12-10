@@ -1840,6 +1840,94 @@ MIGRATIONS.append([
     """,
     "CREATE INDEX bot_turns_session ON bot_turns(session_id, state)",
     "CREATE INDEX bot_turns_bot ON bot_turns(bot_id)",
+    # The bots' items (`bots/items_store.py`): a row of state plus an append-only log of events.
+    # Items and events are never deleted, so a number is never reused. Timestamps are ms epoch.
+    """
+    CREATE TABLE bot_items (
+      uid                  TEXT PRIMARY KEY,
+      number               INTEGER NOT NULL UNIQUE,
+      owner_bot_id         TEXT NOT NULL,
+      chat_id              TEXT NOT NULL,
+      -- JSON {kind: 'home' | 'chat', title}, and {botId, chatId} when another bot or chat made it.
+      source               TEXT NOT NULL,
+      made_by              TEXT,
+      title                TEXT NOT NULL,
+      description          TEXT,
+      done_means           TEXT,
+      status               TEXT NOT NULL CHECK (
+        status IN ('planned', 'working', 'waiting', 'needs_you', 'done', 'canceled')
+      ),
+      question_event       INTEGER,
+      wait_event           INTEGER,
+      close_note           TEXT,
+      version              INTEGER NOT NULL DEFAULT 0,
+      last_event_id        INTEGER NOT NULL DEFAULT 0,
+      last_activity_at     INTEGER NOT NULL,
+      created_at           INTEGER NOT NULL,
+      updated_at           INTEGER NOT NULL,
+      closed_at            INTEGER,
+      others_last_event_id INTEGER NOT NULL DEFAULT 0,
+      snoozed_until        INTEGER
+    )
+    """,
+    "CREATE INDEX bot_items_owner ON bot_items(owner_bot_id, status, last_activity_at DESC)",
+    "CREATE INDEX bot_items_chat ON bot_items(chat_id, status)",
+    """
+    CREATE TABLE bot_item_links (
+      item_uid    TEXT NOT NULL REFERENCES bot_items(uid),
+      kind        TEXT NOT NULL CHECK (kind IN ('dispatch', 'pr', 'url', 'file')),
+      ref         TEXT NOT NULL,
+      added_event INTEGER NOT NULL,
+      PRIMARY KEY (item_uid, kind, ref)
+    )
+    """,
+    """
+    CREATE TABLE bot_item_events (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_uid   TEXT NOT NULL REFERENCES bot_items(uid),
+      kind       TEXT NOT NULL CHECK (
+        kind IN ('made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed')
+      ),
+      actor      TEXT NOT NULL,
+      data       TEXT NOT NULL,
+      -- 'owed' until the mail to the item's chat is in its inbox, then 'sent'; NULL: no mail.
+      mail       TEXT CHECK (mail IS NULL OR mail IN ('owed', 'sent')),
+      -- The id of the first event of the same write: what goes in one mail.
+      action     INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX bot_item_events_item ON bot_item_events(item_uid, id)",
+    "CREATE INDEX bot_item_events_owed ON bot_item_events(mail) WHERE mail = 'owed'",
+    # The work a bot's chats started: the newest worker of a conversation is the current one, and a
+    # row closes only with proof (`close_reason`).
+    """
+    CREATE TABLE bot_work (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      bot_id       TEXT NOT NULL,
+      source       TEXT NOT NULL DEFAULT 'chat',
+      -- The session of the chat that asked for it.
+      external_id  TEXT NOT NULL,
+      generation   INTEGER NOT NULL DEFAULT 1,
+      task_id      TEXT,
+      dispatch_id  TEXT,
+      current      INTEGER NOT NULL DEFAULT 1,
+      created_at   INTEGER NOT NULL,
+      closed_at    INTEGER,
+      close_reason TEXT CHECK (
+        close_reason IS NULL OR close_reason IN (
+          'stopped', 'task_gone', 'workspace_gone', 'owner_reset', 'superseded', 'bot_gone',
+          'start_failed'
+        )
+      )
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX bot_work_current ON bot_work(bot_id, source, external_id)
+      WHERE current = 1 AND closed_at IS NULL
+    """,
+    # The item a worker was started for: `bot-item:<uid>`.
+    "ALTER TABLE orch_dispatches ADD COLUMN origin_ref TEXT",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

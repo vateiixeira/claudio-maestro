@@ -1419,8 +1419,8 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
     with open_db(tmp_path / "fresh.db") as conn:
         db.migrate(conn)
         assert table_names(conn) == {
-            "app_state", "bot_memory_history", "bot_pending_sends", "bot_requests",
-            "bot_session_context", "bot_turns", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
+            "app_state", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
+            "bot_pending_sends", "bot_requests", "bot_session_context", "bot_turns", "bot_work", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
             "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
@@ -1644,3 +1644,80 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
                 "INSERT INTO bot_requests (message_id, from_address, to_bot_id, to_session_id,"
                 " type, subject, state, created_at) VALUES ('m', 'a', 'b', 's', 'nope', 's', 'open', 1)"
             )
+
+
+def test_migration_44_creates_the_item_and_work_tables(tmp_path: Path):
+    with open_db(tmp_path / "items.db") as conn:
+        db.migrate(conn)
+        assert {"bot_items", "bot_item_links", "bot_item_events", "bot_work"} <= table_names(conn)
+
+        def columns(table: str) -> set[str]:
+            return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+        assert columns("bot_items") == {
+            "uid", "number", "owner_bot_id", "chat_id", "source", "made_by", "title", "description",
+            "done_means", "status", "question_event", "wait_event", "close_note", "version",
+            "last_event_id", "last_activity_at", "created_at", "updated_at", "closed_at",
+            "others_last_event_id", "snoozed_until",
+        }
+        assert columns("bot_item_links") == {"item_uid", "kind", "ref", "added_event"}
+        assert columns("bot_item_events") == {
+            "id", "item_uid", "kind", "actor", "data", "mail", "action", "created_at",
+        }
+        assert columns("bot_work") == {
+            "id", "bot_id", "source", "external_id", "generation", "task_id", "dispatch_id",
+            "current", "created_at", "closed_at", "close_reason",
+        }
+        assert "origin_ref" in columns("orch_dispatches")
+        indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {"bot_items_owner", "bot_items_chat", "bot_item_events_owed", "bot_work_current"} <= indexes
+
+        def item(uid: str, number: int, status: str = "planned"):
+            conn.execute(
+                "INSERT INTO bot_items (uid, number, owner_bot_id, chat_id, source, title, status,"
+                " last_activity_at, created_at, updated_at) VALUES (?, ?, 'b', 'c', '{}', 't', ?, 1, 1, 1)",
+                (uid, number, status),
+            )
+
+        item("u1", 1)
+        with pytest.raises(sqlite3.IntegrityError):
+            item("u2", 1)  # a number is never shared
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            item("u3", 3, "nope")
+        assert conn.execute("SELECT version, others_last_event_id FROM bot_items").fetchone()[:] == (0, 0)
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute("INSERT INTO bot_item_links VALUES ('u1', 'automation', 'x', 1)")
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                "INSERT INTO bot_item_events (item_uid, kind, actor, data, created_at)"
+                " VALUES ('u1', 'wait_ended', '{}', '{}', 1)"
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                "INSERT INTO bot_item_events (item_uid, kind, actor, data, mail, created_at)"
+                " VALUES ('u1', 'made', '{}', '{}', 'late', 1)"
+            )
+        conn.execute(
+            "INSERT INTO bot_item_events (item_uid, kind, actor, data, mail, created_at)"
+            " VALUES ('u1', 'made', '{}', '{}', 'owed', 1)"
+        )
+
+        def work(external_id: str, **extra):
+            closed = extra.get("closed_at")
+            reason = extra.get("close_reason")
+            conn.execute(
+                "INSERT INTO bot_work (bot_id, external_id, current, created_at, closed_at, close_reason)"
+                " VALUES ('b', ?, ?, 1, ?, ?)", (external_id, extra.get("current", 1), closed, reason),
+            )
+
+        work("s1")
+        assert conn.execute("SELECT source FROM bot_work").fetchone()["source"] == "chat"
+        with pytest.raises(sqlite3.IntegrityError):
+            work("s1")  # one live current row per address
+        work("s1", current=0)  # the older ones stay
+        work("s1", closed_at=2, close_reason="stopped")
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            work("s2", closed_at=2, close_reason="thread_gone")
+        for reason in ("stopped", "task_gone", "workspace_gone", "owner_reset", "superseded",
+                       "bot_gone", "start_failed"):
+            work("s3", current=0, closed_at=2, close_reason=reason)
