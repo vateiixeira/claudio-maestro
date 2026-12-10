@@ -1,0 +1,246 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import BotSoulEditor from '../BotSoulEditor.vue'
+import { useBotsStore } from '../../../stores/bots'
+import { jsonResponse, makeBot, routeFetch } from '../../../test/factories'
+
+enableAutoUnmount(afterEach)
+
+let pinia: Pinia
+const bot = makeBot({ id: 'b1', name: 'Ana', home: '/data/bots/ana-1a2b' })
+
+interface Put { text: string; base_version: string }
+let puts: Put[] = []
+let opened: string[] = []
+let putAnswer: (body: Put) => Response | Promise<Response>
+
+const conflict = (text: string, version: string) =>
+  jsonResponse({ detail: { code: 'soul_conflict', message: 'O arquivo mudou no disco.', disk: { text, version } } }, 409)
+
+function stubBackend() {
+  vi.stubGlobal('fetch', routeFetch({
+    'GET /api/bots/b1/soul': () => jsonResponse({ text: '# Ana\n\nSou a Ana.', version: 'v1' }),
+    'PUT /api/bots/b1/soul': async (init) => {
+      const body = JSON.parse(String(init?.body)) as Put
+      puts.push(body)
+      return putAnswer(body)
+    },
+    'POST /api/open-in-editor': (init) => { opened.push(JSON.parse(String(init?.body)).path); return jsonResponse({}) },
+  }))
+}
+
+async function mountEditor() {
+  const store = useBotsStore(pinia)
+  store.bots = [bot]
+  store.loaded = true
+  const wrapper = mount(BotSoulEditor, { props: { botId: 'b1' }, global: { plugins: [pinia] } })
+  await flushPromises()
+  return wrapper
+}
+
+async function edit(wrapper: Awaited<ReturnType<typeof mountEditor>>, text: string) {
+  await wrapper.get('[data-test="soul-mode-edit"]').trigger('click')
+  const area = wrapper.get<HTMLTextAreaElement>('[data-test="soul-textarea"]')
+  await area.setValue(text)
+  return area
+}
+
+beforeEach(() => {
+  pinia = createPinia()
+  setActivePinia(pinia)
+  puts = []
+  opened = []
+  putAnswer = (body) => jsonResponse({ text: body.text, version: `v-${body.text.length}` })
+  stubBackend()
+})
+
+describe('BotSoulEditor', () => {
+  it('reads the soul as markdown and counts lines and words', async () => {
+    const wrapper = await mountEditor()
+    expect(wrapper.get('[data-test="soul-read"] h1').text()).toBe('Ana')
+    expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="soul-stats"]').text()).toBe('Linhas: 3 · Palavras: 5')
+    expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+  })
+
+  it('switches to the text field with Editar and back with Ler', async () => {
+    const wrapper = await mountEditor()
+    await wrapper.get('[data-test="soul-mode-edit"]').trigger('click')
+    expect(wrapper.get<HTMLTextAreaElement>('[data-test="soul-textarea"]').element.value).toBe('# Ana\n\nSou a Ana.')
+    await wrapper.get('[data-test="soul-mode-read"]').trigger('click')
+    expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="soul-read"]').exists()).toBe(true)
+  })
+
+  it('enters the edition with a double click on the reading', async () => {
+    const wrapper = await mountEditor()
+    expect(wrapper.get('[data-test="soul-read"]').attributes('title')).toBe('Clique duas vezes para editar')
+    await wrapper.get('[data-test="soul-read"]').trigger('dblclick')
+    expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(true)
+  })
+
+  it('opens an empty soul in edition and says the empty text in the reading', async () => {
+    vi.stubGlobal('fetch', routeFetch({ 'GET /api/bots/b1/soul': () => jsonResponse({ text: '', version: 'v0' }) }))
+    const wrapper = await mountEditor()
+    expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(true)
+    await wrapper.get('[data-test="soul-mode-read"]').trigger('click')
+    expect(wrapper.get('[data-test="soul-empty"]').text()).toBe('Ainda sem instruções. Clique duas vezes ou escolha Editar para escrever.')
+  })
+
+  it('opens a soul with text in reading', async () => {
+    const wrapper = await mountEditor()
+    expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(false)
+  })
+
+  it('saves when the field loses focus, with the version it read', async () => {
+    const wrapper = await mountEditor()
+    const area = await edit(wrapper, 'Novo texto')
+    expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Não salvo')
+    await area.trigger('blur')
+    await flushPromises()
+    expect(puts).toEqual([{ text: 'Novo texto', base_version: 'v1' }])
+    expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+  })
+
+  it('uses the version of the last save in the next one', async () => {
+    const wrapper = await mountEditor()
+    const area = await edit(wrapper, 'Um')
+    await area.trigger('blur')
+    await flushPromises()
+    await area.setValue('Dois')
+    await area.trigger('blur')
+    await flushPromises()
+    expect(puts.map((put) => put.base_version)).toEqual(['v1', 'v-2'])
+  })
+
+  it('does not save when nothing changed', async () => {
+    const wrapper = await mountEditor()
+    await wrapper.get('[data-test="soul-mode-edit"]').trigger('click')
+    await wrapper.get('[data-test="soul-textarea"]').trigger('blur')
+    await flushPromises()
+    expect(puts).toEqual([])
+  })
+
+  it('shows Salvando… while the save is on its way', async () => {
+    let release: (response: Response) => void = () => {}
+    putAnswer = () => new Promise<Response>((resolve) => { release = resolve })
+    const wrapper = await mountEditor()
+    const area = await edit(wrapper, 'Texto')
+    await area.trigger('blur')
+    await flushPromises()
+    expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvando…')
+    release(jsonResponse({ text: 'Texto', version: 'v2' }))
+    await flushPromises()
+    expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+  })
+
+  it('saves what is unsaved when the component closes', async () => {
+    const wrapper = await mountEditor()
+    await edit(wrapper, 'Saindo')
+    wrapper.unmount()
+    await flushPromises()
+    expect(puts).toEqual([{ text: 'Saindo', base_version: 'v1' }])
+  })
+
+  it('shows the error of a failed save and keeps the text unsaved', async () => {
+    putAnswer = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Arquivo inseguro.' } }, 400)
+    const wrapper = await mountEditor()
+    const area = await edit(wrapper, 'Texto')
+    await area.trigger('blur')
+    await flushPromises()
+    expect(wrapper.get('[data-test="soul-error"]').text()).toBe('Arquivo inseguro.')
+    expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Não salvo')
+    expect(area.element.value).toBe('Texto')
+  })
+
+  describe('conflict with the disk', () => {
+    async function conflicted() {
+      putAnswer = () => conflict('Texto do disco', 'v9')
+      const wrapper = await mountEditor()
+      const area = await edit(wrapper, 'Minha edição')
+      await area.trigger('blur')
+      await flushPromises()
+      return { wrapper, area }
+    }
+
+    it('says the file changed and offers both ways out', async () => {
+      const { wrapper } = await conflicted()
+      expect(wrapper.get('[data-test="soul-conflict"]').text()).toContain('SOUL.md mudou no disco.')
+      expect(wrapper.get('[data-test="soul-use-theirs"]').text()).toBe('Usar a do disco')
+      expect(wrapper.get('[data-test="soul-keep-mine"]').text()).toBe('Manter a minha')
+      expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Não salvo')
+    })
+
+    it('adopts the text and the version of the disk with "Usar a do disco"', async () => {
+      const { wrapper, area } = await conflicted()
+      puts = []
+      putAnswer = (body) => jsonResponse({ text: body.text, version: 'v10' })
+      await wrapper.get('[data-test="soul-use-theirs"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(false)
+      expect(puts).toEqual([])
+      expect(wrapper.get<HTMLTextAreaElement>('[data-test="soul-textarea"]').element.value).toBe('Texto do disco')
+      expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+      // The next save starts from the version of the disk.
+      await area.setValue('Depois')
+      await area.trigger('blur')
+      await flushPromises()
+      expect(puts).toEqual([{ text: 'Depois', base_version: 'v9' }])
+    })
+
+    it('saves again over the disk with "Manter a minha", from the version of the disk', async () => {
+      const { wrapper } = await conflicted()
+      puts = []
+      putAnswer = (body) => jsonResponse({ text: body.text, version: 'v10' })
+      await wrapper.get('[data-test="soul-keep-mine"]').trigger('click')
+      await flushPromises()
+      expect(puts).toEqual([{ text: 'Minha edição', base_version: 'v9' }])
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+    })
+
+    it('shows the conflict again when the disk changed once more', async () => {
+      const { wrapper } = await conflicted()
+      puts = []
+      putAnswer = () => conflict('Terceira versão', 'v11')
+      await wrapper.get('[data-test="soul-keep-mine"]').trigger('click')
+      await flushPromises()
+      expect(puts).toEqual([{ text: 'Minha edição', base_version: 'v9' }])
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(true)
+      // And the next way out is about the newest disk.
+      puts = []
+      putAnswer = (body) => jsonResponse({ text: body.text, version: 'v12' })
+      await wrapper.get('[data-test="soul-keep-mine"]').trigger('click')
+      await flushPromises()
+      expect(puts).toEqual([{ text: 'Minha edição', base_version: 'v11' }])
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(false)
+    })
+
+    it('does not write over the disk on blur or on close while the conflict is open', async () => {
+      const { wrapper, area } = await conflicted()
+      puts = []
+      await area.trigger('blur')
+      wrapper.unmount()
+      await flushPromises()
+      expect(puts).toEqual([])
+    })
+  })
+
+  it('opens SOUL.md of the folder of the bot in the editor', async () => {
+    const wrapper = await mountEditor()
+    await wrapper.get('[data-test="soul-open-file"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="soul-open-file"]').text()).toBe('Abrir como arquivo')
+    expect(opened).toEqual(['/data/bots/ana-1a2b/SOUL.md'])
+  })
+
+  it('shows the message when the soul cannot be read', async () => {
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/b1/soul': () => jsonResponse({ detail: { code: 'invalid_argument', message: 'SOUL.md não é um arquivo seguro.' } }, 400),
+    }))
+    const wrapper = await mountEditor()
+    expect(wrapper.get('[data-test="soul-error"]').text()).toBe('SOUL.md não é um arquivo seguro.')
+    expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(false)
+  })
+})
