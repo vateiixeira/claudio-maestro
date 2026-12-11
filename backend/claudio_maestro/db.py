@@ -1880,7 +1880,7 @@ MIGRATIONS.append([
     """
     CREATE TABLE bot_item_links (
       item_uid    TEXT NOT NULL REFERENCES bot_items(uid),
-      kind        TEXT NOT NULL CHECK (kind IN ('dispatch', 'pr', 'url', 'file')),
+      kind        TEXT NOT NULL CHECK (kind IN ('dispatch', 'pr', 'url', 'file', 'automation')),
       ref         TEXT NOT NULL,
       added_event INTEGER NOT NULL,
       PRIMARY KEY (item_uid, kind, ref)
@@ -1894,7 +1894,9 @@ MIGRATIONS.append([
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       item_uid   TEXT NOT NULL REFERENCES bot_items(uid),
       kind       TEXT NOT NULL CHECK (
-        kind IN ('made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed')
+        kind IN (
+          'made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed', 'wait_ended'
+        )
       ),
       actor      TEXT NOT NULL,
       data       TEXT NOT NULL,
@@ -1949,6 +1951,85 @@ MIGRATIONS.append([
     # follows them level by level, inside the write that decides a question).
     "CREATE INDEX orch_dispatches_creator_session ON orch_dispatches(creator_session_id)",
     "CREATE INDEX orch_dispatches_creator_dispatch ON orch_dispatches(creator_dispatch_id)",
+])
+
+# Automations (milestone 50): the schedules and waits of the projects and the bots, and the history of
+# their runs. Timestamps are ms epoch; the JSON columns are decoded by `automations/store.py`.
+MIGRATIONS.append([
+    """
+    CREATE TABLE automations (
+      id                       TEXT PRIMARY KEY,
+      -- A create repeated with the same key returns the first automation.
+      creation_key             TEXT UNIQUE,
+      name                     TEXT NOT NULL,
+      prompt                   TEXT NOT NULL,
+      -- {"command", "timeoutSeconds"} or NULL.
+      precheck                 TEXT,
+      -- NULL = an automation of a project; a bot's id = the bot's.
+      bot_id                   TEXT,
+      -- {"runsIn", "chat": {"sessionId", "title", "homeIfGone"}, "resultsTo", "letBotReact",
+      -- "agentSetup": {"model", "effort"}}; NULL for a project's.
+      bot_target               TEXT,
+      -- The event triggers (a JSON list) or NULL.
+      on_rules                 TEXT,
+      -- A wait: {"by"?} or NULL.
+      once                     TEXT,
+      project_id               INTEGER,
+      workspace_path           TEXT,
+      reuse_session            INTEGER NOT NULL DEFAULT 0,
+      model                    TEXT,
+      effort                   TEXT,
+      timezone                 TEXT NOT NULL,
+      timezone_explicit        INTEGER NOT NULL DEFAULT 0,
+      -- A cron or an RRULE (the Orca's name stays); '' when only events or a wait start it.
+      rrule                    TEXT NOT NULL DEFAULT '',
+      dtstart                  INTEGER NOT NULL,
+      enabled                  INTEGER NOT NULL DEFAULT 1,
+      next_run_at              INTEGER,
+      last_run_at              INTEGER,
+      missed_run_grace_minutes INTEGER NOT NULL DEFAULT 720,
+      cancelled_wait_at        INTEGER,
+      created_at               INTEGER NOT NULL,
+      updated_at               INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE automation_runs (
+      id                 TEXT PRIMARY KEY,
+      automation_id      TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+      run_number         INTEGER NOT NULL,
+      title              TEXT NOT NULL,
+      scheduled_for      INTEGER NOT NULL,
+      status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
+        'pending', 'dispatching', 'dispatched', 'completed', 'skipped_precheck', 'skipped_missed',
+        'skipped_unavailable', 'skipped_needs_interactive_auth', 'dispatch_failed'
+      )),
+      trigger            TEXT NOT NULL CHECK (trigger IN ('scheduled', 'manual', 'event')),
+      session_id         TEXT,
+      message_id         TEXT,
+      output_snapshot    TEXT,
+      precheck_result    TEXT,
+      error              TEXT,
+      error_code         TEXT,
+      error_params       TEXT,
+      event              TEXT,
+      occurrence_count   INTEGER NOT NULL DEFAULT 1,
+      last_occurrence_at INTEGER,
+      sent_again         INTEGER NOT NULL DEFAULT 0,
+      started_at         INTEGER,
+      dispatched_at      INTEGER,
+      created_at         INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX automation_runs_listing ON automation_runs(automation_id, created_at DESC, id)",
+    # One row per occurrence: the tick is idempotent because a second pass hits this index.
+    """
+    CREATE UNIQUE INDEX automation_runs_scheduled_once ON automation_runs(automation_id, scheduled_for)
+      WHERE trigger = 'scheduled'
+    """,
+    # The run a bot turn or a queued send belongs to (`bots/service.py`, milestone 50).
+    "ALTER TABLE bot_turns ADD COLUMN automation_run_id TEXT",
+    "ALTER TABLE bot_pending_sends ADD COLUMN automation_run_id TEXT",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

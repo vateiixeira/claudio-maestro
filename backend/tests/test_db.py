@@ -1419,7 +1419,7 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
     with open_db(tmp_path / "fresh.db") as conn:
         db.migrate(conn)
         assert table_names(conn) == {
-            "app_state", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
+            "app_state", "automation_runs", "automations", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
             "bot_pending_sends", "bot_requests", "bot_session_context", "bot_turns", "bot_work", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
@@ -1633,7 +1633,7 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
                 "bot_turns_session", "bot_turns_bot"} <= indexes
         turn_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_turns)")}
         assert {"id", "session_id", "bot_id", "source", "memory_start", "topics_start", "state",
-                "failed", "reason", "requests", "created_at", "ended_at"} == turn_columns
+                "failed", "reason", "requests", "created_at", "ended_at"} == turn_columns - {"automation_run_id"}
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             conn.execute(
                 "INSERT INTO bot_turns (id, session_id, bot_id, state, created_at)"
@@ -1686,13 +1686,6 @@ def test_migration_44_creates_the_item_and_work_tables(tmp_path: Path):
             item("u3", 3, "nope")
         assert conn.execute("SELECT version, others_last_event_id FROM bot_items").fetchone()[:] == (0, 0)
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-            conn.execute("INSERT INTO bot_item_links VALUES ('u1', 'automation', 'x', 1)")
-        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-            conn.execute(
-                "INSERT INTO bot_item_events (item_uid, kind, actor, data, created_at)"
-                " VALUES ('u1', 'wait_ended', '{}', '{}', 1)"
-            )
-        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             conn.execute(
                 "INSERT INTO bot_item_events (item_uid, kind, actor, data, mail, created_at)"
                 " VALUES ('u1', 'made', '{}', '{}', 'late', 1)"
@@ -1721,3 +1714,108 @@ def test_migration_44_creates_the_item_and_work_tables(tmp_path: Path):
         for reason in ("stopped", "task_gone", "workspace_gone", "owner_reset", "superseded",
                        "bot_gone", "start_failed"):
             work("s3", current=0, closed_at=2, close_reason=reason)
+
+
+def test_migration_44_item_checks_accept_automation(tmp_path: Path):
+    with open_db(tmp_path / "automation-links.db") as conn:
+        db.migrate(conn)
+        conn.execute(
+            "INSERT INTO bot_items (uid, number, owner_bot_id, chat_id, source, title, status,"
+            " last_activity_at, created_at, updated_at) VALUES ('u1', 1, 'b', 'c', '{}', 't', 'planned', 1, 1, 1)"
+        )
+        conn.execute("INSERT INTO bot_item_links VALUES ('u1', 'automation', 'a1', 1)")
+        conn.execute(
+            "INSERT INTO bot_item_events (item_uid, kind, actor, data, created_at)"
+            " VALUES ('u1', 'wait_ended', '{}', '{}', 1)"
+        )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute("INSERT INTO bot_item_links VALUES ('u1', 'x', 'a1', 1)")
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                "INSERT INTO bot_item_events (item_uid, kind, actor, data, created_at)"
+                " VALUES ('u1', 'x', '{}', '{}', 1)"
+            )
+
+
+def test_migration_45_creates_automation_tables(tmp_path: Path):
+    with open_db(tmp_path / "automations.db") as conn:
+        migrate_to(conn, 44)
+        assert "automations" not in table_names(conn)
+        db.migrate(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION >= 45
+        assert {"automations", "automation_runs"} <= table_names(conn)
+
+        def columns(table: str) -> dict[str, sqlite3.Row]:
+            return {row["name"]: row for row in conn.execute(f"PRAGMA table_info({table})")}
+
+        assert set(columns("automations")) == {
+            "id", "creation_key", "name", "prompt", "precheck", "bot_id", "bot_target", "on_rules",
+            "once", "project_id", "workspace_path", "reuse_session", "model", "effort", "timezone",
+            "timezone_explicit", "rrule", "dtstart", "enabled", "next_run_at", "last_run_at",
+            "missed_run_grace_minutes", "cancelled_wait_at", "created_at", "updated_at",
+        }
+        assert columns("automations")["missed_run_grace_minutes"]["dflt_value"] == "720"
+        assert set(columns("automation_runs")) == {
+            "id", "automation_id", "run_number", "title", "scheduled_for", "status", "trigger",
+            "session_id", "message_id", "output_snapshot", "precheck_result", "error", "error_code",
+            "error_params", "event", "occurrence_count", "last_occurrence_at", "sent_again",
+            "started_at", "dispatched_at", "created_at",
+        }
+        assert columns("automation_runs")["occurrence_count"]["dflt_value"] == "1"
+        assert "automation_run_id" in columns("bot_turns")
+        assert "automation_run_id" in columns("bot_pending_sends")
+        indexes = {row["name"]: row for row in conn.execute("PRAGMA index_list(automation_runs)")}
+        assert "automation_runs_listing" in indexes
+        unique = [name for name, row in indexes.items() if row["unique"] and row["origin"] == "c"]
+        assert unique == ["automation_runs_scheduled_once"]
+        assert [row["name"] for row in conn.execute("PRAGMA index_info(automation_runs_scheduled_once)")] == [
+            "automation_id", "scheduled_for",
+        ]
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO automations (id, creation_key, name, prompt) VALUES ('a', 'k', 'n', 'p')")
+
+
+def _automation(conn, automation_id: str = "a1", creation_key: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO automations (id, creation_key, name, prompt, timezone, rrule, dtstart, enabled,"
+        " created_at, updated_at) VALUES (?, ?, 'n', 'p', 'UTC', 'daily', 0, 1, 1, 1)",
+        (automation_id, creation_key),
+    )
+
+
+def _run(conn, run_id: str, *, status: str = "pending", trigger: str = "scheduled",
+         scheduled_for: int = 1, automation_id: str = "a1") -> None:
+    conn.execute(
+        "INSERT INTO automation_runs (id, automation_id, run_number, title, scheduled_for, status,"
+        " trigger, created_at) VALUES (?, ?, 1, 't', ?, ?, ?, 1)",
+        (run_id, automation_id, scheduled_for, status, trigger),
+    )
+
+
+def test_migration_45_run_constraints(tmp_path: Path):
+    with open_db(tmp_path / "automation-runs.db") as conn:
+        db.migrate(conn)
+        _automation(conn, "a1", "key")
+        _automation(conn, "a2")
+        with pytest.raises(sqlite3.IntegrityError):
+            _automation(conn, "a3", "key")  # one creation key, one automation
+        _automation(conn, "a4")  # NULL keys do not collide
+        statuses = ("pending", "dispatching", "dispatched", "completed", "skipped_precheck",
+                    "skipped_missed", "skipped_unavailable", "skipped_needs_interactive_auth",
+                    "dispatch_failed")
+        for index, status in enumerate(statuses):
+            _run(conn, f"r-{status}", status=status, scheduled_for=index)
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            _run(conn, "bad-status", status="nope", scheduled_for=2000)
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            _run(conn, "bad-trigger", trigger="nope", scheduled_for=2001)
+        with pytest.raises(sqlite3.IntegrityError):
+            _run(conn, "dup", scheduled_for=0)  # the same occurrence twice
+        _run(conn, "manual-1", trigger="manual", scheduled_for=5000)
+        _run(conn, "manual-2", trigger="manual", scheduled_for=5000)  # only scheduled ones are unique
+        _run(conn, "other", scheduled_for=0, automation_id="a2")
+        row = conn.execute("SELECT occurrence_count, sent_again FROM automation_runs WHERE id = 'manual-1'").fetchone()
+        assert (row["occurrence_count"], row["sent_again"]) == (1, 0)
+        conn.execute("DELETE FROM automations WHERE id = 'a1'")
+        assert conn.execute("SELECT COUNT(*) FROM automation_runs WHERE automation_id = 'a1'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM automation_runs").fetchone()[0] == 1

@@ -1,0 +1,392 @@
+"""The automations and their runs in SQLite.
+
+Ported from the Orca's `automation-definition-operations.ts`, `automation-run-operations.ts`,
+`automation-run-retention.ts`, `automation-run-cursor.ts`, `automation-run-update-guard.ts` and
+`automation-run-occurrence-folding.ts` (reference G 2, 13).
+
+Every write joins the caller's transaction (`db.transaction`, `BEGIN IMMEDIATE`) and opens one itself
+when there is none, so a function never leaves a half-written run. The JSON columns come back decoded
+(`precheck`, `bot_target`, `on_rules`, `once`, `precheck_result`, `error_params`, `event`), the 0/1
+columns as booleans (`enabled`, `reuse_session`, `timezone_explicit`, `sent_again`); `output_snapshot`
+is plain text. Timestamps are ms epoch, as the callers' clocks give them.
+"""
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from claudio_maestro import db
+from claudio_maestro.automations import texts
+
+RUN_STATUSES = (
+    "pending",
+    "dispatching",
+    "dispatched",
+    "completed",
+    "skipped_precheck",
+    "skipped_missed",
+    "skipped_unavailable",
+    "skipped_needs_interactive_auth",
+    "dispatch_failed",
+)
+FINAL_STATUSES = (
+    "completed",
+    "skipped_precheck",
+    "skipped_missed",
+    "skipped_unavailable",
+    "skipped_needs_interactive_auth",
+    "dispatch_failed",
+)
+MAX_RUNS_PER_AUTOMATION = 100
+MAX_PAGE = 100
+
+# The only skips that fold a repeat into the last row (reference G 13.4).
+_FOLDING_STATUSES = ("skipped_unavailable", "skipped_missed")
+_FOLDING_TRIGGERS = ("scheduled", "event")
+
+_AUTOMATION_JSON = ("precheck", "bot_target", "on_rules", "once")
+_AUTOMATION_BOOLS = ("reuse_session", "timezone_explicit", "enabled")
+_AUTOMATION_COLUMNS = frozenset({
+    "id", "creation_key", "name", "prompt", "precheck", "bot_id", "bot_target", "on_rules", "once",
+    "project_id", "workspace_path", "reuse_session", "model", "effort", "timezone",
+    "timezone_explicit", "rrule", "dtstart", "enabled", "next_run_at", "last_run_at",
+    "missed_run_grace_minutes", "cancelled_wait_at", "created_at", "updated_at",
+})
+_RUN_JSON = ("precheck_result", "error_params", "event")
+_RUN_BOOLS = ("sent_again",)
+# What `update_run` may write: the identity (`id`, `automation_id`, `run_number`, `created_at`) is fixed.
+_RUN_UPDATABLE = frozenset({
+    "title", "scheduled_for", "status", "session_id", "message_id", "output_snapshot",
+    "precheck_result", "error", "error_code", "error_params", "event", "occurrence_count",
+    "last_occurrence_at", "sent_again", "started_at", "dispatched_at",
+})
+
+
+class AutomationNotFound(LookupError):
+    pass
+
+
+class RunNotFound(LookupError):
+    pass
+
+
+@contextmanager
+def _write(conn: sqlite3.Connection) -> Iterator[None]:
+    """Join the caller's transaction, or open `BEGIN IMMEDIATE` for the length of one write."""
+    if conn.in_transaction:
+        yield
+    else:
+        with db.transaction(conn):
+            yield
+
+
+def _encode(column: str, value: Any, json_columns: tuple[str, ...], bool_columns: tuple[str, ...]) -> Any:
+    if column in json_columns:
+        return None if value is None else json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    if column in bool_columns:
+        return int(bool(value))
+    return value
+
+
+def _decode(row: sqlite3.Row, json_columns: tuple[str, ...], bool_columns: tuple[str, ...]) -> dict:
+    out = dict(row)
+    for column in json_columns:
+        if out[column] is not None:
+            out[column] = json.loads(out[column])
+    for column in bool_columns:
+        out[column] = bool(out[column])
+    return out
+
+
+def _automation(row: sqlite3.Row | None) -> dict | None:
+    return None if row is None else _decode(row, _AUTOMATION_JSON, _AUTOMATION_BOOLS)
+
+
+def _run(row: sqlite3.Row | None) -> dict | None:
+    return None if row is None else _decode(row, _RUN_JSON, _RUN_BOOLS)
+
+
+def _check_columns(columns: Any, allowed: frozenset[str], what: str) -> None:
+    unknown = set(columns) - allowed
+    if unknown:
+        raise ValueError(f"unknown {what} column: {', '.join(sorted(unknown))}")
+
+
+# --- The automations ------------------------------------------------------------------------------
+
+
+def get_automation(conn: sqlite3.Connection, automation_id: str) -> dict | None:
+    return _automation(conn.execute("SELECT * FROM automations WHERE id = ?", (automation_id,)).fetchone())
+
+
+def list_automations(conn: sqlite3.Connection) -> list[dict]:
+    """In the order of the tick: by name, ignoring case (reference G 2.5)."""
+    rows = conn.execute("SELECT * FROM automations ORDER BY name COLLATE NOCASE, id").fetchall()
+    return [_decode(row, _AUTOMATION_JSON, _AUTOMATION_BOOLS) for row in rows]
+
+
+def insert_automation(conn: sqlite3.Connection, row: dict, *, now: int) -> dict:
+    """`id` (a uuid), `created_at` and `updated_at` (`now`) default; the caller's clock gives `now`."""
+    _check_columns(row, _AUTOMATION_COLUMNS, "automation")
+    values = dict(row)
+    values.setdefault("id", str(uuid.uuid4()))
+    values.setdefault("created_at", now)
+    values.setdefault("updated_at", values["created_at"])
+    columns = list(values)
+    with _write(conn):
+        conn.execute(
+            f"INSERT INTO automations ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+            [_encode(c, values[c], _AUTOMATION_JSON, _AUTOMATION_BOOLS) for c in columns],
+        )
+    return get_automation(conn, values["id"])  # type: ignore[return-value]
+
+
+def update_automation(conn: sqlite3.Connection, automation_id: str, changes: dict, *, now: int) -> dict:
+    """A shallow merge: a key set to None clears the column. `updated_at` is `changes`' or `now`."""
+    _check_columns(changes, _AUTOMATION_COLUMNS - {"id", "created_at"}, "automation")
+    values = dict(changes)
+    values.setdefault("updated_at", now)
+    columns = list(values)
+    with _write(conn):
+        cursor = conn.execute(
+            f"UPDATE automations SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?",
+            [*[_encode(c, values[c], _AUTOMATION_JSON, _AUTOMATION_BOOLS) for c in columns], automation_id],
+        )
+        if cursor.rowcount == 0:
+            raise AutomationNotFound(automation_id)
+    return get_automation(conn, automation_id)  # type: ignore[return-value]
+
+
+def delete_automation(conn: sqlite3.Connection, automation_id: str) -> None:
+    """Removes the automation and all its runs (reference G 2.4)."""
+    with _write(conn):
+        conn.execute("DELETE FROM automation_runs WHERE automation_id = ?", (automation_id,))
+        conn.execute("DELETE FROM automations WHERE id = ?", (automation_id,))
+
+
+# --- The runs -------------------------------------------------------------------------------------
+
+
+def get_run(conn: sqlite3.Connection, run_id: str) -> dict | None:
+    return _run(conn.execute("SELECT * FROM automation_runs WHERE id = ?", (run_id,)).fetchone())
+
+
+def _touch(conn: sqlite3.Connection, automation_id: str, now: int) -> None:
+    conn.execute(
+        "UPDATE automations SET last_run_at = ?, updated_at = ? WHERE id = ?", (now, now, automation_id)
+    )
+
+
+def _prune(conn: sqlite3.Connection, automation_id: str) -> None:
+    """Keep the newest 100 final runs of the automation; a run still going is never evicted."""
+    marks = ", ".join("?" * len(FINAL_STATUSES))
+    conn.execute(
+        f"""
+        DELETE FROM automation_runs WHERE id IN (
+          SELECT id FROM automation_runs
+          WHERE automation_id = ? AND status IN ({marks})
+          ORDER BY created_at DESC, scheduled_for DESC, rowid DESC
+          LIMIT -1 OFFSET ?
+        )
+        """,
+        [automation_id, *FINAL_STATUSES, MAX_RUNS_PER_AUTOMATION],
+    )
+
+
+def _next_run_number(conn: sqlite3.Connection, automation_id: str) -> int:
+    """`max(numbers of the retained runs, their count) + 1`: unique even after pruning."""
+    top, total = conn.execute(
+        "SELECT COALESCE(MAX(run_number), 0), COUNT(*) FROM automation_runs WHERE automation_id = ?",
+        (automation_id,),
+    ).fetchone()
+    return max(top, total) + 1
+
+
+def _insert_run(
+    conn: sqlite3.Connection, automation: dict, *, trigger: str, scheduled_for: int, event: dict | None,
+    now: int, extra: dict | None = None,
+) -> dict:
+    number = _next_run_number(conn, automation["id"])
+    values = {
+        "id": str(uuid.uuid4()),
+        "automation_id": automation["id"],
+        "run_number": number,
+        "title": texts.RUN_TITLE.format(name=automation["name"], number=number),
+        "scheduled_for": scheduled_for,
+        "trigger": trigger,
+        "event": event,
+        "created_at": now,
+        **(extra or {}),
+    }
+    columns = list(values)
+    conn.execute(
+        f"INSERT INTO automation_runs ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        [_encode(c, values[c], _RUN_JSON, _RUN_BOOLS) for c in columns],
+    )
+    _touch(conn, automation["id"], now)
+    _prune(conn, automation["id"])
+    return get_run(conn, values["id"])  # type: ignore[return-value]
+
+
+def _existing_occurrence(conn: sqlite3.Connection, automation_id: str, scheduled_for: int) -> dict | None:
+    return _run(conn.execute(
+        "SELECT * FROM automation_runs WHERE automation_id = ? AND trigger = 'scheduled'"
+        " AND scheduled_for = ?", (automation_id, scheduled_for),
+    ).fetchone())
+
+
+def create_run(
+    conn: sqlite3.Connection, automation: dict, *, trigger: str, scheduled_for: int,
+    event: dict | None = None, now: int,
+) -> tuple[dict, bool]:
+    """A pending run, and True. When the occurrence already has a scheduled run: that row and False.
+
+    The dedupe is what makes the tick idempotent (reference G 13.3): only `scheduled` runs are keyed
+    by `scheduled_for`; a manual or event run always makes a row.
+    """
+    with _write(conn):
+        if trigger == "scheduled":
+            existing = _existing_occurrence(conn, automation["id"], scheduled_for)
+            if existing is not None:
+                return existing, False
+        return _insert_run(
+            conn, automation, trigger=trigger, scheduled_for=scheduled_for, event=event, now=now,
+        ), True
+
+
+def fold_or_create_skip(
+    conn: sqlite3.Connection, automation: dict, *, trigger: str, status: str, error: str,
+    error_code: str | None, scheduled_for: int, now: int,
+) -> dict:
+    """Record a skipped occurrence, folding a repeat into the last row (reference G 13.4).
+
+    The last row of the automation takes the repeat when it is a `skipped_unavailable` or
+    `skipped_missed` of the same trigger with the same `error`, byte for byte: `occurrence_count`
+    goes up and `last_occurrence_at` never moves back. `scheduled_for` of that row stays. The
+    same occurrence seen twice counts once. Only `scheduled` and `event` skips fold; a manual run
+    always makes its own row.
+
+    An occurrence that already has a scheduled row (a `pending` one the start-up found) gets the
+    skip written onto it, unless that row is already final: a final row never reopens or changes.
+    """
+    with _write(conn):
+        latest = _run(conn.execute(
+            "SELECT * FROM automation_runs WHERE automation_id = ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1", (automation["id"],),
+        ).fetchone())
+        if (
+            latest is not None
+            and trigger in _FOLDING_TRIGGERS
+            and latest["status"] in _FOLDING_STATUSES
+            and latest["trigger"] == trigger
+            and latest["error"] == error
+        ):
+            seen = latest["last_occurrence_at"]
+            seen = latest["scheduled_for"] if seen is None else seen
+            if seen == scheduled_for:
+                return latest
+            conn.execute(
+                "UPDATE automation_runs SET occurrence_count = occurrence_count + 1,"
+                " last_occurrence_at = ? WHERE id = ?", (max(seen, scheduled_for), latest["id"]),
+            )
+            _touch(conn, automation["id"], now)
+            return get_run(conn, latest["id"])  # type: ignore[return-value]
+        if trigger == "scheduled":
+            existing = _existing_occurrence(conn, automation["id"], scheduled_for)
+            if existing is not None:
+                if existing["status"] in FINAL_STATUSES:
+                    return existing
+                return update_run(
+                    conn, existing["id"],
+                    {"status": status, "error": error, "error_code": error_code, "error_params": None},
+                    now=now,
+                )
+        return _insert_run(
+            conn, automation, trigger=trigger, scheduled_for=scheduled_for, event=None, now=now,
+            extra={"status": status, "error": error, "error_code": error_code},
+        )
+
+
+def update_run(conn: sqlite3.Connection, run_id: str, changes: dict, *, now: int) -> dict:
+    """Write fields of a run. A final run never reopens; a cancelled one stays cancelled.
+
+    An update the guard refuses returns the run unchanged (reference G 13.2, 14.5); one it applies
+    returns the run as written. A rewrite of the same `error` keeps its code and params; a different
+    `error` without a code drops the old ones. Writing never prunes: the history is trimmed only when
+    a run is created (reference G 13.5), so a run that just finished is never the one evicted.
+    """
+    _check_columns(changes, _RUN_UPDATABLE, "run")
+    status = changes.get("status")
+    if status is not None and status not in RUN_STATUSES:
+        raise ValueError(f"unknown run status: {status}")
+    with _write(conn):
+        previous = get_run(conn, run_id)
+        if previous is None:
+            raise RunNotFound(run_id)
+        values = dict(changes)
+        if previous["status"] in FINAL_STATUSES:
+            if status is not None and status not in FINAL_STATUSES:
+                return previous
+            if previous["error"] == texts.RUN_CANCELLED:
+                if status is not None and status != previous["status"]:
+                    return previous
+                for kept in ("error", "error_code", "error_params"):
+                    values.pop(kept, None)
+        if "error" in values and "error_code" not in values:
+            if values["error"] == previous["error"]:
+                values.pop("error")
+            else:
+                values["error_code"] = None
+                values.setdefault("error_params", None)
+        if not values:
+            return previous
+        columns = list(values)
+        conn.execute(
+            f"UPDATE automation_runs SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?",
+            [*[_encode(c, values[c], _RUN_JSON, _RUN_BOOLS) for c in columns], run_id],
+        )
+        _touch(conn, previous["automation_id"], now)
+    return get_run(conn, run_id)  # type: ignore[return-value]
+
+
+def _decode_cursor(cursor: str | None) -> tuple[int, str] | None:
+    if not cursor or ":" not in cursor:
+        return None
+    created_at, _, run_id = cursor.partition(":")
+    try:
+        return int(created_at), run_id
+    except ValueError:
+        return None
+
+
+def runs_page(
+    conn: sqlite3.Connection, *, automation_id: str | None = None, limit: int | None = None,
+    cursor: str | None = None,
+) -> tuple[list[dict], str | None]:
+    """Newest first (`created_at` desc, ties by `id`). Without `limit` and `cursor`: everything.
+
+    The cursor is `"<created_at>:<id>"` of the last run of the page; `next` is None on the last page.
+    A cursor that does not parse starts from the top.
+    """
+    where, params = [], []
+    if automation_id is not None:
+        where.append("automation_id = ?")
+        params.append(automation_id)
+    after = _decode_cursor(cursor)
+    if after is not None:
+        where.append("(created_at < ? OR (created_at = ? AND id > ?))")
+        params += [after[0], after[0], after[1]]
+    sql = "SELECT * FROM automation_runs"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY created_at DESC, id ASC"
+    if limit is None and cursor is None:
+        return [_decode(row, _RUN_JSON, _RUN_BOOLS) for row in conn.execute(sql, params)], None
+    size = min(max(1, limit if limit is not None else MAX_PAGE), MAX_PAGE)
+    rows = conn.execute(sql + " LIMIT ?", [*params, size + 1]).fetchall()
+    page = [_decode(row, _RUN_JSON, _RUN_BOOLS) for row in rows[:size]]
+    more = len(rows) > size
+    return page, (f"{page[-1]['created_at']}:{page[-1]['id']}" if more and page else None)
