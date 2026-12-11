@@ -1,0 +1,107 @@
+"""The engine of the automations, built once per process: the pieces of the package put together the way the
+controller decided (spec 4, `app.py` wiring), so `app.py` has one object to create, feed and close.
+
+What it holds, and why one of each:
+
+- one `BotNotices`, shared by the dispatcher and the bot runner (what the owner hears, and the card "Não começou");
+- one `BotRunner` (it takes the bot service's `on_run_turn_end`, so it must exist **before** `bots.start()`) and one
+  `ProjectRunner`;
+- one `Recovery`, used by the scheduler at start-up (`reconcile`) and at the end of every pass (`sweep`, together with
+  the project runner's);
+- the `Scheduler` (it ticks only when the app runs it: `run()`), the `Dispatcher` (the launcher) and the
+  `AutomationService` the runtime RPC and the API call.
+
+Deleting a bot deletes its automations (`bots.before_delete`, reference G 8.5). The events of the sessions reach the
+runs of projects through `on_session_event` (the bots' arrive through the bot service, as before).
+
+Closing: the scheduler first (it stops launching), then the dispatcher, then the project runner; the app closes the
+bot service and the sessions after this.
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from claudio_maestro.automations.bot_runs import BotNotices, BotRunner, BotWaitEnds
+from claudio_maestro.automations.dispatch import Dispatcher, Refusal
+from claudio_maestro.automations.project_runs import ProjectRunner
+from claudio_maestro.automations.recovery import Recovery
+from claudio_maestro.automations.scheduler import Scheduler
+from claudio_maestro.automations.service import AutomationService
+
+logger = logging.getLogger(__name__)
+
+
+def wall_clock_ms() -> float:
+    return time.time() * 1000
+
+
+class AutomationEngine:
+    def __init__(
+        self,
+        db_path: Path,
+        *,
+        bots: Any,
+        sessions: Any,
+        on_changed: Callable[[], None] | None = None,
+        scheduler_on: bool = True,
+        clock: Callable[[], float] = wall_clock_ms,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.notices = BotNotices(bots, clock)
+        self.bot_runner = BotRunner(bots, self.notices, clock)
+        self.project_runner = ProjectRunner(sessions, db_path, clock=clock)
+        self.dispatcher = Dispatcher(
+            db_path, bot_runner=self.bot_runner, project_runner=self.project_runner, notices=self.notices, clock=clock,
+        )
+        self.recovery = Recovery(
+            db_path, runner=self.bot_runner, notices=self.notices, clock=clock,
+            project_recovery=self.project_runner.recover,
+        )
+        self.wait_ends = BotWaitEnds(bots, clock)
+        self.scheduler = Scheduler(
+            db_path, launcher=self.dispatcher, wait_ends=self.wait_ends, clock=clock, monotonic=monotonic,
+            recovery=self.recovery.reconcile, sweeper=self.sweep, refusal=self.refusal,
+        )
+        self.service = AutomationService(
+            db_path, clock=clock, bots=bots, sessions=sessions, launch=self.scheduler.launch_detached,
+            canceller=self.dispatcher, wait_ends=self.wait_ends, on_changed=on_changed,
+            running=lambda: scheduler_on,
+        )
+        # A bot that is deleted takes its automations along, before anything of it goes.
+        bots.before_delete = self.service.delete_for_bot
+
+    def refusal(self, automation: dict) -> tuple[str, str] | None:
+        """`(code, text)` when the automation cannot start a run now (its bot is paused or gone, its project is not
+        there, ...), asked by the scheduler before it makes the row of an occurrence."""
+        runner = self.bot_runner if automation["bot_id"] else self.project_runner
+        try:
+            runner.resolve(automation)
+        except Refusal as refused:
+            return refused.code, refused.message
+        except Exception:
+            logger.exception("[automations] could not tell whether %s can start", automation.get("id"))
+        return None
+
+    async def sweep(self, now: int) -> None:
+        """The end of a pass of the scheduler: the runs nobody finished in 6 h are closed, bots' and projects'."""
+        for sweeping in (self.recovery.sweep, self.project_runner.sweep):
+            try:
+                await sweeping(now)
+            except Exception:
+                logger.exception("[automations] the sweep of the unfinished runs failed")
+
+    def on_session_event(self, envelope: dict) -> None:
+        """An event of a session: the runs of projects close with the turn that carried them."""
+        self.project_runner.on_session_event(envelope)
+
+    async def run(self) -> None:
+        """The loop of the scheduler, for the app to keep as a task."""
+        await self.scheduler.run()
+
+    async def aclose(self) -> None:
+        await self.scheduler.aclose()
+        await self.dispatcher.aclose()
+        await self.project_runner.aclose()

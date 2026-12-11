@@ -177,6 +177,15 @@ class _Gone(Exception):
     """The automation was removed under a launch: it ends without a trace."""
 
 
+class _ResolveFailed(Exception):
+    """Where the run goes could not be worked out (something broke, it is no refusal): the owner is told, with no card
+    (reference L 5.3), because the run never reached a chat to leave one in."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__(str(error))
+        self.error = error
+
+
 @dataclass
 class _Lane:
     lock: asyncio.Lock
@@ -273,6 +282,11 @@ class Dispatcher(Launcher):
             await self._steps(flight, run)
         except _Gone:
             logger.info("[automations] %s (run %s)", texts.AUTOMATION_REMOVED, run_id)
+        except _ResolveFailed as failed:
+            logger.error("[automations] the target of run %s could not be resolved", run_id, exc_info=failed.error)
+            if flight.gate is not None:
+                flight.gate.withdraw()
+            self._fail(flight, _describe(failed.error), notify=True)
         except Exception as error:
             if flight.dispatched:
                 logger.exception("[automations] run %s failed after it was dispatched", run_id)
@@ -407,7 +421,12 @@ class Dispatcher(Launcher):
             raise _Gone
         if _definition(current) != _definition(expected_automation):
             raise Refusal(CODE_AUTOMATION_CHANGED, texts.AUTOMATION_CHANGED)
-        target = self._runner_for(current).resolve(current)
+        try:
+            target = self._runner_for(current).resolve(current)
+        except Refusal:
+            raise
+        except Exception as error:
+            raise _ResolveFailed(error) from error
         if expected_target is not None and target != expected_target:
             raise Refusal(CODE_DESTINATION_CHANGED, texts.DESTINATION_CHANGED)
         return current, target

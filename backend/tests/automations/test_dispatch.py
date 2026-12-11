@@ -223,7 +223,8 @@ def test_an_unexpected_error_before_the_hand_off_fails_the_run_and_never_raises(
     launch(dispatcher, run["id"])
     failed = row_of(conn, run["id"])
     assert (failed["status"], failed["error"]) == ("dispatch_failed", "disk on fire")
-    assert notices.not_launched_calls == []  # a generic failure is not one of the cases the owner is told about
+    # The owner is told, with no card: the run never reached a chat to leave one in (reference L 5.3).
+    assert [a['id'] for a in notices.not_launched_calls] == [run['automation_id']] and notices.not_launched_runs == [None]
 
 
 def test_an_unexpected_error_before_the_claim_does_not_leave_the_run_pending(conn, dispatcher, bot_runner, notices):
@@ -238,7 +239,8 @@ def test_an_unexpected_error_before_the_claim_does_not_leave_the_run_pending(con
     launch(dispatcher, first["id"])
     failed = row_of(conn, first["id"])
     assert (failed["status"], failed["error"]) == ("dispatch_failed", "first look failed")
-    assert bot_runner.resolves == 1 and notices.not_launched_calls == []
+    assert bot_runner.resolves == 1 and [a['id'] for a in notices.not_launched_calls] == [automation['id']]
+    assert notices.not_launched_runs == [None]
     launch(dispatcher, second["id"])  # the queue behind it is not held
     assert row_of(conn, second["id"])["status"] == "dispatched"
 

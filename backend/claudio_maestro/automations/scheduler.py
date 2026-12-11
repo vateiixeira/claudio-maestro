@@ -395,6 +395,11 @@ class Scheduler:
         task.add_done_callback(self._tasks.discard)
         return task
 
+    def launch_detached(self, run_id: str) -> None:
+        """Launch a run the caller made (a Run now) the way a tick does: in a task of its own, with a launch that
+        raises settling the row. Must be called on the event loop."""
+        self._spawn_launch(run_id)
+
     def _spawn_launch(self, run_id: str) -> None:
         if run_id in self._launching or self._stopped:
             return

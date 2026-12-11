@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
@@ -271,6 +271,9 @@ class BotService:
         self._kickoffs: dict[str, asyncio.Task[None]] = {}
         # Bots whose delete is running.
         self._deleting: set[str] = set()
+        # Called with the bot's id when a delete starts, before anything of the bot is touched: the automations
+        # of the bot go first (`automations/service.py`, reference G 8.5). What it raises is logged, not fatal.
+        self.before_delete: Callable[[str], Awaitable[None]] | None = None
         # What each bot's items' workers last looked like (`_item_worker_marks`), to tell the screens
         # when it changes; None until the first look.
         self._item_workers: dict[str, tuple] | None = None
@@ -2532,8 +2535,17 @@ class BotService:
         finally:
             self._deleting.discard(bot_id)
 
+    def is_deleting(self, bot_id: str) -> bool:
+        """Whether the bot's delete is running: it takes nothing new (an automation, say)."""
+        return bot_id in self._deleting
+
     async def _delete(self, bot_id: str) -> None:
         bot = await asyncio.to_thread(self.get, bot_id)
+        if self.before_delete is not None:
+            try:
+                await self.before_delete(bot_id)
+            except Exception:
+                logger.exception("Falha ao apagar as automações do bot %s", bot.name)
         task = self._kickoffs.pop(bot_id, None)
         if task is not None:
             task.cancel()

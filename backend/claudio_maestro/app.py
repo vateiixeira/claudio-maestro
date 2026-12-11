@@ -17,6 +17,7 @@ from claudio_maestro.agent.base import AgentFactory
 from claudio_maestro.agent.sdk_client import clean_inherited_env
 from claudio_maestro.api import router
 from claudio_maestro.api.editor import SpawnEditor, spawn_detached
+from claudio_maestro.automations.engine import AutomationEngine
 from claudio_maestro.bots.service import BotService
 from claudio_maestro.claudecli import CACHE_SECONDS as CLAUDE_CLI_CACHE_SECONDS
 from claudio_maestro.claudecli import ClaudeCli, ClaudeCliResolver
@@ -256,6 +257,10 @@ def create_app(
             bots = getattr(app.state, "bots", None)
             if bots is not None:
                 bots.on_session_event(event)
+            # The runs of the automations of projects close with the turn that carried them.
+            engine = getattr(app.state, "automation_engine", None)
+            if engine is not None:
+                engine.on_session_event(event)
 
         app.state.sessions = SessionManager(
             app.state.settings.db_path,
@@ -335,6 +340,19 @@ def create_app(
                 {"session_id": None, "seq": 0, "type": type_, "data": data}
             ),
         )
+        # The automations: built before the bots start, because the runner of the bots takes the bot service's hook
+        # for the end of a turn. The scheduler runs as a task below (only with `automations`); the methods of the
+        # socket answer either way. A deleted bot takes its automations along (the engine sets the hook).
+        app.state.automation_engine = AutomationEngine(
+            app.state.settings.db_path,
+            bots=app.state.bots,
+            sessions=app.state.sessions,
+            on_changed=lambda: app.state.hub.publish(
+                {"session_id": None, "seq": 0, "type": "automations.changed", "data": {}}
+            ),
+            scheduler_on=app.state.settings.automations,
+        )
+        app.state.automations = app.state.automation_engine.service
         # A worker that starts for a bot's item moves it and tells its owner after the commit.
         app.state.orchestration.on_item_written = app.state.bots.items_written
         try:
@@ -495,6 +513,10 @@ def create_app(
                 logger.exception("Falha ao religar o Remote Control das sessões")
 
         tasks.append(asyncio.create_task(reconnect_remote()))
+        if app.state.settings.automations:
+            # After `reattach_all`, `settle_ended_turns` and `bots.start` above: its start-up settles the runs the last
+            # process left, and needs the sessions and the bots as they are now.
+            tasks.append(asyncio.create_task(app.state.automation_engine.run()))
         claude_projects = (
             app.state.settings.claude_projects_dir or claude_projects_dir()
         )
@@ -522,6 +544,8 @@ def create_app(
             for task in list(app.state.background):
                 with suppress(asyncio.CancelledError):
                     await task
+            # The engine first: it stops launching runs before the bots and the sessions go away.
+            await app.state.automation_engine.aclose()
             await app.state.bots.aclose()
             await app.state.orchestration.aclose()
             await app.state.runtime.stop()

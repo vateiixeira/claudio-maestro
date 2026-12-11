@@ -65,6 +65,9 @@ RPC_NAME_MISSING = "Falta o nome da automação."                  # 'Missing au
 RPC_PROMPT_MISSING = "Falta o prompt da automação."              # 'Missing automation prompt'
 RPC_TRIGGER_MISSING = "Falta o gatilho."                         # 'Missing trigger'
 RPC_START_MISSING = "Falta o horário de início do gatilho."      # 'Missing trigger start time'
+AUTOMATIONS_OFF = "As automações estão desligadas nesta instância do Maestro."
+AUTOMATIONS_UNAVAILABLE = "As automações não estão disponíveis agora."
+RPC_UPDATES_MISSING = "Faltam as mudanças da automação."
 RPC_ID_MISSING = "Falta o id da automação."                      # 'Missing automation id'
 RPC_PRECHECK_TIMEOUT_LARGE = "O prazo do precheck é grande demais."  # 'Precheck timeout is too large'
 AUTOMATION_NOT_FOUND = "Automação não encontrada."               # 'Automation not found.'
@@ -240,6 +243,9 @@ LOOK_AROUND_REFUSAL = "Look around só lê. Sugira isto como um próximo passo."
 # cancel-run, watch-pr; decisão 19). O marco 51 pode movê-la para bots/look_policy.py e reexportar.
 TIDY_UP_REFUSAL = "Uma arrumação só responde: tudo de que ela precisa está no prompt dela."
 # 'A tidy-up only replies: everything it needs is in its prompt.'
+NO_MOVE_BETWEEN_BOTS = "Uma automação não pode passar de um bot para outro."   # decisão do Claude (o Orca não tem a troca)
+SAVED_CARD_CREATED = "Automação criada: {name}"      # o cartão "Automação salva" do chat de quem criou (RA L 4)
+SAVED_CARD_UPDATED = "Automação alterada: {name}"
 
 ON_NEEDS_EVENT = "--on precisa de um evento, como github.ci_failed"              # '--on needs an event, such as slack.mentioned'
 ON_NONE_WITH_EVENTS = "--on none não pode ser combinado com eventos"

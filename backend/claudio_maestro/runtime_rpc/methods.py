@@ -1,5 +1,5 @@
-"""The methods the runtime socket offers: `status`, the `orchestration.*` ones and the ones of the
-bots (`bots.*`, `bots.items.*`, `repo.list`, `worktree.ps`)."""
+"""The methods the runtime socket offers: `status`, the `orchestration.*` ones, the ones of the
+bots (`bots.*`, `bots.items.*`, `repo.list`, `worktree.ps`) and the `automation.*` ones."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db
+from claudio_maestro.automations import rpc as automations_rpc
 from claudio_maestro.bots import rpc as bots_rpc
 from claudio_maestro.bots import rpc_items as bots_items_rpc
 from claudio_maestro.orchestration import rpc as orchestration_rpc
@@ -76,4 +77,5 @@ METHODS: dict[str, Callable[[MethodContext, dict[str, Any]], Awaitable[Any]]] = 
     **orchestration_rpc.METHODS,
     **bots_rpc.METHODS,
     **bots_items_rpc.METHODS,
+    **automations_rpc.METHODS,
 }
