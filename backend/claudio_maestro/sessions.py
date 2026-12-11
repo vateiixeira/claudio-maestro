@@ -1867,6 +1867,10 @@ class ActiveSession:
         the agent never reads on its own)."""
         self._emit_events(self.builder.add_automation_note(note, text))
 
+    def add_automation_card(self, card_id: str, card: dict[str, Any], text: str) -> None:
+        """A card of an automation (a run that did not start, a wait that ended), in the live conversation."""
+        self._emit_events(self.builder.add_automation_card(card_id, card, text))
+
     def final_words(self) -> dict[str, Any]:
         """How the turn that just ended ended, as the run it answered needs it: `text`, the last words of
         the main agent in it, with `NO_REPLY` as the agent wrote it (None when it said nothing), `asked`,
@@ -5461,6 +5465,26 @@ class SessionManager:
             return False
         session.add_automation_note(note, text)
         return True
+
+    def add_automation_card(self, session_id: str, card_id: str, card: dict[str, Any], text: str) -> bool:
+        """A card of an automation, in the conversation if it is in memory (whether it was shown)."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return False
+        session.add_automation_card(card_id, card, text)
+        return True
+
+    async def read_final_words(self, session_id: str) -> dict[str, Any] | None:
+        """What the last turn of a conversation ended with, reading the saved conversation first when it is not
+        in memory (what a turn that ended while the backend was away said). None when the conversation does not
+        exist or cannot be read: what it said is not known."""
+        try:
+            session = self.get(session_id)
+            await session.ensure_history()
+        except Exception:
+            logger.exception("Falha ao ler o fim do turno da sessão %s", session_id)
+            return None
+        return session.final_words()
 
     def final_words(self, session_id: str) -> dict[str, Any] | None:
         """What the turn of a conversation in memory ended with (see `ActiveSession.final_words`); None when

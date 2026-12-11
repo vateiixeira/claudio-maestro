@@ -41,7 +41,7 @@ class Notices:
 
     def refused(self, automation, refusal) -> None: ...
 
-    def not_launched(self, automation) -> None: ...
+    def not_launched(self, automation, run=None) -> None: ...
 
     def could_not_finish(self, bot_id: str, automation: dict, session_id: str) -> None:
         self.calls.append((bot_id, automation["id"], session_id))
@@ -471,12 +471,28 @@ async def test_a_turn_that_ends_before_the_run_is_marked_started_waits_for_it(bo
     _, run = dispatched_run(env, bot)
     with closing(env.conn()) as conn, db.transaction(conn):
         store.update_run(conn, run["id"], {"status": "dispatching"}, now=T0 + 3_000)
-    delivering = asyncio.ensure_future(BotRunner(env.service).deliver(run["id"], "success", "Pronto."))
+    runner = BotRunner(env.service)
+    runner._launched.add(run["id"])  # this process handed the prompt over (`send` does it): the dispatcher is about to write
+    delivering = asyncio.ensure_future(runner.deliver(run["id"], "success", "Pronto."))
     await asyncio.sleep(0.2)
     assert not delivering.done() and run_row(env, run["id"])["status"] == "dispatching"
     with closing(env.conn()) as conn, db.transaction(conn):
         store.update_run(conn, run["id"], {"status": "dispatched"}, now=T0 + 4_000)
     await asyncio.wait_for(delivering, 5)
+    assert run_row(env, run["id"])["status"] == "completed"
+
+
+async def test_a_turn_that_answered_a_run_the_last_process_left_starting_does_not_wait(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    _, run = dispatched_run(env, bot)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        store.update_run(conn, run["id"], {"status": "dispatching"}, now=T0 + 3_000)
+    # This process never handed the prompt over: the turn that answers it is the receipt, and the dispatcher that
+    # would have written `dispatched` is gone. No waiting for the 30 s.
+    monkeypatch.setattr(bot_runs, "DISPATCHED_WAIT_S", 30.0)
+    async with asyncio.timeout(2):
+        await BotRunner(env.service).deliver(run["id"], "success", "Pronto.")
     assert run_row(env, run["id"])["status"] == "completed"
 
 
@@ -522,7 +538,7 @@ async def test_the_service_tells_the_runner_when_the_turn_stood_at_a_question(bo
     await wait_idle(env, chat)
     [(args, kwargs)] = seen
     assert args == (run["id"], "success", "ok", True)
-    assert kwargs == {"message_ids": own_ids(run), "unavailable": None}
+    assert kwargs == {"message_ids": own_ids(run), "unavailable": None, "error": None}
 
 
 # --- The service: the end of a real turn ------------------------------------------------------------------
@@ -582,7 +598,8 @@ async def test_the_end_of_a_run_turn_that_died_fails_the_run(bot_env, notices):
     await end_of(env, bot, run, lambda content: [FailStep("o processo caiu")], state="error")
     final = run_row(env, run["id"])
     assert final["status"] == "dispatch_failed"
-    assert final["error"] == texts.TURN_ENDED_UNFINISHED.format(outcome="failure")
+    # What the chat says broke the turn is the error of the run (reference L 5.2: `ended.error` first).
+    assert final["error"] == "o processo caiu"
     assert [call[:2] for call in notices.calls] == [(bot.id, automation["id"])]
 
 

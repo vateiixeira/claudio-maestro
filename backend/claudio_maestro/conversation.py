@@ -145,6 +145,8 @@ class NoticeItem:
     # automation, in `automation_result`: the note, whose `readWith` says which message of the person carried it).
     presentation: str | None = None
     automation_result: dict[str, Any] | None = None
+    # The card an automation leaves in a chat (`automation-run-not-started`, `wait-ended`): shown only, and its fields.
+    automation_card: dict[str, Any] | None = None
     type: Literal["notice"] = field(default="notice", init=False)
 
 
@@ -444,6 +446,15 @@ class ConversationBuilder:
         return [self._put(NoticeItem(
             id=f"automation-result:{note['runId']}", level="info", text=text,
             presentation="automation-result", automation_result=note,
+        ))]
+
+    def add_automation_card(self, card_id: str, card: dict[str, Any], text: str) -> list[Event]:
+        """A card of an automation in a chat (`NoticeItem.automation_card`; `card["presentation"]` says which): a run
+        that did not start, a wait that ended. `card_id` keeps one card per subject (written again, it replaces
+        itself). `text` is the line an old client paints."""
+        return [self._put(NoticeItem(
+            id=f"automation-card:{card_id}", level="info", text=text,
+            presentation=card.get("presentation"), automation_card=card,
         ))]
 
     def final_text(self) -> str | None:

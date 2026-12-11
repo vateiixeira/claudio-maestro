@@ -42,13 +42,15 @@ class FakeNotices:
     def __init__(self) -> None:
         self.refused_calls: list[tuple[dict, Refusal]] = []
         self.not_launched_calls: list[dict] = []
+        self.not_launched_runs: list[dict | None] = []
         self.could_not_finish_calls: list[tuple] = []
 
     def refused(self, automation: dict, refusal: Refusal) -> None:
         self.refused_calls.append((automation, refusal))
 
-    def not_launched(self, automation: dict) -> None:
+    def not_launched(self, automation: dict, run: dict | None = None) -> None:
         self.not_launched_calls.append(automation)
+        self.not_launched_runs.append(run)
 
     def could_not_finish(self, bot_id: str, automation: dict, session_id: str) -> None:
         self.could_not_finish_calls.append((bot_id, automation, session_id))
@@ -477,6 +479,8 @@ def test_precheck_that_does_not_exit_fails_the_run_and_kills_it(conn, dispatcher
     assert (failed["error_code"], failed["error_params"]) == ("precheckDidNotExit", {"seconds": "45"})
     assert seen["cancelled"] is True and seen["cwd"] == bot_runner.cwd
     assert len(notices.not_launched_calls) == 1 and bot_runner.sent == []
+    # A step that ran out of time gives the notice alone: no run is passed, so no card is left.
+    assert notices.not_launched_runs == [None]
 
 
 # --- the hand-off, its deadline and the gate -----------------------------------------------------------------
@@ -515,7 +519,7 @@ def test_send_timeout_withdraws_gate(conn, dispatcher, bot_runner, notices, slee
     assert late["withdrawn_at_once"] is True and bot_runner.gates[0].accepted is False
     assert isinstance(late.get("error"), LaunchWithdrawn) and str(late["error"]) == texts.LAUNCH_WITHDRAWN
     assert "sent" not in late
-    assert len(notices.not_launched_calls) == 1
+    assert len(notices.not_launched_calls) == 1 and notices.not_launched_runs == [None]  # the notice alone, no card
     assert row_of(conn, run["id"])["status"] == "dispatch_failed"  # the late end changed nothing
 
 
@@ -584,6 +588,9 @@ def test_a_send_that_raises_fails_the_run_with_its_message(conn, dispatcher, bot
     assert (failed["status"], failed["error"]) == ("dispatch_failed", "The chat is gone")
     assert failed["error_code"] == "botChatGone"
     assert notices.refused_calls == [] and len(notices.not_launched_calls) == 1
+    # A send that failed before the chat took the prompt leaves the card: the run as it was left is passed.
+    [told] = notices.not_launched_runs
+    assert (told["id"], told["status"], told["error"]) == (run["id"], "dispatch_failed", "The chat is gone")
 
 
 def test_a_refusal_after_the_chat_took_the_prompt_does_not_tell_the_owner(conn, dispatcher, bot_runner, notices):
@@ -606,7 +613,38 @@ def test_a_send_that_raises_without_a_message_names_the_error(conn, dispatcher, 
 
     bot_runner.behavior = broken
     launch(dispatcher, run["id"])
-    assert row_of(conn, run["id"])["error"] == "KeyError" and notices.not_launched_calls == []
+    # Any error of the send before the chat took the prompt is "did not start": the owner is told, with the card.
+    assert row_of(conn, run["id"])["error"] == "KeyError" and len(notices.not_launched_calls) == 1
+    assert [told["error"] for told in notices.not_launched_runs] == ["KeyError"]
+
+
+def test_a_generic_error_of_the_send_before_the_accept_is_told_with_its_card(conn, dispatcher, bot_runner, notices):
+    automation = make(conn)
+    for offset, error in enumerate((RuntimeError("boom"), OSError("disco cheio"))):
+        run = pending(conn, automation, T0 + 60_000 * (offset + 1))
+
+        async def broken(run_row, gate, error=error):
+            raise error
+
+        bot_runner.behavior = broken
+        launch(dispatcher, run["id"])
+        failed = row_of(conn, run["id"])
+        assert (failed["status"], failed["error"]) == ("dispatch_failed", str(error))
+        assert notices.refused_calls == []
+        told = notices.not_launched_runs[-1]
+        assert (told["id"], told["status"], told["error"]) == (run["id"], "dispatch_failed", str(error))
+    assert len(notices.not_launched_calls) == 2
+
+
+def test_a_withdrawn_launch_is_not_told_as_an_error_of_the_send(conn, dispatcher, bot_runner, notices):
+    run = pending(conn, make(conn))
+
+    async def withdrawn(run_row, gate):
+        raise LaunchWithdrawn
+
+    bot_runner.behavior = withdrawn
+    launch(dispatcher, run["id"])
+    assert row_of(conn, run["id"])["status"] == "dispatch_failed" and notices.not_launched_calls == []
 
 
 def test_a_runner_that_accepts_only_after_the_deadline_changes_nothing(conn, dispatcher, bot_runner, notices, sleeper):

@@ -115,7 +115,11 @@ class Notices(Protocol):
 
     def refused(self, automation: dict, refusal: Refusal) -> None: ...
 
-    def not_launched(self, automation: dict) -> None: ...
+    def not_launched(self, automation: dict, run: dict | None = None) -> None:
+        """A run that did not start. `run` is given only when the send failed before the chat took the prompt: its
+        row as it was left (`dispatch_failed`, with its error), for the card "Não começou" the chat gets. Without it
+        the owner is told and no card is left."""
+        ...
 
     def could_not_finish(self, bot_id: str, automation: dict, session_id: str) -> None: ...
 
@@ -360,11 +364,13 @@ class Dispatcher(Launcher):
             except asyncio.CancelledError:
                 raise  # the service is stopping and cancelled the send: the run stays as it is
             except Exception as error:
-                # Only an immediate refusal of a chat that had not taken the prompt tells the owner.
-                refused = isinstance(error, Refusal) and not gate.accepted
+                # Any error of the send before the chat took the prompt tells the owner, with the card (reference
+                # L 5.3): a refusal, a chat that is gone, a failure of the disk. A withdrawn launch does not: the
+                # path that withdrew it (the deadline) tells already.
+                refused = not gate.accepted and not isinstance(error, LaunchWithdrawn)
                 gate.withdraw()
                 code = CODE_LAUNCH_WITHDRAWN if isinstance(error, LaunchWithdrawn) else getattr(error, "code", None)
-                self._fail(flight, _describe(error), code=code, notify=refused)
+                self._fail(flight, _describe(error), code=code, notify=refused, card=refused)
                 return
         elif gate.accepted:
             # The chat has the prompt; only what the runner still does after that is slow. It ends on its own, and
@@ -469,15 +475,27 @@ class Dispatcher(Launcher):
 
     def _fail(
         self, flight: _Flight, message: str, *, code: str | None = None, params: dict | None = None,
-        notify: bool = False,
+        notify: bool = False, card: bool = False,
     ) -> None:
         """`dispatch_failed` while the run still waited on this launch (`pending` included). The owner hears it only
-        when `notify` (a step that ran out of time, a chat that refused at once), and only if the write applied."""
+        when `notify` (a step that ran out of time, a chat that refused at once), and only if the write applied.
+        The card "Não começou" is left only when the send itself failed before the chat took the prompt (`card`:
+        a refusal, a chat that is gone); a step that ran out of time gives the notice alone (reference L 5.4, 5.7)."""
         fields: dict = {"status": "dispatch_failed", "error": message}
         if code is not None:
             fields.update(error_code=code, error_params=params)
         if self._transition(flight.run_id, fields, from_pending=True) and notify:
-            self._notify(self._notices.not_launched, flight.automation)
+            self._notify(
+                self._notices.not_launched, flight.automation, self._failed_row(flight.run_id) if card else None,
+            )
+
+    def _failed_row(self, run_id: str) -> dict | None:
+        try:
+            with closing(db.connect(self._db_path)) as conn:
+                return store.get_run(conn, run_id)
+        except Exception:
+            logger.exception("[automations] could not read the failed run %s", run_id)
+            return None
 
     def _late_settle(self, run_id: str, finished: asyncio.Task) -> None:
         """The send that outlived its deadline after the chat took the prompt: record the ids it ended with."""

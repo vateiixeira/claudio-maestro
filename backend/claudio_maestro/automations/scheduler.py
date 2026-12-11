@@ -71,6 +71,7 @@ class Scheduler:
         clock: Callable[[], float],
         monotonic: Callable[[], float],
         recovery: Callable[[], Awaitable[None]] | None = None,
+        sweeper: Callable[[int], Awaitable[None]] | None = None,
         refusal: Callable[[dict], tuple[str, str] | None] | None = None,
         tick_s: float = TICK_S,
         heartbeat_s: float = HEARTBEAT_S,
@@ -82,6 +83,8 @@ class Scheduler:
         self._clock = clock
         self._monotonic = monotonic
         self._recovery = recovery
+        # Called at the end of every pass with its `now` (ms): the runs that nobody finished are closed here (6 h).
+        self._sweeper = sweeper
         # (error_code, text) when the automation cannot start a run now (its bot is paused or gone, ...), asked
         # before the row is made (reference G 6.3, `describeRefusal`). The scheduler only uses the text, to fold a
         # refusal that repeats the last row; the first one goes to the launcher, which records it and tells the owner.
@@ -216,6 +219,8 @@ class Scheduler:
                     except Exception as error:
                         self._record_unevaluable(conn, listed["id"], now, error)
                     await asyncio.sleep(0)  # a long list never holds the loop
+            if self._sweeper is not None and not self._stopped:
+                await self._sweeper(now)
         except asyncio.CancelledError:
             raise
         except Exception:

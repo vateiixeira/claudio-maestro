@@ -6,8 +6,10 @@ Ported from the Orca's `bot-run-target.ts`, `bot-automation-launch.ts`, `bot-aut
 goes to and hands it to `BotService.run_send`, which queues it like a message of the person (a run never
 joins a turn in progress). When the turn that answers the prompt ends, the service tells `on_run_turn_end`
 and `deliver` closes the run (reference L 2.4, 5.1, 5.2): it reads how the turn ended, and the result goes
-nowhere, to a note of the Home Chat, or (`letBotReact`) to the Home Chat as a message that opens a turn. The
-failures, the "did not start" card and the start of the backend are task 8's.
+nowhere, to a note of the Home Chat, or (`letBotReact`) to the Home Chat as a message that opens a turn. What
+the owner hears of it (`BotNotices`), the "did not start" card with its "Enviar de novo" (`send_again`) and the end of
+the waits (`BotWaitEnds`) are here too (reference L 5.2 to 5.4, 6.1, 6.3); what a start of the backend finds is
+`recovery.py`'s.
 
 The chat of a run:
 
@@ -23,13 +25,15 @@ The chat of a run:
 import asyncio
 import logging
 import sqlite3
+import uuid
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db
-from claudio_maestro.automations import schedule, store, texts
+from claudio_maestro.automations import schedule, store, texts, waits
 from claudio_maestro.automations.dispatch import (
     Gate,
     LaunchWithdrawn,
@@ -38,7 +42,8 @@ from claudio_maestro.automations.dispatch import (
     Sent,
     Target,
 )
-from claudio_maestro.bots import automation_notes, chats, quiet, turns
+from claudio_maestro.bots import automation_notes, chats, items_store, quiet, turns
+from claudio_maestro.bots import items_texts as item_texts
 from claudio_maestro.bots import store as bot_store
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.service import BotService
@@ -59,6 +64,14 @@ CODE_RESULT_UNAVAILABLE = "resultUnavailable"
 CODE_TURN_ENDED_UNFINISHED = "turnEndedUnfinished"
 CODE_RESULT_TO_CHAT_FAILED = "resultToChatFailed"
 CODE_RESULT_NOTE_FAILED = "resultNoteFailed"
+CODE_STRANDED_BEFORE_RESULT = "strandedBeforeResult"
+
+# What the screens are told when an automation needs the owner (`BotNotices`): the browser shows it.
+NOTICE_EVENT = "bots.automation_notice"
+CARD_NOT_STARTED = "automation-run-not-started"
+CARD_WAIT_ENDED = "wait-ended"
+# The error of the card "Não começou" is cut here (reference L 5.4, `MAX_NOT_STARTED_ERROR_LENGTH`).
+MAX_NOT_STARTED_ERROR = 2000
 
 # Why the words of a turn cannot be read (reference L 5.1) and what the run says.
 _UNAVAILABLE = {
@@ -66,6 +79,8 @@ _UNAVAILABLE = {
     "edited": texts.UNAVAILABLE_EDITED,
     "unattributed": texts.UNAVAILABLE_UNATTRIBUTED,
     "unread": texts.UNAVAILABLE_UNREAD,
+    # The turn ended while the backend was away and what it said cannot be read from the conversation.
+    "stranded": texts.STRANDED_BEFORE_RESULT,
 }
 # A turn can end a moment before the dispatcher writes `dispatched`: how long the delivery waits for it (seconds).
 DISPATCHED_WAIT_S = 30.0
@@ -78,6 +93,20 @@ _REFUSED_BY = {
     "bot_not_found": CODE_BOT_MISSING,
     "bot_chat_refused": CODE_CHAT_REFUSED,
 }
+
+
+class SendAgainError(Exception):
+    """"Enviar de novo" was refused: `code` is `run_not_found`, `already_sent`, or the code of a refusal of the
+    run (`botPaused`, ...); the message is the text for the person."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _describe(error: BaseException) -> str:
+    return str(error) or type(error).__name__
 
 
 def iso_utc(ms: float) -> str:
@@ -112,6 +141,13 @@ class BotRunner:
         self._notices = notices
         self._clock = clock or (lambda: service.clock() * 1000)
         self._delivering: set[str] = set()
+        # The deliveries this runner has in flight (what `settled` waits for: nothing else of the service).
+        self._deliveries: set[asyncio.Task[Any]] = set()
+        # The runs this process handed to a chat: only for those can the dispatcher still be about to write
+        # `dispatched` (a run `dispatching` that is not here was left by a process that stopped).
+        self._launched: set[str] = set()
+        # One lock per run for "Enviar de novo", with who uses it counted, so it is dropped only when nobody does.
+        self._again_locks: dict[str, tuple[asyncio.Lock, int]] = {}
         service.on_run_turn_end = self.on_run_turn_end
 
     # --- the target ---------------------------------------------------------------------------------
@@ -120,11 +156,17 @@ class BotRunner:
         """Where the run goes now, or the `Refusal` that makes it a skip, in the order of the Orca: the bots
         turned off, a bot that is gone, paused, its folder gone. Paused comes before the folder on purpose: a
         folder deleted during a pause is told only after the bot is resumed."""
+        bot, home = self._usable_bot(automation["bot_id"])
+        saved = automation.get("bot_target") or {}
+        return Target(cwd=home, kind="bot", bot_id=bot.id, runs_in=saved.get("runsIn") or "new")
+
+    def _usable_bot(self, bot_id: str | None) -> tuple[Bot, Path]:
+        """The bot and its folder, or the `Refusal` of `resolve` (what a send to the bot needs)."""
         service = self._service
         if not service.settings().enabled:
             raise Refusal(CODE_BOTS_OFF, texts.BOTS_OFF)
         with closing(db.connect(service.db_path)) as conn:
-            bot = bot_store.get_bot(conn, automation["bot_id"])
+            bot = bot_store.get_bot(conn, bot_id) if bot_id else None
         if bot is None:
             raise Refusal(CODE_BOT_MISSING, texts.BOT_MISSING)
         if bot.paused:
@@ -136,8 +178,7 @@ class BotRunner:
             available = False
         if not available:
             raise Refusal(CODE_BOT_FOLDER_MISSING, texts.BOT_FOLDER_MISSING)
-        saved = automation.get("bot_target") or {}
-        return Target(cwd=home, kind="bot", bot_id=bot.id, runs_in=saved.get("runsIn") or "new")
+        return bot, home
 
     # --- the send -----------------------------------------------------------------------------------
 
@@ -150,6 +191,7 @@ class BotRunner:
         does not fail the run; before it a withdrawal still stops everything."""
         service = self._service
         gate.check()
+        self._launched.add(run["id"])
         bot = await asyncio.to_thread(self._bot, target.bot_id)
         session_id, made = await self._chat_for(bot, run, automation, target)
         try:
@@ -235,11 +277,15 @@ class BotRunner:
 
     def on_run_turn_end(
         self, run_id: str, outcome: str, text: str | None, asked: bool, *,
-        message_ids: list[str] | None = None, unavailable: str | None = None,
+        message_ids: list[str] | None = None, unavailable: str | None = None, error: str | None = None,
     ) -> None:
-        """The turn that answered the prompt of a run ended (`BotService._run_ended`): close the run. A turn that
-        stands at a question to the person does not end the run; it waits for the next end. Runs in a task of the
-        service, because delivering may write, send and wait."""
+        """The turn that answered the prompt of a run of an automation ended (`BotService._run_ended`): close the
+        run. Runs in a task of the service, because delivering may write, send and wait.
+
+        `asked` is a turn that stands at a question to the person; it does not end the run (the Orca keeps waiting
+        for the next end, reference L 5.1). That path is theoretical in the Maestro: a question to the person is
+        answered inside the turn (the SDK waits for the answer), so a turn that reports its result never stands
+        at one and `asked` is always false. The check stays for the end that reports one anyway."""
         if asked:
             return
         try:
@@ -247,30 +293,51 @@ class BotRunner:
         except RuntimeError:
             logger.warning("O fim do turno do run %s chegou sem laço de eventos; fica para a subida", run_id)
             return
-        self._service.spawn(self._deliver_safely(run_id, outcome, text, message_ids, unavailable))
+        task = self._service.spawn(self._deliver_safely(run_id, outcome, text, message_ids, unavailable, error))
+        self._deliveries.add(task)
+        task.add_done_callback(self._deliveries.discard)
+
+    async def settled(self, timeout: float | None = None) -> None:
+        """Wait for the deliveries of this runner in flight, and for nothing else of the service (its queue of
+        sends can take as long as a turn). With `timeout` (seconds) it gives up then: what is still being
+        delivered is listed by `delivering`."""
+        pending = [task for task in self._deliveries if not task.done()]
+        if pending:
+            await asyncio.wait(pending, timeout=timeout)
+
+    def delivering(self, run_id: str) -> bool:
+        """The end of this run's turn is being delivered now."""
+        return run_id in self._delivering
 
     async def _deliver_safely(
         self, run_id: str, outcome: str, text: str | None, message_ids: list[str] | None, unavailable: str | None,
+        error: str | None = None,
     ) -> None:
         try:
-            await self.deliver(run_id, outcome, text, message_ids=message_ids, unavailable=unavailable)
+            await self.deliver(
+                run_id, outcome, text, message_ids=message_ids, unavailable=unavailable, error=error,
+            )
         except Exception:
             logger.exception("Falha ao entregar o resultado do run %s", run_id)
 
     async def deliver(
         self, run_id: str, outcome: str, text: str | None, *, message_ids: list[str] | None = None,
-        unavailable: str | None = None,
+        unavailable: str | None = None, error: str | None = None,
     ) -> None:
         """Close the run whose turn ended, in the order of reference L 2.4:
 
         1. its prompt was answered together with another message: `completed`, `ANSWERED_TOGETHER`;
         2. its words cannot be read (removed, edited, no author, unreadable): `dispatch_failed`;
-        3. the turn did not end well: `dispatch_failed`, the owner is told and, when the result was a note, a note;
+        3. the turn did not end well: `dispatch_failed` (with the `error` the agent gave, else
+           `TURN_ENDED_UNFINISHED`), the owner is told and, when the result was a note, a note;
         4. nothing to deliver (no words, `NO_REPLY`, `resultsTo none`, a result that stays in the chat it ran in):
            `completed`; a note in the Home Chat; or, with `letBotReact`, a message to the Home Chat that opens a turn.
 
         A failure to deliver does not fail the run: it is `completed` with what went wrong. Only a run that is
-        `dispatched` is closed; one already settled stays as it is."""
+        `dispatched` is closed; one already settled stays as it is. A run whose result was already on its way to
+        the Home Chat as a message (`letBotReact`: the run carries it in `output_snapshot` from before the send)
+        is only closed: whatever ends a second time (the start of the backend finds the turn again) never
+        sends it again."""
         if run_id in self._delivering:
             return
         self._delivering.add(run_id)
@@ -279,26 +346,33 @@ class BotRunner:
             if seen is None:
                 return
             run, automation = seen
-            if message_ids and turns.run_message_id(run_id) in message_ids and len(message_ids) > 1:
+            if run["output_snapshot"] is not None:
+                await self._settle(run_id, {"status": "completed", "error": None})
+                return
+            # The id of the prompt the agent was given: the one the run recorded, else the one its id gives.
+            own = run["message_id"] or turns.run_message_id(run_id)
+            if message_ids and own in message_ids and len(message_ids) > 1:
                 await self._settle(run_id, {
                     "status": "completed", "output_snapshot": None, "error": texts.ANSWERED_TOGETHER,
                     "error_code": CODE_ANSWERED_TOGETHER,
                 })
                 return
-            if unavailable is None and message_ids and turns.run_message_id(run_id) not in message_ids:
+            if unavailable is None and message_ids and own not in message_ids:
                 unavailable = "unattributed"
             if unavailable is not None:
+                code = CODE_STRANDED_BEFORE_RESULT if unavailable == "stranded" else CODE_RESULT_UNAVAILABLE
                 await self._settle(run_id, {
-                    "status": "dispatch_failed", "error": _UNAVAILABLE[unavailable],
-                    "error_code": CODE_RESULT_UNAVAILABLE, "error_params": {"reason": unavailable},
+                    "status": "dispatch_failed", "error": _UNAVAILABLE[unavailable], "error_code": code,
+                    "error_params": None if unavailable == "stranded" else {"reason": unavailable},
                 })
                 return
             if outcome != "success":
-                await self._unfinished(run, automation, outcome, text)
+                await self._unfinished(run, automation, outcome, text, error)
                 return
             await self._result(run, automation, text)
         finally:
             self._delivering.discard(run_id)
+            self._launched.discard(run_id)
 
     async def _dispatched(self, run_id: str) -> tuple[dict, dict] | None:
         """`(run, automation)` of a run that is `dispatched`, once it is: a turn can end in the moment between the chat
@@ -312,12 +386,35 @@ class BotRunner:
             run, automation = seen
             if run["status"] == "dispatched":
                 return run, automation
+            if run["status"] == "dispatching" and run_id not in self._launched:
+                # A turn answered a run this process never handed over: the last process did, and stopped before it
+                # wrote `dispatched`. The turn is the receipt that the prompt went.
+                adopted = await asyncio.to_thread(self.adopt, run_id)
+                return (adopted, automation) if adopted is not None else None
             if run["status"] != "dispatching" or waited >= DISPATCHED_WAIT_S:
                 if run["status"] == "dispatching":
                     logger.warning("O run %s ainda não foi marcado como iniciado; o fim do turno fica para a subida", run_id)
                 return None
             await asyncio.sleep(DISPATCHED_POLL_S)
             waited += DISPATCHED_POLL_S
+
+    def adopt(self, run_id: str, session_id: str | None = None) -> dict | None:
+        """A run the last process left `dispatching` whose prompt went (a turn or a queued row says so) is `dispatched`
+        now, so what comes after is what comes after any run. The run read again, None when it is not that."""
+        now = int(self._clock())
+        with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+            run = store.get_run(conn, run_id)
+            if run is None or run["status"] != "dispatching":
+                return run if run is not None and run["status"] == "dispatched" else None
+            if session_id is None:
+                row = conn.execute(
+                    "SELECT session_id FROM bot_turns WHERE automation_run_id = ? LIMIT 1", (run_id,)
+                ).fetchone()
+                session_id = row["session_id"] if row is not None else None
+            changes: dict = {"status": "dispatched", "dispatched_at": run["started_at"] or now, "error": None}
+            if session_id is not None:
+                changes["session_id"] = session_id
+            return store.update_run(conn, run_id, changes, now=now)
 
     def _read(self, run_id: str) -> tuple[dict, dict] | None:
         with closing(db.connect(self._service.db_path)) as conn:
@@ -351,21 +448,23 @@ class BotRunner:
         runs_in, results_to, react = self._target(automation)
         return results_to == "chat" and runs_in == "new" and not react
 
-    async def _unfinished(self, run: dict, automation: dict, outcome: str, text: str | None) -> None:
+    async def _unfinished(
+        self, run: dict, automation: dict, outcome: str, text: str | None, said: str | None = None,
+    ) -> None:
         """The turn did not end well (reference L 5.2): the owner is told, the note says so when the result was a
-        note, and the run fails."""
-        error = texts.TURN_ENDED_UNFINISHED.format(outcome=outcome)
+        note, and the run fails with the error the agent gave (`said`), or the standard text when it gave none."""
+        unfinished = texts.TURN_ENDED_UNFINISHED.format(outcome=outcome)
         bot = await asyncio.to_thread(self._bot_or_none, automation["bot_id"])
         if bot is not None:
             self._tell_owner(bot, automation, run)
             if self._takes_note(automation):
                 try:
-                    await self._add_note(bot, automation, run, "couldNotFinish", (text or "").strip() or error)
+                    await self._add_note(bot, automation, run, "couldNotFinish", (text or "").strip() or unfinished)
                 except Exception:
                     logger.exception("Falha ao gravar a nota do run %s que não terminou", run["id"])
         await self._settle(run["id"], {
-            "status": "dispatch_failed", "error": error, "error_code": CODE_TURN_ENDED_UNFINISHED,
-            "error_params": {"outcome": outcome},
+            "status": "dispatch_failed", "error": (said or "").strip() or unfinished,
+            "error_code": CODE_TURN_ENDED_UNFINISHED, "error_params": {"outcome": outcome},
         })
 
     def _tell_owner(self, bot: Bot, automation: dict, run: dict) -> None:
@@ -393,6 +492,10 @@ class BotRunner:
                 raise LookupError(automation["bot_id"])
             if react:
                 home = await chats.ensure_home_chat(self._service, bot)
+                # Marked before it goes: the message opens a turn of the bot, so it must never go twice. A start of
+                # the backend that finds the run still `dispatched` with this mark only closes it (see `deliver`).
+                if not await self._mark_result(run_id, snapshot):
+                    return
                 await self._service.run_send(
                     home, texts.RESULT_MESSAGE.format(automation=automation["name"], message=snapshot),
                     run_id=run_id, result=True,
@@ -409,6 +512,19 @@ class BotRunner:
         if failure is not None:
             fields.update(error=failure[0], error_code=failure[1])
         await self._settle(run_id, fields)
+
+    async def _mark_result(self, run_id: str, snapshot: str) -> bool:
+        """Keep the result in the run while it is still `dispatched`: False when the run is no longer there to carry it."""
+
+        def write() -> bool:
+            with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+                run = store.get_run(conn, run_id)
+                if run is None or run["status"] != "dispatched":
+                    return False
+                store.update_run(conn, run_id, {"output_snapshot": snapshot}, now=int(self._clock()))
+            return True
+
+        return await asyncio.to_thread(write)
 
     def _bot_or_none(self, bot_id: str | None) -> Bot | None:
         with closing(db.connect(self._service.db_path)) as conn:
@@ -439,6 +555,79 @@ class BotRunner:
             logger.exception("Falha ao mostrar a nota do run %s no Home Chat", run["id"])
 
 
+    # --- "Enviar de novo" (reference L 5.4) ----------------------------------------------------------
+
+    async def send_again(self, run_id: str) -> dict:
+        """Send the text of the card "Não começou" of a run once more, to the chat of the card (the chat the run was
+        meant for, else the Home Chat), once in the life of the card: the first try spends it (`sent_again` of the
+        card, and of the run while it still exists), before anything is sent, and later ones are refused with
+        `RUN_ALREADY_SENT`. The caller is the person (the route and the card are the only ways in).
+
+        What is read is the card, not the run nor the automation: a wait is deleted with its runs on the tick
+        after its run failed, and the card, with the exact text that was to go, outlives it. The message goes
+        with a new id, not the one of the first send (the agent may take the same id for a message it already has
+        and drop it), and with no gate: the person asked for it. The run stays what it was (`dispatch_failed`,
+        with `sent_again` set); what the chat answers is the chat's, not the run's. A send that fails leaves the
+        try spent. Raises `SendAgainError`; gives back where it went. Serialized per run."""
+        lock, users = self._again_locks.get(run_id) or (asyncio.Lock(), 0)
+        self._again_locks[run_id] = (lock, users + 1)
+        try:
+            async with lock:
+                return await self._send_again(run_id)
+        finally:
+            lock, users = self._again_locks[run_id]
+            if users <= 1:
+                del self._again_locks[run_id]
+            else:
+                self._again_locks[run_id] = (lock, users - 1)
+
+    async def _send_again(self, run_id: str) -> dict:
+        card = await asyncio.to_thread(self._read_card, run_id)
+        if card is None:
+            raise SendAgainError("run_not_found", texts.SEND_AGAIN_NOT_FOUND)
+        if card["sent_again"]:
+            raise SendAgainError("already_sent", texts.RUN_ALREADY_SENT)
+        try:
+            bot, _home = self._usable_bot(card["bot_id"])  # a bot that is paused (and so on) takes nothing: not spent
+        except Refusal as refusal:
+            raise SendAgainError(refusal.code, refusal.message) from refusal
+        message_id = str(uuid.uuid4())
+        if not await asyncio.to_thread(self._spend, run_id):
+            raise SendAgainError("already_sent", texts.RUN_ALREADY_SENT)
+        try:
+            chat = await self._chat_of_card(bot, card)
+            outcome = await self._service.run_send(chat, card["text"], run_id=run_id, again_id=message_id)
+        except BaseException as error:
+            if isinstance(error, asyncio.CancelledError):
+                raise
+            failure: Exception = self._refusal(error) if isinstance(error, BotError) else (
+                error if isinstance(error, Exception) else RuntimeError(type(error).__name__)
+            )
+            logger.warning("Falha ao enviar de novo o run %s: %s", run_id, _describe(failure))
+            raise SendAgainError(getattr(failure, "code", "send_failed"), _describe(failure)) from error
+        return {
+            "run_id": run_id, "session_id": chat, "message_id": outcome["message_id"],
+            "queued": bool(outcome.get("queued")),
+        }
+
+    def _read_card(self, run_id: str) -> dict | None:
+        with closing(db.connect(self._service.db_path)) as conn:
+            return store.get_not_started(conn, run_id)
+
+    def _spend(self, run_id: str) -> bool:
+        with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+            return store.spend_not_started(conn, run_id, now=int(self._clock()))
+
+    async def _chat_of_card(self, bot: Bot, card: dict) -> str:
+        """The chat the card is in while it is an open chat of the bot, else the Home Chat (made when it is gone)."""
+        chosen = card["session_id"]
+        if chosen:
+            open_chat = await asyncio.to_thread(self._open_chat, bot, chosen)
+            if open_chat is not None:
+                return open_chat
+        return await chats.ensure_home_chat(self._service, bot)
+
+
 # --- Made in a chat of the bot (reference L 2.3) -------------------------------------------------------
 
 
@@ -467,3 +656,250 @@ def target_in_caller_chat(
     if not rows or chats.is_closed(rows[0], bot):
         return target
     return {**target, "runsIn": "chat", "chat": {"sessionId": caller_session_id, "homeIfGone": True}}
+
+
+# --- What the owner hears and the cards the chats get (reference L 5.3, 5.4, 6.1) ----------------------
+
+
+def _chosen_or_home(service: BotService, bot: Bot, automation: dict) -> str | None:
+    """The chat a card of the automation goes to: the chat it was told to run in while that is open, else the Home
+    Chat (a run that makes a new conversation, or whose chat is gone, has no other place). Blocking."""
+    saved = automation.get("bot_target") or {}
+    chosen = (saved.get("chat") or {}).get("sessionId")
+    if saved.get("runsIn") == "chat" and chosen:
+        with closing(db.connect(service.db_path)) as conn:
+            rows = chats.chat_records(conn, bot, chosen)
+            if rows and not chats.is_closed(rows[0], bot):
+                return chosen
+    return bot.chat_session_id
+
+
+async def card_chat(service: BotService, bot: Bot, automation: dict, *, ensure: bool = False) -> str:
+    """`_chosen_or_home`, with the Home Chat made when the bot has none (`ensure`)."""
+    chat = await asyncio.to_thread(_chosen_or_home, service, bot, automation)
+    if chat is None:
+        if not ensure:
+            raise LookupError(bot.id)
+        chat = await chats.ensure_home_chat(service, bot)
+    return chat
+
+
+def automation_facts(automation: dict) -> dict:
+    """What a card remembers of the automation, as it was (reference L 4.1)."""
+    return {
+        "id": automation["id"], "name": automation["name"], "dtstart": automation["dtstart"],
+        "rrule": automation["rrule"], "on": automation.get("on_rules"), "botId": automation.get("bot_id"),
+        "once": automation.get("once"),
+    }
+
+
+def run_facts(automation: dict, run: dict) -> dict:
+    """The `run` of a card (reference L 4.1): the run, the automation as it was, and why it came."""
+    facts: dict[str, Any] = {
+        "runId": run["id"], "automation": automation_facts(automation), "trigger": run["trigger"],
+        "instructionsLength": len(automation["prompt"]),
+    }
+    if run["trigger"] == "scheduled" and run["scheduled_for"] is not None:
+        facts["scheduledFor"] = run["scheduled_for"]
+    return facts
+
+
+class BotNotices:
+    """What the owner hears when an automation of a bot does not go well (`Notices` of the dispatcher, and of the
+    `BotRunner` for `could_not_finish`; one object, given to both), and the card "Não começou" a run that never
+    started leaves in its chat (reference L 5.3, 5.4).
+
+    A notice goes to the screens as the event `bots.automation_notice`, `{id, kind, botId, title, body, sessionId}`:
+    the browser shows it (one per automation: the `id` is `bot-could-not-finish:<bot id>:<name>`, so a new one
+    takes the place of the old) and a click opens `sessionId`, the chat of the run or the Home Chat. It is silent
+    with the bots turned off, a paused or muted bot, or the bot's "Não conseguiu terminar" switch off, as
+    `BotService.turn_unread` is. The automations of projects are none of its business. The card is no notice:
+    it is written in the chat whatever the switches say. Nothing here raises (it may be called while the Maestro
+    is closing)."""
+
+    def __init__(self, service: BotService, clock: Callable[[], float] | None = None) -> None:
+        self._service = service
+        self._clock = clock or (lambda: service.clock() * 1000)
+        # The automations whose "did not start" was told: once each (reference L 5.3).
+        self._told: set[str] = set()
+
+    # --- The Notices of the dispatcher --------------------------------------------------------------
+
+    def refused(self, automation: dict, refusal: Refusal) -> None:
+        """Only a bot whose folder is gone is told (a paused, missing or turned off bot skips in silence)."""
+        if refusal.code != CODE_BOT_FOLDER_MISSING:
+            return
+        self._tell(automation, texts.NOTICE_FOLDER_MISSING, "folderMissing")
+
+    def not_launched(self, automation: dict, run: dict | None = None) -> None:
+        """A run that did not start: the notice, once for the automation, and, when the `run` is given, the card in its
+        chat. Only a send that failed before the chat took the prompt leaves a card; the others (a step that ran
+        out of time, a run a restart stranded) give the notice alone."""
+        try:
+            bot = self._bot(automation)
+            if bot is None:
+                return
+            if run is not None:
+                try:
+                    self._card(bot, automation, run)
+                except Exception:
+                    logger.exception("Falha ao gravar o cartão do run %s que não começou", run.get("id"))
+            if automation["id"] in self._told:
+                return
+            if self._tell(automation, texts.NOTICE_NOT_STARTED, "notStarted", bot=bot):
+                self._told.add(automation["id"])
+        except Exception:
+            logger.exception("Falha ao avisar que o run da automação %s não começou", automation.get("id"))
+
+    def could_not_finish(self, bot_id: str, automation: dict, session_id: str) -> None:
+        """A turn of the automation ended before it finished; a click opens the chat of the run."""
+        self._tell(automation, texts.NOTICE_TURN_ENDED, "couldNotFinish", session_id=session_id)
+
+    # --- The pieces ---------------------------------------------------------------------------------
+
+    def _bot(self, automation: dict) -> Bot | None:
+        bot_id = automation.get("bot_id")
+        if not bot_id:
+            return None
+        with closing(db.connect(self._service.db_path)) as conn:
+            return bot_store.get_bot(conn, bot_id)
+
+    def _speaks(self, bot: Bot) -> bool:
+        switches = bot.notifications
+        return not (
+            not self._service.settings().enabled or bot.paused or switches.get("muted")
+            or not switches.get("couldNotFinish", True)
+        )
+
+    def _tell(
+        self, automation: dict, body: str, kind: str, *, session_id: str | None = None, bot: Bot | None = None,
+    ) -> bool:
+        """Announce the notice; whether it was announced."""
+        try:
+            bot = bot or self._bot(automation)
+            if bot is None or not self._speaks(bot):
+                return False
+            self._service.announce(NOTICE_EVENT, {
+                "id": f"bot-could-not-finish:{bot.id}:{automation['name']}", "kind": kind, "botId": bot.id,
+                "title": texts.NOTICE_TITLE.format(bot=bot.name),
+                "body": body.format(automation=automation["name"]),
+                "sessionId": session_id or bot.chat_session_id,
+            })
+            return True
+        except Exception:
+            logger.exception("Falha ao avisar o dono sobre a automação %s", automation.get("id"))
+            return False
+
+    def _card(self, bot: Bot, automation: dict, run: dict) -> None:
+        """The card "Não começou" for a run whose send failed before the chat took it. It is kept in the database,
+        with the exact text that was to be sent (so "Enviar de novo" works after a wait and its runs are gone), and
+        shown in the chat it was meant for when that is open in memory."""
+        chat = _chosen_or_home(self._service, bot, automation)
+        error = (run.get("error") or "")[:MAX_NOT_STARTED_ERROR]
+        text = prompt_text(automation, run)
+        at = int(self._clock())
+        with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+            store.save_not_started(
+                conn, run_id=run["id"], automation_id=automation["id"], automation_name=automation["name"],
+                bot_id=bot.id, session_id=chat, text=text, error=error, at=at,
+            )
+        if chat is None:
+            return
+        card = {
+            "presentation": CARD_NOT_STARTED, "run": run_facts(automation, run), "error": error,
+            "text": text, "at": at,
+        }
+        self._service.sessions.add_automation_card(
+            chat, f"not-started:{run['id']}", card, texts.NOTICE_NOT_STARTED.format(automation=automation["name"]),
+        )
+
+
+class BotWaitEnds:
+    """The ends of a wait of a bot besides its run (`WaitEnds` of the scheduler): the card `wait-ended` in a chat and
+    the `wait_ended` of the items that link it (reference L 6.1, 6.3).
+
+    The scheduler deletes the automation right after `expired` or `finished`, and an error here must not
+    stop that (a wait that cannot end would be taken at every tick): what goes wrong is logged and the wait still ends."""
+
+    def __init__(self, service: BotService, clock: Callable[[], float] | None = None) -> None:
+        self._service = service
+        self._clock = clock or (lambda: service.clock() * 1000)
+
+    def expired(self, automation: dict) -> None:
+        """No deadline and 30 days passed with nothing: the card in the chat it was to wake (or the Home Chat),
+        and `expired` in each item that links it."""
+        now = int(self._clock())
+        ending = {"kind": "expired", "at": now}
+        self._write_card(automation, ending)
+        self._write_items(automation, ending, chat_id=None, run_id=None, now=now)
+
+    def finished(self, automation: dict, run: dict) -> None:
+        """The one run of the wait ended (reference L 6.3): `deadline` (`event` for a run an event made) in each
+        item that links it. A run that never opened a chat leaves nothing."""
+        if run["dispatched_at"] is None and run["session_id"] is None:
+            return
+        now = int(self._clock())
+        ending: dict[str, Any] = {"kind": "deadline", "at": run["scheduled_for"] or run["dispatched_at"] or now}
+        found = run.get("event") or {}
+        if run["trigger"] == "event":
+            ending = {"kind": "event", "at": run["created_at"]}
+            if found.get("source") and found.get("event"):
+                ending["event"] = {"source": found["source"], "event": found["event"]}
+        self._write_items(automation, ending, chat_id=run["session_id"], run_id=run["id"], now=now)
+
+    def cancelled(self, automation: dict) -> bool:
+        """A wait that still waited was deleted (reference L 6.1): `cancelled_wait_at` is stamped and `cancelled` is
+        written in the items, once. A wait whose run started or ended is not cancelled by being deleted. The
+        caller deletes the automation after this (the stamp is read by whoever deletes it, in the same breath).
+        Whether it was recorded."""
+        try:
+            with closing(db.connect(self._service.db_path)) as conn:
+                runs = store.runs_page(conn, automation_id=automation["id"])[0]
+        except Exception:
+            logger.exception("Falha ao ler os runs da wait %s", automation.get("id"))
+            return False
+        if automation.get("once") is None or waits.claimed(runs):
+            return False
+        now = int(self._clock())
+        try:
+            with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+                store.update_automation(conn, automation["id"], {"cancelled_wait_at": now}, now=now)
+        except store.AutomationNotFound:
+            pass
+        except Exception:
+            logger.exception("Falha ao marcar a wait %s como cancelada", automation.get("id"))
+        self._write_items(automation, {"kind": "cancelled", "at": now}, chat_id=None, run_id=None, now=now)
+        return True
+
+    def _write_card(self, automation: dict, ending: dict) -> None:
+        try:
+            with closing(db.connect(self._service.db_path)) as conn:
+                bot = bot_store.get_bot(conn, automation["bot_id"])
+            if bot is None:
+                return
+            chat = _chosen_or_home(self._service, bot, automation)
+            if chat is None:
+                return
+            card = {
+                "presentation": CARD_WAIT_ENDED, "ending": {"kind": ending["kind"], "at": ending["at"]},
+                "automation": automation_facts(automation), "at": ending["at"],
+            }
+            self._service.sessions.add_automation_card(
+                chat, f"wait-ended:{automation['id']}", card,
+                item_texts.WAIT_EXPIRED.format(name=automation["name"]),
+            )
+        except Exception:
+            logger.exception("Falha ao mostrar o fim da wait %s", automation.get("id"))
+
+    def _write_items(
+        self, automation: dict, ending: dict, *, chat_id: str | None, run_id: str | None, now: int,
+    ) -> None:
+        try:
+            with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+                written = items_store.record_wait_ended(
+                    conn, automation, ending=ending, chat_id=chat_id, run_id=run_id, now=now,
+                )
+            if written and automation.get("bot_id"):
+                self._service.announce("bots.items_changed", {"botId": automation["bot_id"]})
+        except Exception:
+            logger.exception("Falha ao gravar o fim da wait %s nos itens", automation.get("id"))

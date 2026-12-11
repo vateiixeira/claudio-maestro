@@ -2045,6 +2045,23 @@ MIGRATIONS.append([
     )
     """,
     "CREATE INDEX bot_automation_notes_session ON bot_automation_notes(session_id, created_at, run_id)",
+    # The card "Não começou" of a run (`automations/bot_runs.py`): the exact text that was to be sent, kept apart
+    # from the run and from the automation on purpose, because a wait is deleted with its runs on the next tick
+    # and "Enviar de novo" still has to find it. `session_id` is the chat the card is in (the Home Chat when
+    # None); `sent_again` is the one try of the card.
+    """
+    CREATE TABLE automation_not_started (
+      run_id          TEXT PRIMARY KEY,
+      automation_id   TEXT NOT NULL,
+      automation_name TEXT NOT NULL,
+      bot_id          TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      session_id      TEXT,
+      text            TEXT NOT NULL,
+      error           TEXT NOT NULL DEFAULT '',
+      at              INTEGER NOT NULL,
+      sent_again      INTEGER NOT NULL DEFAULT 0
+    )
+    """,
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -464,6 +464,48 @@ def update_run(conn: sqlite3.Connection, run_id: str, changes: dict, *, now: int
     return get_run(conn, run_id)  # type: ignore[return-value]
 
 
+# --- The card "Não começou" (reference L 5.4) ----------------------------------------------------------
+
+
+def save_not_started(
+    conn: sqlite3.Connection, *, run_id: str, automation_id: str, automation_name: str, bot_id: str,
+    session_id: str | None, text: str, error: str, at: int,
+) -> None:
+    """Keep the card of a run that did not start, with the exact text that was to be sent. It lives on its own,
+    outside the run and the automation, because a wait is deleted with its runs and the card still has to be
+    found. One per run: a second one for the same run is kept as the first (the try it holds is not given back)."""
+    with _write(conn):
+        conn.execute(
+            "INSERT OR IGNORE INTO automation_not_started"
+            " (run_id, automation_id, automation_name, bot_id, session_id, text, error, at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (run_id, automation_id, automation_name, bot_id, session_id, text, error, at),
+        )
+
+
+def get_not_started(conn: sqlite3.Connection, run_id: str) -> dict | None:
+    row = conn.execute("SELECT * FROM automation_not_started WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    card = dict(row)
+    card["sent_again"] = bool(card["sent_again"])
+    return card
+
+
+def spend_not_started(conn: sqlite3.Connection, run_id: str, *, now: int) -> bool:
+    """Spend the one try of the card (and mark the run too, while it still exists). False when it was spent already
+    or there is no card."""
+    with _write(conn):
+        spent = conn.execute(
+            "UPDATE automation_not_started SET sent_again = 1 WHERE run_id = ? AND sent_again = 0", (run_id,)
+        ).rowcount
+        if not spent:
+            return False
+        if get_run(conn, run_id) is not None:
+            update_run(conn, run_id, {"sent_again": True}, now=now)
+    return True
+
+
 def _decode_cursor(cursor: str | None) -> tuple[int, str] | None:
     if not cursor or ":" not in cursor:
         return None
