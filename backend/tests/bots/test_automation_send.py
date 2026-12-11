@@ -82,13 +82,13 @@ async def test_run_send_queues_behind_turn(bot_env):
     gate.steps[0].release.set()
     await gate.reached(2)
     assert (await env.sent(chat, 3))[2].endswith("revise os PRs")
-    assert pending_rows(env, chat) == []
+    await until(lambda: pending_rows(env, chat) == [])  # the row goes once the send returned
     await until(lambda: open_turns(env, chat))
     [turn] = open_turns(env, chat)
     assert (turn["source"], turn["automation_run_id"]) == (turns.AUTOMATION, run["id"])
     gate.steps[1].release.set()
     await wait_idle(env, chat)
-    assert env.rows("SELECT * FROM bot_turns WHERE session_id = ?", chat) == []  # settled
+    await until(lambda: env.rows("SELECT * FROM bot_turns WHERE session_id = ?", chat) == [])  # settled
 
 
 async def test_run_send_never_joins_turn(bot_env):
@@ -441,27 +441,39 @@ async def test_a_limit_with_no_time_to_end_does_not_hold_the_run(bot_env):
     await wait_idle(env, chat)
 
 
-async def test_a_run_held_by_a_limit_goes_out_by_itself_when_the_limit_ends(bot_env, monkeypatch):
+async def test_a_run_held_by_a_limit_goes_out_by_itself_when_the_limit_ends(bot_env):
     env = bot_env
     bot = await ready_bot(env)
     chat = bot.chat_session_id
-    monkeypatch.setattr(service_module, "LIMIT_FLUSH_SLACK_SECONDS", 0.1)
     run = new_run(env, bot)
+    # The clock of the chat is the test's: no real time passes, and nothing depends on the load.
+    clock = [1_000.0]
     session = env.sessions.get(chat)
-    now = time.time()
+    session._wall_clock = lambda: clock[0]
     session.usage_limited = True
-    session.usage_resets_at = int(now) + 1
+    session.usage_resets_at = 1_060
     sent_before = len(await env.sent(chat))
+
     result = await env.service.run_send(chat, "revise", run_id=run["id"], still_wanted=Wanted())
     assert result["queued"] is True
-    await asyncio.sleep(0.2)
-    assert len(await env.sent(chat)) == sent_before  # held while the limit lasts
-    assert chat in env.service._limit_timers
-    # The clock goes past `resets_at`: nobody writes to the chat, and the run goes out.
+    await env.service.settled()  # the flush the queueing started found the chat held
+    # The queue is looked at again when the limit ends (plus a moment), and not before.
+    timer = env.service._limit_timers[chat]
+    delay = timer.when() - asyncio.get_running_loop().time()
+    assert 60 < delay <= 60 + service_module.LIMIT_FLUSH_SLACK_SECONDS
+    await env.service._flush(chat)  # looked at while the limit holds: it stays
+    assert len(await env.sent(chat)) == sent_before
+    assert [row["automation_run_id"] for row in pending_rows(env, chat)] == [run["id"]]
+
+    # The clock goes past `resets_at`; the timer fires. Nobody writes to the chat, and the run goes out.
+    clock[0] = 1_061.0
+    timer.cancel()
+    env.service._limit_fired(chat)
     sent = await env.sent(chat, sent_before + 1)
-    assert sent[-1].endswith("revise")
+    assert sent[-1].endswith("revise") and len(sent) == sent_before + 1
     await wait_idle(env, chat)
     assert pending_rows(env, chat) == []
+    assert chat not in env.service._limit_timers
 
 
 # --- The run must still be waiting on the launch when its row is written -----------------------------------------
