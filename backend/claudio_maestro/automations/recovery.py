@@ -21,6 +21,9 @@ of `bot_turns` or of the queue, with the run's id, is the receipt that its promp
     runs, and only these, have 6 h after `dispatched_at` (`OBSERVE_TIMED_OUT`): `reconcile` closes at once one
     already past, `sweep` the rest as they get there. A run this process launched has no deadline, even one a usage
     limit holds in a queue;
+  - nothing at all, but the run knows its turn ended (`turn_ended_at`, written with the end of the turn: the row of
+    the turn is gone once settled, maybe before the run closed): `dispatch_failed` with `STRANDED_BEFORE_RESULT`,
+    no notice (it began);
   - nothing at all: `dispatch_failed` with `RESTART_UNCONFIRMED`, and the owner hears it did not start (a notice).
 
 A turn that ended while the backend was away is not here: `BotService.start` finds its row (`_close_turns_left`), reads
@@ -39,7 +42,11 @@ from pathlib import Path
 
 from claudio_maestro import db
 from claudio_maestro.automations import store, texts
-from claudio_maestro.automations.bot_runs import BotRunner
+from claudio_maestro.automations.bot_runs import (
+    CODE_STRANDED_BEFORE_RESULT,
+    CODE_TURN_ENDED_UNFINISHED,
+    BotRunner,
+)
 from claudio_maestro.automations.dispatch import Notices
 from claudio_maestro.bots.service import run_ref_parts
 
@@ -78,9 +85,13 @@ class Recovery:
 
     async def reconcile(self) -> None:
         """Settle the runs the last process left `dispatching` or `dispatched`. Never raises for one run: a run
-        that cannot be settled is logged and left for the next start."""
+        that cannot be settled is logged and left for the next start.
+
+        The runs to judge are listed before the wait: a run made in these seconds (a Run now of this process) is not
+        one the last process left, and a `dispatching` run with no receipt yet would be stranded under its launch."""
+        left = self._run_ids(("dispatching", "dispatched"))
         await self._runner.settled(DELIVERIES_WAIT_S)
-        for run, automation in self._runs(("dispatching", "dispatched")):
+        for run, automation in self._load(left):
             try:
                 if self._runner.delivering(run["id"]):
                     continue  # its turn ended and is being delivered: it closes the run itself
@@ -106,16 +117,23 @@ class Recovery:
     # --- the runs ---------------------------------------------------------------------------------------
 
     def _runs(self, statuses: tuple[str, ...], *, bots_only: bool = False) -> list[tuple[dict, dict]]:
+        return self._load(self._run_ids(statuses, bots_only=bots_only))
+
+    def _run_ids(self, statuses: tuple[str, ...], *, bots_only: bool = False) -> list[str]:
         marks = ",".join("?" for _ in statuses)
         where = " AND a.bot_id IS NOT NULL" if bots_only else ""
         with closing(db.connect(self._db_path)) as conn:
-            ids = [
+            return [
                 row["id"] for row in conn.execute(
                     f"SELECT r.id FROM automation_runs r JOIN automations a ON a.id = r.automation_id"
                     f" WHERE r.status IN ({marks}){where} ORDER BY r.created_at, r.id",
                     statuses,
                 )
             ]
+
+    def _load(self, ids: list[str]) -> list[tuple[dict, dict]]:
+        """The runs and their automations as they are now (a run that was deleted meanwhile is left out)."""
+        with closing(db.connect(self._db_path)) as conn:
             found = []
             for run_id in ids:
                 run = store.get_run(conn, run_id)
@@ -126,7 +144,7 @@ class Recovery:
 
     def _dispatching(self, run: dict, automation: dict) -> None:
         chat = self._receipt(run) if automation["bot_id"] else None
-        if chat is not None:
+        if chat is not None or (automation["bot_id"] and run["turn_ended_at"] is not None):
             # Its prompt went (a turn, or a row of the queue, carries the run): it was handed over, only the
             # write that says so was lost.
             adopted = self._runner.adopt(run["id"], chat)
@@ -145,12 +163,25 @@ class Recovery:
         written = self._note_written(run)
         if written is not None:
             # The note of the result is already in the Home Chat: the end was delivered, only the run was not closed.
+            if written.get("outcome") == "couldNotFinish":
+                # The note of a turn that did not end well is written before the run fails (`BotRunner._unfinished`).
+                said = written.get("result")
+                error = said.strip() if isinstance(said, str) and said.strip() else texts.TURN_ENDED_UNFINISHED.format(
+                    outcome="interrupted"
+                )
+                self._fail(run, error, CODE_TURN_ENDED_UNFINISHED, "dispatched")
+                return
             self._settle_completed(run, written)
             return
         if self._left_of_the_turn(run):
             self._found.add(run["id"])
             if self._timed_out(run, int(self._clock())):
                 self._fail(run, texts.OBSERVE_TIMED_OUT.format(agent=AGENT), CODE_OBSERVE_TIMED_OUT, "dispatched")
+            return
+        if run["turn_ended_at"] is not None:
+            # Its turn ended and was settled (its row is gone) before the run was closed: it began, only what it said
+            # was lost. Not a run that did not start, so no notice and nothing to send again.
+            self._fail(run, texts.STRANDED_BEFORE_RESULT, CODE_STRANDED_BEFORE_RESULT, "dispatched")
             return
         if self._fail(run, texts.RESTART_UNCONFIRMED.format(agent=AGENT), CODE_RESTART_UNCONFIRMED, "dispatched"):
             self._tell_not_started(automation)

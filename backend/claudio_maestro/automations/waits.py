@@ -32,19 +32,19 @@ def due_at(automation: Mapping[str, Any]) -> int | None:
     return int(by) if by is not None else int(automation["created_at"]) + WAIT_EXPIRY_MS
 
 
-def _claims(run: Mapping[str, Any]) -> bool:
+def claims(run: Mapping[str, Any]) -> bool:
     """A run that started the agent: not a Run now, and not a skip (a refused or missed run spends nothing)."""
     return run["trigger"] != "manual" and not run["status"].startswith("skipped_")
 
 
 def claimed(runs: Iterable[Mapping[str, Any]]) -> bool:
     """The wait's one run has started; nothing else may start another."""
-    return any(_claims(run) for run in runs)
+    return any(claims(run) for run in runs)
 
 
 def run_finished(runs: Iterable[Mapping[str, Any]]) -> bool:
     """Its one run started and has since ended, however it ended: the wait can go."""
-    mine = [run for run in runs if _claims(run)]
+    mine = [run for run in runs if claims(run)]
     return bool(mine) and all(run["status"] in FINAL_STATUSES for run in mine)
 
 

@@ -295,7 +295,7 @@ async def test_the_result_can_be_sent_again_to_a_chat_while_the_run_failed(bot_e
     with closing(env.conn()) as conn, db.transaction(conn):
         store.update_run(conn, run["id"], {"status": "dispatch_failed", "error": "x"}, now=T0 + 3_000)
     gate = await hold_a_turn(env, bot)
-    await env.service.run_send(chat, "de novo", run_id=run["id"])
+    await env.service.run_send(chat, "de novo", run_id=run["id"], again_id="again-1")  # "Enviar de novo" has its own id
     assert [row["text"] for row in pending_rows(env, chat)] == ["de novo"]
     gate.steps[0].release.set()
     await gate.reached(2)
@@ -465,7 +465,7 @@ async def test_a_settled_run_stays_as_it_is(bot_env, status):
     assert note_rows(env) == []
 
 
-async def test_a_turn_that_ends_before_the_run_is_marked_started_waits_for_it(bot_env):
+async def test_a_turn_that_ends_before_the_run_is_marked_started_waits_for_it(bot_env, monkeypatch):
     env = bot_env
     bot = await ready_bot(env)
     _, run = dispatched_run(env, bot)
@@ -473,8 +473,22 @@ async def test_a_turn_that_ends_before_the_run_is_marked_started_waits_for_it(bo
         store.update_run(conn, run["id"], {"status": "dispatching"}, now=T0 + 3_000)
     runner = BotRunner(env.service)
     runner._launched.add(run["id"])  # this process handed the prompt over (`send` does it): the dispatcher is about to write
+    loop = asyncio.get_running_loop()
+    looked_twice = asyncio.Event()
+    reads: list[str] = []
+    read = runner._read
+
+    def counting(run_id: str):
+        found = read(run_id)
+        reads.append(found[0]["status"] if found else "gone")
+        if len(reads) == 2:  # it looked, found the run still `dispatching`, waited, and looked again
+            loop.call_soon_threadsafe(looked_twice.set)
+        return found
+
+    runner._read = counting  # type: ignore[method-assign]
+    monkeypatch.setattr(bot_runs, "DISPATCHED_POLL_S", 0.001)
     delivering = asyncio.ensure_future(runner.deliver(run["id"], "success", "Pronto."))
-    await asyncio.sleep(0.2)
+    await asyncio.wait_for(looked_twice.wait(), 5)
     assert not delivering.done() and run_row(env, run["id"])["status"] == "dispatching"
     with closing(env.conn()) as conn, db.transaction(conn):
         store.update_run(conn, run["id"], {"status": "dispatched"}, now=T0 + 4_000)

@@ -15,6 +15,7 @@ request threads.
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import closing
 from pathlib import Path
@@ -59,6 +60,10 @@ class WaitEnds(Protocol):
     def expired(self, automation: dict) -> None: ...
 
     def finished(self, automation: dict, run: dict) -> None: ...
+
+
+class _Edited(Exception):
+    """The automation's `next_run_at` is not the one the pass read (see `Scheduler._advance`)."""
 
 
 class Scheduler:
@@ -216,6 +221,10 @@ class Scheduler:
                         await self._evaluate(conn, listed["id"], now, credit_ms)
                     except asyncio.CancelledError:
                         raise
+                    except sqlite3.OperationalError:
+                        # The database, not the schedule (a lock that outlasted the busy timeout, say): nothing is
+                        # given up; the next pass looks at this automation again.
+                        logger.exception("[automations] the database failed while evaluating automation %s", listed["id"])
                     except Exception as error:
                         self._record_unevaluable(conn, listed["id"], now, error)
                     await asyncio.sleep(0)  # a long list never holds the loop
@@ -230,10 +239,13 @@ class Scheduler:
         automation = store.get_automation(conn, automation_id)
         if automation is None:
             return
-        if automation["once"] is not None:
-            self._wait(conn, automation, now)
-        else:
-            self._recurring(conn, automation, now, credit_ms)
+        try:
+            if automation["once"] is not None:
+                self._wait(conn, automation, now)
+            else:
+                self._recurring(conn, automation, now, credit_ms)
+        except _Edited:
+            logger.info("[automations] automation %s changed during the pass; the next pass reads it again", automation_id)
 
     # --- a recurring automation (reference G 6.3) ---------------------------------------------------
 
@@ -311,9 +323,10 @@ class Scheduler:
 
     @staticmethod
     def _advance(conn, automation: dict, following: int, now: int) -> None:
-        store.update_automation(
-            conn, automation["id"], {"next_run_at": following, "updated_at": automation["updated_at"]}, now=now
-        )
+        """Move the schedule on from the `next_run_at` the pass read. Raises `_Edited` when it is not that any more
+        (an edit, or a delete, got there first): the evaluation is dropped, a transaction around it rolls back."""
+        if not store.advance_next_run(conn, automation["id"], automation["next_run_at"], following):
+            raise _Edited(automation["id"])
 
     def _in_flight(self, run: dict) -> bool:
         """A row that must not be skipped or rewritten: it is running, or a launch of this process carries it."""
@@ -475,12 +488,16 @@ class Scheduler:
             for run in runs:
                 if run["status"] != "pending" or held.get(run["automation_id"], {}).get("id") == run["id"]:
                     continue
+                if run["id"] in self._launching:
+                    continue  # this process is launching it (a Run now clicked while the recovery waited): not the last one's
                 automation = automations.get(run["automation_id"])
                 if _is_deadline_run(automation, run):
                     relaunch.append(run["id"])  # a wait's deadline run is relaunched whatever the delay (spec 4.4)
                 else:
                     self._strand(conn, run, now)
             for automation_id, run in held.items():
+                if run["id"] in self._launching:
+                    continue
                 decision = self._held_decision(automations[automation_id], run, now)
                 if decision == "strand":
                     self._strand(conn, run, now)

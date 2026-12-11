@@ -168,17 +168,30 @@ async def closed_client(env, session_id: str) -> None:
             await asyncio.sleep(0.02)
 
 
-async def test_the_new_chat_stays_open_for_whoever_is_looking(bot_env):
+async def test_the_new_chat_stays_open_for_whoever_is_looking(bot_env, monkeypatch):
     env = bot_env
     bot = await ready_bot(env)
-    env.service.release_grace = 0.3
+    env.service.release_grace = 0
+    # The look at the chat (after the grace, in the service) waits for the screen to have said it is looking, and the
+    # test waits for that look to be over: no clock decides who comes first.
+    screen_looked = asyncio.Event()
+    looked_at_the_chat = asyncio.Event()
+    unwatched = env.service._release_unwatched
+
+    async def after_the_screen(session_id: str, since: float) -> None:
+        await screen_looked.wait()
+        await unwatched(session_id, since)
+        looked_at_the_chat.set()
+
+    monkeypatch.setattr(env.service, "_release_unwatched", after_the_screen)
     automation = make(env, bot, target={"runsIn": "new"})
     sent = await deliver(env, bot, automation)
     async with asyncio.timeout(5):
         while not [e for e in env.events if e["type"] == "turn.result" and e["session_id"] == sent.session_id]:
             await asyncio.sleep(0.02)
     await env.sessions.mark_seen(sent.session_id)  # a screen showing the chat says so after the turn
-    await asyncio.sleep(0.8)
+    screen_looked.set()
+    await asyncio.wait_for(looked_at_the_chat.wait(), 5)
     assert env.sessions.get(sent.session_id).client is not None
     assert not any(client.closed for client in env.clients(sent.session_id))
 
@@ -205,7 +218,10 @@ async def test_a_chat_that_is_not_new_is_not_released(bot_env):
     bot = await ready_bot(env)
     await deliver(env, bot, make(env, bot, target={"runsIn": "chat"}))
     await wait_idle(env, bot.chat_session_id)
-    await asyncio.sleep(0.2)
+    await env.service.settled()
+    # Nothing was asked to let go of it: the chat is not marked, so no look at it is ever scheduled.
+    assert bot.chat_session_id not in env.service._release_chats
+    assert bot.chat_session_id not in env.service._release_since
     assert env.sessions.get(bot.chat_session_id).client is not None
 
 

@@ -1974,7 +1974,9 @@ MIGRATIONS.append([
       on_rules                 TEXT,
       -- A wait: {"by"?} or NULL.
       once                     TEXT,
-      project_id               INTEGER,
+      -- The project's removal takes its automations (and their runs) along: `projects.id` is reused after a
+      -- removal, and an automation left behind would run, with its prompt and precheck, in another project.
+      project_id               INTEGER REFERENCES projects(id) ON DELETE CASCADE,
       workspace_path           TEXT,
       reuse_session            INTEGER NOT NULL DEFAULT 0,
       model                    TEXT,
@@ -2019,6 +2021,10 @@ MIGRATIONS.append([
       sent_again         INTEGER NOT NULL DEFAULT 0,
       started_at         INTEGER,
       dispatched_at      INTEGER,
+      -- When the bot's turn that answered the run was recorded as ended (`bots/service.py`, in the transaction of the
+      -- end): the row of that turn goes once settled, maybe before the run is closed, and a start that finds the
+      -- run open with no turn left must not take it for a run that never began.
+      turn_ended_at      INTEGER,
       created_at         INTEGER NOT NULL
     )
     """,

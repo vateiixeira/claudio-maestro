@@ -590,6 +590,29 @@ async def test_wait_cancelled_on_delete(bot_env):
     assert len(wait_events(env)) == 1
 
 
+async def test_a_wait_deleted_after_its_run_started_records_how_the_run_ended(bot_env):
+    """Deleting the wait drops its runs: the items keep how the wait ended (reference L 6.1), not `cancelled`."""
+    env = bot_env
+    bot = await ready_bot(env)
+    by = T0 + DAY
+    wait = wait_of(env, bot, once={"by": by})
+    item = link_item(env, bot, wait)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        run, _ = store.create_run(conn, wait, trigger="scheduled", scheduled_for=by, now=by)
+        store.update_run(conn, run["id"], {
+            "status": "dispatched", "session_id": "chat-3", "dispatched_at": by + 5_000,
+        }, now=by + 5_000)
+    ends = BotWaitEnds(env.service, lambda: by + 60_000)
+
+    assert ends.cancelled(wait) is False  # it was not cancelled: its run had started
+
+    [event] = wait_events(env)
+    assert event["item_uid"] == item["uid"] and event["data"]["ending"] == {"kind": "deadline", "at": by}
+    assert event["data"]["chatId"] == "chat-3" and event["data"]["runId"] == run["id"]
+    with closing(env.conn()) as conn:
+        assert store.get_automation(conn, wait["id"])["cancelled_wait_at"] is None
+
+
 async def test_a_failing_end_of_wait_does_not_stop_the_scheduler_from_ending_it(bot_env, monkeypatch):
     env = bot_env
     bot = await ready_bot(env)

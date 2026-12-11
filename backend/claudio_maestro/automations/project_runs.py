@@ -178,6 +178,7 @@ class ProjectRunner:
                 project = projects.require_regular(projects.get_project(conn, project_id))
             except projects.ProjectError:
                 raise gone from None
+        # The foreign key removes an automation with its project, so an id the next project reuses never reaches here.
         if not project.available:
             raise gone
         return project

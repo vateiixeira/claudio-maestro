@@ -598,6 +598,66 @@ async def test_a_run_with_its_note_already_written_is_completed(bot_env):
     assert notices.not_launched_calls == []
 
 
+async def test_a_run_whose_note_says_it_could_not_finish_is_failed_not_completed(bot_env):
+    """The note is written before the run is closed: a stop between the two must leave the run as it would have."""
+    env = bot_env
+    bot = await ready_bot(env)
+    notices = Notices()
+    runner = BotRunner(env.service, notices)
+    _, run = dispatched_run(env, bot, target=NEW_CHAT)
+    unfinished = texts.TURN_ENDED_UNFINISHED.format(outcome="interrupted")
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_automation_notes (run_id, session_id, note, created_at) VALUES (?, ?, ?, 1)",
+            (run["id"], bot.chat_session_id, json.dumps({"outcome": "couldNotFinish", "result": unfinished})),
+        )
+    await recovery_of(env, runner, notices).reconcile()
+    final = run_row(env, run["id"])
+    assert (final["status"], final["error"], final["error_code"], final["output_snapshot"]) == (
+        "dispatch_failed", unfinished, "turnEndedUnfinished", None,
+    )
+    assert notices.not_launched_calls == []  # it did start: no "Não começou"
+
+
+async def test_a_turn_that_ended_and_was_settled_before_the_stop_is_not_a_run_that_did_not_start(bot_env):
+    """The row of the turn goes once it is settled, maybe before the run is closed: the end of the turn is marked in
+    the run when it is recorded, so a start that finds nothing of the turn does not say the run never began."""
+    env = bot_env
+    bot = await ready_bot(env)
+    notices = Notices()
+    _, run = await real_run(env, bot)
+    chat = run["session_id"]
+    add_turn(env, chat, run)
+    assert run_row(env, run["id"])["turn_ended_at"] is None
+
+    env.service._on_turn_result(chat, {})  # the turn ends: its end is recorded, then settled
+    await env.service.settled()
+    assert env.rows("SELECT * FROM bot_turns") == []  # nothing of the turn is left...
+    assert run_row(env, run["id"])["turn_ended_at"] is not None  # ...but the run knows it ended
+
+    runner = BotRunner(env.service, notices)  # the stop came before the runner closed the run
+    await recovery_of(env, runner, notices).reconcile()
+    final = run_row(env, run["id"])
+    assert (final["status"], final["error"], final["error_code"]) == (
+        "dispatch_failed", texts.STRANDED_BEFORE_RESULT, "strandedBeforeResult",
+    )
+    assert notices.not_launched_calls == []  # no "Não começou": it did begin
+
+
+async def test_a_dispatching_run_whose_turn_ended_is_adopted_not_stranded_before_started(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    notices = Notices()
+    runner = BotRunner(env.service, notices)
+    run = run_of(env, make(env, bot, target=NEW_CHAT))
+    with closing(env.conn()) as conn, db.transaction(conn):
+        store.update_run(conn, run["id"], {"turn_ended_at": T0 + 5_000}, now=T0 + 5_000)
+    await recovery_of(env, runner, notices).reconcile()
+    final = run_row(env, run["id"])
+    assert (final["status"], final["error_code"]) == ("dispatch_failed", "strandedBeforeResult")
+    assert notices.not_launched_calls == []
+
+
 async def test_reconcile_does_not_wait_for_the_queue_of_the_service(bot_env):
     env = bot_env
     bot = await ready_bot(env)
@@ -627,8 +687,9 @@ async def test_reconcile_waits_for_the_deliveries_of_the_runner_and_leaves_alone
     runner.deliver = slow  # type: ignore[method-assign]
     runner.on_run_turn_end(run["id"], "success", "Pronto.", False, message_ids=None)
     waiting = asyncio.create_task(recovery_of(env, runner, notices).reconcile())
-    await asyncio.sleep(0.1)
-    assert not waiting.done()  # it waits for what the runner has in flight
+    for _ in range(20):
+        await asyncio.sleep(0)  # it gets to the wait for what the runner has in flight
+    assert not waiting.done()
     release.set()
     await asyncio.wait_for(waiting, 2)
     # A delivery that is still on is not judged: the run is not failed under it.
@@ -636,6 +697,34 @@ async def test_reconcile_waits_for_the_deliveries_of_the_runner_and_leaves_alone
     runner._delivering.add(other["id"])
     await recovery_of(env, runner, notices).reconcile()
     assert run_row(env, other["id"])["status"] == "dispatched"
+
+
+async def test_a_run_this_process_launched_while_reconcile_waits_is_not_stranded(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    notices = Notices()
+    runner = BotRunner(env.service, notices)
+    automation = make(env, bot, target=NEW_CHAT)
+    _, delivering = dispatched_run(env, bot, target=NEW_CHAT)
+    left = run_of(env, automation)  # the last process's: `dispatching` with no receipt
+    release = asyncio.Event()
+
+    async def slow(*args, **kwargs):
+        await release.wait()
+
+    runner.deliver = slow  # type: ignore[method-assign]
+    runner.on_run_turn_end(delivering["id"], "success", "Pronto.", False, message_ids=None)
+    waiting = asyncio.create_task(recovery_of(env, runner, notices).reconcile())
+    for _ in range(20):
+        await asyncio.sleep(0)  # reconcile is now waiting for the delivery
+    assert not waiting.done()
+    launched = run_of(env, automation)  # a Run now, launched by this process in these seconds
+    release.set()
+    await asyncio.wait_for(waiting, 2)
+    assert run_row(env, launched["id"])["status"] == "dispatching"
+    assert run_row(env, left["id"])["error_code"] == "strandedBeforeStarted"
+    # The one run of this automation that was told about is the stranded one (the other call is the delivered run's).
+    assert [call[0]["id"] for call in notices.not_launched_calls].count(automation["id"]) == 1
 
 
 async def test_a_turn_that_ended_in_failure_is_not_delivered_as_a_result_after_a_restart(bot_env, monkeypatch):

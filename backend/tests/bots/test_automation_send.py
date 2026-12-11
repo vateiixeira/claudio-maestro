@@ -114,6 +114,35 @@ async def test_run_send_never_joins_turn(bot_env):
     await wait_idle(env, chat)
 
 
+@pytest.mark.parametrize("how", ["cancelled", "finished", "automation_deleted"])
+async def test_a_queued_prompt_of_a_run_that_is_over_is_never_sent(bot_env, how):
+    """The reminder waits behind a turn; the person cancels the run (or deletes the wait or the automation): when the
+    chat frees up, the prompt is dropped and the next message goes, as the project runner does."""
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    run = new_run(env, bot)
+    await env.service.run_send(chat, "lembrete velho", run_id=run["id"])
+    await env.service.person_send(chat, "da pessoa", [])
+    assert [row["text"] for row in pending_rows(env, chat)] == ["lembrete velho", "da pessoa"]
+    with closing(env.conn()) as conn, db.transaction(conn):
+        if how == "automation_deleted":
+            automations.delete_automation(conn, run["automation_id"])
+        else:
+            status = "dispatch_failed" if how == "cancelled" else "completed"
+            automations.update_run(conn, run["id"], {"status": status}, now=T0 + 3_000)
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    sent = await env.sent(chat, 3)
+    assert sent[2].endswith("da pessoa") and not any(text.endswith("lembrete velho") for text in sent)
+    assert pending_rows(env, chat) == []
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+    assert open_turns(env, chat) == []
+
+
 async def test_run_send_idle_goes_at_once_as_a_turn_with_no_words_of_the_person(bot_env):
     env = bot_env
     bot = await ready_bot(env)
@@ -353,7 +382,7 @@ async def test_a_usage_limited_chat_queues_the_run_and_still_takes_the_person(bo
     assert result == {"queued": True, "message_id": turns.run_message_id(run["id"])}
     assert accepted == [turns.run_message_id(run["id"])]
     assert [row["automation_run_id"] for row in pending_rows(env, chat)] == [run["id"]]
-    await asyncio.sleep(0.2)
+    await env.service.settled()  # the flush the queueing started found the chat held
     assert len(await env.sent(chat)) == sent_before  # the limit holds it
 
     # The message of the person is the retry: it goes at once, past the queued run, and lifts the limit.

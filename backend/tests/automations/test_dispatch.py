@@ -136,6 +136,13 @@ def make(conn, **extra) -> dict:
     return store.insert_automation(conn, row, now=T0)
 
 
+def add_project(conn, project_id: int = 7) -> None:
+    conn.execute(
+        "INSERT INTO projects (id, name, path, color, position, created_at) VALUES (?, 'p', ?, 'red', 0, 0)",
+        (project_id, f"/projects/{project_id}"),
+    )
+
+
 def pending(conn, automation: dict, scheduled_for: int = T0 + 60_000, *, trigger: str = "scheduled") -> dict:
     return store.create_run(conn, automation, trigger=trigger, scheduled_for=scheduled_for, now=T0 + 61_000)[0]
 
@@ -184,6 +191,7 @@ def test_launch_writes_dispatching_then_dispatched_and_sends_once(conn, dispatch
 
 
 def test_the_runner_follows_the_owner_of_the_automation(conn, dispatcher, bot_runner, project_runner):
+    add_project(conn)
     run = pending(conn, make(conn, id="p1", name="Project sweep", bot_id=None, project_id=7))
     launch(dispatcher, run["id"])
     assert row_of(conn, run["id"])["status"] == "dispatched"
@@ -400,6 +408,7 @@ def test_paused_during_precheck_is_skip(conn, dispatcher, bot_runner, notices):
 
 
 def test_a_project_run_refused_after_the_precheck_fails_instead_of_skipping(conn, dispatcher, project_runner, notices):
+    add_project(conn)
     automation = make(conn, id="p1", name="Project sweep", bot_id=None, project_id=7,
                       precheck={"command": "true", "timeoutSeconds": 5})
     run = pending(conn, automation)

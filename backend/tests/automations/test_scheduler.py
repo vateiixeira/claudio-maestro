@@ -342,6 +342,66 @@ def test_unevaluable_schedule_is_a_folded_skip_that_keeps_next_run_at(conn, make
     assert len(launcher.ids) == 2
 
 
+def test_a_database_error_is_tried_again_not_recorded_as_a_skipped_occurrence(
+    conn, make_scheduler, launcher, monkeypatch, caplog
+):
+    """`database is locked` says nothing of the schedule: the occurrence is not given up, the next pass has it."""
+    make(conn, id="a", name="A", next_run_at=at(8, 1))
+    s = make_scheduler()
+    original = s._recurring
+    failures = [sqlite3.OperationalError("database is locked")]
+
+    def locked_once(conn_, automation, now, credit_ms):
+        if failures:
+            raise failures.pop()
+        return original(conn_, automation, now, credit_ms)
+
+    monkeypatch.setattr(s, "_recurring", locked_once)
+    go(pass_and_settle(s, at(8, 1, 10)))
+    assert runs_of(conn, "a") == [] and launcher.ids == []
+    assert "database is locked" in caplog.text
+    assert store.get_automation(conn, "a")["next_run_at"] == at(8, 1)
+    go(pass_and_settle(s, at(8, 2, 10)))
+    [run] = runs_of(conn, "a")
+    assert (clock_label(run["scheduled_for"]), run["status"]) == ("08:02", "pending") and launcher.ids == [run["id"]]
+
+
+def test_an_edit_made_during_the_pass_is_not_overwritten_by_the_advance(conn, make_scheduler, launcher, monkeypatch):
+    """The schedule moves on with a compare-and-swap on the `next_run_at` the pass read: a route or an RPC that edited
+    it meanwhile wins, and nothing of this evaluation is written (the next pass reads the edit)."""
+    make(conn, id="a", name="A", rrule="* * * * *", next_run_at=at(8, 1))
+    s = make_scheduler()
+    edits = [at(9)]
+    following = s._following
+
+    def edited_meanwhile(automation, now):
+        if edits:  # after the pass read the row, before it writes
+            store.update_automation(conn, "a", {"next_run_at": edits.pop()}, now=now)
+        return following(automation, now)
+
+    monkeypatch.setattr(s, "_following", staticmethod(edited_meanwhile))
+    go(pass_and_settle(s, at(8, 1, 10)))
+    assert store.get_automation(conn, "a")["next_run_at"] == at(9)
+    assert runs_of(conn, "a") == [] and launcher.ids == []
+    go(pass_and_settle(s, at(9, 0, 10)))  # the edited schedule is the one that runs
+    [run] = runs_of(conn, "a")
+    assert clock_label(run["scheduled_for"]) == "09:00" and launcher.ids == [run["id"]]
+
+
+def test_a_permanent_database_error_is_still_an_unevaluable_skip(conn, make_scheduler, monkeypatch):
+    """Only `OperationalError` (a lock, a full disk) is tried again; an integrity error will not go away."""
+    make(conn, id="a", name="A", next_run_at=at(8, 1))
+    s = make_scheduler()
+
+    def broken(*args):
+        raise sqlite3.IntegrityError("UNIQUE constraint failed")
+
+    monkeypatch.setattr(s, "_recurring", broken)
+    go(pass_and_settle(s, at(8, 1, 10)))
+    [skip] = runs_of(conn, "a")
+    assert (skip["status"], skip["error_code"]) == ("skipped_unavailable", "unevaluableSchedule")
+
+
 def test_a_failing_automation_does_not_stop_the_others(conn, make_scheduler, launcher, monkeypatch):
     make(conn, id="a", name="A")
     make(conn, id="b", name="B")
@@ -771,6 +831,44 @@ def test_startup_calls_the_recovery_before_the_catch_up(conn, make_scheduler, la
     go(make_scheduler(recovery=recovery).start())
     go(settle())
     assert seen == [[], "pending"] and launcher.ids == [run["id"]]
+
+
+def test_startup_leaves_alone_a_run_this_process_is_launching(conn, db_path, time_):
+    """A Run now clicked while the recovery waits for its deliveries is not a run the last process left."""
+    make(conn, rrule="0 * * * *", next_run_at=at(9))
+    old = pending_run(conn, at(7, 30), trigger="manual")  # the last process's: stranded
+
+    async def scenario() -> tuple[dict, list[str]]:
+        release = asyncio.Event()
+        launched: list[str] = []
+
+        class Blocking:
+            async def launch(self, run_id: str) -> None:
+                launched.append(run_id)
+                await release.wait()
+
+        s = scheduler.Scheduler(
+            db_path, launcher=Blocking(), wait_ends=FakeWaitEnds(), clock=lambda: time_.wall,
+            monotonic=lambda: time_.mono, recovery=lambda: clicked(s),
+        )
+        made: list[dict] = []
+
+        async def clicked(s) -> None:
+            run, _ = store.create_run(
+                conn, store.get_automation(conn, "a1"), trigger="manual", scheduled_for=None, now=at(8),
+            )
+            made.append(run)
+            s.launch_detached(run["id"])
+            await settle()  # the recovery goes on waiting; the launch is in flight
+
+        await s.start()
+        release.set()
+        await settle()
+        return made[0], launched
+
+    clicked_run, launched = go(scenario())
+    assert store.get_run(conn, clicked_run["id"])["status"] == "pending" and launched == [clicked_run["id"]]
+    assert store.get_run(conn, old["id"])["error"] == texts.STRANDED_BEFORE_LAUNCH
 
 
 def test_a_recovery_that_fails_does_not_stop_the_catch_up(conn, make_scheduler, launcher):

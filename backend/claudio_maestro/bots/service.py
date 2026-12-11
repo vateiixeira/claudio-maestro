@@ -750,6 +750,14 @@ class BotService:
             reason=reason, requests=requests.read_by_turn(conn, session_id, offered=read_offered),
             now=now,
         )
+        if turn.automation_run_id is not None:
+            # The row of this turn goes once it is settled, maybe before the run is closed: the run keeps that the turn
+            # ended, so a start that finds it open with no turn left does not say it never began (`Recovery`).
+            conn.execute(
+                "UPDATE automation_runs SET turn_ended_at = ? WHERE id = ? AND turn_ended_at IS NULL"
+                " AND status IN ('dispatching', 'dispatched')",
+                (int(now * 1000), turn.automation_run_id),
+            )
         return _Ended(bot, turn.id, bool(changes), updated, bool(retries), turn.automation_run_id, finish)
 
     def _after_end(self, session_id: str, ended: "_Ended | None") -> None:
@@ -2116,6 +2124,14 @@ class BotService:
         if bot is not None and bot.paused:
             return "done"  # `set_paused(False)` sends it
         item_id = self._item_id(row["id"])
+        run_id, _, kind = run_ref_parts(row["automation_run_id"]) if row["automation_run_id"] else (None, "", "")
+        if kind == "prompt" and run_id and await asyncio.to_thread(self._run_is_over, run_id):
+            # The prompt of a run that was cancelled, finished or deleted (its wait, its automation) while it waited:
+            # it never goes (a result and a prompt sent again are the person's to have, whatever the run became).
+            await self._drop_row(row["id"], session_id)
+            self.sessions.remove_pending_message(session_id, item_id)
+            self._release_mail(session_id)
+            return "again"
         try:
             try:
                 images = json.loads(row["images"])
@@ -2174,6 +2190,12 @@ class BotService:
         self._poll_delay.pop(session_id, None)
         await self._drop_row(row["id"], session_id)
         return "done"
+
+    def _run_is_over(self, run_id: str) -> bool:
+        """The run is gone (its automation was deleted) or is no longer waiting to start or running."""
+        with closing(db.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT status FROM automation_runs WHERE id = ?", (run_id,)).fetchone()
+        return row is None or row["status"] not in ("dispatching", "dispatched")
 
     def _lose_run_message(self, row: sqlite3.Row) -> None:
         """A row of the queue was given up: when it held the prompt of a run, the run is told it will not go."""

@@ -61,7 +61,7 @@ _RUN_BOOLS = ("sent_again",)
 _RUN_UPDATABLE = frozenset({
     "title", "scheduled_for", "status", "session_id", "message_id", "output_snapshot",
     "precheck_result", "error", "error_code", "error_params", "event", "occurrence_count",
-    "last_occurrence_at", "sent_again", "started_at", "dispatched_at",
+    "last_occurrence_at", "sent_again", "started_at", "dispatched_at", "turn_ended_at",
 })
 
 
@@ -158,6 +158,17 @@ def update_automation(conn: sqlite3.Connection, automation_id: str, changes: dic
         if cursor.rowcount == 0:
             raise AutomationNotFound(automation_id)
     return get_automation(conn, automation_id)  # type: ignore[return-value]
+
+
+def advance_next_run(conn: sqlite3.Connection, automation_id: str, expected: int | None, following: int) -> bool:
+    """The scheduler moves `next_run_at` on, only while it is still the `expected` one it read: an edit made
+    meanwhile (a route, an RPC) is not overwritten. `updated_at` stays. Whether it moved."""
+    with _write(conn):
+        cursor = conn.execute(
+            "UPDATE automations SET next_run_at = ? WHERE id = ? AND next_run_at IS ?",
+            (following, automation_id, expected),
+        )
+    return cursor.rowcount == 1
 
 
 def delete_automation(conn: sqlite3.Connection, automation_id: str) -> None:

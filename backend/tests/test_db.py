@@ -1759,7 +1759,7 @@ def test_migration_45_creates_automation_tables(tmp_path: Path):
             "id", "automation_id", "run_number", "title", "scheduled_for", "status", "trigger",
             "session_id", "message_id", "output_snapshot", "precheck_result", "error", "error_code",
             "error_params", "event", "occurrence_count", "last_occurrence_at", "sent_again",
-            "started_at", "dispatched_at", "created_at",
+            "started_at", "dispatched_at", "turn_ended_at", "created_at",
         }
         assert columns("automation_runs")["occurrence_count"]["dflt_value"] == "1"
         assert "automation_run_id" in columns("bot_turns")
@@ -1773,6 +1773,30 @@ def test_migration_45_creates_automation_tables(tmp_path: Path):
         ]
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("INSERT INTO automations (id, creation_key, name, prompt) VALUES ('a', 'k', 'n', 'p')")
+
+
+def test_migration_45_automations_follow_their_project(tmp_path: Path):
+    """The id of a removed project is reused by the next one (`INTEGER PRIMARY KEY`), so an automation that
+    outlived its project would run in the folder of another one: the project's removal takes them along."""
+    with open_db(tmp_path / "automation-project.db") as conn:
+        db.migrate(conn)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at) VALUES (7, 'p', '/p', 'red', 0, 1)"
+        )
+        conn.execute(
+            "INSERT INTO automations (id, name, prompt, project_id, timezone, rrule, dtstart, created_at, updated_at)"
+            " VALUES ('a1', 'n', 'p', 7, 'UTC', 'daily', 0, 1, 1)"
+        )
+        _automation(conn, "bot-automation")  # no project: kept
+        _run(conn, "r1")
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            conn.execute(
+                "INSERT INTO automations (id, name, prompt, project_id, timezone, rrule, dtstart, created_at,"
+                " updated_at) VALUES ('a2', 'n', 'p', 8, 'UTC', 'daily', 0, 1, 1)"
+            )
+        conn.execute("DELETE FROM projects WHERE id = 7")
+        assert [row["id"] for row in conn.execute("SELECT id FROM automations")] == ["bot-automation"]
+        assert conn.execute("SELECT COUNT(*) FROM automation_runs").fetchone()[0] == 0
 
 
 def _automation(conn, automation_id: str = "a1", creation_key: str | None = None) -> None:

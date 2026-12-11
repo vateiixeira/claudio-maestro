@@ -133,12 +133,12 @@ class Env:
             return [*turn[:2], self.pauses.pop(0), *turn[2:]]
         return turn
 
-    def add_project(self, name: str, folder: Path, kind: str = "regular") -> Project:
+    def add_project(self, name: str, folder: Path, kind: str = "regular", created_at: int = 0) -> Project:
         folder.mkdir(parents=True, exist_ok=True)
         with closing(db.connect(self.db_path)) as conn:
             project_id = conn.execute(
                 "INSERT INTO projects (name, path, color, position, created_at, kind)"
-                " VALUES (?, ?, '#ff8800', 0, 0, ?)", (name, str(folder), kind),
+                " VALUES (?, ?, '#ff8800', 0, ?, ?)", (name, str(folder), created_at, kind),
             ).lastrowid
             conn.commit()
             return projects.get_project(conn, project_id)
@@ -225,12 +225,30 @@ async def test_refuses_bot_and_scratch_projects(env):
     gone = ("projectMissing", texts.PROJECT_GONE)
     assert refusal_of(env.runner, env.automation(project_id=bot_project.id)) == gone
     assert refusal_of(env.runner, env.automation(project_id=scratch.id)) == gone
-    # A project that is not registered (any more), or none at all.
-    assert refusal_of(env.runner, env.automation(project_id=9_999)) == gone
+    # No project at all.
     assert refusal_of(env.runner, env.automation(project_id=None)) == gone
     # A project whose folder is gone cannot open a session either.
     env.folder.rmdir()
     assert refusal_of(env.runner, env.automation()) == gone
+
+
+async def test_removing_the_project_removes_its_automations(env):
+    automation = env.automation()
+    run = env.run_of(automation)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        projects.delete_project(conn, env.project.id)
+    with closing(env.conn()) as conn:
+        assert store.get_automation(conn, automation["id"]) is None
+        assert store.get_run(conn, run["id"]) is None
+
+
+async def test_an_automation_moved_to_a_project_made_after_it_keeps_running(env):
+    """The automation may be pointed at another project (`PATCH` with repo or workspace): that project can be newer
+    than the automation. Only the foreign key guards against a reused id, so age says nothing."""
+    automation = env.automation(created_at=T0)
+    newer = env.add_project("newer", env.tmp_path / "home" / "newer", created_at=T0 // 1000 + 1_000)
+    target = env.runner.resolve({**automation, "project_id": newer.id})
+    assert target == Target(cwd=Path(newer.path), kind="project", project_id=newer.id)
 
 
 async def test_workspace_outside_project_refused(env):

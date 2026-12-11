@@ -849,16 +849,21 @@ class BotWaitEnds:
 
     def cancelled(self, automation: dict) -> bool:
         """A wait that still waited was deleted (reference L 6.1): `cancelled_wait_at` is stamped and `cancelled` is
-        written in the items, once. A wait whose run started or ended is not cancelled by being deleted. The
+        written in the items, once. A wait whose run started or ended is not cancelled by being deleted: how that
+        run ended is written in the items instead (as `finished` does), before the delete drops its runs. The
         caller deletes the automation after this (the stamp is read by whoever deletes it, in the same breath).
-        Whether it was recorded."""
+        Whether it was recorded as cancelled."""
         try:
             with closing(db.connect(self._service.db_path)) as conn:
                 runs = store.runs_page(conn, automation_id=automation["id"])[0]
         except Exception:
             logger.exception("Falha ao ler os runs da wait %s", automation.get("id"))
             return False
-        if automation.get("once") is None or waits.claimed(runs):
+        if automation.get("once") is None:
+            return False
+        if waits.claimed(runs):
+            claimed = next(run for run in runs if waits.claims(run))
+            self.finished(automation, claimed)
             return False
         now = int(self._clock())
         try:
