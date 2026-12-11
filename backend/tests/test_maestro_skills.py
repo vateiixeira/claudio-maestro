@@ -74,7 +74,7 @@ def _all_texts() -> dict[str, str]:
 
 
 def test_skill_names_lists_the_skills():
-    assert skills.skill_names() == ["bots", "orchestration"]
+    assert skills.skill_names() == ["automations", "bots", "orchestration"]
 
 
 def test_short_and_full_guides_load():

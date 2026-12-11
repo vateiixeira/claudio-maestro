@@ -454,9 +454,11 @@ async def items_link(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     ref = _ref(params)
     refs = _texts(params, "refs", required=True)
     assert refs is not None
+    # `check`: the refusals of a link without the link (the create of an automation with `--item` asks first).
+    check = _optional_flag(params, "check")
     return await _write(
         context,
-        lambda conn, bot, chat_id, now, moved: items.link(conn, bot, chat_id, ref, refs, now=now),
+        lambda conn, bot, chat_id, now, moved: items.link(conn, bot, chat_id, ref, refs, now=now, check=check),
         say_for=True,
     )
 

@@ -10,6 +10,7 @@ import sys
 from typing import NoReturn
 
 from claudio_maestro.bots.items_texts import ASK_FLAG_MULTI
+from claudio_maestro.maestro_cli import automations as automations_cli
 from claudio_maestro.maestro_cli import bot_items, client, output, skills
 from claudio_maestro.maestro_cli import bots as bots_cli
 from claudio_maestro.maestro_cli import orchestration as orchestration_cli
@@ -95,6 +96,7 @@ def _parser() -> argparse.ArgumentParser:
     orchestration_cli.register(commands, flags)
     bots_cli.register(commands, flags)
     workspace_cli.register(commands, flags)
+    automations_cli.register(commands, flags)
     skills_parser = commands.add_parser(
         "skills", parents=[flags], help="guias para agentes sobre como usar o maestro"
     )
@@ -102,7 +104,7 @@ def _parser() -> argparse.ArgumentParser:
         dest="skills_command", required=True, metavar="comando"
     )
     get = skills_commands.add_parser("get", parents=[flags], help="imprime um guia")
-    get.add_argument("name", help="nome do guia (orchestration, bots)")
+    get.add_argument("name", help="nome do guia (orchestration, bots, automations)")
     get.add_argument("--reference", help="imprime só um documento de referência")
     return parser
 
@@ -135,6 +137,8 @@ def main(argv: list[str] | None = None) -> int:
     token = os.environ.get(ENV_SESSION_TOKEN) or None
     if args.command == "skills":
         return _skills_get(args)
+    if args.command == "automations":
+        return automations_cli.run(args, socket_path=socket_path, token=token)
     if args.command in ("orchestration", "bot", "repo", "worktree"):
         if isinstance(getattr(args, "command_spec", None), bot_items.ItemSpec):
             # `--ask` and the flags that belong to it are read in the order they were typed.

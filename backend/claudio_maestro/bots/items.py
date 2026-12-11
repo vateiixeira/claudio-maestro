@@ -552,11 +552,13 @@ def _chain_root(conn: sqlite3.Connection, dispatch_id: str) -> str:
 
 
 def link(
-    conn: sqlite3.Connection, bot: Bot, chat_id: str, ref: int | str, refs, *, now: int
+    conn: sqlite3.Connection, bot: Bot, chat_id: str, ref: int | str, refs, *, now: int, check: bool = False
 ) -> istore.WriteResult:
     """Links work to an open item. On another bot's item only PRs, URLs, files and the workers this
     bot's own chats started; a Dispatch of a chain already linked is the same worker again, so no
-    new link. A worker its own bot links picks a Waiting item back up."""
+    new link. A worker its own bot links picks a Waiting item back up. With `check`, every refusal
+    stands but nothing is written (`maestro automations create --item` tries `automation:new` first,
+    so a link that would be refused stops the create before it)."""
     item = istore.resolve(conn, ref)
     requested: dict[str, tuple[str, str]] = {}
     for entry in refs:
@@ -587,6 +589,8 @@ def link(
         return istore.WriteResult(item, [], unchanged=True)
     if len(held) + len(fresh) > istore.LINKS_MAX:
         raise BotError("invalid_argument", T.LINKS_LIMIT)
+    if check:
+        return istore.WriteResult(item, [], unchanged=True)
     actor = _actor(bot, chat_id)
     mail = mails_item_chat(item, chat_id)
     event = istore.append_event(
