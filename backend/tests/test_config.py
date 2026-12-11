@@ -95,6 +95,15 @@ def test_claude_check_is_on_by_default_and_off_with_zero(monkeypatch: pytest.Mon
     assert load_settings().claude_check is False
 
 
+def test_automations_are_on_by_default_and_off_with_zero(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("MAESTRO_AUTOMATIONS", raising=False)
+    assert load_settings().automations is True
+    monkeypatch.setenv("MAESTRO_AUTOMATIONS", "1")
+    assert load_settings().automations is True
+    monkeypatch.setenv("MAESTRO_AUTOMATIONS", "0")
+    assert load_settings().automations is False
+
+
 def test_claude_check_timing_defaults():
     settings = load_settings()
     assert settings.claude_check_delay_seconds == 60

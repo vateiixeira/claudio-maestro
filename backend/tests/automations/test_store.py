@@ -411,3 +411,115 @@ def test_constants():
     assert store.MAX_RUNS_PER_AUTOMATION == 100 and store.MAX_PAGE == 100
     assert set(store.FINAL_STATUSES) < set(store.RUN_STATUSES)
     assert set(store.RUN_STATUSES) - set(store.FINAL_STATUSES) == {"pending", "dispatching", "dispatched"}
+
+
+# --- A refusal that frees its occurrence ----------------------------------------------------------
+
+
+def refuse(conn, run_id, error="bot paused", now=None, **extra):
+    return store.skip_run_freeing_occurrence(
+        conn, run_id, store.get_automation(conn, "a1"), status="skipped_unavailable", error=error,
+        error_code="botPaused", now=T0 + 1 if now is None else now, **extra,
+    )
+
+
+def test_refusal_without_a_row_folds_and_keeps_the_occurrence_free(conn):
+    make(conn)
+    first, folded = refuse(conn, None, now=T0 + 10)
+    assert folded is False and first["scheduled_for"] is None and first["status"] == "skipped_unavailable"
+    assert (first["trigger"], first["error"], first["error_code"], first["occurrence_count"]) == (
+        "scheduled", "bot paused", "botPaused", 1,
+    )
+    for tick in (20, 30):
+        again, folded = refuse(conn, None, now=T0 + tick)
+        assert folded is True and again["id"] == first["id"]
+    assert count(conn) == 1
+    final = store.get_run(conn, first["id"])
+    # The occurrence is always the deadline: the ticks do not count, the last look does.
+    assert final["occurrence_count"] == 1 and final["last_occurrence_at"] == T0 + 30
+    # The deadline occurrence was never taken: its run is a new row.
+    created, was_created = run(conn, store.get_automation(conn, "a1"), T0 + 5)
+    assert was_created is True and created["status"] == "pending" and count(conn) == 2
+
+
+def test_refusal_with_another_error_makes_its_own_row(conn):
+    make(conn)
+    refuse(conn, None, error="bot paused", now=T0 + 10)
+    other, folded = refuse(conn, None, error="bot gone", now=T0 + 20)
+    assert folded is False and other["error"] == "bot gone" and count(conn) == 2
+
+
+def test_refusal_of_a_pending_row_turns_it_into_the_skip_then_folds_the_next(conn):
+    automation = make(conn)
+    pending, _ = run(conn, automation, T0 + 5, now=T0 + 6)
+    skip, folded = refuse(conn, pending["id"], now=T0 + 10)
+    assert folded is False and skip["id"] == pending["id"]
+    assert (skip["status"], skip["scheduled_for"], skip["error"]) == ("skipped_unavailable", None, "bot paused")
+    # The occurrence is free: the retry makes a new pending row, which the next refusal folds and deletes.
+    retry, created = run(conn, automation, T0 + 5, now=T0 + 20)
+    assert created is True and retry["id"] != pending["id"]
+    folded_into, folded = refuse(conn, retry["id"], now=T0 + 21)
+    assert folded is True and folded_into["id"] == pending["id"] and folded_into["occurrence_count"] == 1
+    assert folded_into["last_occurrence_at"] == T0 + 21
+    assert store.get_run(conn, retry["id"]) is None and count(conn) == 1
+
+
+def test_refusal_leaves_a_final_row_alone(conn):
+    automation = make(conn)
+    done = finish(conn, run(conn, automation, T0 + 5)[0])
+    same, folded = refuse(conn, done["id"])
+    assert folded is False and same == done and same["status"] == "completed"
+
+
+def test_refusal_of_a_missing_row_raises(conn):
+    make(conn)
+    with pytest.raises(store.RunNotFound):
+        refuse(conn, "nope")
+
+
+def test_refusal_of_a_manual_row_keeps_its_scheduled_for_and_never_folds(conn):
+    automation = make(conn)
+    refuse(conn, None, now=T0 + 5)  # a scheduled skip with the same error is right before it
+    manual, _ = run(conn, automation, T0 + 7, trigger="manual", now=T0 + 8)
+    skip, folded = refuse(conn, manual["id"], now=T0 + 9)
+    assert folded is False and skip["id"] == manual["id"]
+    assert (skip["status"], skip["scheduled_for"], skip["trigger"]) == ("skipped_unavailable", T0 + 7, "manual")
+    assert count(conn) == 2
+
+
+def repeat(conn, scheduled_for, error="bot paused", now=T0 + 50, trigger="scheduled"):
+    return store.repeat_skip(
+        conn, store.get_automation(conn, "a1"), trigger=trigger, error=error, scheduled_for=scheduled_for, now=now,
+    )
+
+
+def test_repeat_skip_folds_only_a_repeat_of_the_last_row(conn):
+    automation = make(conn)
+    assert repeat(conn, T0 + 10) is None  # nothing before it
+    assert count(conn) == 0
+    first = store.fold_or_create_skip(
+        conn, automation, trigger="scheduled", status="skipped_unavailable", error="bot paused",
+        error_code="botPaused", scheduled_for=T0 + 10, now=T0 + 10,
+    )
+    assert repeat(conn, T0 + 10)["occurrence_count"] == 1  # the same occurrence counts once
+    folded = repeat(conn, T0 + 20)
+    assert folded["id"] == first["id"] and folded["occurrence_count"] == 2 and folded["last_occurrence_at"] == T0 + 20
+    assert repeat(conn, T0 + 30, error="another") is None
+    assert repeat(conn, T0 + 30, trigger="event") is None
+    assert repeat(conn, T0 + 30, trigger="manual") is None
+    assert count(conn) == 1
+
+
+def test_repeat_skip_of_a_wait_deadline_moves_only_the_last_look(conn):
+    make(conn)
+    first, _ = refuse(conn, None, now=T0 + 10)
+    folded = repeat(conn, None, now=T0 + 20)
+    assert folded["id"] == first["id"] and folded["occurrence_count"] == 1 and folded["last_occurrence_at"] == T0 + 20
+    assert repeat(conn, None, now=T0 + 15)["last_occurrence_at"] == T0 + 20  # never back
+
+
+def test_repeat_skip_ignores_a_last_row_that_is_not_a_skip(conn):
+    automation = make(conn)
+    refuse(conn, None, now=T0 + 10)
+    run(conn, automation, T0 + 20)  # a pending row is now the last one
+    assert repeat(conn, T0 + 30) is None

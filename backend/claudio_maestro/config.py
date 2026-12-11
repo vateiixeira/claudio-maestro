@@ -101,6 +101,8 @@ class Settings:
     update_check: bool = True
     update_check_delay_seconds: float = 60
     update_check_interval_seconds: float = 24 * 3600
+    # The automations scheduler (`MAESTRO_AUTOMATIONS=0` turns off all of it, for isolated instances).
+    automations: bool = True
     # Check the newest published `claude` version (`MAESTRO_CLAUDE_CHECK=0` turns it off).
     claude_check: bool = True
     claude_check_delay_seconds: float = 60
@@ -218,6 +220,7 @@ def load_settings() -> Settings:
     `MAESTRO_UPDATE_CHECK=0` turns off the daily check for a newer release.
     `MAESTRO_USAGE_CHECK=0` turns off the read of the subscription usage.
     `MAESTRO_CLAUDE_CHECK=0` turns off the daily read of the newest `claude` version.
+    `MAESTRO_AUTOMATIONS=0` turns off the automations scheduler.
     """
     home_env = os.environ.get("MAESTRO_HOME")
     home = Path(home_env) if home_env else Path.home()
@@ -240,6 +243,7 @@ def load_settings() -> Settings:
         update_check=os.environ.get("MAESTRO_UPDATE_CHECK", "1") != "0",
         usage_check=os.environ.get("MAESTRO_USAGE_CHECK", "1") != "0",
         claude_check=os.environ.get("MAESTRO_CLAUDE_CHECK", "1") != "0",
+        automations=os.environ.get("MAESTRO_AUTOMATIONS", "1") != "0",
         remote_reconnect=os.environ.get('MAESTRO_REMOTE_RECONNECT', '1') != '0',
     )
 

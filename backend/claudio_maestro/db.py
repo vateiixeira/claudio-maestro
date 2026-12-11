@@ -1999,7 +1999,8 @@ MIGRATIONS.append([
       automation_id      TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
       run_number         INTEGER NOT NULL,
       title              TEXT NOT NULL,
-      scheduled_for      INTEGER NOT NULL,
+      -- NULL on a skip that frees its occurrence (a refusal of a wait's deadline run, `store.py`).
+      scheduled_for      INTEGER,
       status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
         'pending', 'dispatching', 'dispatched', 'completed', 'skipped_precheck', 'skipped_missed',
         'skipped_unavailable', 'skipped_needs_interactive_auth', 'dispatch_failed'

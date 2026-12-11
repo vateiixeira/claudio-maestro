@@ -206,8 +206,8 @@ def _next_run_number(conn: sqlite3.Connection, automation_id: str) -> int:
 
 
 def _insert_run(
-    conn: sqlite3.Connection, automation: dict, *, trigger: str, scheduled_for: int, event: dict | None,
-    now: int, extra: dict | None = None,
+    conn: sqlite3.Connection, automation: dict, *, trigger: str, scheduled_for: int | None,
+    event: dict | None, now: int, extra: dict | None = None,
 ) -> dict:
     number = _next_run_number(conn, automation["id"])
     values = {
@@ -257,43 +257,63 @@ def create_run(
         ), True
 
 
-def fold_or_create_skip(
-    conn: sqlite3.Connection, automation: dict, *, trigger: str, status: str, error: str,
-    error_code: str | None, scheduled_for: int, now: int,
-) -> dict:
-    """Record a skipped occurrence, folding a repeat into the last row (reference G 13.4).
+def repeat_skip(
+    conn: sqlite3.Connection, automation: dict, *, trigger: str, error: str, scheduled_for: int | None, now: int,
+) -> dict | None:
+    """Fold a refusal into the last row when it repeats that row, else `None` and nothing is written.
 
-    The last row of the automation takes the repeat when it is a `skipped_unavailable` or
-    `skipped_missed` of the same trigger with the same `error`, byte for byte: `occurrence_count`
-    goes up and `last_occurrence_at` never moves back. `scheduled_for` of that row stays. The
-    same occurrence seen twice counts once. Only `scheduled` and `event` skips fold; a manual run
-    always makes its own row.
-
-    An occurrence that already has a scheduled row (a `pending` one the start-up found) gets the
-    skip written onto it, unless that row is already final: a final row never reopens or changes.
+    The last row of the automation takes the repeat when it is a `skipped_unavailable` or `skipped_missed` of the
+    same trigger with the same `error`, byte for byte (reference G 13.4). Only `scheduled` and `event` skips fold.
+    With an occurrence, `occurrence_count` goes up when it is a new one (the same occurrence seen twice counts
+    once) and `last_occurrence_at` never moves back; the row keeps its `scheduled_for`. With `scheduled_for` None,
+    the occurrence of a wait's deadline, which is always the same one, only `last_occurrence_at` moves to `now`.
     """
     with _write(conn):
         latest = _run(conn.execute(
             "SELECT * FROM automation_runs WHERE automation_id = ?"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1", (automation["id"],),
         ).fetchone())
-        if (
+        if not (
             latest is not None
             and trigger in _FOLDING_TRIGGERS
             and latest["status"] in _FOLDING_STATUSES
             and latest["trigger"] == trigger
             and latest["error"] == error
         ):
-            seen = latest["last_occurrence_at"]
-            seen = latest["scheduled_for"] if seen is None else seen
+            return None
+        seen = latest["last_occurrence_at"]
+        seen = latest["scheduled_for"] if seen is None else seen
+        if scheduled_for is None:
+            conn.execute(
+                "UPDATE automation_runs SET last_occurrence_at = ? WHERE id = ?", (max(seen or 0, now), latest["id"]),
+            )
+        else:
             if seen == scheduled_for:
                 return latest
             conn.execute(
                 "UPDATE automation_runs SET occurrence_count = occurrence_count + 1,"
                 " last_occurrence_at = ? WHERE id = ?", (max(seen, scheduled_for), latest["id"]),
             )
-            _touch(conn, automation["id"], now)
-            return get_run(conn, latest["id"])  # type: ignore[return-value]
+        _touch(conn, automation["id"], now)
+        return get_run(conn, latest["id"])  # type: ignore[return-value]
+
+
+def fold_or_create_skip(
+    conn: sqlite3.Connection, automation: dict, *, trigger: str, status: str, error: str,
+    error_code: str | None, scheduled_for: int, now: int,
+) -> dict:
+    """Record a skipped occurrence, folding a repeat into the last row (`repeat_skip`, reference G 13.4).
+
+    A manual run always makes its own row. An occurrence that already has a scheduled row (a `pending` one the
+    start-up found) gets the skip written onto it, unless that row is already final: a final row never reopens
+    or changes.
+    """
+    with _write(conn):
+        repeated = repeat_skip(
+            conn, automation, trigger=trigger, error=error, scheduled_for=scheduled_for, now=now,
+        )
+        if repeated is not None:
+            return repeated
         if trigger == "scheduled":
             existing = _existing_occurrence(conn, automation["id"], scheduled_for)
             if existing is not None:
@@ -308,6 +328,67 @@ def fold_or_create_skip(
             conn, automation, trigger=trigger, scheduled_for=scheduled_for, event=None, now=now,
             extra={"status": status, "error": error, "error_code": error_code},
         )
+
+
+def skip_run_freeing_occurrence(
+    conn: sqlite3.Connection, run_id: str | None, automation: dict, *, status: str, error: str,
+    error_code: str, now: int,
+) -> tuple[dict, bool]:
+    """Record a refusal that spends nothing, and leave its occurrence free for a later run. Returns `(row, folded)`.
+
+    A wait's deadline run is keyed by `scheduled_for = by` (one row per occurrence), so a refusal (the bot is
+    paused or gone) must not keep that key: the skip is written with `scheduled_for` NULL and the next try,
+    once the bot is back, creates the run of the deadline.
+
+    - `run_id` None (the tick refused before making a row): fold into the automation's last row when it is a
+      `skipped_unavailable` or `skipped_missed` scheduled skip with the same `error`; else make that row.
+    - `run_id` of a scheduled row that is not final (the launch refused it): fold into the last *other* row the
+      same way and delete this one, or turn this one into the skip. A final row comes back unchanged.
+    - `run_id` of a manual or event row: it only becomes the skip and keeps its `scheduled_for`; it never folds.
+
+    The occurrence is always the wait's one deadline, so a fold does not add to `occurrence_count` (as the
+    Orca's `repeatSkip` with a fixed `dueAt`); it only moves `last_occurrence_at` to `now`.
+    """
+    with _write(conn):
+        row = None
+        if run_id is not None:
+            row = get_run(conn, run_id)
+            if row is None:
+                raise RunNotFound(run_id)
+            if row["status"] in FINAL_STATUSES:
+                return row, False
+            if row["trigger"] != "scheduled":
+                fields = {"status": status, "error": error, "error_code": error_code, "error_params": None}
+                return update_run(conn, row["id"], fields, now=now), False
+        latest = _run(conn.execute(
+            "SELECT * FROM automation_runs WHERE automation_id = ? AND id IS NOT ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1", (automation["id"], run_id),
+        ).fetchone())
+        if (
+            latest is not None
+            and latest["status"] in _FOLDING_STATUSES
+            and latest["trigger"] == "scheduled"
+            and latest["error"] == error
+        ):
+            seen = latest["last_occurrence_at"]
+            seen = latest["scheduled_for"] if seen is None else seen
+            conn.execute(
+                "UPDATE automation_runs SET last_occurrence_at = ? WHERE id = ?", (max(seen or 0, now), latest["id"]),
+            )
+            if row is not None:
+                conn.execute("DELETE FROM automation_runs WHERE id = ?", (row["id"],))
+            _touch(conn, automation["id"], now)
+            return get_run(conn, latest["id"]), True  # type: ignore[return-value]
+        fields = {
+            "status": status, "error": error, "error_code": error_code, "error_params": None,
+            "scheduled_for": None, "last_occurrence_at": now,
+        }
+        if row is not None:
+            return update_run(conn, row["id"], fields, now=now), False
+        return _insert_run(
+            conn, automation, trigger="scheduled", scheduled_for=None, event=None, now=now,
+            extra={k: v for k, v in fields.items() if k != "scheduled_for"},
+        ), False
 
 
 def update_run(conn: sqlite3.Connection, run_id: str, changes: dict, *, now: int) -> dict:
