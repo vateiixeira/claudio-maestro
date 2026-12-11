@@ -1,6 +1,7 @@
 """The process rules of CLAUDE.md, checked on the code: every git goes through `run_git`
-(`gitinfo.py`), and no process runs through a shell (the session terminal starts the shell
-as an argument list, not with `shell=True`)."""
+(`gitinfo.py`), and no process runs through a shell. The session terminal starts the shell as an
+argument list, not with `shell=True`. The one documented exception is the precheck of the
+automations: `create_subprocess_shell` in `automations/precheck.py`, and nothing else there."""
 
 import ast
 import re
@@ -8,6 +9,10 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "claudio_maestro"
 GIT_HOME = "gitinfo.py"
+# The only shell call allowed: (file relative to the package's parent, call name). The precheck
+# runs a command written by the person or the bot (CLAUDE.md, "Segurança"). Any other file, and any
+# other shell form in that file (`shell=True`, `os.system`), is still caught.
+SHELL_EXCEPTION = ("claudio_maestro/automations/precheck.py", "create_subprocess_shell")
 SHELL_CALLS = {
     ("os", "system"), ("os", "popen"),
     ("subprocess", "getoutput"), ("subprocess", "getstatusoutput"),
@@ -54,7 +59,8 @@ def violations(source: str, filename: str) -> list[str]:
             if k.arg == "shell" and ((constant and k.value.value is True)
                                      or (not constant and name in EXEC_CALLS)):
                 found.append(f"{where}: shell=True")
-        if name == "create_subprocess_shell" or (owner, name) in SHELL_CALLS:
+        allowed = (Path(filename).as_posix(), name) == SHELL_EXCEPTION
+        if (name == "create_subprocess_shell" and not allowed) or (owner, name) in SHELL_CALLS:
             found.append(f"{where}: {name} roda por shell")
         if _runs_a_program(owner, name):
             found.append(f"{where}: {owner}.{name} fora das regras de processo")
@@ -78,6 +84,46 @@ def test_shell_calls_are_caught():
     for code in ("asyncio.create_subprocess_shell('ls')", "os.system('ls')",
                  "os.popen('ls')", "subprocess.getoutput('ls')"):
         assert len(violations(code, "x.py")) == 1, code
+
+
+def test_shell_exception_is_only_the_precheck_call():
+    precheck = SHELL_EXCEPTION[0]
+    call = "asyncio.create_subprocess_shell('ls')"
+    assert violations(call, precheck) == []
+    # The same call in any other file, even one with a similar path, is still a break.
+    for other in ("x.py", "claudio_maestro/automations/other.py", "automations/precheck.py",
+                  "claudio_maestro/automations/sub/precheck.py", "precheck.py",
+                  "claudio_maestro/precheck.py"):
+        assert violations(call, other) == [f"{other}:1: create_subprocess_shell roda por shell"]
+
+
+def test_shell_exception_does_not_cover_other_shell_forms_in_the_precheck():
+    precheck = SHELL_EXCEPTION[0]
+    assert violations("subprocess.run(['ls'], shell=True)", precheck) == [
+        f"{precheck}:1: shell=True"
+    ]
+    assert violations("asyncio.create_subprocess_exec('ls', shell=True)", precheck) == [
+        f"{precheck}:1: shell=True"
+    ]
+    for code in ("os.system('ls')", "os.popen('ls')", "subprocess.getoutput('ls')"):
+        assert len(violations(code, precheck)) == 1, code
+    assert violations("os.execv('/bin/ls', ['ls'])", precheck) == [
+        f"{precheck}:1: os.execv fora das regras de processo"
+    ]
+    assert violations("subprocess.run(['git', 'status'])", precheck) == [
+        f"{precheck}:1: git fora do run_git"
+    ]
+
+
+def test_precheck_shell_exception_is_still_there():
+    """The exception is a real call, not a stale entry: drop it from the rule if the call goes."""
+    source = (PACKAGE.parent / SHELL_EXCEPTION[0]).read_text(encoding="utf-8")
+    calls = [
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and _name(node.func)[1] == SHELL_EXCEPTION[1]
+    ]
+    assert len(calls) == 1
 
 
 def test_git_outside_gitinfo_is_caught():
