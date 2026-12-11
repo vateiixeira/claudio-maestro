@@ -523,3 +523,59 @@ def test_repeat_skip_ignores_a_last_row_that_is_not_a_skip(conn):
     refuse(conn, None, now=T0 + 10)
     run(conn, automation, T0 + 20)  # a pending row is now the last one
     assert repeat(conn, T0 + 30) is None
+
+
+# --- A refusal at the launch of a recurring run ---------------------------------------------------
+
+
+def refuse_launch(conn, run_id, error="bot paused", now=T0 + 90, status="skipped_unavailable"):
+    return store.skip_run_folding_repeat(
+        conn, run_id, store.get_automation(conn, "a1"), status=status, error=error, error_code="botPaused", now=now,
+    )
+
+
+def test_launch_refusal_turns_the_pending_row_into_the_skip_and_keeps_its_occurrence(conn):
+    automation = make(conn)
+    pending, _ = run(conn, automation, T0 + 5, now=T0 + 6)
+    skip, folded = refuse_launch(conn, pending["id"])
+    assert folded is False and skip["id"] == pending["id"]
+    assert (skip["status"], skip["scheduled_for"], skip["error"], skip["error_code"]) == (
+        "skipped_unavailable", T0 + 5, "bot paused", "botPaused",
+    )
+
+
+def test_launch_refusal_that_repeats_the_last_other_row_folds_and_deletes_its_own(conn):
+    automation = make(conn)
+    first, _ = run(conn, automation, T0 + 5, now=T0 + 6)
+    refuse_launch(conn, first["id"])
+    second, _ = run(conn, automation, T0 + 20, now=T0 + 21)
+    folded_into, folded = refuse_launch(conn, second["id"], now=T0 + 95)
+    assert folded is True and folded_into["id"] == first["id"]
+    assert (folded_into["occurrence_count"], folded_into["last_occurrence_at"]) == (2, T0 + 20)
+    assert store.get_run(conn, second["id"]) is None and count(conn) == 1
+
+
+def test_launch_refusal_with_another_error_or_status_does_not_fold(conn):
+    automation = make(conn)
+    first, _ = run(conn, automation, T0 + 5, now=T0 + 6)
+    refuse_launch(conn, first["id"], error="bot paused")
+    other, _ = run(conn, automation, T0 + 20, now=T0 + 21)
+    kept, folded = refuse_launch(conn, other["id"], error="bot gone")
+    assert folded is False and kept["id"] == other["id"] and count(conn) == 2
+    third, _ = run(conn, automation, T0 + 30, now=T0 + 31)
+    precheck, folded = refuse_launch(conn, third["id"], error="bot gone", status="skipped_precheck")
+    assert folded is False and precheck["id"] == third["id"] and count(conn) == 3
+
+
+def test_launch_refusal_of_a_manual_row_never_folds_and_a_final_row_stays(conn):
+    automation = make(conn)
+    first, _ = run(conn, automation, T0 + 5, now=T0 + 6)
+    refuse_launch(conn, first["id"])
+    manual, _ = run(conn, automation, T0 + 7, trigger="manual", now=T0 + 8)
+    skip, folded = refuse_launch(conn, manual["id"])
+    assert folded is False and skip["id"] == manual["id"] and skip["scheduled_for"] == T0 + 7
+    done = finish(conn, run(conn, automation, T0 + 40)[0])
+    same, folded = refuse_launch(conn, done["id"])
+    assert folded is False and same == done
+    with pytest.raises(store.RunNotFound):
+        refuse_launch(conn, "nope")

@@ -259,6 +259,7 @@ def create_run(
 
 def repeat_skip(
     conn: sqlite3.Connection, automation: dict, *, trigger: str, error: str, scheduled_for: int | None, now: int,
+    exclude_run_id: str | None = None,
 ) -> dict | None:
     """Fold a refusal into the last row when it repeats that row, else `None` and nothing is written.
 
@@ -267,11 +268,12 @@ def repeat_skip(
     With an occurrence, `occurrence_count` goes up when it is a new one (the same occurrence seen twice counts
     once) and `last_occurrence_at` never moves back; the row keeps its `scheduled_for`. With `scheduled_for` None,
     the occurrence of a wait's deadline, which is always the same one, only `last_occurrence_at` moves to `now`.
+    `exclude_run_id` leaves one row out when choosing the last one: the row a launch is about to turn into the skip.
     """
     with _write(conn):
         latest = _run(conn.execute(
-            "SELECT * FROM automation_runs WHERE automation_id = ?"
-            " ORDER BY created_at DESC, rowid DESC LIMIT 1", (automation["id"],),
+            "SELECT * FROM automation_runs WHERE automation_id = ? AND id IS NOT ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1", (automation["id"], exclude_run_id),
         ).fetchone())
         if not (
             latest is not None
@@ -389,6 +391,35 @@ def skip_run_freeing_occurrence(
             conn, automation, trigger="scheduled", scheduled_for=None, event=None, now=now,
             extra={k: v for k, v in fields.items() if k != "scheduled_for"},
         ), False
+
+
+def skip_run_folding_repeat(
+    conn: sqlite3.Connection, run_id: str, automation: dict, *, status: str, error: str, error_code: str | None,
+    now: int,
+) -> tuple[dict, bool]:
+    """Turn a run that never started into a skip of its own occurrence. Returns `(row, folded)`.
+
+    A refusal of the launch of a recurring run (the bot is paused, the definition changed): the row keeps its
+    `scheduled_for`. When it repeats the last *other* row (`repeat_skip`, reference G 13.4: a scheduled or event
+    `skipped_unavailable`/`skipped_missed` with the same `error`) it is counted there and this row is deleted, as
+    the tick would have done had it known. A manual row only becomes the skip. A final row comes back unchanged.
+    """
+    with _write(conn):
+        row = get_run(conn, run_id)
+        if row is None:
+            raise RunNotFound(run_id)
+        if row["status"] in FINAL_STATUSES:
+            return row, False
+        if status in _FOLDING_STATUSES and row["scheduled_for"] is not None:
+            repeated = repeat_skip(
+                conn, automation, trigger=row["trigger"], error=error, scheduled_for=row["scheduled_for"], now=now,
+                exclude_run_id=run_id,
+            )
+            if repeated is not None:
+                conn.execute("DELETE FROM automation_runs WHERE id = ?", (run_id,))
+                return repeated, True
+        fields = {"status": status, "error": error, "error_code": error_code, "error_params": None}
+        return update_run(conn, run_id, fields, now=now), False
 
 
 def update_run(conn: sqlite3.Connection, run_id: str, changes: dict, *, now: int) -> dict:
