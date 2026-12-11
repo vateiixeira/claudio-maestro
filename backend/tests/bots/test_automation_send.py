@@ -1,0 +1,525 @@
+"""The send of a run of an automation to a bot's chat (`BotService.run_send`): it queues like the
+person's message and never joins a turn; the run it belongs to rides on the queue row and on the turn
+it opens; the turn counts as one with no words of the person; the facts it writes carry the label of
+the automation; the result of the turn names the messages it answered. Real conversations on a fake agent."""
+
+import asyncio
+import itertools
+import time
+from contextlib import closing
+
+import pytest
+
+from bots.conftest import bot_env  # noqa: F401
+from bots.test_chats import side_chat
+from bots.test_pending_sends import (
+    Gate,
+    hold_a_turn,
+    pending_rows,
+    ready_bot,
+    set_script,
+    wait_idle,
+)
+from bots.test_turn_end import FACT, memory_text, memory_with, writing
+from claudio_maestro import db
+from claudio_maestro.agent.base import AgentError
+from claudio_maestro.agent.fake import FailStep, FakeAgentClient, text_turn
+from claudio_maestro.automations import store as automations
+from claudio_maestro.bots import service as service_module
+from claudio_maestro.bots import turns
+from claudio_maestro.bots.errors import BotError
+from claudio_maestro.sessions import SendWithdrawnError
+
+pytestmark = pytest.mark.anyio
+
+T0 = 1_800_000_000_000
+_occurrence = itertools.count(1)
+
+
+def new_run(env, bot, *, name: str = "Revisão diária", **extra) -> dict:
+    """An automation of the bot with a run waiting, in the database."""
+    row = {
+        "id": f"auto-{name}", "name": name, "prompt": "revise os PRs", "timezone": "UTC", "rrule": "* * * * *",
+        "dtstart": T0, "created_at": T0, "next_run_at": T0 + 60_000, "bot_id": bot.id, **extra,
+    }
+    with closing(env.conn()) as conn, db.transaction(conn):
+        automation = automations.get_automation(conn, row["id"]) or automations.insert_automation(conn, row, now=T0)
+        run, _ = automations.create_run(conn, automation, trigger="manual", scheduled_for=T0 + next(_occurrence), now=T0 + 1_000)
+        # A run is sent to its chat while the dispatcher holds it `dispatching`.
+        return automations.update_run(conn, run["id"], {"status": "dispatching"}, now=T0 + 2_000)
+
+
+def open_turns(env, chat) -> list[dict]:
+    return env.rows("SELECT * FROM bot_turns WHERE session_id = ? AND state = 'open'", chat)
+
+
+async def until(check, what: str = "the condition"):
+    async with asyncio.timeout(5):
+        while not check():
+            await asyncio.sleep(0.02)
+
+
+def results_of(env, chat) -> list[dict]:
+    return [e["data"] for e in env.events if e["type"] == "turn.result" and e["session_id"] == chat]
+
+
+async def test_run_send_queues_behind_turn(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    run = new_run(env, bot)
+    sent_before = await env.sent(chat, 2)
+
+    result = await env.service.run_send(chat, "revise os PRs", run_id=run["id"])
+    assert result == {"queued": True, "message_id": turns.run_message_id(run["id"])}
+    # Nothing reached the agent; the row waits and says which run it is, and the screen shows it as pending.
+    assert await env.sent(chat, 2) == sent_before
+    rows = pending_rows(env, chat)
+    assert [(row["text"], row["automation_run_id"]) for row in rows] == [("revise os PRs", run["id"])]
+    assert env.sessions.get(chat).builder.items[-1].pending is True
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    assert (await env.sent(chat, 3))[2].endswith("revise os PRs")
+    assert pending_rows(env, chat) == []
+    await until(lambda: open_turns(env, chat))
+    [turn] = open_turns(env, chat)
+    assert (turn["source"], turn["automation_run_id"]) == (turns.AUTOMATION, run["id"])
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+    assert env.rows("SELECT * FROM bot_turns WHERE session_id = ?", chat) == []  # settled
+
+
+async def test_run_send_never_joins_turn(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    run = new_run(env, bot)
+    await env.service.run_send(chat, "do run", run_id=run["id"])
+    await env.service.person_send(chat, "da pessoa", [])
+    assert [row["text"] for row in pending_rows(env, chat)] == ["do run", "da pessoa"]
+    assert len(await env.sent(chat, 2)) == 2
+
+    # One message per turn: the run goes first, the person's waits for the end of the run's turn.
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    assert [row["text"] for row in pending_rows(env, chat)] == ["da pessoa"]
+    assert len(await env.sent(chat, 3)) == 3
+    gate.steps[1].release.set()
+    await gate.reached(3)
+    assert (await env.sent(chat, 4))[3].endswith("da pessoa")
+    gate.steps[2].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_run_send_idle_goes_at_once_as_a_turn_with_no_words_of_the_person(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = Gate(env)
+    set_script(env, gate)
+    run = new_run(env, bot)
+
+    result = await env.service.run_send(chat, "revise os PRs", run_id=run["id"])
+    assert result == {"sent": True, "message_id": turns.run_message_id(run["id"])}
+    await gate.reached(1)
+    await until(lambda: open_turns(env, chat))
+    [turn] = open_turns(env, chat)
+    assert (turn["source"], turn["automation_run_id"]) == (turns.AUTOMATION, run["id"])
+    assert pending_rows(env, chat) == []
+    gate.steps[0].release.set()
+    await wait_idle(env, chat)
+    # It is not the owner's turn: the first run of the bot did not end with it.
+    with closing(env.conn()) as conn:
+        assert (conn.execute("SELECT first_run FROM bots WHERE id = ?", (bot.id,)).fetchone()[0]) == 0
+
+
+async def test_run_send_refuses_a_paused_bot(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    await env.service.set_paused(bot.id, True)
+    run = new_run(env, bot)
+    with pytest.raises(BotError) as raised:
+        await env.service.run_send(bot.chat_session_id, "revise", run_id=run["id"])
+    assert raised.value.code == "bot_paused"
+    assert pending_rows(env, bot.chat_session_id) == []
+
+
+async def test_run_send_ignores_a_conversation_that_is_no_bots(bot_env):
+    env = bot_env
+    run_id = "run-x"
+    with pytest.raises(BotError) as raised:
+        await env.service.run_send(env.regular_session(), "oi", run_id=run_id)
+    assert raised.value.code == "bot_chat_not_found"
+
+
+async def test_turn_result_carries_the_message_id_of_the_run(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    queued = new_run(env, bot)  # a second run of the same automation
+    before = len(results_of(env, chat))
+    await env.service.run_send(chat, "um", run_id=run["id"])
+    await wait_idle(env, chat)
+    await env.service.run_send(chat, "dois", run_id=queued["id"])
+    await wait_idle(env, chat)
+    after = results_of(env, chat)[before:]
+    assert [data["message_ids"] for data in after] == [
+        [turns.run_message_id(run["id"])], [turns.run_message_id(queued["id"])],
+    ]
+    # What the person says has an id of its own too, and it is not the run's.
+    await env.sessions.send(chat, "oi")
+    await wait_idle(env, chat)
+    [own] = results_of(env, chat)[-1]["message_ids"]
+    assert own not in (turns.run_message_id(run["id"]), turns.run_message_id(queued["id"]))
+
+
+async def test_memory_label(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    run = new_run(env, bot, name="Revisão diária")
+    set_script(env, writing(env, bot, memory_with(FACT)))
+    await env.service.run_send(bot.chat_session_id, "revise", run_id=run["id"])
+    await wait_idle(env, bot.chat_session_id)
+    assert f"{FACT} · from: Automação Revisão diária" in memory_text(env, bot)
+
+
+async def test_memory_label_of_a_run_whose_automation_is_gone(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    run = new_run(env, bot, name="Efêmera")
+    set_script(env, writing(env, bot, memory_with(FACT)))
+    await env.service.run_send(bot.chat_session_id, "revise", run_id=run["id"])
+    with closing(env.conn()) as conn, db.transaction(conn):
+        automations.delete_automation(conn, run["automation_id"])
+    await wait_idle(env, bot.chat_session_id)
+    assert f"{FACT} · from: automação" in memory_text(env, bot)
+
+
+async def test_person_turn_keeps_no_label_after_a_run(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    run = new_run(env, bot)
+    await env.service.run_send(bot.chat_session_id, "revise", run_id=run["id"])
+    await wait_idle(env, bot.chat_session_id)
+    set_script(env, writing(env, bot, memory_with(FACT)))
+    await env.sessions.send(bot.chat_session_id, "anota")
+    await wait_idle(env, bot.chat_session_id)
+    assert memory_text(env, bot) == memory_with(FACT)
+
+
+# --- The prompt can be taken back until the chat has it (the gate of the launch) ----------------------------
+
+
+class Wanted:
+    """`still_wanted` of a test: a flag, and how many times it was asked."""
+
+    def __init__(self, value: bool = True) -> None:
+        self.value = value
+        self.asked = 0
+
+    def __call__(self) -> bool:
+        self.asked += 1
+        return self.value
+
+
+def user_texts(env, chat) -> list[str]:
+    return [item.text for item in env.sessions.get(chat).builder.items if item.type == "user"]
+
+
+async def test_on_accepted_when_the_row_of_the_queue_is_written(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    run = new_run(env, bot)
+    seen = []
+    await env.service.run_send(
+        chat, "revise", run_id=run["id"], still_wanted=Wanted(),
+        on_accepted=lambda message_id: seen.append((message_id, len(pending_rows(env, chat)))),
+    )
+    # Called once, with the row already there.
+    assert seen == [(turns.run_message_id(run["id"]), 1)]
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_on_accepted_when_the_agent_took_the_message(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    seen = []
+
+    def accepted(message_id):
+        seen.append((message_id, [m for c in env.clients(chat) for m in c.sent]))
+
+    await env.service.run_send(chat, "revise", run_id=run["id"], still_wanted=Wanted(), on_accepted=accepted)
+    [(message_id, sent)] = seen
+    assert message_id == turns.run_message_id(run["id"])
+    assert sent[-1].endswith("revise")  # the agent had it when it was told
+    await wait_idle(env, chat)
+
+
+async def test_withdrawn_before_anything_sends_nothing(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    sent_before = await env.sent(chat)
+    accepted = []
+    with pytest.raises(SendWithdrawnError):
+        await env.service.run_send(
+            chat, "revise", run_id=run["id"], still_wanted=Wanted(False), on_accepted=accepted.append
+        )
+    assert accepted == []
+    assert await env.sent(chat) == sent_before
+    assert pending_rows(env, chat) == []
+    assert "revise" not in user_texts(env, chat)
+    # The chat is free for the next message, and the mail is not held back by the refused one.
+    assert env.service._reserved == {} and chat not in env.service._owed
+
+
+async def test_withdrawn_while_the_chat_connects_sends_nothing(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    side = side_chat(env, bot)  # no process yet: the send has to connect one
+    run = new_run(env, bot)
+    connecting, release = asyncio.Event(), asyncio.Event()
+    real_connect = FakeAgentClient.connect
+
+    async def slow_connect(self):
+        connecting.set()
+        await release.wait()
+        await real_connect(self)
+
+    monkeypatch.setattr(FakeAgentClient, "connect", slow_connect)
+    wanted, accepted = Wanted(), []
+    task = asyncio.ensure_future(
+        env.service.run_send(side, "revise", run_id=run["id"], still_wanted=wanted, on_accepted=accepted.append)
+    )
+    await asyncio.wait_for(connecting.wait(), 5)
+    wanted.value = False  # the launch gave up while the connect was under way
+    release.set()
+    with pytest.raises(SendWithdrawnError):
+        await task
+    assert accepted == [] and pending_rows(env, side) == []
+    assert [m for c in env.clients(side) for m in c.sent] == []
+    assert user_texts(env, side) == []
+    assert env.sessions.get(side).pending_turns == 0
+
+
+async def test_withdrawn_before_the_row_of_the_queue_is_written(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    run = new_run(env, bot)
+    wanted = Wanted(False)
+    with pytest.raises(SendWithdrawnError):
+        await env.service.run_send(chat, "revise", run_id=run["id"], still_wanted=wanted)
+    assert pending_rows(env, chat) == [] and chat not in env.service._owed
+    gate.steps[0].release.set()
+    await wait_idle(env, chat)
+
+
+# --- The usage limit ----------------------------------------------------------------------------------------
+
+
+def limit(env, chat, seconds: float | None) -> None:
+    """The chat is held by the usage limit, which says it lifts in `seconds` (None: no time given)."""
+    session = env.sessions.get(chat)
+    session.usage_limited = True
+    session.usage_resets_at = None if seconds is None else int(time.time() + seconds)
+
+
+async def test_a_usage_limited_chat_queues_the_run_and_still_takes_the_person(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    limit(env, chat, seconds=3600)
+    sent_before = len(await env.sent(chat))
+    accepted = []
+    result = await env.service.run_send(
+        chat, "revise", run_id=run["id"], still_wanted=Wanted(), on_accepted=accepted.append
+    )
+    # Queued, and counted as taken: the run waits for the chat as it would for a turn.
+    assert result == {"queued": True, "message_id": turns.run_message_id(run["id"])}
+    assert accepted == [turns.run_message_id(run["id"])]
+    assert [row["automation_run_id"] for row in pending_rows(env, chat)] == [run["id"]]
+    await asyncio.sleep(0.2)
+    assert len(await env.sent(chat)) == sent_before  # the limit holds it
+
+    # The message of the person is the retry: it goes at once, past the queued run, and lifts the limit.
+    answer = await env.service.person_send(chat, "tenta de novo", [])
+    assert answer.get("send_started") and not answer.get("queued")
+    await env.sent(chat, sent_before + 1)
+    # The turn of the person ends, the chat is free, and the run goes out.
+    await env.sent(chat, sent_before + 2)
+    await wait_idle(env, chat)
+    assert pending_rows(env, chat) == []
+    assert (await env.sent(chat))[-1].endswith("revise")
+
+
+# --- The ids of the messages ---------------------------------------------------------------------------------
+
+
+async def test_every_message_to_a_bot_chat_has_an_id_of_its_own(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    before = len(results_of(env, chat))
+    await env.sessions.send(chat, "oi")
+    await wait_idle(env, chat)
+    [first] = results_of(env, chat)[before:]
+    assert len(first["message_ids"]) == 1
+    await env.service.person_send(chat, "de novo", [])
+    await wait_idle(env, chat)
+    assert len(results_of(env, chat)[-1]["message_ids"]) == 1
+    assert results_of(env, chat)[-1]["message_ids"] != first["message_ids"]
+    # An ordinary conversation is left as it was: its messages carry no id of their own.
+    plain = env.regular_session()
+    await env.sessions.send(plain, "oi")
+    async with asyncio.timeout(5):
+        while not results_of(env, plain):
+            await asyncio.sleep(0.02)
+    assert results_of(env, plain)[-1]["message_ids"] == []
+
+
+async def test_the_id_of_a_turn_that_died_does_not_go_to_the_next_turn(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    set_script(env, lambda content: [FailStep("o processo caiu")])
+    await env.service.run_send(chat, "revise", run_id=run["id"])
+    async with asyncio.timeout(5):
+        while env.sessions.get(chat).state != "error":
+            await asyncio.sleep(0.02)
+    set_script(env, lambda content: text_turn("s", "ok"))
+    before = len(results_of(env, chat))
+    await env.sessions.send(chat, "e agora?")
+    await wait_idle(env, chat)
+    [after] = results_of(env, chat)[before:]
+    assert len(after["message_ids"]) == 1
+    assert turns.run_message_id(run["id"]) not in after["message_ids"]
+
+
+async def test_the_id_of_a_message_that_never_connected_is_not_kept(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    side = side_chat(env, bot)
+    run = new_run(env, bot)
+    env.factory.connect_error = AgentError("Não foi possível conectar ao agente.")
+    with pytest.raises(BotError) as refused:
+        await env.service.run_send(side, "revise", run_id=run["id"])
+    assert refused.value.code == "bot_chat_refused"
+    env.factory.connect_error = None
+    await env.sessions.send(side, "agora vai")
+    async with asyncio.timeout(5):
+        while not results_of(env, side):
+            await asyncio.sleep(0.02)
+    ids = results_of(env, side)[-1]["message_ids"]
+    assert len(ids) == 1 and turns.run_message_id(run["id"]) not in ids
+
+
+async def test_a_limit_with_no_time_to_end_does_not_hold_the_run(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    limit(env, chat, seconds=None)
+    result = await env.service.run_send(chat, "revise", run_id=run["id"], still_wanted=Wanted())
+    assert result == {"sent": True, "message_id": turns.run_message_id(run["id"])}
+    assert pending_rows(env, chat) == []
+    await wait_idle(env, chat)
+
+
+async def test_a_run_held_by_a_limit_goes_out_by_itself_when_the_limit_ends(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    monkeypatch.setattr(service_module, "LIMIT_FLUSH_SLACK_SECONDS", 0.1)
+    run = new_run(env, bot)
+    session = env.sessions.get(chat)
+    now = time.time()
+    session.usage_limited = True
+    session.usage_resets_at = int(now) + 1
+    sent_before = len(await env.sent(chat))
+    result = await env.service.run_send(chat, "revise", run_id=run["id"], still_wanted=Wanted())
+    assert result["queued"] is True
+    await asyncio.sleep(0.2)
+    assert len(await env.sent(chat)) == sent_before  # held while the limit lasts
+    assert chat in env.service._limit_timers
+    # The clock goes past `resets_at`: nobody writes to the chat, and the run goes out.
+    sent = await env.sent(chat, sent_before + 1)
+    assert sent[-1].endswith("revise")
+    await wait_idle(env, chat)
+    assert pending_rows(env, chat) == []
+
+
+# --- The run must still be waiting on the launch when its row is written -----------------------------------------
+
+
+@pytest.mark.parametrize("status", ["pending", "dispatch_failed", "dispatched"])
+async def test_no_row_is_written_for_a_run_that_is_not_dispatching(bot_env, status):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    run = new_run(env, bot)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        automations.update_run(conn, run["id"], {"status": status}, now=T0 + 3_000)
+    accepted = []
+    with pytest.raises(SendWithdrawnError):
+        await env.service.run_send(chat, "revise", run_id=run["id"], on_accepted=accepted.append)
+    assert pending_rows(env, chat) == [] and accepted == [] and chat not in env.service._owed
+    gate.steps[0].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_no_row_is_written_for_a_run_that_is_gone(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    with pytest.raises(SendWithdrawnError):
+        await env.service.run_send(chat, "revise", run_id="nao-existe")
+    assert pending_rows(env, chat) == []
+    gate.steps[0].release.set()
+    await wait_idle(env, chat)
+
+
+# --- A message that is taken back leaves the chat as the person had it --------------------------------------------
+
+
+async def test_a_withdrawn_message_does_not_reopen_a_finished_home_chat(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    await env.sessions.update(chat, finished=True)
+    run = new_run(env, bot)
+
+    class SecondLookNo:
+        calls = 0
+
+        def __call__(self) -> bool:
+            self.calls += 1
+            return self.calls == 1  # the first look (before the message is recorded) says yes
+
+    look = SecondLookNo()
+    with pytest.raises(SendWithdrawnError):
+        await env.service.run_send(chat, "revise", run_id=run["id"], still_wanted=look)
+    assert look.calls == 2
+    assert env.sessions.loaded_record(chat).finished is True
+    assert "revise" not in user_texts(env, chat)
+    # A message that goes does reopen it.
+    await env.service.run_send(chat, "agora sim", run_id=new_run(env, bot)["id"], still_wanted=Wanted())
+    assert not env.sessions.loaded_record(chat).finished
+    await wait_idle(env, chat)

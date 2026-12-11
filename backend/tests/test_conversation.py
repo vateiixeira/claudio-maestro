@@ -190,10 +190,47 @@ def test_text_turn_with_thinking_exact_events_and_items():
         "total_cost_usd": 0.0012,
         "usage": {"input_tokens": 10, "output_tokens": 5},
         "errors": None,
+        "message_ids": [],
     }
     assert builder.last_result is not None and builder.last_result.subtype == "success"
     assert events[2].data == {"status": "allowed", "resets_at": 1790000000,
                               "rate_limit_type": "five_hour"}
+
+
+def test_turn_result_carries_the_ids_of_the_messages_the_turn_answered():
+    builder = ConversationBuilder()
+    # Two messages the agent was given by id, one it was not, and one that did not reach it.
+    builder.add_user_message("um", message_id="queued-1")
+    builder.note_sent_message("uuid-1")
+    builder.add_user_message("dois", message_id="uuid-2")
+    builder.note_sent_message("uuid-2")
+    builder.add_user_message("sem id")
+    builder.add_user_message("nao chegou", message_id="uuid-9")
+    builder.note_sent_message("uuid-9")
+    builder.forget_sent_message("uuid-9")
+    events = feed(builder, init(), result())
+    assert events[-1].data["message_ids"] == ["uuid-1", "uuid-2"]
+    # The next turn answers only what was sent after it.
+    builder.note_sent_message("uuid-3")
+    assert feed(builder, result())[-1].data["message_ids"] == ["uuid-3"]
+    assert feed(builder, result())[-1].data["message_ids"] == []
+
+
+def test_ids_of_a_turn_that_ended_with_no_result_do_not_go_to_the_next_turn():
+    builder = ConversationBuilder()
+    builder.note_sent_message("uuid-lost")
+    builder.drop_sent_messages()  # the process failed or was closed with the turn open
+    builder.note_sent_message("uuid-2")
+    assert feed(builder, init(), result())[-1].data["message_ids"] == ["uuid-2"]
+
+
+def test_a_recorded_message_that_is_not_sent_can_be_taken_back():
+    builder = ConversationBuilder()
+    events = builder.add_user_message("oi", message_id="m1")
+    item_id = events[0].data["id"]
+    assert builder.remove_user_message("m1") == [Event("item.remove", {"item_id": item_id})]
+    assert builder.items == []
+    assert builder.remove_user_message("m1") == []
 
 
 def test_accumulated_text_is_visible_while_streaming():

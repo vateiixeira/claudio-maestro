@@ -19,12 +19,25 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-# Who opened a turn: the person's words, the Maestro's kickoff of a new bot, or mail of an agent. A
-# turn nobody recorded (NULL) counts as outside: no label beats crediting the owner.
+# Who opened a turn: the person's words, the Maestro's kickoff of a new bot, mail of an agent or the
+# prompt of a run of an automation (the row then says which run). A turn nobody recorded (NULL)
+# counts as outside: no label beats crediting the owner.
 OWNER = "owner"
 KICKOFF = "kickoff"
 AGENT = "agent"
+AUTOMATION = "automation"
 INSIDE = (OWNER, KICKOFF)
+# What a row of `bot_turns` may say it was opened by (`source` NULL: nobody recorded it).
+RECORDED = (OWNER, KICKOFF, AGENT, AUTOMATION)
+
+# The namespace of the ids the agent is given for the prompts of the runs.
+_RUN_MESSAGE_NAMESPACE = uuid.UUID("6f1c2b0e-5a43-4d0b-9a57-3c1d8e7f2a10")
+
+
+def run_message_id(run_id: str) -> str:
+    """The id (a `uuid`, as the agent wants it) of the message that is the prompt of the run: the same
+    every time for the same run, so the turn that answered it can be found again after a restart."""
+    return str(uuid.uuid5(_RUN_MESSAGE_NAMESPACE, run_id))
 
 OPEN = "open"
 ENDED = "ended"
@@ -42,6 +55,8 @@ class Turn:
     failed: bool
     reason: str | None
     requests: list[str]
+    # The run of an automation the turn answers (its prompt opened it), if any.
+    automation_run_id: str | None = None
 
     @property
     def outside(self) -> bool:
@@ -78,12 +93,16 @@ def _turn(row: sqlite3.Row) -> Turn:
         failed=bool(row["failed"]),
         reason=row["reason"],
         requests=_requests(row["requests"]),
+        automation_run_id=row["automation_run_id"],
     )
 
 
-def start_of(source: str, memory_text: str | None, topics: dict[str, str] | None) -> dict[str, Any]:
-    """What the receipt of a message carries about the turn it opens (see `open_turn`)."""
-    return {"source": source, "memory": memory_text, "topics": topics}
+def start_of(
+    source: str, memory_text: str | None, topics: dict[str, str] | None, run_id: str | None = None
+) -> dict[str, Any]:
+    """What the receipt of a message carries about the turn it opens (see `open_turn`); `run_id` is the
+    run of an automation whose prompt it is."""
+    return {"source": source, "memory": memory_text, "topics": topics, "run": run_id}
 
 
 def open_turn(
@@ -95,23 +114,26 @@ def open_turn(
     memory_text = start.get("memory")
     topics = start.get("topics")
     turn_id = f"turn_{uuid.uuid4().hex}"
-    if source in (OWNER, KICKOFF, AGENT):
+    run_id = start.get("run")
+    if source in (OWNER, KICKOFF, AGENT, AUTOMATION):
         # Kept apart from the row, which goes when the turn is settled: a turn the CLI opens by
-        # itself later takes it (`end`).
+        # itself later takes it (`end`). The prompt of a run leaves none: what a turn it started
+        # goes on to do is nobody's recorded work.
         conn.execute(
             "UPDATE bot_session_context SET last_turn_source = ? WHERE session_id = ?",
-            (source, session_id),
+            (source if source != AUTOMATION else None, session_id),
         )
     conn.execute(
         "INSERT INTO bot_turns (id, session_id, bot_id, source, memory_start, topics_start, state,"
-        " created_at)"
-        " SELECT ?, session_id, bot_id, ?, ?, ?, 'open', ? FROM bot_session_context"
+        " automation_run_id, created_at)"
+        " SELECT ?, session_id, bot_id, ?, ?, ?, 'open', ?, ? FROM bot_session_context"
         " WHERE session_id = ?",
         (
             turn_id,
-            source if source in (OWNER, KICKOFF, AGENT) else None,
+            source if source in RECORDED else None,
             memory_text if isinstance(memory_text, str) else None,
             json.dumps(topics, ensure_ascii=False) if isinstance(topics, dict) else None,
+            run_id if source == AUTOMATION and isinstance(run_id, str) else None,
             int(now),
             session_id,
         ),

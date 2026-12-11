@@ -52,8 +52,10 @@ from claudio_maestro.sessions import (
     EFFORTS,
     MODEL_PATTERN,
     PERMISSION_MODES,
+    SEND_WITHDRAWN_TEXT,
     EmptyMessageError,
     InvalidImageError,
+    SendWithdrawnError,
     SessionClosedError,
     SessionNotFoundError,
     validate_images,
@@ -67,6 +69,8 @@ BOTS_DISABLED = (
     'Os bots estão desligados em Preferências → Bots. Ligue "Ativar bots" lá para criar ou usar um bot.'
 )
 PAUSED_SEND = "{name} está pausado. Retome-o para conversar."
+NOT_A_BOT_CHAT = "Esta conversa não é um chat de bot."
+RUN_NOT_TAKEN = "O chat não recebeu o prompt do run."
 # The queue of the person's messages (see `person_send`): the wait before it looks again at a chat
 # whose hold ends with no change of state, doubled up to the ceiling.
 POLL_SECONDS = 1.0
@@ -80,6 +84,11 @@ LOOP_BUSY_MS = 50
 DRAIN_SECONDS = 2.0
 # How long after a start that could not ask the agentd the turns left open are looked at again.
 TURN_RECHECK_SECONDS = 60.0
+RELEASE_GRACE_SECONDS = 10.0
+# Registrations of chats to be released whose turn never began are forgotten after this long (seconds).
+RELEASE_FORGET_SECONDS = 24 * 3600.0
+# A moment after the time a usage limit gives, before the queue is looked at again.
+LIMIT_FLUSH_SLACK_SECONDS = 1.0
 IDENTITY_MAX_LENGTH = 1000
 IDENTITY_TOO_LONG = "A identidade vai até 1 000 caracteres."
 IDENTITY_NOT_TEXT = "A identidade precisa ser um texto."
@@ -259,6 +268,16 @@ class BotService:
         # The last write of the turns of each conversation that waits in line (`_write_in_order`).
         self._writes: dict[str, asyncio.Task[Any]] = {}
         self._queue_lock = asyncio.Lock()
+        # The new chats a run of an automation made, whose process is let go when their turn is over
+        # and nobody looks at them (`release_when_done`): the time their turn ended, once it did.
+        self._release_chats: dict[str, float | None] = {}
+        # When each such chat was registered (monotonic), so one whose turn never opens is forgotten.
+        self._release_since: dict[str, float] = {}
+        # The timers that look at a chat's queue again when the usage limit that holds a run ends.
+        self._limit_timers: dict[str, asyncio.TimerHandle] = {}
+        # How long after the end of such a turn the chat is looked at (seconds): the screen that shows
+        # it marks it seen within moments.
+        self.release_grace = RELEASE_GRACE_SECONDS
         self._flush_locks: dict[str, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
         # Set when the service closes: no task is made for an end of turn after that (the next start
@@ -454,9 +473,10 @@ class BotService:
         lines = [task for task in self._writes.values() if not task.done()]
         if lines:
             await asyncio.wait(lines, timeout=DRAIN_SECONDS)
-        for handle in self._polls.values():
+        for handle in (*self._polls.values(), *self._limit_timers.values()):
             handle.cancel()
         self._polls.clear()
+        self._limit_timers.clear()
         if self._recheck_handle is not None:
             self._recheck_handle.cancel()
             self._recheck_handle = None
@@ -872,6 +892,44 @@ class BotService:
             if bot is not None:
                 turn_context.note_forgotten(conn, bot.id, session_id, line, self.clock())
 
+    def release_when_done(self, session_id: str) -> None:
+        """The chat is new and made for one run of an automation (`runsIn = new`): when its turn is over
+        and nobody is looking at it, its process is let go (the next message resumes it), as the Orca does
+        (`releaseIdleSession`). Without this the process would wait for the idle timeout of any chat."""
+        now = time.monotonic()
+        for stale in [sid for sid, since in self._release_since.items() if now - since > RELEASE_FORGET_SECONDS]:
+            self.forget_release(stale)
+        self._release_chats[session_id] = None
+        self._release_since[session_id] = now
+
+    def forget_release(self, session_id: str) -> None:
+        """The run made no turn in the chat (it did not start, or failed): nothing to let go of."""
+        self._release_chats.pop(session_id, None)
+        self._release_since.pop(session_id, None)
+
+    def _schedule_release(self, session_id: str) -> None:
+        since = self._release_chats.pop(session_id, None)
+        self._release_since.pop(session_id, None)
+        # With no loop nothing can be waited for: the chat keeps its process until the idle timeout.
+        if since is None or self._closed or not self._loop_running():
+            return
+        self._spawn(self._release_unwatched(session_id, since))
+
+    async def _release_unwatched(self, session_id: str, since: float) -> None:
+        """After a moment for a screen to say it is looking: let the process go unless the chat has a
+        message on its way, its turn is still being settled, or somebody looked since the turn ended."""
+        if self.release_grace:
+            await asyncio.sleep(self.release_grace)
+        if (
+            self._closed or session_id in self._owed or session_id in self._settling
+            or session_id in self._writes
+        ):
+            return
+        try:
+            await self.sessions.release_if_unwatched(session_id, since)
+        except Exception:
+            logger.exception("Falha ao soltar o processo do chat %s do run", session_id)
+
     def _close_turn(self, bot: Bot, session_id: str, turn_id: str) -> None:
         """The memory of the turn that ended is settled in a thread, then its card is shown and the
         requests it read are settled, in the loop. What the turn left (who opened it, the files as
@@ -880,6 +938,8 @@ class BotService:
         is settled at the next start."""
         if self._closed:
             return
+        if session_id in self._release_chats:
+            self._release_chats[session_id] = time.monotonic()
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -898,6 +958,7 @@ class BotService:
         if not task.cancelled():
             # What waited for the memory (the mail) may go now.
             self.sessions.announce_idle(session_id)
+            self._schedule_release(session_id)
 
     async def _settle_turn(
         self, previous: asyncio.Task[Any] | None, bot: Bot, session_id: str, turn_id: str
@@ -983,6 +1044,12 @@ class BotService:
             beside = turns.outside_beside(conn, bot.id, turn_id)
             outside = (turn is not None and turn.outside) or beside
             label = turn_end.OUTSIDE_LABEL if outside else None
+            if turn is not None and turn.source == turns.AUTOMATION and not beside:
+                # The prompt of a run opened it: its facts say which automation they came from.
+                label = (
+                    turn_end.automation_label(conn, turn.automation_run_id)
+                    if turn.automation_run_id else turn_end.AUTOMATION_LABEL
+                )
             memory_start = turn.memory_start if turn is not None else None
             topics_before = turn.topics_start if turn is not None else None
             title_row = conn.execute(
@@ -1135,7 +1202,7 @@ class BotService:
         home = bot.chat_session_id == session_id
         if record is None:
             record = self.sessions.loaded_record(session_id)
-        # The rule of `chats._is_closed`, from memory: the Home Chat is never closed; a side chat the
+        # The rule of `chats.is_closed`, from memory: the Home Chat is never closed; a side chat the
         # person finished or discarded is, until reopened; an earlier Home Chat is for good.
         closed = not home and (
             session_id in self._closed_chats
@@ -1308,28 +1375,33 @@ class BotService:
                 logger.exception("Falha ao gravar o que a sessão %s do bot recebeu", session_id)
         return preamble.build_preamble(name=bot.name, soul=soul, memory=memory_text)
 
-    def turn_notes(self, session_id: str, carried: bool) -> str | None:
+    def turn_notes(
+        self, session_id: str, carried: bool, automation_run_id: str | None = None
+    ) -> str | None:
         """The notes that go ahead of the words of the message about to be sent to a bot's
         conversation (what changed since it last knew), or None for nothing to say and for any
         other conversation. What they carry is held until the agent takes the message
         (`turn_notes_accepted`). `carried` false is a message with no words of the person (mail);
-        the kickoff is one too. Blocking: it reads the bot's files and chats, so it runs in a
-        thread."""
+        the kickoff is one too, and so is the prompt of a run of an automation
+        (`automation_run_id`: the turn it opens belongs to that run). Blocking: it reads the bot's
+        files and chats, so it runs in a thread."""
         started = time.monotonic()
         with closing(db.connect(self.db_path)) as conn:
             bot = store.bot_of_session(conn, session_id)
             if bot is None:
                 return None
-            owner = carried and session_id not in self._kicking_off
+            owner = carried and session_id not in self._kicking_off and automation_run_id is None
             # What opens the turn decides the label of the facts it writes, and the topic files as
             # they stand now say which ones the turn itself changed: the turn's row takes them when
             # the agent takes the message (`turn_notes_accepted`).
             source = (
                 turns.OWNER if owner else turns.KICKOFF if session_id in self._kicking_off
-                else turns.AGENT
+                else turns.AUTOMATION if automation_run_id is not None else turns.AGENT
             )
             home = self.home_of(bot)
-            start = turns.start_of(source, bot_home.read_memory(home), turn_end.topic_state(home))
+            start = turns.start_of(
+                source, bot_home.read_memory(home), turn_end.topic_state(home), automation_run_id
+            )
             found = turn_context.plan(
                 conn, bot, session_id, carried=owner, home=self.home_of(bot), now=self.clock(),
                 deadline=started + turn_context.PLAN_BUDGET_SECONDS,
@@ -1685,15 +1757,69 @@ class BotService:
         if not text.strip() and not images:
             raise EmptyMessageError("A mensagem está vazia.")
         validate_images(list(images))
+        return await self._submit(session, session_id, text, images)
+
+    async def run_send(
+        self, session_id: str, text: str, *, run_id: str,
+        still_wanted: Callable[[], bool] | None = None,
+        on_accepted: Callable[[str], None] | None = None,
+    ) -> dict[str, Any]:
+        """The prompt of a run of an automation to a bot's chat, as `person_send` sends the person's
+        message: at once when the chat is idle, else in the queue (`bot_pending_sends`), one per turn,
+        never into a turn in progress. The row, and the turn the agent opens with the message, keep
+        `run_id`; the turn has no words of the person and its facts of the memory carry the name of
+        the automation. Answers `{"sent": True, "message_id"}` or `{"queued": True, "message_id"}`
+        (the id the agent is given for the message, which the result of its turn reports); a paused bot
+        refuses (`bot_paused`), a conversation that is no bot's `bot_chat_not_found`, a chat that did not
+        take the message `bot_chat_refused`, bots turned off `bots_disabled`. A chat held by the usage limit queues the prompt: the row
+        waits until the person's next message gets the chat going again.
+
+        `still_wanted` (the gate of the launch) is asked right before anything is recorded or sent, holding
+        the chat's lock, and right before the row of the queue is written: a no sends nothing and writes
+        nothing (`SendWithdrawnError`). `on_accepted(message_id)` is called the moment the chat has taken
+        the prompt: the row of the queue is written (it outlives a restart, and the chat gets to it when it
+        is free), or the agent was given the message."""
+        self.require_enabled()
+        session = self.sessions.get(session_id)
+        bot = self._by_project.get(session.record.project_id)
+        if bot is None:
+            raise BotError("bot_chat_not_found", NOT_A_BOT_CHAT)
+        if bot.paused:
+            raise BotError("bot_paused", PAUSED_SEND.format(name=bot.name), {"bot": bot.id})
+        if not text.strip():
+            raise EmptyMessageError("A mensagem está vazia.")
+        message_id = turns.run_message_id(run_id)
+        accepted = None if on_accepted is None else (lambda: on_accepted(message_id))
+        outcome = await self._submit(
+            session, session_id, text, [], run_id=run_id, still_wanted=still_wanted, on_accepted=accepted
+        )
+        if outcome.get("queued"):
+            return {"queued": True, "message_id": message_id}
+        if not outcome.get("send_started"):
+            raise BotError("bot_chat_refused", RUN_NOT_TAKEN, {"session_id": session_id})
+        return {"sent": True, "message_id": message_id}
+
+    async def _submit(
+        self, session: Any, session_id: str, text: str, images: list[dict[str, Any]],
+        run_id: str | None = None, still_wanted: Callable[[], bool] | None = None,
+        on_accepted: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """What `person_send` and `run_send` share: the message goes at once or waits in the queue.
+        `run_id`, `still_wanted` and `on_accepted` are for the prompt of a run (see `run_send`)."""
         # The memory of the turn before is settled first: this one's notes start from it.
         await self._wait_settled(session_id)
         # From here until the row is in the queue the mail waits: the turn may end meanwhile.
         self._reserved[session_id] = self._reserved.get(session_id, 0) + 1
         landed = False  # the message went out, or a row of the queue holds it
         try:
-            if session_id not in self._owed:
+            # A chat the usage limit holds takes the person's message at once, past a prompt of a run that
+            # waits in its queue: the message is the retry that lifts the limit, and the run waits for it.
+            if session_id not in self._owed or (run_id is None and session.usage_hold_seconds() is not None):
                 # The session decides, holding its own lock, whether the message would join a turn.
-                sent = await self.sessions.send(session_id, text, images, hold_if_busy=True)
+                sent = await self.sessions.send(
+                    session_id, text, images, hold_if_busy=True, still_wanted=still_wanted,
+                    on_sent=on_accepted, **self._run_kwargs(run_id),
+                )
                 if not sent.get("held"):
                     landed = True
                     return sent
@@ -1701,7 +1827,9 @@ class BotService:
                 was_owed = session_id in self._owed
                 self._owed.add(session_id)
                 try:
-                    row_id = await asyncio.to_thread(self._insert_pending, session_id, text, images)
+                    row_id = await asyncio.to_thread(
+                        self._insert_pending, session_id, text, images, run_id, still_wanted
+                    )
                 except BaseException:
                     if not was_owed:
                         self._owed.discard(session_id)
@@ -1717,12 +1845,25 @@ class BotService:
                     # The message did not go and nothing waits for it: the mail that was held
                     # back for it may go now.
                     self._release_mail(session_id)
+        if on_accepted is not None:
+            try:
+                on_accepted()
+            except Exception:
+                logger.exception("Falha ao avisar que a fila da sessão %s guardou a mensagem", session_id)
         try:
             await self.sessions.show_pending_message(session_id, self._item_id(row_id), text, images)
         except Exception:
             logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
         self._spawn(self._flush(session_id))
         return {"queued": True, "state": session.state}
+
+    @staticmethod
+    def _run_kwargs(run_id: str | None) -> dict[str, Any]:
+        """What the session is told of a message that is the prompt of a run: the id the agent is given
+        for it, that it holds no words of the person, and the run its turn belongs to."""
+        if run_id is None:
+            return {}
+        return {"dispatch_id": turns.run_message_id(run_id), "carried": False, "automation_run_id": run_id}
 
     def _release_mail(self, session_id: str) -> None:
         """Nothing is owed to the person in the conversation any more (its queue is empty, or a
@@ -1738,13 +1879,27 @@ class BotService:
     def _item_id(row_id: int) -> str:
         return f"queued-{row_id}"
 
-    def _insert_pending(self, session_id: str, text: str, images: list[dict[str, Any]]) -> int:
+    def _insert_pending(
+        self, session_id: str, text: str, images: list[dict[str, Any]], run_id: str | None = None,
+        still_wanted: Callable[[], bool] | None = None,
+    ) -> int:
+        if still_wanted is not None and not still_wanted():
+            raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            if run_id is not None and not self._run_is_dispatching(conn, run_id):
+                # The run stopped waiting on this launch (it failed, was cancelled, its automation went
+                # away) between the last look and the write: no row is left behind for it.
+                raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
             return conn.execute(
-                "INSERT INTO bot_pending_sends (session_id, text, images, created_at)"
-                " VALUES (?, ?, ?, ?)",
-                (session_id, text, json.dumps(images), int(self.clock())),
+                "INSERT INTO bot_pending_sends (session_id, text, images, created_at, automation_run_id)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (session_id, text, json.dumps(images), int(self.clock()), run_id),
             ).lastrowid
+
+    @staticmethod
+    def _run_is_dispatching(conn: sqlite3.Connection, run_id: str) -> bool:
+        row = conn.execute("SELECT status FROM automation_runs WHERE id = ?", (run_id,)).fetchone()
+        return row is not None and row["status"] == "dispatching"
 
     def _oldest_pending(self, session_id: str) -> sqlite3.Row | None:
         with closing(db.connect(self.db_path)) as conn:
@@ -1794,7 +1949,8 @@ class BotService:
             except ValueError as error:
                 raise InvalidImageError("As imagens da mensagem da fila estão corrompidas.") from error
             sent = await self.sessions.send(
-                session_id, row["text"], images, item_id=item_id, hold_if_busy=True
+                session_id, row["text"], images, item_id=item_id, hold_if_busy=True,
+                **self._run_kwargs(row["automation_run_id"]),
             )
         except SessionClosedError:
             return "done"  # the Maestro is closing: it stays for the next start
@@ -1831,6 +1987,7 @@ class BotService:
             self._poll(session_id)
             return "done"
         if sent.get("held"):
+            self._arm_limit_flush(session_id)
             if row["failures"]:
                 # The send did not fail this time: the failures counted are not "in a row" any more.
                 await asyncio.to_thread(self._clear_failures, row["id"])
@@ -1882,6 +2039,25 @@ class BotService:
         self._polls[session_id] = asyncio.get_running_loop().call_later(
             delay, self._poll_fired, session_id
         )
+
+    def _arm_limit_flush(self, session_id: str) -> None:
+        """The usage limit holds the prompt of a run in the queue: nothing says when it lifts but the time
+        the limit gave, so the queue is looked at again then (a limit that does not end a chat's wait on
+        its own would leave a night's run waiting for a message of the person)."""
+        remaining = self.sessions.usage_hold_seconds(session_id)
+        if remaining is None or not self._loop_running():
+            return
+        handle = self._limit_timers.pop(session_id, None)
+        if handle is not None:
+            handle.cancel()
+        self._limit_timers[session_id] = asyncio.get_running_loop().call_later(
+            remaining + LIMIT_FLUSH_SLACK_SECONDS, self._limit_fired, session_id
+        )
+
+    def _limit_fired(self, session_id: str) -> None:
+        self._limit_timers.pop(session_id, None)
+        if session_id in self._owed and not self._closed:
+            self._spawn(self._flush(session_id))
 
     def _poll_fired(self, session_id: str) -> None:
         self._polls.pop(session_id, None)

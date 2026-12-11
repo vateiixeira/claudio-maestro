@@ -89,7 +89,7 @@ def summaries(service: "BotService", found: Read) -> dict[str, list[dict[str, An
 
 
 def _closed(summary: dict[str, Any], bot: Bot, closed: set[str]) -> bool:
-    """A closed chat takes no mail and is no longer the bot's to look at (`chats._is_closed`)."""
+    """A closed chat takes no mail and is no longer the bot's to look at (`chats.is_closed`)."""
     if summary["session_id"] == bot.chat_session_id:
         return False
     return bool(summary["finished"]) or summary["mark"] == "discarded" or summary["session_id"] in closed

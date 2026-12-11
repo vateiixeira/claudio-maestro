@@ -178,6 +178,9 @@ class TurnResult:
     total_cost_usd: float | None
     usage: dict[str, Any] | None
     errors: list[str] | None
+    # The ids (`uuid`) of the messages the turn answered, those sent with an id of their own
+    # (`add_user_message(sdk_id=...)`): how the result of a run of an automation finds its turn.
+    message_ids: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -316,6 +319,8 @@ class ConversationBuilder:
         self.last_turn_failed = False
         # Items before this index belong to turns that already ended.
         self._turn_floor = 0
+        # The ids of the messages sent since the last result (see `TurnResult.message_ids`).
+        self._turn_message_ids: list[str] = []
         self.rate_limit: RateLimit | None = None
 
     # Public API ------------------------------------------------------------
@@ -388,11 +393,33 @@ class ConversationBuilder:
         item.bot_notes = list(kinds)
         return [self._put(item)]
 
+    def note_sent_message(self, sdk_id: str) -> None:
+        """The agent is about to be given a message under the id `sdk_id` (its `uuid`): the result of the
+        turn that answers it reports it (`TurnResult.message_ids`)."""
+        self._turn_message_ids.append(sdk_id)
+
+    def forget_sent_message(self, sdk_id: str) -> None:
+        """The message did not reach the agent after all."""
+        if sdk_id in self._turn_message_ids:
+            self._turn_message_ids.remove(sdk_id)
+
+    def drop_sent_messages(self) -> None:
+        """The turns that were open ended with no result (the process failed or was closed): the messages
+        they were to answer are not answered by the next turn's."""
+        self._turn_message_ids.clear()
+
     def remove_pending_message(self, message_id: str | None) -> list[Event]:
         """Take a pending message (see `add_user_message`) out of the conversation: the event that
         says so, or none when there is no such message or it was already sent."""
+        return self._remove_user_message(message_id, only_pending=True)
+
+    def remove_user_message(self, message_id: str | None) -> list[Event]:
+        """Take a message that was recorded and will not be sent out of the conversation."""
+        return self._remove_user_message(message_id, only_pending=False)
+
+    def _remove_user_message(self, message_id: str | None, *, only_pending: bool) -> list[Event]:
         item = self.get(f"user-{message_id}") if message_id else None
-        if not isinstance(item, UserItem) or not item.pending:
+        if not isinstance(item, UserItem) or (only_pending and not item.pending):
             return []
         position = self._positions[item.id]
         del self.items[position]
@@ -1568,6 +1595,7 @@ class ConversationBuilder:
             message.is_error or message.terminal_reason in INTERRUPTED_REASONS
         )
         self._turn_floor = len(self.items)
+        message_ids, self._turn_message_ids = self._turn_message_ids, []
         self.last_result = TurnResult(
             subtype=message.subtype,
             is_error=message.is_error,
@@ -1575,6 +1603,7 @@ class ConversationBuilder:
             total_cost_usd=message.total_cost_usd,
             usage=message.usage,
             errors=message.errors,
+            message_ids=message_ids,
         )
         events.append(Event("turn.result", asdict(self.last_result)))
         return events

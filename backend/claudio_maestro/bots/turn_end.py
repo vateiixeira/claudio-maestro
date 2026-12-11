@@ -6,9 +6,11 @@ Only files here: the service decides when, takes the memory lock and writes the 
 """
 
 import logging
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from claudio_maestro.automations import texts as automation_texts
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots import memory
 
@@ -16,10 +18,22 @@ logger = logging.getLogger(__name__)
 
 # The mark of a fact that arrived with mail of an agent (the person speaking leaves none).
 OUTSIDE_LABEL = "outro agente"
+# The mark of a fact a run of an automation wrote, when the automation (and so its name) is gone.
+AUTOMATION_LABEL = "automação"
 CARD_HEAD = "Memória atualizada"
 OTHER_CHANGE = "MEMORY.md alterado"
 # Times to read the file again when somebody wrote it while the turn's end was working on it.
 ATTEMPTS = 3
+
+
+def automation_label(conn: sqlite3.Connection, run_id: str) -> str:
+    """The mark of the facts a turn wrote that answered the run `run_id`: "Automação <name>", from the
+    automation the run belongs to (`AUTOMATION_LABEL` when it is gone)."""
+    row = conn.execute(
+        "SELECT a.name FROM automation_runs r JOIN automations a ON a.id = r.automation_id WHERE r.id = ?",
+        (run_id,),
+    ).fetchone()
+    return automation_texts.MEMORY_SOURCE.format(name=row["name"]) if row is not None else AUTOMATION_LABEL
 
 
 @dataclass

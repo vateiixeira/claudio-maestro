@@ -74,7 +74,7 @@ LastTexts = Callable[[str, str], tuple[str | None, str | None]]
 # --- Reading ------------------------------------------------------------------------------------
 
 
-def _rows(conn: sqlite3.Connection, bot: Bot, session_id: str | None = None) -> list[sqlite3.Row]:
+def chat_records(conn: sqlite3.Connection, bot: Bot, session_id: str | None = None) -> list[sqlite3.Row]:
     """The conversations of the bot's folder (all of them are chats), with whether each was closed
     as an earlier Home Chat; newest activity first."""
     query = (
@@ -91,7 +91,7 @@ def _rows(conn: sqlite3.Connection, bot: Bot, session_id: str | None = None) -> 
     return conn.execute(query, params).fetchall()
 
 
-def _is_closed(row: sqlite3.Row, bot: Bot) -> bool:
+def is_closed(row: sqlite3.Row, bot: Bot) -> bool:
     if row["session_id"] == bot.chat_session_id:
         return False
     return bool(row["finished"]) or row["mark"] == "discarded" or row["closed_at"] is not None
@@ -276,8 +276,8 @@ def list_chats(
     `last_texts(session_id, directory)` supplies `lastAsked` and `lastSaid` (see
     `read_last_texts`); without it they are None."""
     result = []
-    for row in _rows(conn, bot):
-        closed = _is_closed(row, bot)
+    for row in chat_records(conn, bot):
+        closed = is_closed(row, bot)
         if closed and not include_closed:
             continue
         asked, said = _last(last_texts, row)
@@ -316,7 +316,7 @@ def chat_session(conn: sqlite3.Connection, bot: Bot, chat_id: str) -> str:
     closed: the mail goes through `mail_session`. `bot_chat_not_found` when the bot has no such
     chat (it is another bot's, no bot's, or gone)."""
     session_id = chat_id[len(CHAT_ID_PREFIX):] if chat_id.startswith(CHAT_ID_PREFIX) else chat_id
-    if session_id and _rows(conn, bot, session_id):
+    if session_id and chat_records(conn, bot, session_id):
         return session_id
     raise BotError(
         "bot_chat_not_found", CHAT_NOT_FOUND.format(name=bot.name, chat_id=chat_id),
@@ -328,11 +328,11 @@ def mail_session(conn: sqlite3.Connection, bot: Bot, session_id: str) -> str:
     """The conversation that takes mail meant for `session_id`: the same one when it is an open chat
     of the bot, the Home Chat when it is closed, gone or not the bot's (RB D.1.4). `bot_chat_not_found`
     when there is no Home Chat to fall back to (`ensure_home_chat` makes one)."""
-    rows = _rows(conn, bot, session_id)
-    if rows and not _is_closed(rows[0], bot):
+    rows = chat_records(conn, bot, session_id)
+    if rows and not is_closed(rows[0], bot):
         return session_id
     home = bot.chat_session_id
-    if home and _rows(conn, bot, home):
+    if home and chat_records(conn, bot, home):
         return home
     raise BotError("bot_chat_not_found", NO_HOME_CHAT.format(name=bot.name), {"bot": bot.id})
 
@@ -349,8 +349,8 @@ def recent_chats(
     `{id, title, lastActivityAt, lastSaid, home}`, the title cut to 80 characters and the reply to
     150. `exclude` is the chat that asks. The turn context (Task 7) formats them."""
     result = []
-    for row in _rows(conn, bot):
-        if row["session_id"] == exclude or _is_closed(row, bot):
+    for row in chat_records(conn, bot):
+        if row["session_id"] == exclude or is_closed(row, bot):
             continue
         if now - row["last_activity_at"] > RECENT_WINDOW_SECONDS:
             continue
@@ -397,7 +397,7 @@ def _current(conn: sqlite3.Connection, service: "BotService", bot_id: str) -> Bo
 
 
 def _session_exists(conn: sqlite3.Connection, bot: Bot, session_id: str | None) -> bool:
-    return session_id is not None and bool(_rows(conn, bot, session_id))
+    return session_id is not None and bool(chat_records(conn, bot, session_id))
 
 
 async def _announce(service: "BotService", *session_ids: str) -> None:
