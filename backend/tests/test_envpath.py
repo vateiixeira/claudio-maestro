@@ -62,3 +62,29 @@ def test_app_lifespan_takes_virtual_env_out_of_the_environment(
         assert envpath.maestro_venv() == "/x/venv"
         cleaned = envpath.without_venv_bin(os.environ["PATH"], envpath.maestro_venv())
         assert "/x/venv/bin" not in cleaned.split(os.pathsep)
+
+
+def test_work_env_drops_what_belongs_to_the_maestro(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    venv = tmp_path / "venv"
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+    monkeypatch.setenv("PATH", f"{venv}/bin:/usr/bin")
+    for name in ("MAESTRO_X", "CLAUDE_Y", "INVOCATION_ID", "JOURNAL_STREAM"):
+        monkeypatch.setenv(name, "v")
+    monkeypatch.setenv("KEEP", "1")
+    env = envpath.work_env(extra={"MAESTRO_OSC_NONCE": "n", "TERM": "xterm"})
+    assert env["PATH"] == "/usr/bin"
+    assert env["KEEP"] == "1" and env["TERM"] == "xterm" and env["MAESTRO_OSC_NONCE"] == "n"
+    for name in ("VIRTUAL_ENV", "MAESTRO_X", "CLAUDE_Y", "INVOCATION_ID", "JOURNAL_STREAM"):
+        assert name not in env
+
+
+def test_work_env_overrides_cannot_bring_the_venv_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    venv = tmp_path / "venv"
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv))
+    env = envpath.work_env(overrides={"VIRTUAL_ENV": str(venv), "PATH": f"{venv}/bin:/bin"})
+    assert "VIRTUAL_ENV" not in env
+    assert env["PATH"] == "/bin"

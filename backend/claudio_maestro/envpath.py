@@ -2,6 +2,7 @@
 
 import os
 import sys
+from collections.abc import Mapping
 
 
 def without_venv_bin(path: str, virtual_env: str | None) -> str:
@@ -39,3 +40,30 @@ def maestro_venv() -> str | None:
     if venv := os.environ.get("VIRTUAL_ENV") or _released_venv:
         return venv
     return sys.prefix if sys.prefix != sys.base_prefix else None
+
+
+def work_env(
+    extra: Mapping[str, str] | None = None, overrides: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """The environment of a process that works in the user's folder (terminal, precheck).
+
+    A copy of `os.environ` without what belongs to the Maestro: `CLAUDE*`, `MAESTRO_*`,
+    `INVOCATION_ID`, `JOURNAL_STREAM` and the venv it runs in (`VIRTUAL_ENV` and its `bin` in
+    `PATH`). `extra` and then `overrides` are applied on top of the copy, and the venv is dropped
+    once more after them, so an override cannot bring it back.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("CLAUDE", "MAESTRO_"))
+        and key not in ("INVOCATION_ID", "JOURNAL_STREAM")
+    }
+    if extra:
+        env.update(extra)
+    if overrides:
+        env.update(overrides)
+    env.pop("VIRTUAL_ENV", None)
+    venv = maestro_venv()
+    if venv:
+        env["PATH"] = without_venv_bin(env.get("PATH", ""), venv)
+    return env

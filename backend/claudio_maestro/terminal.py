@@ -31,7 +31,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Literal
 
-from claudio_maestro.envpath import maestro_venv, without_venv_bin
+from claudio_maestro.envpath import work_env
 from claudio_maestro.termformat import RUN_OUTPUT_LIMIT, EndedBy, format_run_message
 from claudio_maestro.termmarks import (
     MarkEvent,
@@ -299,26 +299,15 @@ def _pick_shell(shell: str | None) -> str:
 
 
 def _shell_env(nonce: str, overrides: dict[str, str] | None) -> dict[str, str]:
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("CLAUDE", "MAESTRO_"))
-        and key not in ("INVOCATION_ID", "JOURNAL_STREAM")
-    }
-    env.update(
-        TERM="xterm-256color",
-        COLORTERM="truecolor",
-        TERM_PROGRAM="claudio-maestro",
-        MAESTRO_OSC_NONCE=nonce,
+    return work_env(
+        extra=dict(
+            TERM="xterm-256color",
+            COLORTERM="truecolor",
+            TERM_PROGRAM="claudio-maestro",
+            MAESTRO_OSC_NONCE=nonce,
+        ),
+        overrides=overrides,
     )
-    if overrides:
-        env.update(overrides)
-    # The venv of the Maestro is not the one of the project the user works on.
-    env.pop("VIRTUAL_ENV", None)
-    venv = maestro_venv()
-    if venv:
-        env["PATH"] = without_venv_bin(env.get("PATH", ""), venv)
-    return env
 
 
 class Terminal:
