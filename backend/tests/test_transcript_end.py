@@ -2,7 +2,7 @@
 
 import json
 
-from claudio_maestro.transcript_end import transcript_turn_ended
+from claudio_maestro.transcript_end import transcript_prompts, transcript_turn_ended
 
 
 def user(text="oi", **extra):
@@ -117,3 +117,24 @@ def test_answered_or_removed_queue_entries_do_not_decide(tmp_path):
     path = write(tmp_path, user(), assistant(), queue("enqueue"),
                  queue("remove", reason="absorbed_mid_turn"))
     assert transcript_turn_ended(path) is True
+
+
+def test_prompts_are_the_words_someone_sent(tmp_path):
+    path = write(
+        tmp_path,
+        user("primeiro", uuid="u1"),
+        assistant(TOOL_USE),
+        tool_result(),
+        user("<command-name>/clear</command-name>"),
+        user("meta", isMeta=True),
+        user("lateral", isSidechain=True),
+        {"type": "user", "uuid": "u2", "message": {"role": "user", "content": [{"type": "text", "text": "segundo"}]}},
+        assistant(),
+    )
+    assert transcript_prompts(path) == [("u1", "primeiro"), ("u2", "segundo")]
+
+
+def test_prompts_without_a_file_or_with_a_cut_first_line(tmp_path):
+    assert transcript_prompts(tmp_path / "nada.jsonl") is None
+    path = write(tmp_path, user("antigo"), user("recente", uuid="u9"))
+    assert transcript_prompts(path, tail_bytes=100) == [("u9", "recente")]

@@ -110,3 +110,40 @@ def transcript_turn_ended(path: Path, *, tail_bytes: int = TRANSCRIPT_TAIL_BYTES
         if decision is not None:
             return decision
     return None
+
+
+def transcript_prompts(
+    path: Path, *, tail_bytes: int = TRANSCRIPT_TAIL_BYTES
+) -> list[tuple[str | None, str]] | None:
+    """The prompts a transcript holds in its last `tail_bytes`, oldest first, as `(uuid, text)`: the user entries of
+    the main chain that are words someone sent (no tool results, slash commands, shell escapes or meta entries). None
+    when the file is missing or unreadable. What an automation looks for to know that its prompt got to the CLI."""
+    try:
+        with open(path, "rb") as file:
+            size = file.seek(0, 2)
+            start = max(0, size - tail_bytes)
+            file.seek(start)
+            data = file.read()
+    except OSError:
+        return None
+    lines = data.split(b"\n")
+    if start > 0:
+        lines = lines[1:]  # cut in the middle
+    prompts: list[tuple[str | None, str]] = []
+    for raw in lines:
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if (
+            not isinstance(entry, dict) or entry.get("type") != "user" or entry.get("isSidechain") is True
+            or entry.get("isMeta") is True or entry.get("isCompactSummary") is True
+            or not isinstance(entry.get("message"), dict)
+        ):
+            continue
+        text = _first_text(entry["message"])
+        if not text or text.startswith(_COMMAND_PREFIXES):
+            continue
+        uuid = entry.get("uuid")
+        prompts.append((uuid if isinstance(uuid, str) else None, text))
+    return prompts
