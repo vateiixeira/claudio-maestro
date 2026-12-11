@@ -30,7 +30,8 @@ def test_tools_and_rules_are_lists_of_lines():
     assert texts.TOOLS[0].startswith("Qual comando para qual trabalho.")
     assert texts.TOOLS[-1] == "- Mais sobre cada um: `maestro skills get bots`."
     assert all(line.startswith("- ") for line in texts.RULES)
-    assert len(texts.RULES) == 29  # L3 to L39 of the reference (37), minus L3, L7, L9, L10, L32-L35
+    assert len(texts.RULES) == 35  # L3 to L39 of the reference (37), minus L3 and L10 (milestone 51)
+    assert len(texts.TOOLS) == 12  # L3, L4, L9, L11, L13, L19, L20, L22, L23, L25, L26, L27
 
 
 def test_turn_note_headers_are_bracketed_and_in_portuguese():

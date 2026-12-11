@@ -181,12 +181,14 @@ def parse_status(value: str, *, add: bool = False) -> str:
 
 
 def canonical_link(value: str) -> tuple[str, str]:
-    """`(kind, ref)` in the one form of each thing: `dispatch:<id>`, `pr:<owner/repo#n>` (a GitHub
-    PR URL is that PR), a URL, or a file (the `file:` prefix is accepted)."""
+    """`(kind, ref)` in the one form of each thing: `dispatch:<id>`, `automation:<id>`,
+    `pr:<owner/repo#n>` (a GitHub PR URL is that PR), a URL, or a file (the `file:` prefix is accepted)."""
     text = value.strip()
     scheme, _, body = text.partition(":")
     if scheme == "dispatch" and body:
         return ("dispatch", body)
+    if scheme == "automation" and body:
+        return ("automation", body)
     if scheme == "pr":
         if not _PR_REF.match(body.strip()):
             raise BotError("invalid_argument", T.LINK_PR_INVALID.format(value=text))
@@ -229,6 +231,115 @@ def add_links(conn: sqlite3.Connection, item: dict, refs, event_id: int) -> list
     return [link_words(link) for link in fresh]
 
 
+# --- Automations an item links ---------------------------------------------------------------------
+# Only `name`, `enabled` and `on_rules` are read, straight from the table: the items do not depend on
+# the package of the automations.
+
+
+def automation_facts(automation_id: str, name: str | None, on_rules: Any = None) -> dict:
+    """What an event keeps of an automation, to say it after the automation is gone:
+    `{id, name}` and `on` when `--on` starts it."""
+    facts: dict = {"id": automation_id, "name": name}
+    if on_rules:
+        facts["on"] = on_rules
+    return facts
+
+
+def _stored_rules(raw: str | None) -> Any:
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _linked_facts(conn: sqlite3.Connection, refs: list[str]) -> list[dict]:
+    facts = []
+    for ref in refs:
+        row = conn.execute("SELECT name, on_rules FROM automations WHERE id = ?", (ref,)).fetchone()
+        facts.append(
+            automation_facts(ref, row["name"], _stored_rules(row["on_rules"])) if row
+            else automation_facts(ref, None)
+        )
+    return facts
+
+
+def automations_read(conn: sqlite3.Connection, refs: list[str]) -> dict[str, dict]:
+    """`{id: {"name", "enabled"}}` of the automations that still exist, in one query."""
+    found: dict[str, dict] = {}
+    for start in range(0, len(refs), 500):
+        batch = refs[start:start + 500]
+        rows = conn.execute(
+            f"SELECT id, name, enabled FROM automations WHERE id IN ({','.join('?' * len(batch))})", batch
+        ).fetchall()
+        found.update({row["id"]: {"name": row["name"], "enabled": bool(row["enabled"])} for row in rows})
+    return found
+
+
+_ENDING_KINDS = {"event", "deadline", "expired", "cancelled"}
+
+
+def wait_ended_words(data: dict) -> str | None:
+    """How Activity words the end of a wait (`wait_ended` data), or None when the event keeps no
+    readable ending. The name is the one the event kept."""
+    ending = data.get("ending")
+    if not isinstance(ending, dict) or ending.get("kind") not in _ENDING_KINDS:
+        return None
+    name = data.get("name") if isinstance(data.get("name"), str) and data["name"] else T.LINK_AUTOMATION_UNNAMED
+    kind = ending["kind"]
+    if kind == "event":
+        trigger = ending.get("event")
+        if isinstance(trigger, dict) and trigger.get("source") and trigger.get("event"):
+            words = T.WAIT_WOKE_ON.format(name=name, event=f"{trigger['source']}.{trigger['event']}")
+        else:
+            words = T.WAIT_WOKE.format(name=name)
+    else:
+        words = {
+            "deadline": T.WAIT_WOKE_AT_DEADLINE, "expired": T.WAIT_EXPIRED, "cancelled": T.WAIT_CANCELLED,
+        }[kind].format(name=name)
+    chat_id = data.get("chatId")
+    return words + (T.WAIT_ENDED_CHAT.format(chat_id=chat_id) if isinstance(chat_id, str) and chat_id else "")
+
+
+def record_wait_ended(
+    conn: sqlite3.Connection,
+    automation: dict,
+    *,
+    ending: dict,
+    chat_id: str | None,
+    run_id: str | None,
+    now: int,
+) -> list[int]:
+    """The wait of `automation` is over (`ending` is `{kind: event|deadline|expired|cancelled, at}`): one
+    `wait_ended` event, by the Maestro, in each item, open or closed, that links it. It owes no mail (the
+    run, if there was one, went to the chat) and leaves the status alone. An item that already says this
+    wait ended is left as it is: it ends once. Gives back the ids of the events written."""
+    ref = automation["id"]
+    rows = conn.execute(
+        "SELECT i.uid FROM bot_items i WHERE EXISTS ("
+        " SELECT 1 FROM bot_item_links l WHERE l.item_uid = i.uid AND l.kind = 'automation' AND l.ref = ?)"
+        " AND NOT EXISTS ("
+        " SELECT 1 FROM bot_item_events e WHERE e.item_uid = i.uid AND e.kind = 'wait_ended'"
+        " AND json_extract(e.data, '$.id') = ?)"
+        " ORDER BY i.number",
+        (ref, ref),
+    ).fetchall()
+    data = {**automation_facts(ref, automation.get("name"), automation.get("on_rules")), "ending": ending}
+    if chat_id:
+        data["chatId"] = chat_id
+    if run_id:
+        data["runId"] = run_id
+    ids = []
+    for row in rows:
+        item = get_item(conn, row["uid"])
+        assert item is not None
+        event = append_event(
+            conn, item, "wait_ended", {"kind": "maestro", "why": "wait"}, dict(data),
+            action=None, mail=False, now=now,
+        )
+        ids.append(event["id"])
+    return ids
+
+
 # --- Events ---------------------------------------------------------------------------------------
 
 
@@ -247,7 +358,13 @@ def append_event(
     `updated_at`, and `others_last_event_id` unless the person wrote it.
 
     `action` is the id of the first event of the same write (None: this one opens a write, and is
-    its own action). `mail` owes the item's chat a mail until the host has stored it."""
+    its own action). `mail` owes the item's chat a mail until the host has stored it.
+
+    A `linked` event that links automations also keeps their facts (`automations: [{id, name, on?}]`)."""
+    if kind == "linked" and isinstance(data.get("links"), list) and "automations" not in data:
+        refs = [link[len("automation:"):] for link in data["links"] if link.startswith("automation:")]
+        if refs:
+            data = {**data, "automations": _linked_facts(conn, refs)}
     cursor = conn.execute(
         "INSERT INTO bot_item_events (item_uid, kind, actor, data, mail, action, created_at)"
         " VALUES (?, ?, ?, ?, ?, ?, ?)",

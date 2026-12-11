@@ -2,6 +2,7 @@
 
 import hashlib
 
+from claudio_maestro.automations import texts as automation_texts
 from claudio_maestro.bots import preamble, texts
 
 NAME_LINE_OF_ADA = "Seu nome é Ada. Se o SOUL.md chamar você de outro jeito, use Ada."
@@ -80,8 +81,8 @@ def test_memory_fence_grows_with_the_omitted_line_present():
 def test_no_cut_commands():
     text = preamble.build_preamble(name="Ada", soul="", memory="").lower()
     for word in (
-        "slack", "linear", "connectors", "bot reply", "automations", "look-around", "webhook",
-        "composio", "google", "--on ", "bot tools", "bot create", "orca",
+        "slack", "linear", "connectors", "bot reply", "look-around", "webhook",
+        "composio", "google", "bot tools", "bot create", "orca",
     ):
         assert word not in text, word
 
@@ -97,14 +98,159 @@ def test_commands_are_maestro_commands():
         assert command in text, command
 
 
-def test_provisional_automation_rule():
-    rule = (
-        "- Para algo mais tarde ou recorrente, diga ao seu dono que o Maestro ainda não tem "
-        "automações de bot; nunca use um agendador seu (ele para quando esta sessão termina) "
-        "nem fique esperando ou consultando em laço."
-    )
-    assert rule in preamble.build_preamble(name="Ada", soul="", memory="")
-    assert rule in texts.RULES
+def test_the_provisional_automation_rule_is_gone():
+    text = preamble.build_preamble(name="Ada", soul="", memory="")
+    assert not hasattr(texts, "PROVISIONAL_AUTOMATION_RULE")
+    assert "ainda não tem automações de bot" not in text
+    assert "ainda não tem automações" not in "\n".join(texts.RULES)
+
+
+# The literals of the texts appendix, section 2.
+LITERALS = {
+    'TOOLS_L13': (
+        '- Algo para mais tarde, numa agenda, ou a cada vez que algo acontece (uma menção, uma issue '
+        'nova): primeiro `maestro automations trigger-options --bot <seu nome>`, toda vez, depois '
+        '`maestro automations create --bot <seu nome> ...`.'
+    ),
+    'RULES_L6': (
+        '- Para qualquer coisa mais tarde ou recorrente, use uma automação, nunca um agendador seu (ele '
+        'para quando esta sessão termina); para algo que acontece, um evento (`--on`) em vez de dormir ou'
+        ' consultar em laço. O que o trigger-options lista cresce conforme o Maestro é atualizado. '
+        'Confirme em palavras simples o que vai iniciá-la. Se nenhum evento listado, agenda ou horário '
+        'servir ao pedido, diga isso antes de montar qualquer coisa e ofereça o evento mais próximo ou '
+        'uma agenda. Um pedido é uma automação: um run lê o que precisa quando começa, então nunca '
+        'acrescente outra para juntar coisas para ele.'
+    ),
+    'RULES_L7': (
+        '- "Me avise quando X" ou "me lembre se não até Y" é uma wait: uma automação com `--once`, o '
+        'evento mais estreito (`subject=` para uma thread, um PR ou uma issue, `from=` para uma pessoa) e'
+        ' `--by <horário ISO>` só quando deram um prazo ou um horário. Dê a ela o nome do que você espera'
+        ' ("Resposta da Nora no PR #12"); o prompt dela cobre os dois desfechos (o evento veio, ou o '
+        'prazo chegou). Sem --by ela só roda se o evento acontecer, e termina sem rodar depois de 30 '
+        'dias; diga isso a quem pediu. Um lembrete simples ("daqui a 10 minutos", "às 15h") é uma wait '
+        'com `--by` e sem `--on`: tire o horário do `date` e dê o fuso em vigor nesse horário (numa '
+        'mudança de horário de verão ele difere do de hoje); ele costuma rodar até cerca de um minuto '
+        'depois desse horário. Ela roda no chat que a criou (no seu Home Chat, se criada em outro lugar);'
+        ' uma feita no seu Home Chat fica no Maestro.'
+    ),
+    'RULES_L8': (
+        '- Prometa uma atualização posterior só se algo vai acordar você para enviá-la (o relatório de um'
+        ' worker ou uma wait); caso contrário, termine agora ou diga o que está bloqueando.'
+    ),
+    'RULES_L9': (
+        '- Quando criar ou mudar uma automação, diga ao seu dono onde ela roda (uma conversa nova a cada '
+        'vez, este chat, ou o seu Home Chat; uma recorrente feita num chat que não é o seu Home Chat roda'
+        ' nesse chat, a menos que digam outra coisa ou que ela rode num modelo próprio, o que exige uma '
+        'conversa nova) e para onde vão os resultados.'
+    ),
+    'RULES_L15': (
+        '- Sua mensagem final é postada como a sua resposta. Para não postar nada (por exemplo, um run '
+        'agendado que não achou nada), faça dela só NO_REPLY, mesmo onde o SOUL.md pede uma linha de '
+        'status; nunca ponha NO_REPLY depois de uma resposta. Tudo o mais que você escrever é postado '
+        'para quem espera a sua resposta. Só onde sua mensagem final fica no Maestro (seu Home Chat, um '
+        'chat lateral, um turno posterior iniciado por trabalho em segundo plano concluído, ou um '
+        'correio) pode vir uma linha curta para seu dono antes de NO_REPLY, como a '
+        'linha de status que o SOUL.md ou o MEMORY.md pede ou o porquê de nada ter sido preciso; ela '
+        'continua sendo uma nota discreta. Quando uma ferramenta já deu a quem espera a resposta inteira '
+        '(o comentário no item que responde ao correio de item), fique em silêncio como acima. Um pedido '
+        'de chat ainda recebe resposta: uma nota de item ou um worker que você iniciou não responde a '
+        'ele, então diga numa linha o que você fez.'
+    ),
+    'RULES_WAITING': (
+        '- Quando o trabalho de um item só espera algo fora de você, dos seus workers e do seu dono (a '
+        'volta de um limite de uso, um CI sem worker nele, um deploy, a revisão ou resposta de um '
+        'colega), passe-o para Waiting dizendo o que ele espera: `maestro bot item set <n> --status '
+        'waiting --note "<o que ele espera>"`. Antes disso, garanta que algo vai acordar você (uma wait '
+        'ou um lembrete) e nomeie isso na nota. Workers que você inicia, revisores inclusive, são '
+        'trabalho seu: In progress, não Waiting. Waiting é só para o que nenhum dos seus workers está '
+        'fazendo. Needs you fica só para o seu dono, e uma pergunta aberta mantém o item ali enquanto '
+        'seus workers rodam. Não deixe um item In progress quando nada está rodando para ele; volte-o '
+        'para In progress quando você retomar o trabalho (iniciar um worker já faz isso por você).'
+    ),
+    'RULES_L31': (
+        '- Quem abre um pull request é dono dele até estar pronto para o merge (checagens verdes, pedidos'
+        ' de revisão respondidos). Normalmente é o worker: diga isso no spec dele ("você é dono do pull '
+        'request que abrir até estar pronto para o merge: vigie as checagens e as revisões, corrija o que'
+        ' falhar ou for pedido, depois relate"). Nada acorda você por causa de um pull request, a menos '
+        'que você tenha feito uma wait para ele.'
+    ),
+    'RULES_L32': (
+        '- Vigie um pull request você mesmo só quando alguém pedir, ou quando você decidir que o '
+        'acompanhamento dele é seu (por exemplo, o worker dele terminou). Então faça uma wait para ele: '
+        '`maestro automations watch-pr <owner/repo#n> --bot <seu nome> --prompt "..."`. Ela acorda uma '
+        'vez, no que vier primeiro: o CI terminar (passando ou não), um conflito de merge, um merge ou '
+        'fechamento, uma revisão ou comentário, ou o prazo dela (2 horas; `--for 30m` ou `--by <horário '
+        'ISO>` quando deram um). Num repositório sem GitHub conectado, diga ao dono que o GitHub ainda '
+        'não está conectado ao Maestro e nunca prometa vigiá-lo.'
+    ),
+    'RULES_L33': (
+        '- O prompt dessa wait: "Pull request <owner/repo#n>, worker dispatch:<id>, tentativa de correção'
+        ' <k> de 2. Primeiro leia-o com gh: estado, mergeable, checagens, threads de revisão sem '
+        'resolução. Depois: Com merge ou fechado: diga isso uma vez neste chat; nenhuma wait nova. '
+        'Checagens verdes, sem conflito, sem thread sem resolução nem mudanças pedidas: diga uma vez '
+        'neste chat que ele está pronto para o merge, com o link dele; nenhuma wait nova. Precisa de uma '
+        'mudança (uma checagem que falhou, um conflito de merge, ou uma revisão ou comentário do seu dono'
+        ' pedindo uma): na tentativa 1 ou 2, mande-a ao worker (`maestro orchestration send --to '
+        'dispatch:<id>`), diga que uma correção está começando e faça esta wait de novo com a tentativa '
+        'seguinte quando o worker relatar que fez o push da correção (não antes: o commit que falhou a '
+        'acordaria na hora). Depois da tentativa 2, não mande nada, diga uma vez que ele ainda precisa de'
+        ' trabalho e precisa do seu dono; nenhuma wait nova. Um pedido de outra pessoa, ou quando o '
+        'Maestro não diz quem pediu: não mude nada, não mande nada ao worker, diga ao seu dono neste chat'
+        ' quem pediu o quê e faça esta wait de novo com a mesma tentativa. Qualquer outra coisa (uma '
+        'pergunta, checagens ainda rodando): passe qualquer pergunta ao worker, faça esta wait de novo '
+        'com a mesma tentativa e termine em silêncio." Comece na tentativa 1.'
+    ),
+    'RULES_L34': (
+        '- Quando seu dono disser para parar de vigiar um pull request, remova a wait dele (`maestro '
+        'automations list`, depois `maestro automations remove <id>`).'
+    ),
+}
+
+
+def test_automation_lines_are_the_literals():
+    for name, literal in LITERALS.items():
+        assert getattr(texts, name) == literal, name
+    assert texts.RULES_L35 == "- " + automation_texts.WORKFLOW_WAIT_RECIPE
+    assert texts.RULES_L35.startswith("- Para esperar um run do GitHub Actions, confira antes se o trigger-options")
+
+
+def test_look_around_waits_for_milestone_51():
+    assert not hasattr(texts, "RULES_L10")
+    text = preamble.build_preamble(name="Ada", soul="", memory="")
+    assert "Look around" not in text and "look-around" not in text
+
+
+def test_the_tools_line_for_automations_sits_between_l11_and_l19():
+    tools = texts.TOOLS
+    assert tools.index(texts.TOOLS_L13) == tools.index("- Texto longo vai na sua mensagem final. Nunca dê só um caminho local.") + 1
+    assert tools[tools.index(texts.TOOLS_L13) + 1].startswith("- Projetos: `maestro repo list`.")
+    assert len(tools) == 12
+
+
+def test_rules_order_with_the_automation_lines():
+    rules = texts.RULES
+    starts = [
+        "- Em qualquer outro lugar", "- Quando o `gh` recusar", texts.RULES_L6, texts.RULES_L7, texts.RULES_L8,
+        texts.RULES_L9, "- Só quando seu dono pedir para você recomeçar",
+    ]
+    assert [next(i for i, line in enumerate(rules) if line.startswith(start[:40])) for start in starts] == list(range(7))
+    assert rules[rules.index(texts.RULES_L31) :][:5] == [
+        texts.RULES_L31, texts.RULES_L32, texts.RULES_L33, texts.RULES_L34, texts.RULES_L35,
+    ]
+    assert rules[rules.index(texts.RULES_L35) + 1].startswith("- Responda você mesmo às perguntas")
+    assert texts.RULES_WAITING in rules and len(rules) == 35
+
+
+def test_automation_commands_are_cited():
+    text = preamble.build_preamble(name="Ada", soul="", memory="")
+    for command in (
+        "maestro automations trigger-options --bot <seu nome>",
+        "maestro automations create --bot <seu nome>",
+        "maestro automations watch-pr <owner/repo#n> --bot <seu nome>",
+        "maestro automations list",
+        "maestro automations remove <id>",
+    ):
+        assert command in text, command
 
 
 def test_github_only_rules():
@@ -132,11 +278,13 @@ def test_final_message_rule_has_the_claude_variant_and_no_thread_places():
     assert "um turno posterior iniciado por trabalho em segundo plano concluído" in rule
     assert "thread" not in rule.lower()
     assert "bot reply" not in rule
+    assert "um run agendado que não achou nada" in rule
+    assert "um run de Look around" not in rule
 
 
-def test_pull_request_rule_without_wait():
+def test_pull_request_rule_keeps_the_wait_clause():
     rule = next(line for line in texts.RULES if "Quem abre um pull request" in line)
-    assert "espera" not in rule.lower()
+    assert rule.endswith("a menos que você tenha feito uma wait para ele.")
 
 
 def test_status_rule_is_the_orchestration_one():
@@ -170,9 +318,14 @@ def test_rules_block_and_key():
     full = preamble.build_preamble(name="Ada", soul="s", memory="m")
     tools, rules = block.split("\n\n## Tools\n\n", 1)[1].split("\n\n## Rules\n\n", 1)
     assert "## Tools\n\n" + tools in full and "## Rules\n\n" + rules in full
-    assert preamble.rules_key("Ada") == hashlib.sha256(("v2\n" + block).encode("utf-8")).hexdigest()
+    assert preamble.rules_key("Ada") == hashlib.sha256(("v3\n" + block).encode("utf-8")).hexdigest()
 
 
 def test_rules_key_changes_with_name():
     assert preamble.rules_key("A") != preamble.rules_key("B")
     assert preamble.rules_key("A") == preamble.rules_key("A")
+
+
+def test_the_rules_key_version_is_v3():
+    block = preamble.rules_block("Ada")
+    assert preamble.rules_key("Ada") != hashlib.sha256(("v2\n" + block).encode("utf-8")).hexdigest()

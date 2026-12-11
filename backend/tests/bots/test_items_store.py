@@ -390,3 +390,114 @@ def test_repeated_links_are_counted_once_against_the_limit(conn):
     item, events = make(conn, links=links)
     assert sorted(link["ref"] for link in store.get_links(conn, item["uid"])) == ["/other", "/same"]
     assert events[0]["data"]["links"] == ["file:/same", "file:/other"]
+
+
+# --- Automations linked to items (milestone 50) ------------------------------------------------------
+
+
+def automation(conn, automation_id="aut-1", *, name="Resposta da Nora", enabled=1, on_rules=None):
+    """A row of `automations`, as the store of the automations writes it (only what an item reads)."""
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO automations (id, name, prompt, timezone, dtstart, enabled, on_rules, created_at, updated_at)"
+            " VALUES (?, ?, 'p', 'UTC', 0, ?, ?, 1, 1)",
+            (automation_id, name, enabled, json.dumps(on_rules) if on_rules is not None else None),
+        )
+    return {"id": automation_id, "name": name, "enabled": bool(enabled), "on_rules": on_rules}
+
+
+def link_event(conn, item, refs, *, now=2_000):
+    with db.transaction(conn):
+        event = store.append_event(
+            conn, item, "linked", BOT, {"links": [store.link_words(ref) for ref in refs]},
+            action=None, mail=False, now=now,
+        )
+        store.add_links(conn, item, refs, event["id"])
+    return event
+
+
+def test_automation_link_kind(conn):
+    assert store.canonical_link("automation:aut-1") == ("automation", "aut-1")
+    assert store.canonical_link("  automation:aut-1 ") == ("automation", "aut-1")
+    # a bare scheme is still a file, as `dispatch:` is
+    assert store.canonical_link("automation:") == ("file", "automation:")
+    item, events = make(conn, links=[("automation", "aut-1")])
+    assert events[0]["data"]["links"] == ["automation:aut-1"]
+    rows = conn.execute("SELECT kind, ref FROM bot_item_links").fetchall()
+    assert [(row["kind"], row["ref"]) for row in rows] == [("automation", "aut-1")]
+
+
+def test_linked_event_keeps_the_facts_of_the_automation(conn):
+    automation(conn, on_rules=[{"source": "github", "event": "pr_review"}])
+    item, _ = make(conn)
+    event = link_event(conn, item, [("automation", "aut-1"), ("file", "/x")])
+    assert event["data"] == {
+        "links": ["automation:aut-1", "file:/x"],
+        "automations": [{
+            "id": "aut-1", "name": "Resposta da Nora", "on": [{"source": "github", "event": "pr_review"}],
+        }],
+    }
+    stored = json.loads(conn.execute("SELECT data FROM bot_item_events WHERE id = ?", (event["id"],)).fetchone()["data"])
+    assert stored == event["data"]
+    # no `--on`: no `on`; an automation that is not there is named by its id only
+    other = link_event(conn, item, [("automation", "gone-1")], now=3_000)
+    assert other["data"]["automations"] == [{"id": "gone-1", "name": None}]
+    automation(conn, "aut-2", name="Lembrete")
+    third = link_event(conn, item, [("automation", "aut-2")], now=4_000)
+    assert third["data"]["automations"] == [{"id": "aut-2", "name": "Lembrete"}]
+
+
+def _ended(kind="deadline", at=9_000):
+    return {"kind": kind, "at": at}
+
+
+def test_record_wait_ended_no_mail(conn):
+    wait = automation(conn)
+    open_item, _ = make(conn, title="aberto", links=[("automation", "aut-1")])
+    waiting_item, _ = make(conn, title="esperando", status="working", links=[("automation", "aut-1"), ("pr", "o/r#1")])
+    _status(conn, waiting_item, "waiting", note="a wait")
+    closed_item, _ = make(conn, title="fechado", links=[("automation", "aut-1")])
+    _status(conn, closed_item, "done", note="feito")
+    unrelated, _ = make(conn, title="outro")
+    other_wait, _ = make(conn, title="de outra", links=[("automation", "aut-2")])
+    before = {item["uid"]: (item["status"], item["version"]) for item in (open_item, waiting_item, closed_item)}
+    with db.transaction(conn):
+        ids = store.record_wait_ended(
+            conn, wait, ending=_ended("event"), chat_id="chat-7", run_id="run-1", now=9_500
+        )
+    assert len(ids) == 3
+    rows = conn.execute("SELECT * FROM bot_item_events WHERE kind = 'wait_ended' ORDER BY id").fetchall()
+    assert [row["id"] for row in rows] == ids
+    assert {row["item_uid"] for row in rows} == {open_item["uid"], waiting_item["uid"], closed_item["uid"]}
+    for row in rows:
+        assert json.loads(row["actor"]) == {"kind": "maestro", "why": "wait"}
+        assert row["mail"] is None and row["created_at"] == 9_500
+        assert json.loads(row["data"]) == {
+            "id": "aut-1", "name": "Resposta da Nora", "ending": {"kind": "event", "at": 9_000},
+            "chatId": "chat-7", "runId": "run-1",
+        }
+    # the status is untouched, the item counts the event
+    for item in (open_item, waiting_item, closed_item):
+        fresh = store.get_item(conn, item["uid"])
+        assert fresh["status"] == before[item["uid"]][0]
+        assert fresh["version"] == before[item["uid"]][1] + 1
+    assert store.get_item(conn, closed_item["uid"])["status"] == "done"
+    assert store.get_item(conn, unrelated["uid"])["version"] == unrelated["version"]
+    assert store.get_item(conn, other_wait["uid"])["version"] == other_wait["version"]
+    # nothing is owed to any chat
+    assert conn.execute("SELECT COUNT(*) FROM bot_item_events WHERE mail IS NOT NULL").fetchone()[0] == 0
+
+
+def test_record_wait_ended_without_a_run_and_only_once(conn):
+    wait = automation(conn, on_rules=[{"source": "github", "event": "pr_merged"}])
+    item, _ = make(conn, links=[("automation", "aut-1")])
+    with db.transaction(conn):
+        first = store.record_wait_ended(conn, wait, ending=_ended("expired"), chat_id=None, run_id=None, now=9_500)
+        again = store.record_wait_ended(conn, wait, ending=_ended("cancelled"), chat_id=None, run_id=None, now=9_600)
+    assert len(first) == 1 and again == []
+    data = json.loads(conn.execute("SELECT data FROM bot_item_events WHERE id = ?", (first[0],)).fetchone()["data"])
+    assert data == {
+        "id": "aut-1", "name": "Resposta da Nora", "on": [{"source": "github", "event": "pr_merged"}],
+        "ending": {"kind": "expired", "at": 9_000},
+    }
+    assert store.get_item(conn, item["uid"])["version"] == item["version"] + 1

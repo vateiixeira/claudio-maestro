@@ -335,6 +335,16 @@ def test_titles_and_notes_are_one_clean_line():
     assert "[" not in composed["subject"] and "\n" not in composed["subject"]
 
 
+def test_a_wait_ended_event_is_worded_as_activity_words_it():
+    ended = {"id": "a1", "name": "Resposta da Nora", "ending": {"kind": "deadline", "at": 1}, "chatId": "c-7"}
+    change = _change(_item(1), "wait_ended", ended, event_id=3, actor={"kind": "maestro", "why": "wait"})
+    assert mail._what(change.event) == "A wait Resposta da Nora acordou no prazo · chat c-7"
+    composed = mail.compose(mail.Mail(3, "a-side", "ada", [change]))
+    assert composed is not None and "A wait Resposta da Nora acordou no prazo" in composed["body"]
+    change.event["data"] = {"id": "a1", "name": "x", "ending": {"kind": "other"}}
+    assert mail._what(change.event) is None
+
+
 def test_skipped_questions_note():
     one = mail.compose(mail.Mail(3, "a-side", "ada", [_change(
         _item(1), "commented", {"text": "r", "answers": "e1", "skipped": ['Qual "cor"?']}, event_id=3,

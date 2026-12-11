@@ -162,6 +162,9 @@ def _what(event: dict) -> str | None:
         return T.MAIL_WHAT["edited"]
     if kind == "linked":
         return T.MAIL_WHAT["linked"]
+    if kind == "wait_ended":
+        # Never owed a mail (the run, if there was one, went to the chat); worded as Activity words it.
+        return istore.wait_ended_words(data)
     return None
 
 

@@ -287,6 +287,29 @@ WRITE_NEXT = "maestro bot item show {n}"
 INTERNAL_EVENT = "O evento criado não é o previsto; nada foi gravado."
 USAGE_ERROR = "maestro bot item {command}: erro: {error}"
 
+# The automation links, `--item` and `wait_ended` (texts appendix of part 4A, section 3)
+AUTOMATION_ITEM_OTHER_BOT = "O item {n} é de outro bot; ligue a automação a um dos seus."
+AUTOMATION_ITEM_CLOSED = "O item {n} está fechado; reabra-o antes ou deixe o --item de fora."
+AUTOMATION_ITEM_CHECK_FAILED = "{why} Ou deixe o --item de fora."     # o ensaio refs=['automation:new'] recusou
+AUTOMATION_ITEM_LINK_FAILED = (
+    "Automação {id} criada, mas ligá-la ao item {n} falhou: {why} Ligue-a com "
+    "`maestro bot item link {n} automation:{id}`."
+)
+
+LINK_AUTOMATION = "automation:{ref} · {name} · {state}"           # linha do link em `bot item show`
+LINK_AUTOMATION_UNNAMED = "automação"                              # name quando a automação sumiu
+LINK_AUTOMATION_ACTIVE = "ativa"                                   # 'on'
+LINK_AUTOMATION_INACTIVE = "apagada ou desligada"                  # 'gone or off'
+EVENT_LINKED_AUTOMATION = " ({name})"                              # depois de EVENT_LINKED, por automação ligada
+
+WAIT_SET = "criou a wait {name}"                                   # 'set wait {{name}}', depois do ator
+WAIT_WOKE_ON = "A wait {name} acordou quando {event}"              # ending event com o evento (só a parte 5 o produz)
+WAIT_WOKE = "A wait {name} acordou"                                # ending event sem o evento
+WAIT_WOKE_AT_DEADLINE = "A wait {name} acordou no prazo"
+WAIT_EXPIRED = "A wait {name} expirou sem acordar"
+WAIT_CANCELLED = "A wait {name} foi cancelada"
+WAIT_ENDED_CHAT = " · chat {chat_id}"
+
 
 EXPECTED = {
     name: value
@@ -296,7 +319,7 @@ EXPECTED = {
 
 
 def test_every_literal_is_covered():
-    assert len(EXPECTED) == 198
+    assert len(EXPECTED) == 214
 
 
 @pytest.mark.parametrize("name,literal", EXPECTED.items())

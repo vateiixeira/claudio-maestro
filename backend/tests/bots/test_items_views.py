@@ -911,3 +911,112 @@ def _items_with_workers_more(conn, count):
         report(conn, f"b{k}", "r", "corpo")
         item = make(conn, title=f"i{k}", status="working")
         link(conn, item, ("dispatch", f"a{k}"), ("dispatch", f"c{k}"), ("pr", f"o/r#{k}"))
+
+
+# --- Automations an item links, and `wait_ended` (milestone 50) --------------------------------------------
+
+
+def automation(conn, automation_id, *, name="Resposta da Nora", enabled=1):
+    conn.execute(
+        "INSERT INTO automations (id, name, prompt, timezone, dtstart, enabled, created_at, updated_at)"
+        " VALUES (?, ?, 'p', 'UTC', 0, ?, 1, 1)",
+        (automation_id, name, enabled),
+    )
+
+
+def automation_link(item_view, ref):
+    return next(link for link in item_view["links"] if link["kind"] == "automation" and link["ref"] == ref)
+
+
+def test_automation_links_in_the_view_and_in_show(conn):
+    automation(conn, "on-1")
+    automation(conn, "off-1", name="Desligada", enabled=0)
+    item = make(conn, status="working")
+    link(conn, item, ("automation", "on-1"), ("automation", "off-1"), ("automation", "gone-1"), ("pr", "o/r#7"))
+    view = views.item_view(conn, item, now=NOW)
+    assert automation_link(view, "on-1") == {"kind": "automation", "ref": "on-1", "name": "Resposta da Nora", "active": True}
+    assert automation_link(view, "off-1") == {"kind": "automation", "ref": "off-1", "name": "Desligada", "active": False}
+    assert automation_link(view, "gone-1") == {"kind": "automation", "ref": "gone-1", "name": None, "active": False}
+    assert {"kind": "pr", "ref": "o/r#7"} in view["links"]
+    text = views.format_show(views.show(conn, item["number"], after=None), now=NOW)
+    lines = text.split("\n")
+    assert "  automation:on-1 · Resposta da Nora · ativa" in lines
+    assert "  automation:off-1 · Desligada · apagada ou desligada" in lines
+    assert "  automation:gone-1 · automação · apagada ou desligada" in lines
+    # the Activity says what was linked, and the name each automation had
+    assert any(
+        line.endswith("ligou automation:on-1, automation:off-1, automation:gone-1, pr:o/r#7 (Resposta da Nora) (Desligada)")
+        for line in lines
+    )
+
+
+def test_the_automation_read_is_one_query_whatever_the_number_of_links(conn):
+    item = make(conn, status="working")
+    link(conn, item, ("automation", "a0"))
+    automation(conn, "a0")
+    one = _count_queries(conn, lambda: views.item_view(conn, item, now=NOW))
+    other = make(conn, title="Outro", status="working")
+    for n in range(1, 30):
+        automation(conn, f"a{n}")
+        link(conn, other, ("automation", f"a{n}"))
+    assert _count_queries(conn, lambda: views.item_view(conn, other, now=NOW)) == one
+
+
+def ended_event(conn, item, data, *, at=NOW + 1):
+    with db.transaction(conn):
+        return store.append_event(
+            conn, item, "wait_ended", {"kind": "maestro", "why": "wait"}, data, action=None, mail=False, now=at
+        )
+
+
+def test_wait_event_words(conn):
+    item = make(conn, status="working")
+    cases = [
+        ({"kind": "event", "at": 1, "event": {"source": "github", "event": "pr_merged"}},
+         "A wait Resposta da Nora acordou quando github.pr_merged"),
+        ({"kind": "event", "at": 1}, "A wait Resposta da Nora acordou"),
+        ({"kind": "deadline", "at": 1}, "A wait Resposta da Nora acordou no prazo"),
+        ({"kind": "expired", "at": 1}, "A wait Resposta da Nora expirou sem acordar"),
+        ({"kind": "cancelled", "at": 1}, "A wait Resposta da Nora foi cancelada"),
+    ]
+    for ending, words in cases:
+        event = ended_event(conn, item, {"id": "a1", "name": "Resposta da Nora", "ending": ending})
+        assert views._event_words({**event, "id": f"e{event['id']}"}) == words
+    # the chat the run woke ends the line, and the event is the Maestro's own
+    event = ended_event(conn, item, {
+        "id": "a1", "name": "Resposta da Nora", "ending": {"kind": "deadline", "at": 1}, "chatId": "chat-7",
+    })
+    text = views.format_show(views.show(conn, item["number"], after=None), now=NOW + 10)
+    assert "  Maestro: A wait Resposta da Nora acordou no prazo · chat chat-7" in text
+    assert text.count("Maestro: A wait Resposta da Nora") == 6
+    # an event without a readable ending says nothing
+    broken = ended_event(conn, item, {"id": "a1", "name": "x", "ending": {"kind": "other"}})
+    assert views._event_words({**broken, "id": f"e{broken['id']}"}) is None
+
+
+def test_the_item_is_not_idle_while_a_linked_automation_is_on(conn):
+    automation(conn, "on-1")
+    automation(conn, "off-1", enabled=0)
+    bare = make(conn, title="Sem nada", status="working")
+    with_wait = make(conn, title="Com wait", status="working")
+    link(conn, with_wait, ("automation", "on-1"))
+    switched_off = make(conn, title="Desligada", status="working")
+    link(conn, switched_off, ("automation", "off-1"))
+    gone = make(conn, title="Apagada", status="working")
+    link(conn, gone, ("automation", "gone-1"))
+    other_chat = make(conn, title="Outro chat", status="working", chat="chat-2")
+    turn = views.TurnItems(conn, "bot-a", now=NOW)
+    assert [number for number, _ in turn.idle("chat-1")] == [
+        bare["number"], switched_off["number"], gone["number"],
+    ]
+    assert [number for number, _ in turn.idle("chat-2")] == [other_chat["number"]]
+
+
+def test_idle_note_skips_linked_automation(conn):
+    automation(conn, "on-1")
+    item = make(conn, status="working")
+    link(conn, item, ("automation", "on-1"))
+    assert views.TurnItems(conn, "bot-a", now=NOW).idle("chat-1") == []
+    # the wait ended and is gone: nothing runs for the item any more
+    conn.execute("DELETE FROM automations WHERE id = 'on-1'")
+    assert [number for number, _ in views.TurnItems(conn, "bot-a", now=NOW).idle("chat-1")] == [item["number"]]

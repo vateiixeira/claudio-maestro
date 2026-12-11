@@ -235,12 +235,22 @@ def _unknown_dispatch(ref: str) -> dict:
     }
 
 
-def _link_views(links: list[dict], reads: dict[str, dict] | None) -> list[dict]:
-    """The item's links as the view shows them: one per chain of follow-ups (the first one wins)."""
+def _link_views(
+    links: list[dict], reads: dict[str, dict] | None, automations: dict[str, dict] | None = None
+) -> list[dict]:
+    """The item's links as the view shows them: one per chain of follow-ups (the first one wins).
+    An automation shows its name and whether it is on; one that is gone has no name and wakes nobody."""
     chains: set[str] = set()
     views: list[dict] = []
     for link in links:
         kind, ref = link["kind"], link["ref"]
+        if kind == "automation":
+            found = (automations or {}).get(ref)
+            views.append({
+                "kind": kind, "ref": ref,
+                "name": found["name"] if found else None, "active": bool(found and found["enabled"]),
+            })
+            continue
         if kind != "dispatch":
             views.append({"kind": kind, "ref": ref})
             continue
@@ -252,6 +262,11 @@ def _link_views(links: list[dict], reads: dict[str, dict] | None) -> list[dict]:
         chains.add(chain)
         views.append(view)
     return views
+
+
+def _live_automation(link_views: list[dict]) -> bool:
+    """A linked automation that is on will wake the bot for the item: something is running for it."""
+    return any(link["kind"] == "automation" and link["active"] for link in link_views)
 
 
 def _live_worker(link_views: list[dict]) -> bool:
@@ -317,6 +332,10 @@ class _Context:
             )
         refs = [link["ref"] for links in self.links.values() for link in links if link["kind"] == "dispatch"]
         self.reads = _read_dispatches(conn, refs)
+        wanted = list({
+            link["ref"] for links in self.links.values() for link in links if link["kind"] == "automation"
+        })
+        self.automations = store.automations_read(conn, wanted) if wanted else {}
 
     def name_of(self, bot_id: str) -> str | None:
         return self.bot_names.get(bot_id)
@@ -333,7 +352,7 @@ class _Context:
         return chat
 
     def link_views(self, item: dict) -> list[dict]:
-        return _link_views(self.links[item["uid"]], self.reads)
+        return _link_views(self.links[item["uid"]], self.reads, self.automations)
 
 
 def _view(ctx: _Context, item: dict, *, now: int, summary: bool) -> dict:
@@ -692,6 +711,10 @@ def format_list(result: dict, bot_name: str, *, now: int) -> str:
 
 
 def _link_lines(link: dict) -> list[str]:
+    if link["kind"] == "automation":
+        state = T.LINK_AUTOMATION_ACTIVE if link["active"] else T.LINK_AUTOMATION_INACTIVE
+        name = link["name"] or T.LINK_AUTOMATION_UNNAMED
+        return ["  " + T.LINK_AUTOMATION.format(ref=link["ref"], name=name, state=state)]
     if link["kind"] != "dispatch":
         return [f"  {link['kind']}:{link['ref']}"]
     now_part = T.LINK_NOW.format(latest=link["latest"]) if link["latest"] else ""
@@ -718,7 +741,14 @@ def _event_words(event: dict) -> str | None:
         return text + (T.EVENT_IMAGES.format(paths=", ".join(images)) if images else "")
     if kind == "linked":
         links = data.get("links")
-        return T.EVENT_LINKED.format(links=", ".join(links) if isinstance(links, list) else "")
+        words = T.EVENT_LINKED.format(links=", ".join(links) if isinstance(links, list) else "")
+        facts = data.get("automations") if isinstance(data.get("automations"), list) else []
+        return words + "".join(
+            T.EVENT_LINKED_AUTOMATION.format(name=entry["name"])
+            for entry in facts if isinstance(entry, dict) and entry.get("name")
+        )
+    if kind == "wait_ended":
+        return store.wait_ended_words(data)
     if kind == "snoozed":
         until = data.get("until")
         return T.EVENT_SNOOZED.format(when=local_time(until)) if isinstance(until, int) else T.EVENT_SNOOZED_NO_TIME
@@ -947,6 +977,7 @@ class TurnItems:
             (item["number"], item["last_event_id"]) for item in self.items
             if item["status"] == "working" and item["chat_id"] == chat_id
             and not _live_worker(self.views[item["uid"]]["links"])
+            and not _live_automation(self.views[item["uid"]]["links"])
         )
 
     def needs_you(self, chat_id: str) -> list[NeedsYou]:

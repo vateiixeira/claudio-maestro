@@ -494,6 +494,24 @@ async def test_idle_item_needs_nothing_alive_and_its_own_chat(bot_env):
     assert lateral.text.split("\n\n")[-1] == IDLE_ONE.format(n=5)
 
 
+async def test_idle_note_skips_an_item_with_a_linked_automation_that_is_on(bot_env):
+    env = bot_env
+    bot = await ready(env)
+    with closing(env.conn()) as conn:
+        for automation_id, enabled in (("on-1", 1), ("off-1", 0)):
+            conn.execute(
+                "INSERT INTO automations (id, name, prompt, timezone, dtstart, enabled, created_at, updated_at)"
+                " VALUES (?, 'Lembrete', 'p', 'UTC', 0, ?, 1, 1)",
+                (automation_id, enabled),
+            )
+    item(env, bot, "Com lembrete ligado", "working", ago=3, links=[("automation", "on-1")])
+    item(env, bot, "Com lembrete desligado", "working", ago=2, links=[("automation", "off-1")])
+    item(env, bot, "Com lembrete apagado", "working", ago=1, links=[("automation", "gone-1")])
+    found = plan(env, bot, now=NOW)
+    assert found.kinds == ["work", "idle"]
+    assert found.text.split("\n\n")[-1] == IDLE_MANY.format(list="2, 3")
+
+
 # --- Unanswered questions -----------------------------------------------------------------------------
 
 
