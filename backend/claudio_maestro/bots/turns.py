@@ -39,6 +39,13 @@ def run_message_id(run_id: str) -> str:
     every time for the same run, so the turn that answered it can be found again after a restart."""
     return str(uuid.uuid5(_RUN_MESSAGE_NAMESPACE, run_id))
 
+
+def result_message_id(run_id: str) -> str:
+    """The id of the message that tells a bot the result of a run (`letBotReact`), apart from the id of the
+    run's own prompt: the turn that answers it is the bot's reaction, not the end of the run."""
+    return str(uuid.uuid5(_RUN_MESSAGE_NAMESPACE, f"result:{run_id}"))
+
+
 OPEN = "open"
 ENDED = "ended"
 

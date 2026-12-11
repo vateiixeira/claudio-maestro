@@ -2031,6 +2031,20 @@ MIGRATIONS.append([
     # The run a bot turn or a queued send belongs to (`bots/service.py`, milestone 50).
     "ALTER TABLE bot_turns ADD COLUMN automation_run_id TEXT",
     "ALTER TABLE bot_pending_sends ADD COLUMN automation_run_id TEXT",
+    # The result notes a bot's Home Chat holds for the person's next message (`bots/automation_notes.py`): one
+    # per run. `read_with` is the message the agent read it with; `cleared_at` is when a `/clear` of the chat
+    # left it behind unread.
+    """
+    CREATE TABLE bot_automation_notes (
+      run_id      TEXT PRIMARY KEY,
+      session_id  TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+      note        TEXT NOT NULL,
+      read_with   TEXT,
+      cleared_at  INTEGER,
+      created_at  INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX bot_automation_notes_session ON bot_automation_notes(session_id, created_at, run_id)",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

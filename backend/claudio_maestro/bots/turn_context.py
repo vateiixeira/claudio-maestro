@@ -25,19 +25,28 @@ import sqlite3
 import time
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from claudio_maestro.botnotes import NOTES_CLOSE, NOTES_OPEN, wrap
-from claudio_maestro.bots import chats, items_views, memory, preamble, texts, work
+from claudio_maestro.bots import (
+    automation_notes,
+    chats,
+    items_views,
+    memory,
+    preamble,
+    texts,
+    work,
+)
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots import items_texts as item_texts
 from claudio_maestro.bots.store import Bot
 
 __all__ = [
-    "NOTES_CLOSE", "NOTES_OPEN", "TURN_START", "Plan", "clear_forgotten", "drop_pending", "forgotten_lines", "hold",
-    "mark_memory_known", "mark_memory_written", "mark_topics_known", "note_forgotten", "plan", "promote", "record_spawn",
-    "turn_ended", "wrap",
+    "AUTOMATION_NOTES", "NOTES_CLOSE", "NOTES_MESSAGE", "NOTES_OPEN", "TURN_START", "Plan", "clear_forgotten",
+    "drop_pending", "forgotten_lines", "hold", "mark_memory_known", "mark_memory_written", "mark_topics_known",
+    "note_forgotten", "plan", "promote", "record_spawn", "turn_ended", "wrap",
 ]
 
 logger = logging.getLogger(__name__)
@@ -54,6 +63,10 @@ OWNER_TURN = "owner_turn_open"
 ENDED_BEFORE = "ended_before_acceptance"
 # In `given`: the lines `forget` took out during the open turn.
 FORGOTTEN = "forgotten"
+# In `pending`: the runs whose result notes the message carries, and the message (its id) they are read with.
+# The acceptance reads them (`automation_notes.mark_read`); they never reach `given`.
+AUTOMATION_NOTES = "automation_notes"
+NOTES_MESSAGE = "automation_notes_message"
 # In `pending`: who opens the turn and the memory files when it begins (`turns.start_of`). It never
 # reaches `given`: the acceptance makes it the turn's row (`turns.open_turn`).
 TURN_START = "turn_start"
@@ -161,6 +174,14 @@ def promote(conn: sqlite3.Connection, session_id: str, now: float) -> dict | Non
     pending = _loads(row["pending"])
     owner = bool(pending.pop(OWNER_TURN, False))
     start = pending.pop(TURN_START, None)
+    read = pending.pop(AUTOMATION_NOTES, None)
+    read_with = pending.pop(NOTES_MESSAGE, None)
+    if isinstance(read, list) and read:
+        # The results this message carried are read now, once: the next message does not tell them again.
+        automation_notes.mark_read(
+            conn, session_id, [run for run in read if isinstance(run, str)],
+            read_with if isinstance(read_with, str) else "message",
+        )
     # A turn ended before this message was taken: the one that ends next may be that turn's, not
     # the message's, so the mark is not set (the first run then ends at a later turn of the person),
     # and no turn is opened (its end, with no row, counts as outside).
@@ -364,6 +385,11 @@ def _memory_note(text: str, state: Any) -> tuple[str, dict] | None:
     return texts.MEMORY_WHOLE_HEAD + "\n\n" + preamble.quoted_memory(text), new
 
 
+def _local_time(at: float) -> str:
+    """The time of a result as the person's machine tells it ("14:30")."""
+    return datetime.fromtimestamp(at / 1000).astimezone().strftime("%H:%M")
+
+
 def _age(chat: dict, now: float) -> str:
     minutes = max(0, int((now - chat["lastActivityAt"]) // 60))
     if minutes < 60:
@@ -539,6 +565,13 @@ def plan(
                     else item_texts.IDLE_ITEM_MANY.format(list=numbers)
                 )
                 add("idle", note, idle={str(number): event for number, event in idle})
+        if not late():
+            found_notes = _safely(automation_notes.unread, conn, session_id)
+            if found_notes:
+                add(
+                    "automation_results", automation_notes.results_block(found_notes, _local_time),
+                    **{AUTOMATION_NOTES: [note["runId"] for note in found_notes]},
+                )
     if not late() and _safely(_unanswered_due, conn, session_id):
         add("unanswered", item_texts.UNANSWERED_NOTE)
     if read is not None and not late():

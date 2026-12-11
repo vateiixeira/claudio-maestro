@@ -141,6 +141,10 @@ class NoticeItem:
     # The note of a change on a bot's items: `{actor, words, items: [{uid, number, title}]}`. Shown
     # only; the agent never reads it.
     item_note: dict[str, Any] | None = None
+    # How the screen paints a status item that is no plain notice (`automation-result`: the result of a run of an
+    # automation, in `automation_result`: the note, whose `readWith` says which message of the person carried it).
+    presentation: str | None = None
+    automation_result: dict[str, Any] | None = None
     type: Literal["notice"] = field(default="notice", init=False)
 
 
@@ -433,6 +437,30 @@ class ConversationBuilder:
         return [self._put(NoticeItem(
             id=f"notice-{uuid.uuid4().hex}", level="info", text=summary, memory=memory
         ))]
+
+    def add_automation_note(self, note: dict[str, Any], text: str) -> list[Event]:
+        """The status item the result of a run of an automation leaves in a bot's Home Chat: one per run
+        (`automation-result:<run id>`; written again, it replaces itself). `text` is the line an old client paints."""
+        return [self._put(NoticeItem(
+            id=f"automation-result:{note['runId']}", level="info", text=text,
+            presentation="automation-result", automation_result=note,
+        ))]
+
+    def final_text(self) -> str | None:
+        """The last words of the main agent in the turn that just ended, with `NO_REPLY` as the agent wrote it (the
+        item keeps what came before it, and says it is quiet). None when the turn said nothing."""
+        for item in reversed(self.items):
+            if isinstance(item, UserItem):
+                if item.pending:
+                    continue  # waiting in a bot's queue: it has not been sent, so it ends nothing
+                return None
+            if isinstance(item, TextItem) and item.parent_tool_use_id is None:
+                if item.quiet:
+                    visible = item.text.strip()
+                    return f"{visible}\n\n{quiet.QUIET_MARKER}" if visible else quiet.QUIET_MARKER
+                if item.text.strip():
+                    return item.text
+        return None
 
     def add_item_note(self, summary: str, note: dict[str, Any]) -> list[Event]:
         """The note a chat shows of a change on a bot's items (`NoticeItem.item_note`)."""

@@ -1369,7 +1369,7 @@ class ActiveSession:
         system_prompt: Callable[[str], str | None] | None = None,
         bot_of: Callable[[str, int], dict[str, Any] | None] | None = None,
         bot_options_settled: Callable[[int], Awaitable[None]] | None = None,
-        turn_notes: Callable[[str, bool, str | None], str | None] | None = None,
+        turn_notes: Callable[[str, bool, str | None, str | None], str | None] | None = None,
         turn_notes_refused: Callable[[str], None] | None = None,
         turn_notes_accepted: Callable[[str], None] | None = None,
         turn_unread: Callable[[str, bool, bool], bool | None] | None = None,
@@ -1861,6 +1861,21 @@ class ActiveSession:
     def add_item_note(self, summary: str, note: dict[str, Any]) -> None:
         """The note of a change on a bot's items, in the live conversation."""
         self._emit_events(self.builder.add_item_note(summary, note))
+
+    def add_automation_note(self, note: dict[str, Any], text: str) -> None:
+        """The note of the result of a run of an automation, in the live conversation (a status item that
+        the agent never reads on its own)."""
+        self._emit_events(self.builder.add_automation_note(note, text))
+
+    def final_words(self) -> dict[str, Any]:
+        """How the turn that just ended ended, as the run it answered needs it: `text`, the last words of
+        the main agent in it, with `NO_REPLY` as the agent wrote it (None when it said nothing), `asked`,
+        whether it stands at a question to the person, and `interrupted`, whether it was cut short."""
+        return {
+            "text": self.builder.final_text(),
+            "asked": bool(self.prompts),
+            "interrupted": self.builder.last_turn_failed,
+        }
 
     def add_warning(self, text: str) -> None:
         """A warning of the Maestro's in the live conversation (a notice)."""
@@ -2569,7 +2584,7 @@ class ActiveSession:
             # After the connect: a process that just opened has the preamble, and what it was
             # given is what the plan compares with.
             notes_asked = self._turn_notes is not None and self._is_bot_conversation()
-            notes = await self._take_turn_notes(carried, automation_run_id)
+            notes = await self._take_turn_notes(carried, automation_run_id, dispatch_id)
             if still_wanted is not None and not still_wanted():
                 # The last look before the agent is given the message: it was recorded, so it goes away again.
                 if user_item_id is not None:
@@ -2994,15 +3009,18 @@ class ActiveSession:
             self._bot_of(self.session_id, self.record.project_id)
         )
 
-    async def _take_turn_notes(self, carried: bool, automation_run_id: str | None = None) -> str | None:
+    async def _take_turn_notes(
+        self, carried: bool, automation_run_id: str | None = None, message_id: str | None = None
+    ) -> str | None:
         """The notes of a bot's conversation for the message about to go (None for any other, or
-        when there is nothing to say). The plan reads files, so it runs in a thread; a failure
-        sends the message without notes rather than not sending it."""
+        when there is nothing to say). `message_id` is the id the agent is given for the message.
+        The plan reads files, so it runs in a thread; a failure sends the message without notes rather
+        than not sending it."""
         if self._turn_notes is None or not self._is_bot_conversation():
             return None
         try:
             return await asyncio.to_thread(
-                self._turn_notes, self.session_id, carried, automation_run_id
+                self._turn_notes, self.session_id, carried, automation_run_id, message_id
             )
         except Exception:
             logger.exception("Falha ao montar as notas do turno da sessão %s", self.session_id)
@@ -5436,6 +5454,20 @@ class SessionManager:
         if session is not None:
             session.add_item_note(summary, note)
 
+    def add_automation_note(self, session_id: str, note: dict[str, Any], text: str) -> bool:
+        """The note of the result of a run, in the conversation if it is in memory (whether it was shown)."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return False
+        session.add_automation_note(note, text)
+        return True
+
+    def final_words(self, session_id: str) -> dict[str, Any] | None:
+        """What the turn of a conversation in memory ended with (see `ActiveSession.final_words`); None when
+        the conversation is not in memory: what it said cannot be read."""
+        session = self._sessions.get(session_id)
+        return session.final_words() if session is not None else None
+
     def add_warning(self, session_id: str, text: str) -> bool:
         """A warning notice in the conversation, if it is in memory (whether it was shown)."""
         session = self._sessions.get(session_id)
@@ -5556,15 +5588,16 @@ class SessionManager:
         return self._system_prompt_provider(session_id)
 
     def set_turn_notes(
-        self, provider: Callable[[str, bool, str | None], str | None],
+        self, provider: Callable[[str, bool, str | None, str | None], str | None],
         refused: Callable[[str], None] | None = None,
         accepted: Callable[[str], None] | None = None,
     ) -> None:
-        """`provider(session_id, carried, automation_run_id)` is the text that goes ahead of the words of
+        """`provider(session_id, carried, automation_run_id, message_id)` is the text that goes ahead of the words of
         a message to a bot's conversation (what changed since the agent last knew), or None for
         nothing; it runs in a thread, once per message, and holds what it carried until the agent
         takes the message. `carried` is false for a message with no words of the person (mail, the
-        prompt of a run); `automation_run_id` is the run the message is the prompt of, if any.
+        prompt of a run); `automation_run_id` is the run the message is the prompt of, if any; `message_id` is
+        the id the agent is given for the message (what the notes of results are read with).
         `accepted(session_id)` says the
         agent took the message the notes went with (what they carried is given from then on), and
         `refused(session_id)` that it did not. The bots set them."""
@@ -5573,11 +5606,12 @@ class SessionManager:
         self._turn_notes_accepted = accepted
 
     def _provided_turn_notes(
-        self, session_id: str, carried: bool, automation_run_id: str | None = None
+        self, session_id: str, carried: bool, automation_run_id: str | None = None,
+        message_id: str | None = None,
     ) -> str | None:
         if self._turn_notes_provider is None:
             return None
-        return self._turn_notes_provider(session_id, carried, automation_run_id)
+        return self._turn_notes_provider(session_id, carried, automation_run_id, message_id)
 
     def _refused_turn_notes(self, session_id: str) -> None:
         if self._turn_notes_refused is not None:

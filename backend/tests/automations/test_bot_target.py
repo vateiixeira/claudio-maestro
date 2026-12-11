@@ -48,9 +48,11 @@ def run_of(env, automation: dict, *, trigger: str = "scheduled") -> dict:
 
 
 @pytest.fixture(autouse=True)
-async def no_grace(bot_env):
-    """The chats of the runs are looked at as soon as their turn is over."""
+async def no_grace(bot_env, monkeypatch):
+    """The chats of the runs are looked at as soon as their turn is over. These runs stay `dispatching` (no
+    dispatcher marks them), so the delivery of a result does not wait for them to start."""
     bot_env.service.release_grace = 0
+    monkeypatch.setattr(bot_runs, "DISPATCHED_WAIT_S", 0)
     yield
 
 

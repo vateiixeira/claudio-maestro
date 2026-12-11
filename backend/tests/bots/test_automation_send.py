@@ -478,7 +478,9 @@ async def test_no_row_is_written_for_a_run_that_is_not_dispatching(bot_env, stat
         automations.update_run(conn, run["id"], {"status": status}, now=T0 + 3_000)
     accepted = []
     with pytest.raises(SendWithdrawnError):
-        await env.service.run_send(chat, "revise", run_id=run["id"], on_accepted=accepted.append)
+        await env.service.run_send(
+            chat, "revise", run_id=run["id"], on_accepted=accepted.append, still_wanted=lambda: True
+        )
     assert pending_rows(env, chat) == [] and accepted == [] and chat not in env.service._owed
     gate.steps[0].release.set()
     await wait_idle(env, chat)
@@ -490,7 +492,7 @@ async def test_no_row_is_written_for_a_run_that_is_gone(bot_env):
     chat = bot.chat_session_id
     gate = await hold_a_turn(env, bot)
     with pytest.raises(SendWithdrawnError):
-        await env.service.run_send(chat, "revise", run_id="nao-existe")
+        await env.service.run_send(chat, "revise", run_id="nao-existe", still_wanted=lambda: True)
     assert pending_rows(env, chat) == []
     gate.steps[0].release.set()
     await wait_idle(env, chat)
