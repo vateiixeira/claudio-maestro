@@ -684,8 +684,11 @@ async def test_paused_bot_holds_mail_and_releases_on_resume(bot_env):
     await env.service.set_paused(ana.id, False)
     sent = await env.sent(chat, 3)
     assert "Relato do worker" in sent[-1]
-    assert env.service.mail_hold(chat) is False
+    # The turn of the report may already be over, its memory still being settled (which also holds the
+    # mail): the hold is only gone once that is done.
     await wait_idle(env, chat)
+    await settle(env)
+    assert env.service.mail_hold(chat) is False
 
 
 async def test_pausing_leaves_a_request_the_chat_is_reading(bot_env):

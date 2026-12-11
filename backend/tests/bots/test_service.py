@@ -589,16 +589,30 @@ async def test_a_session_outside_the_bots_never_asks_the_service(bot_env, monkey
 
 
 async def test_the_preamble_of_a_bot_process_reads_the_database_once(bot_env, monkeypatch):
+    import threading
+
     from claudio_maestro.bots import service as service_module
 
     env = bot_env
     bot = await env.create(name="Ana")
     await env.sent(bot.chat_session_id)
+    # The end of the kickoff turn settles its requests in a thread after the chat reads as idle: wait for it,
+    # so that no other open of the database falls inside the window below.
+    async with asyncio.timeout(5):
+        while env.sessions.get(bot.chat_session_id).state != "idle":
+            await asyncio.sleep(0.02)
+        await env.service.settled()
     opened = []
     real = service_module.db.connect
-    monkeypatch.setattr(
-        service_module.db, "connect", lambda path: opened.append(path) or real(path)
-    )
+    me = threading.get_ident()
+
+    def counting(path):
+        # Only what the call below opens: it runs in this thread, and nothing else of the loop runs meanwhile.
+        if threading.get_ident() == me:
+            opened.append(path)
+        return real(path)
+
+    monkeypatch.setattr(service_module.db, "connect", counting)
     env.service.system_prompt(bot.chat_session_id)
     assert len(opened) == 1
 
