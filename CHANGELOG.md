@@ -4,6 +4,10 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ## [Não lançado]
 
+## [0.14.0] - 2026-12-14
+
+Codex CLI e Kimi Code como provedores de conversa, estado "Em segundo plano" e avisos de conversa parada, e sessões encerradas que agora fecham os processos e limpam os temporários.
+
 ### Adicionado
 
 - Codex CLI como provedor de conversas. Preferências → Conversas permite ativar a integração e escolher modelo, raciocínio e modo de permissão padrão. Nas conversas, dá para alterar essas opções, aprovar ferramentas, usar o modo de plano e acompanhar o uso de contexto. A integração retoma a sessão nativa ao reabrir a conversa e mostra o plano, os limites da conta, o catálogo de modelos e as opções de atualização do CLI.
@@ -15,8 +19,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 ### Alterado
 
 - A escolha de modelo do Claude mostra só os apelidos (Padrão, Opus, Fable, Sonnet, Haiku). As versões antigas que o CLI ainda lista, como Opus 4.8 ou Sonnet 4.6, saem da lista quando um apelido da mesma família já aponta para uma versão igual ou mais nova.
-- Os limites de uso voltam a ficar sempre visíveis no rodapé do menu lateral, sem precisar abrir o bloco "Limites de uso".
-- O menu lateral reúne os atalhos num trilho e mostra as conversas abertas logo abaixo de Nova e Busca. Cada conversa ocupa uma linha, com o estado ou horário no canto direito. Os nomes das etiquetas aparecem na dica do ícone, e os limites de uso ficam recolhidos no rodapé.
+- O menu lateral reúne os atalhos num trilho e mostra as conversas abertas logo abaixo de Nova e Busca. Cada conversa ocupa uma linha, com o estado ou horário no canto direito. Os nomes das etiquetas aparecem na dica do ícone, e os limites de uso ficam sempre visíveis no rodapé.
 - Conversas novas do Codex sem título recebem um nome gerado a partir do primeiro pedido. A primeira mensagem serve de título provisório e os nomes escolhidos manualmente são preservados.
 - O agentd mantém o turno do Codex rodando quando o backend do Maestro reinicia e restaura as aprovações pendentes. A mudança exige atualizar o daemon uma vez.
 - O painel Alterações das conversas do Codex mostra os arquivos de cada edição concluída durante o turno, com as contagens de linhas que o Codex informou.
@@ -24,18 +27,15 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Nas conversas do Codex, o chat acompanha os blocos de execução conforme aparecem para quem já está no fim da conversa.
 - Nas conversas do Codex, o contexto explica que a medição vem da última chamada do modelo e inclui tokens em cache. As ações mostram os arquivos envolvidos nas edições e distinguem chamadas de colaboração dos cartões de subagentes.
 - Nas conversas do Codex, os eventos reais de subagentes agora aparecem como cartões com estado, modelo e atividade, e as chamadas repetidas de espera deixam de parecer execuções de agentes.
-- Conversas do Codex fechadas abrem com o histórico completo de uma vez, lido do arquivo que o Codex guarda em `~/.codex/sessions`, sem redesenhar mensagem por mensagem nem ligar um processo só para isso. O uso de contexto também aparece na hora. Se o arquivo não for encontrado ou não puder ser lido, o Maestro volta a recuperar a conversa pelo Codex, como antes.
+- Conversas do Codex fechadas abrem com o histórico completo de uma vez, lido do arquivo que o Codex guarda em `~/.codex/sessions` (inclusive o de chats compactados), sem redesenhar mensagem por mensagem nem ligar um processo só para isso. O uso de contexto também aparece na hora. Se o arquivo não for encontrado ou não puder ser lido, o Maestro volta a recuperar a conversa pelo Codex, como antes.
 - Uma sessão descartada agora é encerrada de fato uma hora depois do descarte: o turno em andamento, os subagentes, o que roda em segundo plano e o terminal dela. Antes o processo podia ficar aberto indefinidamente. Nessa hora dá para voltar atrás tirando a marca ou mandando mensagem. Numa sessão de agente, descartar cancela na hora a execução aberta, como o botão Cancelar: o turno é interrompido e o agente fica livre. Só o processo espera a hora.
 - Finalizar uma conversa fecha o processo imediatamente, sem esperar a limpeza por inatividade. Reabrir e enviar uma mensagem retoma o histórico normalmente. No fechamento, só o que dá para reconstruir sai do scratchpad (temporários do pytest, `venv`/`.venv` e qualquer pasta com `pyvenv.cfg`, `node_modules` e pastas de cache); imagens, relatórios, dados e builds ficam preservados.
 
 ### Corrigido
 
-- O histórico de chats Codex compactados volta a aparecer ao abrir a conversa, sem precisar iniciar o Codex.
-
 - O Claude deixava em `/tmp/claude-<uid>/` uma pasta por conversa (scratchpad e tarefas), que nunca era apagada e, onde o `/tmp` é memória, chegava a gigabytes. Agora o Maestro apaga a pasta inteira de uma conversa dele que não está rodando e ficou 24 horas sem mudanças (varredura a cada hora; `scratchpad_retention_hours` e `scratchpad_sweep_interval_seconds` nas configurações). Conversas do CLI fora do app não são tocadas. Links antigos para arquivos do scratchpad passam a mostrar "Arquivo indisponível nesta máquina".
-- Links de arquivos gerados diretamente em `sandbox:/mnt/data/` abrem no Maestro. Imagens aparecem na conversa, HTML e imagens têm prévia em outra aba e o arquivo original fica disponível para baixar.
 - Referências de visualizações do Codex aparecem com o título e abrem o HTML no leitor, inclusive quando o arquivo está em uma subpasta de artefatos.
-- Caminhos de arquivos nas respostas do Claude e do Codex abrem no Maestro, inclusive arquivos do projeto e do scratchpad da própria conversa do Claude. O leitor mostra imagens, HTML e texto mesmo com extensões incomuns. O arquivo original fica disponível para baixar.
+- Caminhos de arquivos nas respostas do Claude e do Codex abrem no Maestro, inclusive arquivos do projeto, do scratchpad da própria conversa do Claude e os gerados em `sandbox:/mnt/data/`. Imagens aparecem na conversa, e o leitor mostra imagens, HTML e texto mesmo com extensões incomuns, com prévia em outra aba para HTML e imagens. O arquivo original fica disponível para baixar.
 - Um subagente rodando em primeiro plano não aparece mais como interrompido quando um comando em segundo plano da mesma conversa termina.
 - A pasta de dados e o banco passam a ser só seus (`700` e `600`; antes o `maestro.db` ficava legível por outros usuários), e o app recusa uma pasta de dados ou um agentd de outro usuário.
 - "Ver saída do git" esconde tokens (GitHub, Anthropic, Slack, `Bearer`) e caracteres invisíveis, e mostra só a última versão das linhas de progresso.

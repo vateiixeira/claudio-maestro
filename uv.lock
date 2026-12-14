@@ -179,7 +179,7 @@ wheels = [
 
 [[package]]
 name = "claudio-maestro"
-version = "0.13.0"
+version = "0.14.0"
 source = { editable = "." }
 dependencies = [
     { name = "backports-zstd", marker = "python_full_version < '3.14'" },
