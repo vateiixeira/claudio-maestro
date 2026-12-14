@@ -138,21 +138,27 @@ def read_rollout_usage(path: str, codex_home: Path, thread_id: str) -> dict[str,
         except (ValueError, UnicodeError):
             continue
         payload = object_of(event.get("payload"))
-        info = object_of(payload.get("info"))
-        if event.get("type") != "event_msg" or payload.get("type") != "token_count" or not info:
-            continue
-        usage = object_of(info.get("last_token_usage"))
-        if "total_tokens" in usage:
-            return {
-                "modelContextWindow": info.get("model_context_window"),
-                "last": {
-                    "totalTokens": usage.get("total_tokens"),
-                    "inputTokens": usage.get("input_tokens"),
-                    "cachedInputTokens": usage.get("cached_input_tokens"),
-                    "outputTokens": usage.get("output_tokens"),
-                    "reasoningOutputTokens": usage.get("reasoning_output_tokens"),
-                },
-            }
+        if event.get("type") == "event_msg" and payload.get("type") == "token_count":
+            usage = rollout_token_usage(payload)
+            if usage:
+                return usage
+    return {}
+
+
+def rollout_token_usage(payload: dict[str, Any]) -> dict[str, Any]:
+    info = object_of(payload.get("info"))
+    usage = object_of(info.get("last_token_usage"))
+    if "total_tokens" in usage:
+        return {
+            "modelContextWindow": info.get("model_context_window"),
+            "last": {
+                "totalTokens": usage.get("total_tokens"),
+                "inputTokens": usage.get("input_tokens"),
+                "cachedInputTokens": usage.get("cached_input_tokens"),
+                "outputTokens": usage.get("output_tokens"),
+                "reasoningOutputTokens": usage.get("reasoning_output_tokens"),
+            },
+        }
     return {}
 
 

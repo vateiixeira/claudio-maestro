@@ -30,6 +30,8 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
+- O histórico de chats Codex compactados volta a aparecer ao abrir a conversa, sem precisar iniciar o Codex.
+
 - O Claude deixava em `/tmp/claude-<uid>/` uma pasta por conversa (scratchpad e tarefas), que nunca era apagada e, onde o `/tmp` é memória, chegava a gigabytes. Agora o Maestro apaga a pasta inteira de uma conversa dele que não está rodando e ficou 24 horas sem mudanças (varredura a cada hora; `scratchpad_retention_hours` e `scratchpad_sweep_interval_seconds` nas configurações). Conversas do CLI fora do app não são tocadas. Links antigos para arquivos do scratchpad passam a mostrar "Arquivo indisponível nesta máquina".
 - Links de arquivos gerados diretamente em `sandbox:/mnt/data/` abrem no Maestro. Imagens aparecem na conversa, HTML e imagens têm prévia em outra aba e o arquivo original fica disponível para baixar.
 - Referências de visualizações do Codex aparecem com o título e abrem o HTML no leitor, inclusive quando o arquivo está em uma subpasta de artefatos.

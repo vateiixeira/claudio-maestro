@@ -15,8 +15,10 @@ import logging
 import os
 import re
 import stat
+import sys
 from collections import deque
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,9 +30,14 @@ from claudio_maestro.agent.codex_messages import (
     CodexMessages,
     object_of,
     objects_of,
-    read_rollout_usage,
+    rollout_token_usage,
     string_of,
 )
+
+if sys.version_info >= (3, 14):
+    from compression import zstd
+else:
+    from backports import zstd
 
 logger = logging.getLogger(__name__)
 
@@ -68,9 +75,9 @@ def codex_home(env: Mapping[str, str] | None = None, base: Path | None = None) -
 def find_rollout(thread_id: str, home: Path) -> Path | None:
     """The rollout file of a thread, only when it is safe to read.
 
-    Looks under `sessions` and `archived_sessions` (compressed archives are not read).
+    Looks under `sessions` and `archived_sessions`.
     The thread id comes from the app's database but still goes into a glob: it must be
-    a plain identifier. The resolved file has to end with `-<thread id>.jsonl`, sit
+    a plain identifier. The resolved file has to end with `-<thread id>.jsonl[.zst]`, sit
     inside one of the two folders and be a regular file (no symlink out of them).
     """
     if not THREAD_ID.fullmatch(thread_id):
@@ -79,11 +86,11 @@ def find_rollout(thread_id: str, home: Path) -> Path | None:
     for name in ("sessions", "archived_sessions"):
         root = home / name
         try:
-            candidates.extend(root.glob(f"**/rollout-*-{thread_id}.jsonl"))
+            candidates.extend(root.glob(f"**/rollout-*-{thread_id}.jsonl*"))
         except OSError:
             continue
     # The newest file name (the date is in it) wins when a thread has more than one.
-    for path in sorted(candidates, key=lambda candidate: candidate.name, reverse=True):
+    for path in sorted(candidates, key=lambda candidate: (candidate.name.removesuffix(".zst"), candidate.suffix != ".zst"), reverse=True):
         source = _resolve(path, home, thread_id)
         if source is not None:
             return source
@@ -95,8 +102,7 @@ def _resolve(path: Path, home: Path, thread_id: str) -> Path | None:
         source = path.resolve(strict=True)
         roots = (home / "sessions", home / "archived_sessions")
         if (
-            source.suffix != ".jsonl"
-            or not source.stem.endswith(f"-{thread_id}")
+            not source.name.endswith((f"-{thread_id}.jsonl", f"-{thread_id}.jsonl.zst"))
             or not any(source.is_relative_to(root.resolve()) for root in roots)
         ):
             return None
@@ -105,7 +111,7 @@ def _resolve(path: Path, home: Path, thread_id: str) -> Path | None:
     return source
 
 
-def read_rollout(path: Path, limit: int) -> RolloutHistory | None:
+def read_rollout(path: Path, limit: int, *, thread_id: str = "", cwd: Path | None = None) -> RolloutHistory | None:
     """Parse the `item_completed` events of a rollout; None when it cannot be read.
 
     Items are grouped by turn, in the order the turns started, as the Codex app server
@@ -124,46 +130,55 @@ def read_rollout(path: Path, limit: int) -> RolloutHistory | None:
         with os.fdopen(fd, "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 return None
-            for line in handle:
-                completed = b'"item_completed"' in line
-                if not completed and b'"task_started"' not in line:
-                    continue
-                try:
-                    event = object_of(json.loads(line))
-                except (ValueError, UnicodeError):
-                    if line.endswith(b"\n"):
-                        history.skipped += 1
-                    continue
-                payload = object_of(event.get("payload"))
-                if event.get("type") != "event_msg":
-                    continue
-                turn_id = string_of(payload.get("turn_id"))
-                if payload.get("type") == "task_started":
-                    if turn_id not in dropped:
-                        turns.setdefault(turn_id, deque())
-                    continue
-                if payload.get("type") != "item_completed":
-                    continue
-                item = convert_item(object_of(payload.get("item")))
-                if item is None:
-                    continue
-                history.total += 1
-                if turn_id in dropped:
-                    continue
-                at = _seconds(payload.get("completed_at_ms")) or _seconds(
-                    payload.get("started_at_ms")
-                )
-                turns.setdefault(turn_id, deque()).append((item, at))
-                kept += 1
-                while kept > limit:
-                    oldest = next(iter(turns))
-                    if turns[oldest]:
-                        turns[oldest].popleft()
-                        kept -= 1
-                    if not turns[oldest]:
-                        del turns[oldest]
-                        dropped.add(oldest)
-    except (OSError, ValueError):
+            stream = zstd.ZstdFile(handle) if path.suffix == ".zst" else nullcontext(handle)
+            with stream as reader:
+                if cwd is not None and not _same_folder(reader.readline(META_LINE_LIMIT), thread_id, cwd):
+                    return None
+                for line in reader:
+                    completed = b'"item_completed"' in line
+                    if not completed and b'"task_started"' not in line and b'"token_count"' not in line:
+                        continue
+                    try:
+                        event = object_of(json.loads(line))
+                    except (ValueError, UnicodeError):
+                        if line.endswith(b"\n"):
+                            history.skipped += 1
+                        continue
+                    payload = object_of(event.get("payload"))
+                    if event.get("type") != "event_msg":
+                        continue
+                    if payload.get("type") == "token_count":
+                        usage = rollout_token_usage(payload)
+                        if usage:
+                            history.usage = usage
+                        continue
+                    turn_id = string_of(payload.get("turn_id"))
+                    if payload.get("type") == "task_started":
+                        if turn_id not in dropped:
+                            turns.setdefault(turn_id, deque())
+                        continue
+                    if payload.get("type") != "item_completed":
+                        continue
+                    item = convert_item(object_of(payload.get("item")))
+                    if item is None:
+                        continue
+                    history.total += 1
+                    if turn_id in dropped:
+                        continue
+                    at = _seconds(payload.get("completed_at_ms")) or _seconds(
+                        payload.get("started_at_ms")
+                    )
+                    turns.setdefault(turn_id, deque()).append((item, at))
+                    kept += 1
+                    while kept > limit:
+                        oldest = next(iter(turns))
+                        if turns[oldest]:
+                            turns[oldest].popleft()
+                            kept -= 1
+                        if not turns[oldest]:
+                            del turns[oldest]
+                            dropped.add(oldest)
+    except (OSError, EOFError, ValueError, zstd.ZstdError):
         return None
     history.items = [entry for bucket in turns.values() for entry in bucket]
     return history
@@ -180,24 +195,18 @@ def read_codex_history(
     its format): the caller then lets the Codex process replay the conversation."""
     home = home or codex_home(base=cwd)
     path = find_rollout(thread_id, home)
-    if path is None or not _same_folder(path, thread_id, cwd):
+    if path is None:
         return None
-    history = read_rollout(path, limit)
+    history = read_rollout(path, limit, thread_id=thread_id, cwd=cwd)
     if history is None or not history.items:
         return None
-    history.usage = read_rollout_usage(str(path), home, thread_id)
     return history, path
 
 
-def _same_folder(path: Path, thread_id: str, cwd: Path) -> bool:
+def _same_folder(first: bytes, thread_id: str, cwd: Path) -> bool:
     """The `session_meta` on the file's first line names this thread and this folder
     (the rule `CodexAgentClient` applies to `thread/read`)."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
-        with os.fdopen(fd, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return False
-            first = handle.readline(META_LINE_LIMIT)
         event = object_of(json.loads(first))
         payload = object_of(event.get("payload"))
         if event.get("type") != "session_meta" or payload.get("id", thread_id) != thread_id:

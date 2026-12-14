@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,11 @@ from claudio_maestro.agent.codex_rollout import (
     read_rollout,
     shell_join,
 )
+
+if sys.version_info >= (3, 14):
+    from compression import zstd
+else:
+    from backports import zstd
 
 THREAD = "01a22080-31a2-7f60-839c-d6a1f4805c93"
 TURN = "turn-1"
@@ -296,15 +302,18 @@ def test_find_rollout_refuses_a_symlink_that_leaves_the_codex_folders(tmp_path: 
     assert find_rollout(THREAD, home) is None
 
 
-def test_find_rollout_reads_archived_plain_files_but_not_compressed_ones(tmp_path: Path):
+def test_compressed_history_checks_folder_and_rejects_truncated_frames(tmp_path: Path):
+    path = write_rollout(tmp_path, [completed(user("oi"))], cwd=str(tmp_path))
     archived = tmp_path / "archived_sessions"
     archived.mkdir()
-    (archived / f"rollout-2026-11-28T01-53-21-{THREAD}.jsonl.zst").write_bytes(b"\x28\xb5\x2f\xfd")
-    assert find_rollout(THREAD, tmp_path) is None
-
-    plain = archived / f"rollout-2026-11-29T01-53-21-{THREAD}.jsonl"
-    plain.write_text("")
-    assert find_rollout(THREAD, tmp_path) == plain.resolve()
+    packed = archived / (path.name + ".zst")
+    data = zstd.compress(path.read_bytes())
+    packed.write_bytes(data)
+    path.unlink()
+    assert read_codex_history(THREAD, 10, archived, tmp_path) is None
+    assert read_codex_history(THREAD, 10, tmp_path, tmp_path) is not None
+    packed.write_bytes(data[:-1])
+    assert read_codex_history(THREAD, 10, tmp_path, tmp_path) is None
 
 
 def test_find_rollout_refuses_a_file_whose_name_does_not_end_with_the_thread(tmp_path: Path):
@@ -333,21 +342,26 @@ def test_a_relative_codex_home_is_resolved_against_the_session_folder(tmp_path: 
     assert codex_home(base=tmp_path / "app") == tmp_path / "abs"
 
 
-def test_read_codex_history_finds_reads_and_attaches_the_usage(tmp_path: Path):
+@pytest.mark.parametrize("compressed", [False, True])
+def test_read_codex_history_finds_reads_and_attaches_the_usage(tmp_path: Path, compressed: bool):
     app = tmp_path / "app"
     app.mkdir()
-    write_rollout(tmp_path, [
+    source = write_rollout(tmp_path, [
         started(TURN), completed(user("oi")), completed(agent("olá")),
         {"type": "event_msg", "payload": {"type": "token_count", "info": {
             "model_context_window": 1000,
             "last_token_usage": {"total_tokens": 250, "input_tokens": 200, "output_tokens": 50}}}},
     ], cwd=str(app))
 
+    if compressed:
+        source.with_suffix(".jsonl.zst").write_bytes(zstd.compress(source.read_bytes()))
+        source.unlink()
+
     found = read_codex_history(THREAD, 10, app, tmp_path)
 
     assert found is not None
     history, path = found
-    assert path.name.endswith(f"{THREAD}.jsonl")
+    assert path == (source.with_suffix(".jsonl.zst") if compressed else source)
     assert len(history.items) == 2
     assert history.usage["last"]["totalTokens"] == 250
 
