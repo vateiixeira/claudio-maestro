@@ -938,6 +938,51 @@ def normalize_models(info: dict[str, Any] | None) -> list[dict[str, Any]] | None
     return result or None
 
 
+# "Opus 4.8", "Opus 5.5 (1M)": the family and the version of a model's display name.
+_MODEL_NAME_VERSION = re.compile(r"^([A-Za-z]+) (\d+(?:\.\d+)*)\b")
+
+
+def _family_version(model: dict[str, Any]) -> tuple[str, tuple[int, ...]] | None:
+    """(family, version) of a Claude model, when its id and display name agree on the family."""
+    value, name = model.get("value"), model.get("displayName")
+    if not isinstance(value, str) or not isinstance(name, str):
+        return None
+    match = _MODEL_NAME_VERSION.match(name)
+    if match is None:
+        return None
+    family = match.group(1).lower()
+    id_family = value.split("-")[1] if value.startswith("claude-") else value.split("[")[0]
+    if id_family != family:
+        return None
+    return family, tuple(int(part) for part in match.group(2).split("."))
+
+
+def prune_superseded_models(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The Claude models without the fixed ids that an alias already covers.
+
+    The CLI lists, besides the aliases (`opus`, `sonnet`...), the fixed ids of older
+    versions (`claude-opus-4-8`). A fixed id goes away when an alias of the same family
+    points to that version or a newer one. Ids of a family without an alias, newer
+    than the alias, or whose version is unknown stay.
+    """
+    latest: dict[str, tuple[int, ...]] = {}
+    for model in models:
+        if str(model.get("value", "")).startswith("claude-"):
+            continue
+        found = _family_version(model)
+        if found is not None:
+            family, version = found
+            latest[family] = max(version, latest.get(family, version))
+
+    def superseded(model: dict[str, Any]) -> bool:
+        if not str(model.get("value", "")).startswith("claude-"):
+            return False
+        found = _family_version(model)
+        return found is not None and found[0] in latest and found[1] <= latest[found[0]]
+
+    return [model for model in models if not superseded(model)]
+
+
 def _session_folder(project: Project, cwd: str | None) -> tuple[str, str | None, str | None]:
     """(cwd, worktree name, worktree path) for a new session of `project`.
 
@@ -4208,9 +4253,11 @@ class SessionManager:
             logger.exception("Falha ao ler a lista de modelos guardada")
             return
         if models is not None and isinstance(fetched_at, int | float):
-            self._models = models
+            self._models = prune_superseded_models(models)
             self._models_fetched_at = float(fetched_at)
             self._models_cli = cli if isinstance(cli, dict) else None
+            if self._models != models:
+                self._save_models()
         kimi_models = normalize_models(kimi_stored)
         if kimi_models is not None:
             self._kimi_models = kimi_models
@@ -4247,6 +4294,7 @@ class SessionManager:
         models = normalize_models(info)
         if models is None:
             return False
+        models = prune_superseded_models(models)
         changed = models != self._models
         self._models = models
         self._models_fetched_at = self._clock()

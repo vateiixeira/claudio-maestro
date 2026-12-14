@@ -1,13 +1,21 @@
 """Models list kept in SQLite and refreshed at most a few times a day."""
 
 import asyncio
+import json
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from claudio_maestro import db
 from claudio_maestro.agent.fake import DEFAULT_SERVER_MODELS, FakeAgentFactory
-from claudio_maestro.sessions import FALLBACK_MODELS, MODELS_MAX_AGE, SessionManager
+from claudio_maestro.sessions import (
+    FALLBACK_MODELS,
+    MODELS_CACHE_KEY,
+    MODELS_MAX_AGE,
+    SessionManager,
+    prune_superseded_models,
+)
 
 HOUR = 3600
 NEW_INFO = {"models": [{"value": "opus-x", "displayName": "Opus X"}]}
@@ -363,3 +371,83 @@ async def test_catalog_auth_survives_until_client_close(tmp_path, fail):
         assert await manager.refresh_models_if_stale() is not fail
     assert closed == [True]
     assert len(paths) == 1 and not paths[0].exists()
+
+
+# Versions the CLI still lists after an alias moved on ------------------------
+
+
+def _model(value: str, name: str) -> dict:
+    return {"value": value, "displayName": name, "description": "", "supportsEffort": True,
+            "supportedEffortLevels": []}
+
+
+CLI_MODELS = [
+    _model("default", "Default (recommended)"),
+    _model("opus", "Opus 5.5"),
+    _model("fable", "Fable 5.2"),
+    _model("sonnet", "Sonnet 5.5"),
+    _model("haiku", "Haiku 5.5"),
+    _model("claude-fable-5-1", "Fable 5.1"),
+    _model("claude-haiku-4-5-20251001", "Haiku 4.5"),
+    _model("claude-opus-4-8", "Opus 4.8"),
+    _model("claude-opus-5-5", "Opus 5.5"),
+    _model("claude-sonnet-4-6", "Sonnet 4.6"),
+]
+
+
+def test_prune_drops_versions_an_alias_already_covers():
+    pruned = prune_superseded_models(CLI_MODELS)
+    assert [m["value"] for m in pruned] == ["default", "opus", "fable", "sonnet", "haiku"]
+
+
+def test_prune_keeps_what_no_alias_covers():
+    models = [
+        _model("opus", "Opus 5.5"),
+        _model("claude-opus-6", "Opus 6"),  # newer than the alias
+        _model("claude-mythos-5-2", "Mythos 5.2"),  # family without an alias
+        _model("claude-sonnet-5", "Sonnet 5"),  # no alias for sonnet in this list
+        _model("claude-haiku-4-5", "Haiku"),  # no version in the name
+    ]
+    assert prune_superseded_models(models) == models
+
+
+def test_prune_keeps_everything_when_the_alias_has_no_version():
+    models = [_model("haiku", "Haiku"), _model("claude-haiku-4-5", "Haiku 4.5")]
+    assert prune_superseded_models(models) == models
+
+
+def test_prune_reads_the_family_of_an_alias_with_a_suffix():
+    models = [_model("opus[1m]", "Opus 5.5 (1M)"), _model("claude-opus-4-8", "Opus 4.8")]
+    assert [m["value"] for m in prune_superseded_models(models)] == ["opus[1m]"]
+
+
+@pytest.mark.anyio
+async def test_fetched_list_is_pruned_before_it_is_stored(tmp_path):
+    env = Env(tmp_path, info={"models": CLI_MODELS})
+    manager = env.manager()
+    assert await manager.refresh_models_if_stale() is True
+    expected = ["default", "opus", "fable", "sonnet", "haiku"]
+    assert [m["value"] for m in manager.list_models()] == expected
+    assert [m["value"] for m in env.updates()[-1]["data"]["models"]] == expected
+    assert [m["value"] for m in _stored_values(env.db_path)] == expected
+
+
+def test_stored_list_with_old_versions_is_pruned_on_load(tmp_path):
+    env = Env(tmp_path)
+    with closing(db.connect(env.db_path)) as conn:
+        conn.execute(
+            "INSERT INTO app_state (key, value) VALUES (?, ?)",
+            (MODELS_CACHE_KEY, json.dumps({"models": CLI_MODELS, "fetched_at": env.clock.now})),
+        )
+    manager = env.manager()
+    expected = ["default", "opus", "fable", "sonnet", "haiku"]
+    assert [m["value"] for m in manager.list_models()] == expected
+    assert [m["value"] for m in _stored_values(env.db_path)] == expected
+
+
+def _stored_values(db_path: Path) -> list[dict]:
+    with closing(db.connect(db_path)) as conn:
+        row = conn.execute(
+            "SELECT value FROM app_state WHERE key = ?", (MODELS_CACHE_KEY,)
+        ).fetchone()
+    return json.loads(row["value"])["models"]

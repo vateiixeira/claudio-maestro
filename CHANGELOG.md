@@ -14,6 +14,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Alterado
 
+- A escolha de modelo do Claude mostra só os apelidos (Padrão, Opus, Fable, Sonnet, Haiku). As versões antigas que o CLI ainda lista, como Opus 4.8 ou Sonnet 4.6, saem da lista quando um apelido da mesma família já aponta para uma versão igual ou mais nova.
 - Os limites de uso voltam a ficar sempre visíveis no rodapé do menu lateral, sem precisar abrir o bloco "Limites de uso".
 - O menu lateral reúne os atalhos num trilho e mostra as conversas abertas logo abaixo de Nova e Busca. Cada conversa ocupa uma linha, com o estado ou horário no canto direito. Os nomes das etiquetas aparecem na dica do ícone, e os limites de uso ficam recolhidos no rodapé.
 - Conversas novas do Codex sem título recebem um nome gerado a partir do primeiro pedido. A primeira mensagem serve de título provisório e os nomes escolhidos manualmente são preservados.
