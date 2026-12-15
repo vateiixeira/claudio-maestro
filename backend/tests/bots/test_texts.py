@@ -32,7 +32,7 @@ def test_tools_and_rules_are_lists_of_lines():
     assert texts.TOOLS[0].startswith("Qual comando para qual trabalho.")
     assert texts.TOOLS[-1] == "- Mais sobre cada um: `maestro skills get bots`."
     assert all(line.startswith("- ") for line in texts.RULES)
-    assert len(texts.RULES) == 35  # L3 to L39 of the reference (37), minus L3 and L10 (milestone 51)
+    assert len(texts.RULES) == 36  # L3 to L39 of the reference (37), minus L3
     assert len(texts.TOOLS) == 12  # L3, L4, L9, L11, L13, L19, L20, L22, L23, L25, L26, L27
 
 
@@ -94,7 +94,7 @@ LOOK_EXPECTED = {'CLI_LOOK_SET_FLAG_HELP': {'bot': 'o bot a mudar (nome ou id); 
               'lista de Sugestões do seu dono. Quando ele pedir para mudar isso (desligar ou ligar, com que '
               'frequência, ou o que procurar), rode `maestro bot look-around set` com --off, --on, --every '
               'ou --focus "..."; nunca mude isso sem ele pedir.',
- 'RULES_L15_LOOK_AROUND': '- Sua mensagem final é postada como a sua resposta. Para não postar nada (por '
+ 'RULES_L15': '- Sua mensagem final é postada como a sua resposta. Para não postar nada (por '
                           'exemplo, um run agendado que não achou nada), faça dela só NO_REPLY, mesmo onde o '
                           'SOUL.md pede uma linha de status; nunca ponha NO_REPLY depois de uma resposta. '
                           'Tudo o mais que você escrever é postado para quem espera a sua resposta. Só onde '
@@ -114,13 +114,8 @@ def test_look_around_constants_match_the_appendix(name):
     assert getattr(texts, name) == LOOK_EXPECTED[name]
 
 
-def test_l15_with_the_look_around_only_adds_its_run():
-    assert texts.RULES_L15_LOOK_AROUND == texts.RULES_L15.replace(
-        "concluído, ou um correio)", "concluído, um run de Look around, ou um correio)"
-    )
-
-
-def test_the_look_around_lines_wait_outside_the_preamble_until_task_5():
-    assert texts.RULES_L10 not in texts.RULES
-    assert texts.RULES_L15_LOOK_AROUND not in texts.RULES
-    assert texts.RULES_L15 in texts.RULES
+def test_the_look_around_constants_are_gone_or_in_the_preamble():
+    assert not hasattr(texts, "RULES_L15_LOOK_AROUND")
+    assert texts.RULES.index(texts.RULES_L10) == texts.RULES.index(texts.RULES_L9) + 1
+    assert texts.RULES.index(texts.RULES_L15) == texts.RULES.index(texts.RULES_L10) + 5  # L11, L12, L13, L14
+    assert "um run de Look around, ou um correio)" in texts.RULES_L15

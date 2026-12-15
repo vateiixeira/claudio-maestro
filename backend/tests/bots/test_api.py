@@ -130,6 +130,59 @@ def test_patch_refuses_what_is_not_a_setting(api, body):
     assert response.json()["detail"]["code"] == "invalid_argument"
 
 
+def test_patch_changes_only_the_fields_of_the_routines_it_names(api):
+    bot = create(api, name="Ana")
+    assert bot["look_around"] == {"on": True, "every": "every-4h", "weekdaysOnly": True, "focus": ""}
+    assert bot["tidy_up"] == {"on": True, "every": "night"}
+    done = api.patch(
+        f"/api/bots/{bot['id']}",
+        json={"color": "#c9b8e8", "look_around": {"every": "twice-daily", "focus": "PRs"}, "tidy_up": {"on": False}},
+    )
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["color"] == "#c9b8e8"
+    assert body["look_around"] == {"on": True, "every": "twice-daily", "weekdaysOnly": True, "focus": "PRs"}
+    assert body["tidy_up"] == {"on": False, "every": "night"}
+    # Another patch keeps what it does not name, and turning it on stamps `since`.
+    again = api.patch(f"/api/bots/{bot['id']}", json={"look_around": {"on": False}})
+    assert again.json()["look_around"]["every"] == "twice-daily" and again.json()["look_around"]["on"] is False
+    back = api.patch(f"/api/bots/{bot['id']}", json={"look_around": {"on": True}}).json()["look_around"]
+    assert isinstance(back["since"], int) and back["since"] > 1_700_000_000_000
+    assert api.get(f"/api/bots/{bot['id']}").json()["look_around"] == back
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"look_around": "off"}, {"look_around": ["on"]}, {"look_around": {"on": "no"}},
+        {"look_around": {"every": "never"}}, {"look_around": {"weekdaysOnly": 1}},
+        {"look_around": {"focus": "x" * 501}}, {"look_around": {"focus": 3}}, {"look_around": {"since": 1}},
+        {"tidy_up": {"every": "day"}}, {"tidy_up": {"on": None}}, {"tidy_up": 5}, {"tidy_up": {"focus": "x"}},
+    ],
+)
+def test_patch_refuses_a_routine_change_that_is_wrong_and_changes_nothing(api, body):
+    bot = create(api, name="Ana")
+    response = api.patch(f"/api/bots/{bot['id']}", json={"color": "#c9b8e8", **body})
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "invalid_argument"
+    fresh = api.get(f"/api/bots/{bot['id']}").json()
+    assert fresh["color"] == bot["color"]
+    assert (fresh["look_around"], fresh["tidy_up"]) == (bot["look_around"], bot["tidy_up"])
+
+
+def test_patch_of_only_a_routine_announces_the_change(api):
+    bot = create(api, name="Ana")
+    seen = []
+    service = api.app_state.state.bots
+    original = service.changed
+    service.changed = lambda: (seen.append(1), original())
+    try:
+        assert api.patch(f"/api/bots/{bot['id']}", json={"look_around": {"on": False}}).status_code == 200
+    finally:
+        service.changed = original
+    assert seen
+
+
 def test_create_refuses_a_name_that_is_not_text(api):
     assert api.post("/api/bots", json={"name": 7}).status_code == 400
     assert api.post("/api/bots", json=["x"]).status_code == 400

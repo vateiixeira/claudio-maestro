@@ -1896,6 +1896,10 @@ class ActiveSession:
         """A warning of the Maestro's in the live conversation (a notice)."""
         self._emit_events(self.builder.add_notice("warning", text))
 
+    def add_info(self, text: str) -> None:
+        """A plain line of the Maestro's in the live conversation (a notice that is no warning)."""
+        self._emit_events(self.builder.add_notice("info", text))
+
     def emit_event(self, type_: str, data: dict[str, Any]) -> None:
         """An event of this conversation that is no change of its items (`bot.memory_updated`)."""
         self._emit(type_, data)
@@ -5565,6 +5569,14 @@ class SessionManager:
         if session is None:
             return False
         session.add_warning(text)
+        return True
+
+    def add_info(self, session_id: str, text: str) -> bool:
+        """A plain line in the conversation, if it is in memory (whether it was shown)."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return False
+        session.add_info(text)
         return True
 
     def emit_session_event(self, session_id: str, type_: str, data: dict[str, Any]) -> None:

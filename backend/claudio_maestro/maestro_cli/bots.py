@@ -1,7 +1,7 @@
 """`maestro bot <command>`: the bots as an agent reads them (RB B.4, D.1.5; SPEC 4.14).
 
 The commands are the ones of Orca's `orca bot` that a bot of the Maestro has: `list`, `chats`,
-`chats open`, `new-chat`, `memory forget`, `item` (`maestro_cli/bot_items.py`) and `work list|forget`. Each builds the parameters of one `bots.*` method of
+`chats open`, `new-chat`, `memory forget`, `item` (`maestro_cli/bot_items.py`), `work list|forget` and `look-around set`. Each builds the parameters of one `bots.*` method of
 the runtime socket and prints the answer as the text the agent reads (`--json`: the answer line;
 `--full`: all of it, indented). `--bot` names a bot to read; the bot that acts is the one of the
 chat the call comes from, never a flag. The commands share the run loop of `maestro orchestration`.
@@ -12,9 +12,9 @@ import json
 import time
 from typing import Any
 
-from claudio_maestro.bots import texts
+from claudio_maestro.bots import look_texts, texts
 from claudio_maestro.maestro_cli import bot_items
-from claudio_maestro.maestro_cli.orchestration import Spec, _compact
+from claudio_maestro.maestro_cli.orchestration import Spec, UsageError, _compact
 
 # What `maestro bot chats` shows of a chat's title and last words: one line, cut.
 LINE_MAX_LENGTH = 200
@@ -181,6 +181,38 @@ def _none(parser: argparse.ArgumentParser) -> None:
     return None
 
 
+def _look_flags(parser: argparse.ArgumentParser) -> None:
+    help_of = texts.CLI_LOOK_SET_FLAG_HELP
+    parser.description = texts.CLI_LOOK_SET_HELP
+    parser.epilog = "\n".join(texts.CLI_LOOK_SET_NOTES)
+    parser.usage = texts.CLI_LOOK_SET_USAGE
+    parser.add_argument("--bot", help=help_of["bot"])
+    parser.add_argument("--on", action="store_true", help=help_of["on"])
+    parser.add_argument("--off", action="store_true", help=help_of["off"])
+    # The preset is checked by the runtime, which says which ones there are.
+    parser.add_argument("--every", metavar="PRESET", help=help_of["every"])
+    parser.add_argument("--weekdays-only", action="store_true", help=help_of["weekdays-only"])
+    parser.add_argument("--every-day", action="store_true", help=help_of["every-day"])
+    # `--focus` with no value clears the focus, as `--focus ""` does.
+    parser.add_argument("--focus", nargs="?", const="", default=None, metavar="TEXTO", help=help_of["focus"])
+
+
+def _look_params(args: argparse.Namespace) -> dict[str, Any]:
+    if args.on and args.off:
+        raise UsageError(look_texts.LOOK_SET_ON_AND_OFF)
+    if args.weekdays_only and args.every_day:
+        raise UsageError(look_texts.LOOK_SET_WEEKDAYS_AND_EVERY_DAY)
+    values = {
+        "bot": args.bot,
+        "on": True if args.on else False if args.off else None,
+        "every": args.every,
+        "weekdaysOnly": True if args.weekdays_only else False if args.every_day else None,
+        "focus": args.focus,
+    }
+    # A `False` is a choice here (`--off`, `--every-day`): only what was not given is left out.
+    return {key: value for key, value in values.items() if value is not None}
+
+
 LIST = Spec(
     "bot-list", "bots.list", "lista os bots, para que serve cada um e o endereço que o alcança",
     _list_flags, lambda args: {}, _list_short,
@@ -213,6 +245,10 @@ WORK_LIST = Spec(
     "lista o trabalho que o bot iniciou: cada worker, o estado, o PR, a idade e o chat de origem",
     _work_flags, lambda args: _compact({"bot": args.bot}), lambda result, args: result["short"],
     hidden=True,
+)
+LOOK_SET = Spec(
+    "bot-look-around-set", "bots.lookAround.set", texts.CLI_LOOK_SET_HELP,
+    _look_flags, _look_params, lambda result, args: result["change"], hidden=True,
 )
 WORK_FORGET = Spec(
     "bot-work-forget", "bots.work.forget",
@@ -252,5 +288,10 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
         parser = work_sub.add_parser(name, parents=[flags])
         spec.flags(parser)
         parser.set_defaults(command_spec=spec)
+    look = sub.add_parser("look-around", parents=[flags])  # no `help`: hidden, as in Orca
+    look_sub = look.add_subparsers(dest="look_command", required=True, metavar="comando")
+    looking = look_sub.add_parser("set", parents=[flags], add_help=True)
+    LOOK_SET.flags(looking)
+    looking.set_defaults(command_spec=LOOK_SET)
     item = sub.add_parser("item", parents=[flags], help="os itens do bot: o que ele faz e espera do dono")
     bot_items.register(item, flags)

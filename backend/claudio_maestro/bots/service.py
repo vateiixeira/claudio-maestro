@@ -30,10 +30,12 @@ from claudio_maestro.bots import (
     home_edit,
     items_mail,
     items_notes,
+    look_config,
     memory,
     preamble,
     quiet,
     requests,
+    routines_store,
     store,
     texts,
     turn_context,
@@ -129,6 +131,10 @@ SETTINGS = (
     "mascot", "color", "model", "effort", "permission_mode", "notifications", "items_stale",
     "sidebar_order",
 )
+# The routines of a bot (milestone 51) the person changes with `PATCH /api/bots/{id}`: each takes a partial
+# object, checked by `look_config` and saved by `routines_store`.
+ROUTINES = ("look_around", "tidy_up")
+ROUTINE_NOT_OBJECT = "{name} precisa ser um objeto."
 # A bot's conversation is never in plan mode (SPEC 4.7): what it gets in its place.
 PLAN_REPLACEMENT = "default"
 BOT_PROJECT_POSITION = 0
@@ -1334,6 +1340,8 @@ class BotService:
             "first_run": bot.first_run,
             "items_stale": bot.items_stale,
             "items_seen": bot.items_seen,
+            "look_around": routines_store.look_config(bot),
+            "tidy_up": routines_store.tidy_config(bot),
             "project_id": bot.project_id,
             "folder": bot.folder,
             "home": str(home),
@@ -2506,17 +2514,75 @@ class BotService:
         return await self.update(bot_id, changes)
 
     async def update(self, bot_id: str, changes: dict[str, Any]) -> Bot:
-        """`update_settings` and the name, in one transaction."""
+        """`update_settings`, the name and the routines (`look_around`, `tidy_up`: partial objects), in one
+        transaction. All of them or none."""
         self.require_enabled()
         for key in changes:
-            if key != "name" and key not in SETTINGS:
+            if key != "name" and key not in SETTINGS and key not in ROUTINES:
                 raise BotError("invalid_argument", SETTING_UNKNOWN.format(name=key))
         if "name" in changes:
             _text(changes["name"], NAME_NOT_TEXT)
             if changes["name"] is None:
                 raise BotError("invalid_argument", store.NAME_EMPTY)
-        _check_settings(changes)
-        return await self._write(bot_id, lambda conn, bot: dict(changes))
+        routines = self._check_routines(changes)
+        fields = {key: value for key, value in changes.items() if key not in ROUTINES}
+        _check_settings(fields)
+
+        def apply(conn: sqlite3.Connection, bot: Bot) -> dict[str, Any]:
+            self._patch_routines(conn, bot.id, routines)
+            return fields
+
+        return await self._write(bot_id, apply)
+
+    @staticmethod
+    def _check_routines(changes: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """The routine changes in `changes`, each checked: an object that holds only fields of the routine."""
+        checks = {"look_around": look_config.check_look_patch, "tidy_up": look_config.check_tidy_patch}
+        checked: dict[str, dict[str, Any]] = {}
+        for name in ROUTINES:
+            if name not in changes:
+                continue
+            if not isinstance(changes[name], dict):
+                raise BotError("invalid_argument", ROUTINE_NOT_OBJECT.format(name=name))
+            checked[name] = checks[name](changes[name])
+        return checked
+
+    def _patch_routines(
+        self, conn: sqlite3.Connection, bot_id: str, routines: dict[str, dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        """Save the routine changes in the transaction of the caller; the configuration each one ended with."""
+        now = int(self.clock() * 1000)
+        saved: dict[str, dict[str, Any]] = {}
+        if "look_around" in routines:
+            saved["look_around"] = routines_store.patch_look(conn, bot_id, routines["look_around"], now)
+        if "tidy_up" in routines:
+            saved["tidy_up"] = routines_store.patch_tidy(conn, bot_id, routines["tidy_up"], now)
+        return saved
+
+    async def set_look_around(self, bot_id: str, patch: dict[str, Any]) -> tuple[Bot, dict, dict]:
+        """Change the Look around of a bot (`bot look-around set`): the bot, and the configuration it had and
+        the one it has now, read in the same transaction so that the line that says what changed is true."""
+        self.require_enabled()
+        checked = look_config.check_look_patch(patch)
+        seen: dict[str, dict[str, Any]] = {}
+
+        def apply(conn: sqlite3.Connection, bot: Bot) -> dict[str, Any]:
+            seen["before"] = routines_store.look_config(bot)
+            seen["after"] = self._patch_routines(conn, bot.id, {"look_around": checked})["look_around"]
+            return {}
+
+        bot = await self._write(bot_id, apply)
+        return bot, seen["before"], seen["after"]
+
+    def note_in_chat(self, session_id: str, text: str) -> None:
+        """A plain line in a conversation that is open, for the person to read. Never raises."""
+        add = getattr(self.sessions, "add_info", None)
+        if add is None:
+            return
+        try:
+            add(session_id, text)
+        except Exception:
+            logger.exception("Falha ao mostrar a linha na sessão %s", session_id)
 
     async def _write(
         self, bot_id: str, changes: Callable[[sqlite3.Connection, Bot], dict[str, Any]]
@@ -2559,7 +2625,8 @@ class BotService:
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
             before = self._require(conn, bot_id)
             fields = changes(conn, before)
-            after = store.update_bot(conn, bot_id, clock=self.clock, **fields) if fields else before
+            # With no field to write the routines may still have changed: read the row again.
+            after = store.update_bot(conn, bot_id, clock=self.clock, **fields) if fields else self._require(conn, bot_id)
             if (before.name, before.color) != (after.name, after.color):
                 conn.execute(
                     "UPDATE projects SET name = ?, color = ? WHERE id = ?",

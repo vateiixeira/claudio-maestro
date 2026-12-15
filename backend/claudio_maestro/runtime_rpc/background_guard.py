@@ -22,9 +22,9 @@ TIDY_REFUSED = "tidy_up_replies_only"
 # The methods that write the items of a bot: a look is told to suggest the change instead.
 ITEMS_PREFIX = "bots.items."
 
-# The text a look is given for one method, over the two above. The method of `bot look-around set` is
-# registered here when it exists (`bots.lookAround.set`: `LOOK_SET_REFUSAL`).
-LOOK_METHOD_REFUSALS: dict[str, str] = {}
+# The text a look is given for one method, over the two above: `bot look-around set` has its own, since a look
+# that could turn itself off or widen its focus would not only read.
+LOOK_METHOD_REFUSALS: dict[str, str] = {"bots.lookAround.set": look_texts.LOOK_SET_REFUSAL}
 
 
 def refusal_for(kind: str | None, method: str) -> RpcError | None:

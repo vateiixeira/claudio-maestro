@@ -25,7 +25,15 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, history, projects
-from claudio_maestro.bots import chats, memory, store, texts, turns
+from claudio_maestro.bots import (
+    chats,
+    items_texts,
+    look_config,
+    memory,
+    store,
+    texts,
+    turns,
+)
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
@@ -364,6 +372,39 @@ def _record_forget(service: Any, bot: Bot, line: str, session_id: str, text: str
             change=memory.diff(base, snapshot), files=["MEMORY.md"],
             clock=service.clock,
         )
+
+
+# --- bots.lookAround.set ------------------------------------------------------------------------
+
+
+@method("bots.lookAround.set")
+async def bots_look_around_set(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """Change the Look around of a bot: `on`, `every`, `weekdaysOnly` and `focus`, only the ones sent (an
+    empty `focus` clears it). A bot's chat changes its own bot and the line of what changed goes to that chat;
+    the person names the bot with `bot` and has no chat to write in. Another bot's chat, a worker and any
+    conversation that is no bot's are refused (a Look around is refused before it gets here, by the guard of the
+    socket). `{bot, change}`."""
+    service = _service(context)
+    session_id = _session_id(context)
+    ref = _optional_text(params, "bot")
+    # Only what was sent; an empty `focus` is sent on purpose (it clears the focus).
+    patch = {name: params[name] for name in ("on", "every", "weekdaysOnly", "focus") if params.get(name) is not None}
+    look_config.check_look_patch(patch)
+
+    def resolve() -> Bot:
+        with closing(db.connect(service.db_path)) as conn:
+            if ref is None and (session_id is None or store.bot_of_session(conn, session_id) is None):
+                raise BotError("invalid_argument", items_texts.READ_NEEDS_BOT)
+            if session_id is None:
+                return _named_or_own(conn, None, ref)
+            return _acting_bot(conn, session_id, ref, look_config.SET_FORBIDDEN)
+
+    bot = await asyncio.to_thread(resolve)
+    saved, before, after = await service.set_look_around(bot.id, patch)
+    change = look_config.change_text(before, after)
+    if session_id is not None:
+        service.note_in_chat(session_id, change)
+    return {"bot": saved.name, "change": change}
 
 
 # --- repo.list ----------------------------------------------------------------------------------

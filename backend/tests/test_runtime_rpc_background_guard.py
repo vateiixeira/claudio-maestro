@@ -97,6 +97,11 @@ async def test_a_look_is_refused_everything_else_with_the_general_text(server, s
         refused(answer, "look_around_reads_only", look_texts.LOOK_AROUND_REFUSAL)
 
 
+def test_the_look_around_set_has_its_refusal_registered():
+    assert background_guard.LOOK_METHOD_REFUSALS["bots.lookAround.set"] == look_texts.LOOK_SET_REFUSAL
+    assert "bots.lookAround.set" not in look_policy.LOOK_READ_RPC_METHODS
+
+
 async def test_a_method_may_have_its_own_refusal(server, sessions, monkeypatch):
     monkeypatch.setitem(
         background_guard.LOOK_METHOD_REFUSALS, "bots.lookAround.set", look_texts.LOOK_SET_REFUSAL

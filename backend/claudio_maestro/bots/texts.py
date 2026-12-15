@@ -1,7 +1,7 @@
 """The texts a bot agent reads, in Portuguese, ported from Orca (reference A.1, A.3, C.2.6).
 
 The sentences keep the sense of the Orca literal, one by one. What the Maestro does not have is
-cut (connectors, Slack/Linear/Google, MCP per bot, look-around, `bot reply`); the
+cut (connectors, Slack/Linear/Google, MCP per bot, `bot reply`); the
 cuts are listed at the end of the file. Identifiers stay in English: `NO_REPLY`, `bot:<name>`,
 `chat:<id>`, `item:<n>`, `dispatch:<id>`, flags and states.
 """
@@ -91,7 +91,7 @@ RULES_L8 = (
     "worker ou uma wait); caso contrário, termine agora ou diga o que está bloqueando."
 )
 
-# L9: after L8. L10 (Look around, `RULES_L10` below) goes in once the Look around runs (milestone 51).
+# L9: after L8; L10 (Look around) follows it.
 RULES_L9 = (
     "- Quando criar ou mudar uma automação, diga ao seu dono onde ela roda (uma conversa nova a cada vez, "
     "este chat, ou o seu Home Chat; uma recorrente feita num chat que não é o seu Home Chat roda nesse "
@@ -99,13 +99,25 @@ RULES_L9 = (
     "nova) e para onde vão os resultados."
 )
 
-# L15 (the claude variant): the example is a scheduled run that found nothing; "a Look around run" comes in milestone 51.
+# L10 (Look around): right after L9.
+# 'Look around: on a schedule, a separate read-only run of you suggests next steps for your owner's
+# Suggestions list. When they ask to change it (turn it off or on, how often, or what to look for), run
+# `ORCA bot look-around set` with --off, --on, --every or --focus "..."; never change it unless they ask.'
+RULES_L10 = (
+    "- Look around: numa agenda, um run seu à parte, só de leitura, sugere próximos passos para a lista de "
+    "Sugestões do seu dono. Quando ele pedir para mudar isso (desligar ou ligar, com que frequência, ou o "
+    "que procurar), rode `maestro bot look-around set` com --off, --on, --every ou --focus \"...\"; nunca "
+    "mude isso sem ele pedir."
+)
+
+# L15 (the claude variant): the example is a scheduled run that found nothing; a Look around run keeps its final
+# line like the other places where the final message stays in the Maestro (milestone 51).
 RULES_L15 = (
     "- Sua mensagem final é postada como a sua resposta. Para não postar nada (por exemplo, um run "
     "agendado que não achou nada), faça dela só NO_REPLY, mesmo onde o SOUL.md pede uma linha de status; "
     "nunca ponha NO_REPLY depois de uma resposta. Tudo o mais que você escrever é postado para quem espera "
     "a sua resposta. Só onde sua mensagem final fica no Maestro (seu Home Chat, um chat lateral, um turno "
-    "posterior iniciado por trabalho em segundo plano concluído, ou um correio) pode "
+    "posterior iniciado por trabalho em segundo plano concluído, um run de Look around, ou um correio) pode "
     "vir uma linha curta para seu dono antes de NO_REPLY, como a linha de status que o SOUL.md ou o "
     "MEMORY.md pede ou o porquê de nada ter sido preciso; ela continua sendo uma nota discreta. Quando uma "
     "ferramenta já deu a quem espera a resposta inteira (o comentário no item que responde ao correio de "
@@ -209,6 +221,8 @@ RULES = [
     RULES_L8,
     # L9
     RULES_L9,
+    # L10
+    RULES_L10,
     # L11
     "- Só quando seu dono pedir para você recomeçar do zero, rode `maestro bot new-chat` no seu Home Chat: isso encerra esta conversa (ela continua no histórico) e começa um novo Home Chat que lê o SOUL.md e o MEMORY.md de novo. Nunca rode isso para outra pessoa.",
     # L12
@@ -558,40 +572,17 @@ CLI_PS_WORKER = " · worker de {address}"
 CLI_PS_OMITTED = "(mais {count} conversas não aparecem; use --since para reduzir a lista)"
 
 # --- The Look around and the Suggestions (milestone 51, texts appendix of part 4B, section 3) ------------------
-# Defined here, not yet in the preamble: RULES_L10 goes into RULES after RULES_L9 and RULES_L15_LOOK_AROUND
-# takes the place of RULES_L15 when the Look around runs (task 5 of the milestone).
+# `RULES_L10` is in `RULES` after `RULES_L9`; the Look around run of the final-message rule is in `RULES_L15` above.
 
 # --- 3.1 Regra L10 do preâmbulo (RB A.1.3 L10; apêndice 4A, seção 2.2) ----------
 
-# L10: depois de RULES_L9 (a Tarefa 5 o põe em RULES).
-# 'Look around: on a schedule, a separate read-only run of you suggests next steps for your owner's
-# Suggestions list. When they ask to change it (turn it off or on, how often, or what to look for), run
-# `ORCA bot look-around set` with --off, --on, --every or --focus "..."; never change it unless they ask.'
-RULES_L10 = (
-    "- Look around: numa agenda, um run seu à parte, só de leitura, sugere próximos passos para a lista de "
-    "Sugestões do seu dono. Quando ele pedir para mudar isso (desligar ou ligar, com que frequência, ou o "
-    "que procurar), rode `maestro bot look-around set` com --off, --on, --every ou --focus \"...\"; nunca "
-    "mude isso sem ele pedir."
-)
+# `RULES_L10` is defined next to `RULES_L9`, above.
 
 
 # --- 3.2 O trecho ", um run de Look around" da L15 (RB A.1.3 L15; apêndice 4A, seção 2.2) ----------
 
-# Em RULES_L15 (a Tarefa 5 troca este literal por ele), a quebra de linha "...concluído, ou um correio) pode " passa a
+# Está em `RULES_L15`, acima: a quebra de linha "...concluído, ou um correio) pode " ficou
 #     "posterior iniciado por trabalho em segundo plano concluído, um run de Look around, ou um correio) "
-# O resto do texto não muda. O literal inteiro, para o teste:
-RULES_L15_LOOK_AROUND = (
-    "- Sua mensagem final é postada como a sua resposta. Para não postar nada (por exemplo, um run "
-    "agendado que não achou nada), faça dela só NO_REPLY, mesmo onde o SOUL.md pede uma linha de status; "
-    "nunca ponha NO_REPLY depois de uma resposta. Tudo o mais que você escrever é postado para quem espera "
-    "a sua resposta. Só onde sua mensagem final fica no Maestro (seu Home Chat, um chat lateral, um turno "
-    "posterior iniciado por trabalho em segundo plano concluído, um run de Look around, ou um correio) pode "
-    "vir uma linha curta para seu dono antes de NO_REPLY, como a linha de status que o SOUL.md ou o "
-    "MEMORY.md pede ou o porquê de nada ter sido preciso; ela continua sendo uma nota discreta. Quando uma "
-    "ferramenta já deu a quem espera a resposta inteira (o comentário no item que responde ao correio de "
-    "item), fique em silêncio como acima. Um pedido de chat ainda recebe resposta: uma nota de item ou um "
-    "worker que você iniciou não responde a ele, então diga numa linha o que você fez."
-)
 # 'Only where your final message stays in Orca (your Home Chat when this turn answers no Slack, GitHub,
 # Linear or Discord message, a later turn started by finished background work, a look-around run, or mail
 # whose Orca note says your final message stays in Orca) may one short line ...'
@@ -647,14 +638,14 @@ CLI_LOOK_SET_FLAG_HELP = {
 # TOOLS ........... RB A.1.2, lines L3, L4, L9, L11 (first sentence only), L19, L20 (first sentence only),
 #                   L22 (no "on a paired server"), L23, L25, L26, L27 (`maestro skills get bots`);
 #                   L13 (automations); cut: L5-L8, L10, L12, L14-L18, L21, L24
-# TOOLS_L13, RULES_L6 ... RULES_L35 ... literals of the texts appendix of part 4A (section 2); L10 (Look around) comes
-#                   in milestone 51, with `bot look-around set`
+# TOOLS_L13, RULES_L6 ... RULES_L35 ... literals of the texts appendix of part 4A (section 2); RULES_L10 (Look around,
+#                   with `bot look-around set`) is the literal of the appendix of part 4B (section 3.1)
 # RULES ........... RB A.1.3, lines L4 (GitHub only), L5 (`gh auth login` only), L6-L9 (automations), L11-L14,
-#                   L15 (claude variant, A.1.4, no Slack/GitHub/Linear/Discord/`bot reply`; "a Look around
-#                   run" comes in milestone 51), L16-L26 (no thread/issue/PR of origin, no `bot reply`), L27
+#                   L10 (Look around), L15 (claude variant, A.1.4, no Slack/GitHub/Linear/Discord/`bot reply`;
+#                   with "a Look around run", section 3.2 of the appendix of part 4B), L16-L26 (no thread/issue/PR of origin, no `bot reply`), L27
 #                   (no `--on <server>`), L28, L29, L30 (variant with items), L31-L35 (pull request watch),
 #                   L36, L37 (AGENT_STATUS_RULE + STATUS_RULE_TAIL), L38, L39;
-#                   cut: L3, and L10 (Look around), which comes in milestone 51
+#                   cut: L3
 # FIRST_RUN_RULES . RB A.1.5, rules 1, 4, 6 and 7 (cut: 2, 3, 5)
 # KICKOFF, KICKOFF_STATUS ... RB A.1.5 (default kickoff); literals fixed in the plan
 # RULES_UPDATE_HEAD ........ RB A.3.2 (form of spec 4.5)

@@ -81,7 +81,7 @@ def test_memory_fence_grows_with_the_omitted_line_present():
 def test_no_cut_commands():
     text = preamble.build_preamble(name="Ada", soul="", memory="").lower()
     for word in (
-        "slack", "linear", "connectors", "bot reply", "look-around", "webhook",
+        "slack", "linear", "connectors", "bot reply", "webhook",
         "composio", "google", "bot tools", "bot create", "orca",
     ):
         assert word not in text, word
@@ -148,8 +148,8 @@ LITERALS = {
         'agendado que não achou nada), faça dela só NO_REPLY, mesmo onde o SOUL.md pede uma linha de '
         'status; nunca ponha NO_REPLY depois de uma resposta. Tudo o mais que você escrever é postado '
         'para quem espera a sua resposta. Só onde sua mensagem final fica no Maestro (seu Home Chat, um '
-        'chat lateral, um turno posterior iniciado por trabalho em segundo plano concluído, ou um '
-        'correio) pode vir uma linha curta para seu dono antes de NO_REPLY, como a '
+        'chat lateral, um turno posterior iniciado por trabalho em segundo plano concluído, um run '
+        'de Look around, ou um correio) pode vir uma linha curta para seu dono antes de NO_REPLY, como a '
         'linha de status que o SOUL.md ou o MEMORY.md pede ou o porquê de nada ter sido preciso; ela '
         'continua sendo uma nota discreta. Quando uma ferramenta já deu a quem espera a resposta inteira '
         '(o comentário no item que responde ao correio de item), fique em silêncio como acima. Um pedido '
@@ -214,10 +214,24 @@ def test_automation_lines_are_the_literals():
     assert texts.RULES_L35.startswith("- Para esperar um run do GitHub Actions, confira antes se o trigger-options")
 
 
-def test_look_around_waits_for_milestone_51():
-    assert texts.RULES_L10 not in texts.RULES  # the constant exists; the preamble takes it in task 5
+def test_the_preamble_carries_the_look_around_lines():
     text = preamble.build_preamble(name="Ada", soul="", memory="")
-    assert "Look around" not in text and "look-around" not in text
+    rules = text[text.index("## Rules"):]
+    assert texts.RULES_L10 in rules
+    assert texts.RULES_L10 == (
+        "- Look around: numa agenda, um run seu à parte, só de leitura, sugere próximos passos para a lista de "
+        "Sugestões do seu dono. Quando ele pedir para mudar isso (desligar ou ligar, com que frequência, ou o "
+        'que procurar), rode `maestro bot look-around set` com --off, --on, --every ou --focus "..."; nunca '
+        "mude isso sem ele pedir."
+    )
+    # L10 sits where the Orca has it: between the rule of where an automation runs (L9) and the new-chat rule (L11).
+    assert rules.index(texts.RULES_L9) < rules.index(texts.RULES_L10) < rules.index("- Só quando seu dono pedir para você recomeçar")
+    assert "um turno posterior iniciado por trabalho em segundo plano concluído, um run de Look around, ou um correio) pode" in rules
+    assert texts.RULES_L15 in rules
+
+
+def test_a_rules_update_carries_the_look_around_line():
+    assert texts.RULES_L10 in preamble.rules_block("Ada")
 
 
 def test_the_tools_line_for_automations_sits_between_l11_and_l19():
@@ -231,14 +245,14 @@ def test_rules_order_with_the_automation_lines():
     rules = texts.RULES
     starts = [
         "- Em qualquer outro lugar", "- Quando o `gh` recusar", texts.RULES_L6, texts.RULES_L7, texts.RULES_L8,
-        texts.RULES_L9, "- Só quando seu dono pedir para você recomeçar",
+        texts.RULES_L9, texts.RULES_L10, "- Só quando seu dono pedir para você recomeçar",
     ]
-    assert [next(i for i, line in enumerate(rules) if line.startswith(start[:40])) for start in starts] == list(range(7))
+    assert [next(i for i, line in enumerate(rules) if line.startswith(start[:40])) for start in starts] == list(range(8))
     assert rules[rules.index(texts.RULES_L31) :][:5] == [
         texts.RULES_L31, texts.RULES_L32, texts.RULES_L33, texts.RULES_L34, texts.RULES_L35,
     ]
     assert rules[rules.index(texts.RULES_L35) + 1].startswith("- Responda você mesmo às perguntas")
-    assert texts.RULES_WAITING in rules and len(rules) == 35
+    assert texts.RULES_WAITING in rules and len(rules) == 36
 
 
 def test_automation_commands_are_cited():
@@ -279,7 +293,7 @@ def test_final_message_rule_has_the_claude_variant_and_no_thread_places():
     assert "thread" not in rule.lower()
     assert "bot reply" not in rule
     assert "um run agendado que não achou nada" in rule
-    assert "um run de Look around" not in rule
+    assert "um run de Look around, ou um correio)" in rule
 
 
 def test_pull_request_rule_keeps_the_wait_clause():

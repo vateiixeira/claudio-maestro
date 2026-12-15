@@ -28,9 +28,8 @@ DOCS = Path(skills.__file__).parent / "skill_docs" / "bots"
 # While the parser has no such group the check lets its commands pass; once the group exists they are
 # checked like any other, so this tolerance ends by itself when the CLI lands.
 PENDING_GROUPS = frozenset({"automations"})
-# The same for a command of an existing group (milestone 51: `RULES_L10` cites `maestro bot look-around set`
-# before the CLI has it; the task that adds the command ends the tolerance by itself).
-PENDING_COMMANDS = frozenset({("bot", "look-around")})
+# The same for a command of an existing group, while a text cites it before the CLI has it (none now).
+PENDING_COMMANDS: frozenset[tuple[str, str]] = frozenset()
 
 
 def _strings(value, seen: set[int] | None = None):

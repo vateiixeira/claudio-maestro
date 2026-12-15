@@ -722,6 +722,33 @@ async def test_disabled_bots_cannot_be_created_or_changed(bot_env):
     assert env.rows("SELECT COUNT(*) AS n FROM bots")[0]["n"] == 1
 
 
+async def test_update_with_only_a_routine_keeps_the_remembered_bot_current(bot_env):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    updated = await env.service.update(bot.id, {"look_around": {"focus": "PRs"}, "tidy_up": {"every": "week"}})
+    assert json.loads(updated.look_around) == {"focus": "PRs"}
+    assert json.loads(updated.tidy_up) == {"every": "week"}
+    assert env.service._by_project[bot.project_id].look_around == updated.look_around
+    assert (await env.service.update_settings(bot.id, {"color": "#c9b8e8"})).look_around == updated.look_around
+    refused = await refused_update(env.service, bot.id, {"look_around": {"every": "never"}})
+    assert refused.code == "invalid_argument"
+
+
+async def refused_update(service, bot_id, changes) -> BotError:
+    return await refused(service.update(bot_id, changes))
+
+
+async def test_set_look_around_gives_the_before_and_the_after(bot_env):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    saved, before, after = await env.service.set_look_around(bot.id, {"on": False, "focus": "x"})
+    assert before == {"on": True, "every": "every-4h", "weekdaysOnly": True, "focus": ""}
+    assert after == {"on": False, "every": "every-4h", "weekdaysOnly": True, "focus": "x"}
+    assert saved.look_around == json.dumps({"on": False, "focus": "x"})
+    _, again, _ = await env.service.set_look_around(bot.id, {})
+    assert again == after
+
+
 async def test_update_settings(bot_env):
     env = bot_env
     bot = await env.create(name="Ana")
