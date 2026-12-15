@@ -215,7 +215,7 @@ def test_automation_lines_are_the_literals():
 
 
 def test_look_around_waits_for_milestone_51():
-    assert not hasattr(texts, "RULES_L10")
+    assert texts.RULES_L10 not in texts.RULES  # the constant exists; the preamble takes it in task 5
     text = preamble.build_preamble(name="Ada", soul="", memory="")
     assert "Look around" not in text and "look-around" not in text
 

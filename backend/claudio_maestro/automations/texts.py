@@ -5,6 +5,9 @@ compares each one. The refusal texts stored in a run (`error`) are constants on 
 skip compares the `error` byte for byte.
 """
 
+from claudio_maestro.bots.look_texts import LOOK_AROUND_REFUSAL  # noqa: F401
+from claudio_maestro.bots.tidy_texts import TIDY_UP_REFUSAL  # noqa: F401
+
 SCHEDULE_HOURLY = "De hora em hora, aos :{minute:02d}"          # "Hourly at :30"
 SCHEDULE_DAILY = "Todo dia às {time}"                           # "Daily at 9:00 AM"
 SCHEDULE_WEEKDAYS = "Dias úteis às {time}"                      # "Weekdays at 9:00 AM"
@@ -238,11 +241,8 @@ FLAG_HINT_HOST = " O Maestro roda só neste computador."                        
 FLAG_HINT_WORKSPACE = " Uma automação de projeto roda no projeto ou numa worktree que já existe."  # workspace-mode, base-branch, setup
 
 BOT_OWN_AUTOMATIONS_ONLY = "Um bot só cria e altera as próprias automações."      # decisão 18 (literal da spec)
-LOOK_AROUND_REFUSAL = "Look around só lê. Sugira isto como um próximo passo."
-# 'Looking around can only read. Suggest this as a next step instead.' (create, edit, remove, run,
-# cancel-run, watch-pr; decisão 19). O marco 51 pode movê-la para bots/look_policy.py e reexportar.
-TIDY_UP_REFUSAL = "Uma arrumação só responde: tudo de que ela precisa está no prompt dela."
-# 'A tidy-up only replies: everything it needs is in its prompt.'
+# LOOK_AROUND_REFUSAL and TIDY_UP_REFUSAL (decisão 19) moved to the texts of the routines in milestone 51; they
+# are re-exported here, the same objects (the top of the file).
 NO_MOVE_BETWEEN_BOTS = "Uma automação não pode passar de um bot para outro."   # decisão do Claude (o Orca não tem a troca)
 SAVED_CARD_CREATED = "Automação criada: {name}"      # o cartão "Automação salva" do chat de quem criou (RA L 4)
 SAVED_CARD_UPDATED = "Automação alterada: {name}"

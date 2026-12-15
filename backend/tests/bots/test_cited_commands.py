@@ -28,6 +28,9 @@ DOCS = Path(skills.__file__).parent / "skill_docs" / "bots"
 # While the parser has no such group the check lets its commands pass; once the group exists they are
 # checked like any other, so this tolerance ends by itself when the CLI lands.
 PENDING_GROUPS = frozenset({"automations"})
+# The same for a command of an existing group (milestone 51: `RULES_L10` cites `maestro bot look-around set`
+# before the CLI has it; the task that adds the command ends the tolerance by itself).
+PENDING_COMMANDS = frozenset({("bot", "look-around")})
 
 
 def _strings(value, seen: set[int] | None = None):
@@ -82,6 +85,10 @@ def _subcommands(parser: argparse.ArgumentParser) -> dict[str, argparse.Argument
     return None
 
 
+def _subcommand(parser: argparse.ArgumentParser, name: str) -> argparse.ArgumentParser:
+    return (_subcommands(parser) or {}).get(name, argparse.ArgumentParser())
+
+
 def _flags_of(parser: argparse.ArgumentParser) -> set[str]:
     return {option for action in parser._actions for option in action.option_strings}
 
@@ -90,6 +97,8 @@ def check(command: str, root: argparse.ArgumentParser) -> str | None:
     """Why the parser would not take the command as cited, or None when it would."""
     tokens = command.split()[1:]
     if tokens and tokens[0] in PENDING_GROUPS and tokens[0] not in (_subcommands(root) or {}):
+        return None
+    if tuple(tokens[:2]) in PENDING_COMMANDS and tokens[1] not in (_subcommands(_subcommand(root, tokens[0])) or {}):
         return None
     parser = root
     for token in tokens:

@@ -91,7 +91,7 @@ RULES_L8 = (
     "worker ou uma wait); caso contrário, termine agora ou diga o que está bloqueando."
 )
 
-# L9: after L8. L10 (Look around) comes in milestone 51, with `bot look-around set`.
+# L9: after L8. L10 (Look around, `RULES_L10` below) goes in once the Look around runs (milestone 51).
 RULES_L9 = (
     "- Quando criar ou mudar uma automação, diga ao seu dono onde ela roda (uma conversa nova a cada vez, "
     "este chat, ou o seu Home Chat; uma recorrente feita num chat que não é o seu Home Chat roda nesse "
@@ -556,6 +556,90 @@ CLI_PS_ASKED = ' · última pergunta: "{text}"'
 CLI_PS_SAID = ' · última resposta: "{text}"'
 CLI_PS_WORKER = " · worker de {address}"
 CLI_PS_OMITTED = "(mais {count} conversas não aparecem; use --since para reduzir a lista)"
+
+# --- The Look around and the Suggestions (milestone 51, texts appendix of part 4B, section 3) ------------------
+# Defined here, not yet in the preamble: RULES_L10 goes into RULES after RULES_L9 and RULES_L15_LOOK_AROUND
+# takes the place of RULES_L15 when the Look around runs (task 5 of the milestone).
+
+# --- 3.1 Regra L10 do preâmbulo (RB A.1.3 L10; apêndice 4A, seção 2.2) ----------
+
+# L10: depois de RULES_L9 (a Tarefa 5 o põe em RULES).
+# 'Look around: on a schedule, a separate read-only run of you suggests next steps for your owner's
+# Suggestions list. When they ask to change it (turn it off or on, how often, or what to look for), run
+# `ORCA bot look-around set` with --off, --on, --every or --focus "..."; never change it unless they ask.'
+RULES_L10 = (
+    "- Look around: numa agenda, um run seu à parte, só de leitura, sugere próximos passos para a lista de "
+    "Sugestões do seu dono. Quando ele pedir para mudar isso (desligar ou ligar, com que frequência, ou o "
+    "que procurar), rode `maestro bot look-around set` com --off, --on, --every ou --focus \"...\"; nunca "
+    "mude isso sem ele pedir."
+)
+
+
+# --- 3.2 O trecho ", um run de Look around" da L15 (RB A.1.3 L15; apêndice 4A, seção 2.2) ----------
+
+# Em RULES_L15 (a Tarefa 5 troca este literal por ele), a quebra de linha "...concluído, ou um correio) pode " passa a
+#     "posterior iniciado por trabalho em segundo plano concluído, um run de Look around, ou um correio) "
+# O resto do texto não muda. O literal inteiro, para o teste:
+RULES_L15_LOOK_AROUND = (
+    "- Sua mensagem final é postada como a sua resposta. Para não postar nada (por exemplo, um run "
+    "agendado que não achou nada), faça dela só NO_REPLY, mesmo onde o SOUL.md pede uma linha de status; "
+    "nunca ponha NO_REPLY depois de uma resposta. Tudo o mais que você escrever é postado para quem espera "
+    "a sua resposta. Só onde sua mensagem final fica no Maestro (seu Home Chat, um chat lateral, um turno "
+    "posterior iniciado por trabalho em segundo plano concluído, um run de Look around, ou um correio) pode "
+    "vir uma linha curta para seu dono antes de NO_REPLY, como a linha de status que o SOUL.md ou o "
+    "MEMORY.md pede ou o porquê de nada ter sido preciso; ela continua sendo uma nota discreta. Quando uma "
+    "ferramenta já deu a quem espera a resposta inteira (o comentário no item que responde ao correio de "
+    "item), fique em silêncio como acima. Um pedido de chat ainda recebe resposta: uma nota de item ou um "
+    "worker que você iniciou não responde a ele, então diga numa linha o que você fez."
+)
+# 'Only where your final message stays in Orca (your Home Chat when this turn answers no Slack, GitHub,
+# Linear or Discord message, a later turn started by finished background work, a look-around run, or mail
+# whose Orca note says your final message stays in Orca) may one short line ...'
+
+
+# --- 3.3 O help da CLI de `bot suggest` e de `bot look-around set` (RB B 4.7, 4.8; `specs/bot.ts:99-108, 249-271`) ----------
+
+CLI_SUGGEST_HELP = "de um run de Look around: acrescenta um próximo passo às Sugestões do dono"
+# 'From a look-around run: add one next step to the owner’s Suggestions'
+CLI_SUGGEST_USAGE = (
+    "maestro bot suggest --title <texto> --why <texto> --ask <texto> [--link <url>] [--json]"
+)  # 'orca bot suggest --title <text> --why <text> --ask <text> [--link <url>] [--json]'
+CLI_SUGGEST_NOTES = [
+    "Rode num run de Look around; no máximo 5 por run. --ask é a mensagem exata que o Começar põe na "
+    "caixa de mensagem do bot."
+]  # 'Run it from a look-around run; at most 5 a run. --ask is the exact message Start puts in the bot’s message box.'
+CLI_SUGGEST_FLAG_HELP = {
+    "title": "o que fazer, em até 80 caracteres",
+    "why": "uma frase sobre por que agora, em até 400 caracteres",
+    "ask": "a mensagem que o dono mandaria ao bot para fazer isso, escrita como ele, em até 2000 caracteres",
+    "link": "a issue ou o pull request a que a sugestão se refere: uma URL http ou https, até 2048 caracteres",
+}  # decisão do Claude: o Orca não descreve as flags (decisão 15)
+
+CLI_LOOK_SET_HELP = "muda o que um bot procura e com que frequência, ou liga e desliga o Look around"
+# 'Change what a bot looks for, how often, or turn Look around on or off'
+CLI_LOOK_SET_USAGE = (
+    "maestro bot look-around set [--bot <nome>] [--on|--off] [--every every-4h|every-2h|twice-daily|mornings] "
+    "[--weekdays-only|--every-day] [--focus <texto>] [--json]"
+)  # 'orca bot look-around set [--bot <name>] [--on|--off] [--every ...] [--weekdays-only|--every-day] [--focus <text>] [--json]'
+CLI_LOOK_SET_NOTES = [
+    "Rodado do chat de um bot, muda esse bot; o chat mostra o que mudou.",
+    '--focus "" limpa o foco, então o bot procura qualquer coisa que espere pelo dono.',
+]
+# 'Run from a bot’s chat it changes that bot; the chat shows what changed.' /
+# '--focus "" clears it, so the bot looks for anything waiting on its owner.'
+CLI_LOOK_SET_FLAG_HELP = {
+    "bot": "o bot a mudar (nome ou id); sem isto, o bot deste chat",
+    "on": "liga o Look around",
+    "off": "desliga o Look around",
+    "every": (
+        "com que frequência: every-4h (a cada 4 horas, das 8h às 20h), every-2h (a cada 2 horas, das 8h às "
+        "20h), twice-daily (às 8h e às 13h) ou mornings (toda manhã, às 8h)"
+    ),
+    "weekdays-only": "só em dias úteis",
+    "every-day": "todo dia, também no fim de semana",
+    "focus": 'o que procurar, em até 500 caracteres; "" limpa e volta a qualquer coisa que espere pelo dono',
+}  # decisão do Claude: o Orca não descreve as flags (decisão 15); `--focus` aceita texto (o global `--focus` do Orca é booleano)
+
 
 # --- Where each constant comes from (for the line-by-line check against the reference) ---------------
 #

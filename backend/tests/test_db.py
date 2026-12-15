@@ -1419,8 +1419,8 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
     with open_db(tmp_path / "fresh.db") as conn:
         db.migrate(conn)
         assert table_names(conn) == {
-            "app_state", "automation_not_started", "automation_runs", "automations", "bot_automation_notes", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
-            "bot_pending_sends", "bot_requests", "bot_session_context", "bot_turns", "bot_work", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
+            "app_state", "automation_not_started", "automation_runs", "automations", "bot_automation_notes", "bot_background_runs", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
+            "bot_pending_sends", "bot_requests", "bot_session_context", "bot_suggestion_dismissals", "bot_suggestions", "bot_turns", "bot_work", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
             "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
@@ -1465,7 +1465,7 @@ def _fill_org_db(conn) -> None:
 def _sessions_without_agent_id(conn) -> list[tuple]:
     columns = [
         row["name"] for row in conn.execute("PRAGMA table_info(sessions)")
-        if row["name"] != "agent_id"
+        if row["name"] not in ("agent_id", "background")  # `background`: migration 46, after the old schema
     ]
     rows = conn.execute(f"SELECT {', '.join(columns)} FROM sessions ORDER BY session_id")
     return [tuple(row) for row in rows]
@@ -1604,6 +1604,13 @@ def test_migration_42_adds_the_dock_and_card_columns(tmp_path: Path):
         assert columns == ["session_id", "card_sha256"]
 
 
+# The columns migration 46 adds to `bots` (the Look around and the tidy-up).
+ROUTINE_BOT_COLUMNS = {
+    "look_around", "look_armed_at", "look_seen_at", "tidy_up", "tidy_through", "tidy_first_from",
+    "tidy_checked_at", "tidy_last",
+}
+
+
 def test_migration_44_creates_bot_tables(tmp_path: Path):
     with open_db(tmp_path / "bots.db") as conn:
         migrate_to(conn, 43)
@@ -1627,7 +1634,7 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
         assert {"id", "name", "name_key", "folder", "project_id", "mascot", "color", "paused", "model",
                 "effort", "permission_mode", "notifications", "sidebar_order", "chat_session_id",
                 "first_run", "kickoff_retried", "items_stale", "items_seen", "memory_snapshot",
-                "created_at", "updated_at"} == columns
+                "created_at", "updated_at"} == columns - ROUTINE_BOT_COLUMNS
         indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
         assert {"bot_requests_session", "bot_memory_history_bot", "bot_pending_sends_session",
                 "bot_turns_session", "bot_turns_bot"} <= indexes
@@ -1843,3 +1850,148 @@ def test_migration_45_run_constraints(tmp_path: Path):
         conn.execute("DELETE FROM automations WHERE id = 'a1'")
         assert conn.execute("SELECT COUNT(*) FROM automation_runs WHERE automation_id = 'a1'").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM automation_runs").fetchone()[0] == 1
+
+
+def _bot(conn, bot_id: str = "bot_a", project_id: int = 1) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO projects (id, name, path, color, position, created_at, kind)"
+        " VALUES (?, 'b', ?, '#fff', 0, 0, 'bot')", (project_id, f"/bots/{project_id}"),
+    )
+    conn.execute(
+        "INSERT INTO bots (id, name, name_key, folder, project_id, mascot, color, notifications,"
+        " created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'A1', '#fff', '{}', 1, 1)",
+        (bot_id, bot_id, bot_id, f"/bots/{project_id}", project_id),
+    )
+
+
+def _columns(conn, table: str) -> dict[str, sqlite3.Row]:
+    return {row["name"]: row for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def test_migration_46_creates_the_routine_columns_and_tables(tmp_path: Path):
+    with open_db(tmp_path / "routines.db") as conn:
+        migrate_to(conn, 45)
+        assert "bot_background_runs" not in table_names(conn)
+        db.migrate(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION >= 46
+        assert ROUTINE_BOT_COLUMNS <= set(_columns(conn, "bots"))
+        assert _columns(conn, "sessions")["background"]["notnull"] == 0
+        assert {"bot_background_runs", "bot_suggestions", "bot_suggestion_dismissals"} <= table_names(conn)
+        assert set(_columns(conn, "bot_background_runs")) == {
+            "id", "bot_id", "kind", "session_id", "scheduled", "started_at", "ended_at", "error",
+            "error_code", "alerted", "read_at", "chats",
+        }
+        assert _columns(conn, "bot_background_runs")["alerted"]["dflt_value"] == "0"
+        assert _columns(conn, "bot_background_runs")["scheduled"]["notnull"] == 1
+        assert set(_columns(conn, "bot_suggestions")) == {
+            "id", "bot_id", "run_session_id", "key", "title", "why", "ask", "link", "source", "status",
+            "created_at", "resolved_at",
+        }
+        assert set(_columns(conn, "bot_suggestion_dismissals")) == {"bot_id", "key", "title", "at"}
+        indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {"bot_background_runs_bot", "bot_suggestions_bot"} <= indexes
+        assert [row["name"] for row in conn.execute("PRAGMA index_info(bot_background_runs_bot)")] == [
+            "bot_id", "kind", "started_at",
+        ]
+        assert [row["name"] for row in conn.execute("PRAGMA index_info(bot_suggestions_bot)")] == [
+            "bot_id", "status", "key",
+        ]
+        _bot(conn)
+        row = conn.execute("SELECT look_around, tidy_up, look_armed_at, tidy_last FROM bots").fetchone()
+        assert tuple(row) == (None, None, None, None)
+
+
+def test_migration_46_background_check_refuses_other_values(tmp_path: Path):
+    with open_db(tmp_path / "background.db") as conn:
+        db.migrate(conn)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at) VALUES (1, 'p', '/p', '#fff', 0, 0)"
+        )
+
+        def session(session_id: str, background: str | None) -> None:
+            conn.execute(
+                "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at,"
+                " background) VALUES (?, 1, '/p', 't', 0, 0, ?)", (session_id, background),
+            )
+
+        session("plain", None)
+        session("look", "look")
+        session("tidy", "tidy")
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            session("bad", "x")
+        rows = {row["session_id"]: row["background"] for row in conn.execute("SELECT session_id, background FROM sessions")}
+        assert rows == {"plain": None, "look": "look", "tidy": "tidy"}
+
+
+def test_migration_46_run_and_suggestion_constraints(tmp_path: Path):
+    with open_db(tmp_path / "routine-checks.db") as conn:
+        db.migrate(conn)
+        _bot(conn)
+
+        def run(session_id: str, kind: str = "look", bot_id: str = "bot_a") -> None:
+            conn.execute(
+                "INSERT INTO bot_background_runs (bot_id, kind, session_id, scheduled, started_at)"
+                " VALUES (?, ?, ?, 1, 1)", (bot_id, kind, session_id),
+            )
+
+        run("s1")
+        run("s2", "tidy")
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            run("s3", "other")
+        with pytest.raises(sqlite3.IntegrityError):
+            run("s1")  # one run per session
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            run("s4", bot_id="bot_zzz")
+
+        def suggestion(suggestion_id: str, status: str = "open") -> None:
+            conn.execute(
+                "INSERT INTO bot_suggestions (id, bot_id, run_session_id, key, title, why, ask, status,"
+                " created_at) VALUES (?, 'bot_a', 's1', 'k', 't', 'w', 'a', ?, 1)", (suggestion_id, status),
+            )
+
+        for index, status in enumerate(("open", "started", "dismissed", "replaced")):
+            suggestion(f"g{index}", status)
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            suggestion("bad", "nope")
+        conn.execute("INSERT INTO bot_suggestion_dismissals (bot_id, key, title, at) VALUES ('bot_a', 'k', 't', 1)")
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO bot_suggestion_dismissals (bot_id, key, title, at) VALUES ('bot_a', 'k', 't2', 2)")
+
+
+def test_deleting_a_bot_deletes_its_runs_suggestions_and_dismissals(tmp_path: Path):
+    with open_db(tmp_path / "routine-cascade.db") as conn:
+        db.migrate(conn)
+        _bot(conn, "bot_a", 1)
+        _bot(conn, "bot_b", 2)
+        for bot_id in ("bot_a", "bot_b"):
+            conn.execute(
+                "INSERT INTO bot_background_runs (bot_id, kind, session_id, scheduled) VALUES (?, 'look', ?, 1)",
+                (bot_id, f"s-{bot_id}"),
+            )
+            conn.execute(
+                "INSERT INTO bot_suggestions (id, bot_id, run_session_id, key, title, why, ask, status, created_at)"
+                " VALUES (?, ?, 's', 'k', 't', 'w', 'a', 'open', 1)", (f"g-{bot_id}", bot_id),
+            )
+            conn.execute(
+                "INSERT INTO bot_suggestion_dismissals (bot_id, key, title, at) VALUES (?, 'k', 't', 1)", (bot_id,)
+            )
+        conn.execute("DELETE FROM bots WHERE id = 'bot_a'")
+        for table in ("bot_background_runs", "bot_suggestions", "bot_suggestion_dismissals"):
+            assert [row["bot_id"] for row in conn.execute(f"SELECT bot_id FROM {table}")] == ["bot_b"], table
+
+
+def test_a_version_45_database_migrates_to_46_without_losing_sessions(tmp_path: Path):
+    with open_db(tmp_path / "v45.db") as conn:
+        migrate_to(conn, 45)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at) VALUES (1, 'p', '/p', '#fff', 0, 0)"
+        )
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at)"
+            " VALUES ('old', 1, '/p', 'antiga', 5, 6)"
+        )
+        _bot(conn)
+        db.migrate(conn)
+        row = conn.execute("SELECT title, created_at, last_activity_at, background FROM sessions").fetchone()
+        assert tuple(row) == ("antiga", 5, 6, None)
+        assert conn.execute("SELECT id, look_around, tidy_up FROM bots").fetchone()["look_around"] is None

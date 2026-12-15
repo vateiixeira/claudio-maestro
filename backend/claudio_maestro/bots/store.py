@@ -97,6 +97,16 @@ class Bot:
     memory_snapshot: str | None
     created_at: int
     updated_at: int
+    # The routines (milestone 51): the raw JSON of the configuration (`routines_store.look_config` and
+    # `tidy_config` read it) and the state the schedules keep.
+    look_around: str | None = None
+    look_armed_at: int | None = None
+    look_seen_at: int | None = None
+    tidy_up: str | None = None
+    tidy_through: int | None = None
+    tidy_first_from: int | None = None
+    tidy_checked_at: int | None = None
+    tidy_last: str | None = None
 
 
 def _notifications(raw: str) -> dict:
@@ -135,6 +145,14 @@ def _from_row(row: sqlite3.Row) -> Bot:
         memory_snapshot=row["memory_snapshot"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        look_around=row["look_around"],
+        look_armed_at=row["look_armed_at"],
+        look_seen_at=row["look_seen_at"],
+        tidy_up=row["tidy_up"],
+        tidy_through=row["tidy_through"],
+        tidy_first_from=row["tidy_first_from"],
+        tidy_checked_at=row["tidy_checked_at"],
+        tidy_last=row["tidy_last"],
     )
 
 

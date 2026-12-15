@@ -2070,6 +2070,75 @@ MIGRATIONS.append([
     """,
 ])
 
+# The routines of the bots (milestone 51): the Look around and the tidy-up. Timestamps are ms epoch; the JSON
+# columns are decoded by `bots/routines_store.py`.
+MIGRATIONS.append([
+    # {"on", "every", "weekdaysOnly", "focus", "since"?}; NULL reads as the defaults. `look_armed_at` is when the
+    # bot first had a conversation (the schedule starts there); `look_seen_at` is when the person last opened the
+    # Suggestions.
+    "ALTER TABLE bots ADD COLUMN look_around TEXT",
+    "ALTER TABLE bots ADD COLUMN look_armed_at INTEGER",
+    "ALTER TABLE bots ADD COLUMN look_seen_at INTEGER",
+    # {"on", "every", "since"?}; NULL reads as {"on": true, "every": "night"}. `tidy_through` is the end of the chats
+    # the last tidy-up read, `tidy_first_from` the start of the window of the first one still unread,
+    # `tidy_checked_at` the last time the tick looked, `tidy_last` the summary (JSON) of the last that changed
+    # something.
+    "ALTER TABLE bots ADD COLUMN tidy_up TEXT",
+    "ALTER TABLE bots ADD COLUMN tidy_through INTEGER",
+    "ALTER TABLE bots ADD COLUMN tidy_first_from INTEGER",
+    "ALTER TABLE bots ADD COLUMN tidy_checked_at INTEGER",
+    "ALTER TABLE bots ADD COLUMN tidy_last TEXT",
+    # The session of a Look around or a tidy-up: hidden from the lists of conversations. NULL = a common one.
+    "ALTER TABLE sessions ADD COLUMN background TEXT CHECK (background IN ('look', 'tidy'))",
+    # The runs of the routines, the newest 50 looks and 30 tidy-ups of each bot (`routines_store.py` prunes).
+    # `scheduled` is 1 for a run the schedule started and 0 for "Olhar agora" and "Arrumar agora".
+    """
+    CREATE TABLE bot_background_runs (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      bot_id      TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      kind        TEXT NOT NULL CHECK (kind IN ('look', 'tidy')),
+      session_id  TEXT NOT NULL UNIQUE,
+      scheduled   INTEGER NOT NULL,
+      started_at  INTEGER,
+      ended_at    INTEGER,
+      error       TEXT,
+      error_code  TEXT,
+      alerted     INTEGER NOT NULL DEFAULT 0,
+      read_at     INTEGER,
+      chats       INTEGER
+    )
+    """,
+    "CREATE INDEX bot_background_runs_bot ON bot_background_runs(bot_id, kind, started_at)",
+    # The next steps a Look around suggested. `key` is the dedup key; `source` is where the thing came from.
+    """
+    CREATE TABLE bot_suggestions (
+      id             TEXT PRIMARY KEY,
+      bot_id         TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      run_session_id TEXT NOT NULL,
+      key            TEXT NOT NULL,
+      title          TEXT NOT NULL,
+      why            TEXT NOT NULL,
+      ask            TEXT NOT NULL,
+      link           TEXT,
+      source         TEXT,
+      status         TEXT NOT NULL CHECK (status IN ('open', 'started', 'dismissed', 'replaced')),
+      created_at     INTEGER NOT NULL,
+      resolved_at    INTEGER
+    )
+    """,
+    "CREATE INDEX bot_suggestions_bot ON bot_suggestions(bot_id, status, key)",
+    # What the person dismissed: a suggestion with the same key is not made again for 30 days.
+    """
+    CREATE TABLE bot_suggestion_dismissals (
+      bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+      key    TEXT NOT NULL,
+      title  TEXT NOT NULL,
+      at     INTEGER NOT NULL,
+      PRIMARY KEY (bot_id, key)
+    )
+    """,
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
