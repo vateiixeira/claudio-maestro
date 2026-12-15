@@ -76,7 +76,14 @@ export const useSessionsStore = defineStore('sessions', () => {
     return [...newer, ...sessions.map((s) => fresher(s, sentAt))]
   }
 
-  function setForProject(projectId: number, sessions: Session[], sentAt = Infinity): void {
+  /** A Look around or a tidy-up of a bot: no list of the person's holds it (the backend leaves it out of the listings;
+   * its events and the answers of the requests still name it, and are ignored here). */
+  function isBackground(session: Pick<Session, 'background'>): boolean {
+    return !!session.background
+  }
+
+  function setForProject(projectId: number, listed: Session[], sentAt = Infinity): void {
+    const sessions = listed.filter((s) => !isBackground(s))
     failed.value.delete(projectId)
     const heldHere = Object.values(botSessions.value).filter((s) => s.project_id === projectId)
     if (heldHere.length || sessions.some((s) => s.bot)) {
@@ -140,11 +147,11 @@ export const useSessionsStore = defineStore('sessions', () => {
       const result = results[index]!
       const current = listTicket.get(id) === tickets[index]
       if (result.status === 'rejected' && (!(id in byProject.value) || failed.value.has(id))) nextFailed.add(id)
-      next[id] = result.status === 'fulfilled' && current ? merged(id, result.value, tickets[index]!) : forProject(id)
+      next[id] = result.status === 'fulfilled' && current ? merged(id, result.value.filter((s) => !isBackground(s)), tickets[index]!) : forProject(id)
     })
     byProject.value = next
     failed.value = nextFailed
-    if (listedAll) setBotSessions(listedAll.filter((s) => s.bot), botTicket)
+    if (listedAll) setBotSessions(listedAll.filter((s) => s.bot && !isBackground(s)), botTicket)
     loaded.value = true
   }
 
@@ -170,6 +177,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** Puts a whole session in place (new ones go to the top of their project). */
   function upsert(session: Session): void {
+    if (isBackground(session)) return
     if (session.bot) {
       // A bot's conversation lives apart from the projects (and leaves one that held it before the bot was known).
       for (const other of Object.values(byProject.value)) {
@@ -253,7 +261,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     fetching.add(sessionId)
     noteEvent(sessionId)
     api.getSession(sessionId)
-      .then((snapshot) => (find(sessionId) ? undefined : loadForProject(snapshot.project_id)))
+      .then((snapshot) => (find(sessionId) || isBackground(snapshot) ? undefined : loadForProject(snapshot.project_id)))
       .catch((e) => {
         fetching.delete(sessionId)
         // 404 is final: the session does not exist, asking again will not change that.

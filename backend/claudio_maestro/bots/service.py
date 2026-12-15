@@ -25,6 +25,7 @@ from typing import Any
 from claudio_maestro import db, projects
 from claudio_maestro.bots import (
     automation_notes,
+    background,
     chats,
     home_edit,
     items_mail,
@@ -579,6 +580,8 @@ class BotService:
         session_id = envelope.get("session_id")
         if not isinstance(session_id, str):
             return
+        if self._is_background(session_id):
+            return  # a Look around or a tidy-up: no turn of a chat, no question of the person's
         data = envelope.get("data") or {}
         if kind == "session.updated":
             # A chat that was closed is read by nobody: the questions it read end now (the Home Chat is
@@ -1480,6 +1483,13 @@ class BotService:
     def _workers_of(self, bot_id: str) -> list[str]:
         return sorted(session_id for session_id, owner in self._acting.items() if owner == bot_id)
 
+    def _is_background(self, session_id: str) -> bool:
+        """Memory only: the conversation is loaded and is the one of a Look around or of a tidy-up
+        (`sessions.background`). Such a conversation is no chat of the bot: it counts no turn, asks
+        nothing of the person, leaves nothing unread and is told nothing by the notes of the turns."""
+        record = self.sessions.loaded_record(session_id)
+        return record is not None and record.background is not None
+
     def _is_bot_session(self, session_id: str) -> bool:
         """Memory only: the conversation is loaded (it is about to start or run a process) and its
         project is a bot's."""
@@ -1512,6 +1522,9 @@ class BotService:
             except Exception:
                 logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
             soul, memory_text = bot_home.read_soul(home), bot_home.read_memory(home)
+            if background.is_background(conn, session_id):
+                # No notes follow its turns, so there is nothing to compare with what it was told.
+                return preamble.build_preamble(name=bot.name, soul=soul, memory=memory_text)
             # What this process is told is what the conversation has been given: the notes of its
             # turns bring what changes from here on.
             try:
@@ -1539,7 +1552,7 @@ class BotService:
         started = time.monotonic()
         with closing(db.connect(self.db_path)) as conn:
             bot = store.bot_of_session(conn, session_id)
-            if bot is None:
+            if bot is None or background.is_background(conn, session_id):
                 return None
             owner = carried and session_id not in self._kicking_off and automation_run_id is None
             # What opens the turn decides the label of the facts it writes, and the topic files as
@@ -1574,7 +1587,7 @@ class BotService:
         taken opens a turn of its own, so that one ended without a result. Both are one write, in
         the line of the conversation's turn writes (`_write_in_order`). Whether the turn found open
         may be closed (the conversation runs no other) is decided here, in the loop, at the event."""
-        if not self._is_bot_session(session_id):
+        if not self._is_bot_session(session_id) or self._is_background(session_id):
             return
         only_new = self._only_turn_is_new(session_id)
 
@@ -1646,6 +1659,8 @@ class BotService:
         bot = self._by_project.get(record.project_id) if record is not None else None
         if bot is None:
             return None
+        if record is not None and record.background is not None:
+            return False  # a Look around or a tidy-up is read by nobody and never notifies
         switches = bot.notifications
         if bot.paused or switches.get("muted"):
             return False
@@ -1771,7 +1786,7 @@ class BotService:
             self._spawn(self._flush(session_id))
         elif session_id in self._retry_kickoffs:
             self._start_kickoff(self._retry_kickoffs.pop(session_id), retry=True)
-        if self._is_bot_session(session_id):
+        if self._is_bot_session(session_id) and not self._is_background(session_id):
             self._spawn(self.reconcile_questions(session_id))
 
     async def reconcile_questions(self, session_id: str | None = None) -> None:

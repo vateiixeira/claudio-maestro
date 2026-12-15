@@ -125,6 +125,8 @@ export interface Session {
   cli_running?: boolean
   /** True when the app's client still runs a subagent or a Bash command (in the background) after the main turn ended. */
   subagents_running?: boolean
+  /** `look` or `tidy` for the conversation of a Look around or a tidy-up of a bot: hidden from every list (the store ignores it). */
+  background?: 'look' | 'tidy' | null
   /** Group of related sessions in the project; null (or absent) when loose. */
   group_id?: number | null
   /** Linked git worktree the session works in; null outside worktrees. */

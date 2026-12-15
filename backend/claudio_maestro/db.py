@@ -2141,6 +2141,11 @@ MIGRATIONS.append([
 
 SCHEMA_VERSION = len(MIGRATIONS)
 
+# The one predicate every list of conversations shares: a Look around or a tidy-up (`sessions.background`)
+# is hidden from the person's lists, the search, the summaries and the bots' chats. Written once so no
+# query filters in Python after paging. With an alias: `f"s.{NOT_BACKGROUND}"`.
+NOT_BACKGROUND = "background IS NULL"
+
 
 def connect(path: Path) -> sqlite3.Connection:
     """Open a connection in autocommit mode with foreign keys on.

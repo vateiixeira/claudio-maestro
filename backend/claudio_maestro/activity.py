@@ -76,7 +76,7 @@ class ActivityReader:
         with closing(db.connect(self._db_path)) as conn:
             rows = conn.execute(
                 "SELECT session_id, project_id, COALESCE(history_dir, cwd) AS cwd FROM sessions"
-                " WHERE last_activity_at >= ?",
+                f" WHERE last_activity_at >= ? AND {db.NOT_BACKGROUND}",
                 (int(since),),
             ).fetchall()
         counts: Counter[tuple[date, int]] = Counter()
@@ -117,7 +117,7 @@ class ActivityReader:
         with closing(db.connect(self._db_path)) as conn:
             rows = conn.execute(
                 "SELECT session_id, COALESCE(history_dir, cwd) AS cwd FROM sessions"
-                " WHERE last_activity_at >= ?",
+                f" WHERE last_activity_at >= ? AND {db.NOT_BACKGROUND}",
                 (int(since),),
             ).fetchall()
         found: set[str] = set()

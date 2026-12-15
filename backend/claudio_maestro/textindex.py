@@ -297,7 +297,7 @@ class TextIndex:
             rows = conn.execute(
                 "SELECT session_id, COALESCE(NULLIF(history_dir, ''), cwd) FROM sessions"
                 # No file registered yet: nothing to read, and looking it up is not free.
-                " WHERE file_modified_at IS NOT NULL"
+                f" WHERE file_modified_at IS NOT NULL AND {db.NOT_BACKGROUND}"
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 

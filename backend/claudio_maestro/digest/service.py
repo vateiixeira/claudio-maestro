@@ -105,6 +105,7 @@ def pre_eligible(
         session["display_state"] == "finished"
         or session.get("orchestration_role") == "worker"
         or session.get("bot")
+        or session.get("background")
     ):
         return False
     if now - session["last_activity_at"] > config.window_days * 86400:

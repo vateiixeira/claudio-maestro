@@ -207,6 +207,8 @@ export interface TurnResult {
 
 export interface SessionSnapshot {
   session_id: string
+  /** `look` or `tidy` for the conversation of a routine of a bot (hidden from the lists). */
+  background?: 'look' | 'tidy' | null
   project_id: number
   title: string
   cwd: string

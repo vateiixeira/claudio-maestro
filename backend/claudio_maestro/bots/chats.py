@@ -30,14 +30,14 @@ from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from claudio_maestro import db, history, projects
 from claudio_maestro.bots import store, texts, titles, work
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.orchestration.store.runs import retire_coordinated_by
-from claudio_maestro.sessions import SessionNotFoundError
+from claudio_maestro.sessions import BACKGROUND_KINDS, SessionNotFoundError
 
 if TYPE_CHECKING:
     from claudio_maestro.bots.service import BotService
@@ -75,13 +75,14 @@ LastTexts = Callable[[str, str], tuple[str | None, str | None]]
 
 
 def chat_records(conn: sqlite3.Connection, bot: Bot, session_id: str | None = None) -> list[sqlite3.Row]:
-    """The conversations of the bot's folder (all of them are chats), with whether each was closed
-    as an earlier Home Chat; newest activity first."""
+    """The conversations of the bot's folder that are chats, with whether each was closed as an earlier
+    Home Chat; newest activity first. The conversations of a Look around and of a tidy-up are no chats
+    (`db.NOT_BACKGROUND`): they are in no list, no "other chats" note and take no mail."""
     query = (
         "SELECT s.session_id, s.title, s.created_at, s.last_activity_at, s.finished, s.mark,"
         " s.cwd, s.history_dir, c.closed_at"
         " FROM sessions s LEFT JOIN bot_session_context c ON c.session_id = s.session_id"
-        " WHERE s.project_id = ?"
+        f" WHERE s.project_id = ? AND s.{db.NOT_BACKGROUND}"
     )
     params: list[Any] = [bot.project_id]
     if session_id is not None:
@@ -379,6 +380,24 @@ def create_chat_session(
     project = projects.get_project(conn, bot.project_id)
     return service.sessions.create_session_in_transaction(
         conn, project, None, model=bot.model, effort=bot.effort
+    )
+
+
+def create_background_session(
+    service: "BotService",
+    conn: sqlite3.Connection,
+    bot: Bot,
+    kind: Literal["look", "tidy"],
+    title: str,
+) -> "SessionRecord":
+    """The conversation of a Look around (`look`) or a tidy-up (`tidy`) of the bot: in its folder, with the
+    bot's model, effort and mode, `title` for good (`title_custom`) and `background = kind` written with the
+    row, so it is hidden from every list from the moment it exists. Inside the caller's transaction."""
+    if kind not in BACKGROUND_KINDS:
+        raise ValueError(f"tipo de sessão de fundo desconhecido: {kind!r}")
+    project = projects.get_project(conn, bot.project_id)
+    return service.sessions.create_session_in_transaction(
+        conn, project, None, model=bot.model, effort=bot.effort, background=kind, title=title
     )
 
 

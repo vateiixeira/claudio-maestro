@@ -180,6 +180,9 @@ class SessionOut(BaseModel):
     subagents_running: bool = False
     # Group of related sessions in the project; None when loose.
     group_id: int | None = None
+    # "look" or "tidy": the conversation of a routine of a bot, hidden from the lists (the screens that
+    # follow `session.updated` leave it out too); None for any other.
+    background: Literal["look", "tidy"] | None = None
     # Linked worktree the session works in (None outside worktrees) and the newest
     # branch of its transcript.
     worktree_name: str | None = None

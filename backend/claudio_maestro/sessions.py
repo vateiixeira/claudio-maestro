@@ -126,6 +126,9 @@ def last_action_text(name: str, tool_input: dict[str, Any]) -> str:
 DENY_MESSAGE = "O usuário recusou."
 CANCELLED_MESSAGE = "O pedido foi cancelado."
 
+# The conversations of a Look around and of a tidy-up (`sessions.background`).
+BACKGROUND_KINDS = ("look", "tidy")
+
 SessionState = Literal["closed", "connecting", "running", "awaiting_decision", "idle", "error"]
 # What is true of the session's Remote Control now: "off" (no process has it), "connecting"
 # (asked, the bridge is not up yet), "on", "failed" (see `remote_error`) or "elsewhere"
@@ -454,6 +457,9 @@ class SessionRecord:
     provider_session_id: str | None = None
     # JSON list of the session's crons from the last Stop hook; None: not known.
     crons: str | None = None
+    # "look" or "tidy" for the conversation of a Look around or a tidy-up of a bot: hidden from every list;
+    # None for any other. Written with the row, before the conversation exists.
+    background: str | None = None
 
     @property
     def history_directory(self) -> str:
@@ -497,7 +503,7 @@ _COLUMNS = (
     + ", history_dir, worktree_name, worktree_path, git_branch, turn_open"
     + ", mark, mark_note, mark_until, priority, detached_at"
     + ", remote_control, remote_control_bridge, spawn_version"
-    + ", provider, provider_session_id, crons"
+    + ", provider, provider_session_id, crons, background"
 )
 # Record fields kept out of what the frontend receives.
 _INTERNAL_FIELDS = (
@@ -4984,13 +4990,19 @@ class SessionManager:
         effort: str | None = None,
         cwd: str | None = None,
         provider: str = providers_module.CLAUDE,
+        background: str | None = None,
+        title: str | None = None,
     ) -> SessionRecord:
         """A new session. `cwd` is the folder it works in: the project folder (default) or a linked worktree of
-        the project (see `_session_folder`)."""
+        the project (see `_session_folder`). `background` ("look" or "tidy") marks the conversation of a routine
+        of a bot as hidden from every list, in the very row that creates it; `title` names it for good (the
+        app never retitles it)."""
         if not conn.in_transaction:
             raise RuntimeError('Criar sessão exige uma transação ativa.')
         if project.kind == BOT_KIND and provider != providers_module.CLAUDE:
             raise InvalidDecisionError(BOT_CLAUDE_ONLY)
+        if background is not None and (background not in BACKGROUND_KINDS or project.kind != BOT_KIND):
+            raise InvalidDecisionError("Sessão de fundo inválida.")
         if not providers_module.valid_provider(provider):
             raise InvalidDecisionError("Provedor de agente inválido.")
         if effort is not None and effort not in provider_efforts(provider):
@@ -5041,7 +5053,8 @@ class SessionManager:
             cwd=folder,
             worktree_name=worktree_name,
             worktree_path=worktree_path,
-            title=DEFAULT_TITLE,
+            title=title or DEFAULT_TITLE,
+            title_custom=bool(title),
             created_at=now,
             last_activity_at=now,
             last_seen_at=now,
@@ -5051,11 +5064,12 @@ class SessionManager:
             permission_mode=default_mode,
             group_id=group_id,
             provider=provider,
+            background=background,
         )
         conn.execute(
             f"INSERT INTO sessions ({_INSERT_COLUMNS}, model, effort, permission_mode, group_id,"
-            " worktree_name, worktree_path, provider)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " worktree_name, worktree_path, provider, title_custom, background)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.session_id,
                 record.project_id,
@@ -5072,6 +5086,8 @@ class SessionManager:
                 record.worktree_name,
                 record.worktree_path,
                 record.provider,
+                int(record.title_custom),
+                record.background,
             ),
         )
         return record
@@ -6371,7 +6387,7 @@ class SessionManager:
     def list_for_project(self, project_id: int) -> list[SessionSummary]:
         with closing(db.connect(self._db_path)) as conn:
             rows = conn.execute(
-                f"SELECT {_COLUMNS} FROM sessions WHERE project_id = ?"
+                f"SELECT {_COLUMNS} FROM sessions WHERE project_id = ? AND {db.NOT_BACKGROUND}"
                 " ORDER BY last_activity_at DESC, created_at DESC",
                 (project_id,),
             ).fetchall()
@@ -6390,7 +6406,8 @@ class SessionManager:
         project_id: int | None = None,
         display_state: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Sessions of every project (or one), newest activity first, with the current seq.
+        """Sessions of every project (or one), newest activity first, with the current seq. The conversations of
+        a Look around and of a tidy-up are not here (`db.NOT_BACKGROUND`); they open by their id.
 
         The context is only the in-memory value of active sessions: no history file is read.
         """
@@ -6398,10 +6415,10 @@ class SessionManager:
             self.wake_marks()
         except Exception:
             logger.exception("Falha ao acordar sessões em espera")
-        query = f"SELECT {_COLUMNS} FROM sessions"
+        query = f"SELECT {_COLUMNS} FROM sessions WHERE {db.NOT_BACKGROUND}"
         params: tuple[Any, ...] = ()
         if project_id is not None:
-            query += " WHERE project_id = ?"
+            query += " AND project_id = ?"
             params = (project_id,)
         query += " ORDER BY last_activity_at DESC, created_at DESC"
         with closing(db.connect(self._db_path)) as conn:
@@ -6410,14 +6427,15 @@ class SessionManager:
 
     @staticmethod
     def read_rows(conn: sqlite3.Connection, project_ids: Collection[int]) -> list[sqlite3.Row]:
-        """The sessions of these projects, newest activity first, as `describe_rows` takes them.
+        """The sessions of these projects (not the background ones), newest activity first, as
+        `describe_rows` takes them.
         Blocking: run it in a thread, on the caller's connection."""
         ids = list(project_ids)
         if not ids:
             return []
         return conn.execute(
             f"SELECT {_COLUMNS} FROM sessions WHERE project_id IN ({','.join('?' * len(ids))})"
-            " ORDER BY last_activity_at DESC, created_at DESC",
+            f" AND {db.NOT_BACKGROUND} ORDER BY last_activity_at DESC, created_at DESC",
             ids,
         ).fetchall()
 

@@ -132,6 +132,24 @@ def test_reader_counts_sessions_per_day_and_project(tmp_path, files):
     ]
 
 
+def test_reader_leaves_out_the_conversations_of_the_routines_of_a_bot(tmp_path, files):
+    db_path = tmp_path / "maestro.db"
+    db.init_db(db_path)
+    insert_project(db_path, 1)
+    now = datetime(2026, 9, 29, 15, 0).timestamp()
+    for sid, background in [("common", None), ("look", "look"), ("tidy", "tidy")]:
+        path = tmp_path / "h" / f"{sid}.jsonl"
+        write_transcript(path, [local(2026, 9, 29)])
+        files.paths[sid] = path
+        insert_session(db_path, 1, sid, now)
+        with closing(db.connect(db_path)) as conn:
+            conn.execute("UPDATE sessions SET background = ? WHERE session_id = ?", (background, sid))
+    reader = ActivityReader(db_path, session_file=files, clock=lambda: now)
+
+    assert reader.read(14) == [{"date": "2026-09-29", "project_id": 1, "sessions": 1}]
+    assert reader.sessions_on(date(2026, 9, 29)) == {"common"}
+
+
 def test_reader_skips_sessions_without_recent_activity_and_missing_files(tmp_path, files):
     db_path = tmp_path / "maestro.db"
     db.init_db(db_path)
