@@ -56,6 +56,7 @@ from claudio_maestro.agent.base import (
     AttachInfo,
 )
 from claudio_maestro.authsettings import auxiliary_auth_settings
+from claudio_maestro.bots import look_policy, tidy_texts
 from claudio_maestro.bots import titles as bot_titles
 from claudio_maestro.codexcli import CODEX_EFFORTS
 from claudio_maestro.config import claude_projects_dir, read_user_claude_settings
@@ -1370,6 +1371,7 @@ class ActiveSession:
         on_idle: Callable[[str, bool], None] | None = None,
         question_denial: Callable[[str, str], str | None] | None = None,
         tool_denial: Callable[[str], list[str]] | None = None,
+        session_policy: Callable[[str], str | None] | None = None,
         origin_of: Callable[[str, str], dict[str, Any] | None] | None = None,
         origin_snapshot: Callable[[str], Callable[[str], dict[str, Any] | None]] | None = None,
         system_prompt: Callable[[str], str | None] | None = None,
@@ -1414,6 +1416,9 @@ class ActiveSession:
         self._question_denial = question_denial
         # The tools a process of this session starts without (read at every start).
         self._tool_denial = tool_denial
+        # The kind of background run this session is (`look`, `tidy`) or None (see
+        # `SessionManager.set_session_policy`); read at every start and reattach.
+        self._session_policy = session_policy
         # Told when the session becomes idle (the manager fans it out to whoever waits for it).
         self._on_idle = on_idle
         # Environment of a process this session starts (its identity); None: none is added.
@@ -2985,6 +2990,25 @@ class ActiveSession:
         # the environment, and so the token, it was started with.
         env = self._session_env(self.session_id) if attach is None and self._session_env else {}
         disallowed = self._tool_denial(self.session_id) if attach is None and self._tool_denial else []
+        background_kind = self._background_kind()
+        if background_kind is not None and self.record.provider != providers_module.CLAUDE:
+            # The other agents ignore the hook, the tools and the denials that hold a routine.
+            raise ProcessAdmissionDenied(
+                "Uma rotina de bot só roda no Claude: o processo não foi iniciado."
+            )
+        pre_tool_use = None
+        tools: list[str] | None = None
+        if background_kind is not None:
+            # A Look around only reads and a tidy-up only answers, whatever the permission mode: the hook
+            # of the process asks about every call, and the tools that write are taken away. It is built
+            # for a process the agentd kept too (the CLI keeps the id of the callbacks).
+            pre_tool_use = self._tidy_pre_tool_use if background_kind == "tidy" else self._look_pre_tool_use
+            if attach is None:
+                disallowed = [
+                    *disallowed, *(t for t in look_policy.LOOK_DISALLOWED_TOOLS if t not in disallowed)
+                ]
+            if background_kind == "tidy":
+                tools = []
         return self._agent_factory(
             AgentOptions(
                 cwd=Path(self.record.work_dir()),
@@ -3010,8 +3034,33 @@ class ActiveSession:
                 system_prompt_append=system_prompt,
                 env=env,
                 disallowed_tools=disallowed,
+                pre_tool_use=pre_tool_use,
+                tools=tools,
+                strict_mcp=background_kind == "tidy",
+                disable_setting_hooks=background_kind == "tidy",
             )
         )
+
+    def _background_kind(self) -> str | None:
+        """`look` or `tidy` when this conversation is a bot's background run, else None. Decided by the
+        manager's policy or, when it says nothing or fails, by the mark the conversation was born with
+        (`record.background`): a run is never started free of its restrictions because a lookup failed."""
+        policy: str | None = None
+        if self._session_policy is not None:
+            try:
+                policy = self._session_policy(self.session_id)
+            except Exception:
+                logger.exception("Falha ao decidir o tipo de rotina da sessão %s", self.session_id)
+        # Closed on the safe side: the mark is never lifted by a policy that answers nothing.
+        return policy or self.record.background
+
+    @staticmethod
+    async def _look_pre_tool_use(tool: str, tool_input: dict[str, Any]) -> str | None:
+        return look_policy.tool_decision(tool, tool_input)
+
+    @staticmethod
+    async def _tidy_pre_tool_use(tool: str, tool_input: dict[str, Any]) -> str | None:
+        return tidy_texts.TIDY_UP_REFUSAL
 
     def _is_bot_conversation(self) -> bool:
         """Whether the conversation lives in a bot's folder (memory only: no database)."""
@@ -4666,6 +4715,7 @@ class SessionManager:
         # Why a session may not use AskUserQuestion (the orchestration sets it for workers).
         self._question_denial: Callable[[str, str], str | None] | None = None
         self._tool_denial: Callable[[str], list[str]] | None = None
+        self._session_policy: Callable[[str], str | None] | None = None
         self._role_provider: Callable[[str], str | None] | None = None
         self._system_prompt_provider: Callable[[str], str | None] | None = None
         self._turn_notes_provider: Callable[[str, bool, str | None], str | None] | None = None
@@ -5158,6 +5208,7 @@ class SessionManager:
             on_idle=self._announce_idle,
             question_denial=self._deny_question,
             tool_denial=self._deny_tools,
+            session_policy=self._policy_of,
             origin_of=self._origin_of_message,
             origin_snapshot=self._origin_snapshot_of_session,
             system_prompt=self._provided_system_prompt,
@@ -5839,6 +5890,21 @@ class SessionManager:
         `disallowed_tools` of the agent options). In `bypassPermissions` the CLI does not call
         `can_use_tool`, so only a tool taken away at the process cannot reach the person."""
         self._tool_denial = policy
+
+    def set_session_policy(self, policy: Callable[[str], str | None]) -> None:
+        """`policy(session_id)` says which routine of a bot a conversation is, `look` or `tidy`, or None for
+        any other. The process of such a conversation starts (and is retaken) restricted: a `look` asks the
+        Look around policy before every tool and loses the tools that write; a `tidy` has no tools, no MCP
+        and no hooks of the settings, and the hook refuses whatever it calls. The bots set it."""
+        self._session_policy = policy
+
+    def _policy_of(self, session_id: str) -> str | None:
+        policy = self._session_policy
+        if policy is not None:
+            return policy(session_id)
+        # No policy installed (the bots are not here): the mark the conversation was born with.
+        record = self.loaded_record(session_id)
+        return record.background if record is not None else None
 
     def _deny_tools(self, session_id: str) -> list[str]:
         denied: list[str] = []

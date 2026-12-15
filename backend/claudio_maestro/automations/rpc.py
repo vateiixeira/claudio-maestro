@@ -3,7 +3,7 @@
 
 Who calls is never a parameter. A session's bot is the one whose folder the conversation lives in
 (`bots.store.bot_of_session`): its chats act for that bot (it creates and changes only its own automations); any
-other conversation, and the person, act for everyone. The look-around and tidy-up marks are off in this milestone.
+other conversation, and the person, act for everyone. A look-around or tidy-up conversation is told by the mark it was born with (`sessions.background`).
 
 The wire. Requests are camelCase: `create` takes the fields of an automation (`name`, `prompt`, `bot` as
 `{botId, runsIn, chat: {sessionId}, resultsTo, letBotReact, agentSetup: {model, effort}}` or `repo`/`workspace`,
@@ -25,6 +25,7 @@ from claudio_maestro import db
 from claudio_maestro.automations import events, texts
 from claudio_maestro.automations.service import Caller
 from claudio_maestro.automations.views import automation_view, run_view
+from claudio_maestro.bots import background
 from claudio_maestro.bots import rpc as bots_rpc
 from claudio_maestro.bots import store as bot_store
 from claudio_maestro.bots import texts as bot_texts
@@ -58,12 +59,13 @@ async def _caller(context: Any) -> Caller:
     if not isinstance(caller, SessionCaller):
         return Caller()
 
-    def read() -> str | None:
+    def read() -> tuple[str | None, str | None]:
         with closing(db.connect(context.db_path)) as conn:
             bot = bot_store.bot_of_session(conn, caller.session_id)
-            return bot.id if bot is not None else None
+            return (bot.id if bot is not None else None), background.is_background(conn, caller.session_id)
 
-    return Caller(session_id=caller.session_id, bot_id=await asyncio.to_thread(read), look=False, tidy=False)
+    bot_id, kind = await asyncio.to_thread(read)
+    return Caller(session_id=caller.session_id, bot_id=bot_id, look=kind == "look", tidy=kind == "tidy")
 
 
 def _id(params: dict[str, Any], name: str = "id") -> str:

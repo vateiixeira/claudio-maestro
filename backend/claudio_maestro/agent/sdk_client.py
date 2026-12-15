@@ -3,6 +3,7 @@
 Nothing here starts the `claude` process until `connect()` is called.
 """
 
+import json
 import logging
 import os
 from collections import deque
@@ -22,7 +23,12 @@ from claude_agent_sdk import (
 )
 
 from claudio_maestro.agent.agentd_transport import AgentdConnectError, AgentdTransport
-from claudio_maestro.agent.base import AgentError, AgentOptions, StopCallback
+from claudio_maestro.agent.base import (
+    AgentError,
+    AgentOptions,
+    PreToolUseCallback,
+    StopCallback,
+)
 from claudio_maestro.agent.spawn import build_cli_spawn
 from claudio_maestro.authsettings import selected_auth_settings
 
@@ -126,8 +132,11 @@ def build_sdk_options(
         kwargs["permission_mode"] = options.permission_mode
     if options.setting_sources is not None:
         kwargs["setting_sources"] = options.setting_sources
-    if options.settings is not None:
-        kwargs["settings"] = options.settings
+    settings = options.settings
+    if options.disable_setting_hooks:
+        settings = _with_hooks_disabled(settings)
+    if settings is not None:
+        kwargs["settings"] = settings
     if options.system_prompt_append:
         kwargs["system_prompt"] = {
             "type": "preset",
@@ -140,8 +149,23 @@ def build_sdk_options(
         kwargs["mcp_servers"] = dict(options.mcp_servers)
     if options.disallowed_tools:
         kwargs["disallowed_tools"] = list(options.disallowed_tools)
+    if options.tools is not None:
+        # `[]` is `--tools ""` in the SDK: no built-in tool at all.
+        kwargs["tools"] = list(options.tools)
+    if options.strict_mcp:
+        kwargs["strict_mcp_config"] = True
+    # The CLI keeps each callback by its place in this order, so a reattach must build the same one.
+    hooks: dict[str, list[HookMatcher]] = {}
     if options.on_stop is not None:
-        kwargs["hooks"] = {"Stop": [HookMatcher(hooks=[_stop_hook(options.on_stop)])]}
+        hooks["Stop"] = [HookMatcher(hooks=[_stop_hook(options.on_stop)])]
+    if options.pre_tool_use is not None:
+        # `block`: a timeout, a callback the CLI lost or an error is a refusal, not "no decision", which in
+        # `bypassPermissions` would let the call run without the check.
+        hooks["PreToolUse"] = [
+            HookMatcher(hooks=[_pre_tool_use_hook(options.pre_tool_use)], on_failure="block")
+        ]
+    if hooks:
+        kwargs["hooks"] = hooks
     # The SDK applies `env` over the inherited environment and its own default.
     env = dict(options.env)
     if options.entrypoint is not None:
@@ -152,7 +176,7 @@ def build_sdk_options(
     # no credential, so it is safe in argv and survives agentd-backed sessions.
     # Reattaching starts no process and must not depend on the newly selected key.
     if options.attach is None:
-        auth = selected_auth_settings(options.settings)
+        auth = selected_auth_settings(settings)
         if auth is not None:
             kwargs["env"] = {**env, **auth.env}
             kwargs["settings"] = auth.settings
@@ -171,6 +195,47 @@ def _stop_hook(on_stop: StopCallback) -> Callable[..., Awaitable[dict[str, Any]]
         return {}
 
     return stop
+
+
+def _with_hooks_disabled(settings: str | None) -> str:
+    """The inline settings with `disableAllHooks` on (other keys kept). A path is refused: only the app's
+    own inline JSON reaches here."""
+    values: dict[str, Any] = {}
+    if settings:
+        try:
+            if not settings.lstrip().startswith("{"):
+                raise ValueError
+            parsed = json.loads(settings)
+            if not isinstance(parsed, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise ValueError("As configurações da sessão precisam ser um JSON em linha.") from None
+        values = parsed
+    return json.dumps({**values, "disableAllHooks": True})
+
+
+def _pre_tool_use_hook(decide: PreToolUseCallback) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """SDK hook callback that asks `decide` about a tool call and answers `allow` (None) or `deny` with the
+    text. It never raises: a failure refuses the call, so an error never lets a tool through."""
+
+    async def pre_tool_use(data: Any, tool_use_id: str | None, context: Any) -> dict[str, Any]:
+        try:
+            tool_input = data.get("tool_input")
+            reason = await decide(
+                str(data.get("tool_name", "")), tool_input if isinstance(tool_input, dict) else {}
+            )
+        except Exception:
+            logger.exception("Falha ao decidir sobre uma ferramenta no hook PreToolUse")
+            reason = "O Maestro não conseguiu conferir esta ferramenta e a recusou."
+        output: dict[str, Any] = {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow" if reason is None else "deny",
+        }
+        if reason is not None:
+            output["permissionDecisionReason"] = reason
+        return {"hookSpecificOutput": output}
+
+    return pre_tool_use
 
 
 def to_agent_error(error: BaseException) -> AgentError:

@@ -351,6 +351,7 @@ class BotService:
             ("set_acting_provider", (self.acting_for_bot,)),
             ("add_question_denial", (self.question_denial,)),
             ("add_tool_denial", (self.disallowed_tools,)),
+            ("set_session_policy", (self.session_policy,)),
             ("set_turn_unread", (self.turn_unread,)),
             ("set_mail_hold", (self.mail_hold,)),
             ("set_mail_resumes", (self.resumes_when_finished,)),
@@ -1489,6 +1490,17 @@ class BotService:
         nothing of the person, leaves nothing unread and is told nothing by the notes of the turns."""
         record = self.sessions.loaded_record(session_id)
         return record is not None and record.background is not None
+
+    def session_policy(self, session_id: str) -> str | None:
+        """`look` or `tidy` when the conversation is a routine of a bot, else None: what its process is
+        restricted to (`SessionManager.set_session_policy`). The mark it was born with, from memory when it is
+        loaded and from the database when not (a start after a restart): it runs while a process opens, on the
+        event loop, and is one indexed read of one row."""
+        record = self.sessions.loaded_record(session_id)
+        if record is not None:
+            return record.background
+        with closing(db.connect(self.db_path)) as conn:
+            return background.is_background(conn, session_id)
 
     def _is_bot_session(self, session_id: str) -> bool:
         """Memory only: the conversation is loaded (it is about to start or run a process) and its

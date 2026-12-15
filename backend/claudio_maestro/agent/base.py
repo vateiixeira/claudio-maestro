@@ -16,6 +16,8 @@ from claude_agent_sdk import (
 )
 
 StopCallback = Callable[[dict[str, Any]], Awaitable[None]]
+# `(tool, tool_input)` of a call about to run: None lets it run, a text refuses it (and goes back to the model).
+PreToolUseCallback = Callable[[str, dict[str, Any]], Awaitable[str | None]]
 PermissionCallback = Callable[
     [str, dict[str, Any], ToolPermissionContext],
     Awaitable[PermissionResultAllow | PermissionResultDeny],
@@ -108,6 +110,15 @@ class AgentOptions:
     # background tasks when the turn ends). Registered on reattach too, in the same order,
     # so the hook id the CLI kept from the first connect still reaches this backend.
     on_stop: StopCallback | None = None
+    # Claude only: asked before every tool call (the CLI's PreToolUse hook), also in `bypassPermissions`. Like
+    # `on_stop`, registered on reattach too and in the same order. A callback that fails refuses the call.
+    pre_tool_use: PreToolUseCallback | None = None
+    # The base set of built-in tools. None: the CLI default; []: the process has no tool at all.
+    tools: list[str] | None = None
+    # No MCP server of the user's configuration (`--strict-mcp-config`); only `mcp_servers` count.
+    strict_mcp: bool = False
+    # The hooks of the user's settings do not run (`disableAllHooks` in `settings`).
+    disable_setting_hooks: bool = False
 
 
 @runtime_checkable

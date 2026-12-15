@@ -17,7 +17,7 @@ from typing import Any
 
 from claudio_maestro.agentd import peer
 from claudio_maestro.agentd.paths import private_dir
-from claudio_maestro.runtime_rpc import identity, methods
+from claudio_maestro.runtime_rpc import background_guard, identity, methods
 from claudio_maestro.runtime_rpc.protocol import (
     BAD_REQUEST,
     INTERNAL_ERROR,
@@ -275,6 +275,14 @@ class RuntimeServer:
         caller = await self._caller(token)
         if caller is None:
             return failure(request_id, INVALID_TOKEN, "O token da sessão não é válido.", runtime_id)
+        if isinstance(caller, SessionCaller):
+            try:
+                refused = await background_guard.refusal(self.db_path, caller.session_id, method)
+            except Exception:
+                logger.exception("Falha ao conferir a rotina da sessão %s", caller.session_id)
+                return failure(request_id, INTERNAL_ERROR, "Erro interno do Maestro.", runtime_id)
+            if refused is not None:
+                return failure(request_id, refused.code, refused.message, runtime_id)
         context = methods.MethodContext(caller, self.app_state, runtime_id, self.db_path, closed)
         try:
             result = await handler(context, params)

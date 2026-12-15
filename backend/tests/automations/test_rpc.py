@@ -12,6 +12,7 @@ from bots.test_pending_sends import ready_bot
 from automations.test_service import DAILY, PERSON, T0, Setup, cards, reminder
 from claudio_maestro import db
 from claudio_maestro.automations import events, store, texts
+from claudio_maestro.automations import rpc as automations_rpc
 from claudio_maestro.automations.views import OUTPUT_LIMIT, automation_view, run_view
 from claudio_maestro.runtime_rpc import methods
 from claudio_maestro.runtime_rpc.protocol import PersonCaller, RpcError, SessionCaller
@@ -255,3 +256,40 @@ async def test_the_views_are_camel_case_and_cut_the_output(setup):
     assert (short["outputSnapshot"], short["outputTruncated"]) == ("curto", False)
     assert run_view({**long, "output_snapshot": None})["outputSnapshot"] is None
     assert automation_view(row)["schedule"]
+
+
+# --- the look-around and tidy-up marks come from the conversation ------------------------------------------
+
+
+async def test_the_marks_of_a_routine_come_from_its_conversation(setup):
+    from bots.test_background import make_background
+
+    ana = await ready_bot(setup.env, "Ana")
+    look = make_background(setup.env, ana, "look").session_id
+    tidy = make_background(setup.env, ana, "tidy").session_id
+    chat = ana.chat_session_id
+
+    async def caller_of(session_id):
+        return await automations_rpc._caller(context(setup, SessionCaller(session_id)))
+
+    found = await caller_of(look)
+    assert (found.look, found.tidy, found.bot_id, found.session_id) == (True, False, ana.id, look)
+    found = await caller_of(tidy)
+    assert (found.look, found.tidy, found.bot_id) == (False, True, ana.id)
+    found = await caller_of(chat)
+    assert (found.look, found.tidy, found.bot_id) == (False, False, ana.id)
+    found = await automations_rpc._caller(context(setup, PersonCaller()))
+    assert (found.look, found.tidy, found.bot_id) == (False, False, None)
+
+
+async def test_the_service_refuses_a_look_that_writes_and_a_tidy_that_reads(setup):
+    from bots.test_background import make_background
+
+    ana = await ready_bot(setup.env, "Ana")
+    look = SessionCaller(make_background(setup.env, ana, "look").session_id)
+    tidy = SessionCaller(make_background(setup.env, ana, "tidy").session_id)
+    assert (await call(setup, look, "automation.list"))["automations"] == []
+    error = await refused(setup, look, "automation.create", **bot_fields(ana))
+    assert texts.LOOK_AROUND_REFUSAL in error.message
+    error = await refused(setup, tidy, "automation.list")
+    assert texts.TIDY_UP_REFUSAL in error.message
