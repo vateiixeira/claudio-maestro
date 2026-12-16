@@ -1,5 +1,5 @@
 import { computed, inject, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
-import { clockText } from '../../../automations/when'
+import { clockText, toMinute } from '../../../automations/when'
 import { SESSION_ID_KEY } from '../../../stores/changesPanel'
 import { useAutomationsStore } from '../../../stores/automations'
 import { useConversationStore } from '../../../stores/conversation'
@@ -12,7 +12,7 @@ import type { ConversationItem } from '../../../types/conversation'
 const SIXTY_SECONDS = 60_000
 
 /** The time of day of a moment, to the minute (`14:05`, `14h`): the seconds a run carries are not for a line to show. */
-export const minuteText = (ms: number): string => clockText(ms - (ms % SIXTY_SECONDS))
+export const minuteText = (ms: number): string => clockText(toMinute(ms))
 
 /** The review card that is open in each chat (`sessionId` to the id of its item): opening one closes the others of the same chat. */
 const openCards = reactive<Record<string, string>>({})

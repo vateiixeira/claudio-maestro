@@ -1,6 +1,6 @@
 import type { RouteLocationRaw } from 'vue-router'
 import { botRoute } from '../../../bots/routes'
-import { clockText, dayDistance, formatWaitTime } from '../../../automations/when'
+import { clockText, dayDistance, formatWaitTime, toMinute } from '../../../automations/when'
 import { fill } from '../../../bots/texts'
 import { RUN_TITLE } from '../../../automations/textsRuns'
 import type { Automation, AutomationRun, RunStatus } from '../../../types/automations'
@@ -19,9 +19,10 @@ export const canRerun = (run: AutomationRun): boolean => RERUN_STATUSES.has(run.
 /** The time a run was due, or the first one it has. */
 export const runMoment = (run: AutomationRun): number => run.scheduledFor ?? run.startedAt ?? run.createdAt
 
-/** `09:30` today, `qui 17h` within the next days, `14 nov, 17h` before. */
+/** `09:30` today, `qui 17h` within the next days, `14 nov, 17h` before; to the minute (a run carries its seconds). */
 export function runTime(ms: number, now: number): string {
-  return dayDistance(ms, now) === 0 ? clockText(ms) : formatWaitTime(ms, now)
+  const minute = toMinute(ms)
+  return dayDistance(minute, now) === 0 ? clockText(minute) : formatWaitTime(minute, now)
 }
 
 /** `Run #3`, or the time the run was due when it has no number. */

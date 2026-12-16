@@ -71,6 +71,16 @@ describe('horários, num dia comum (quarta, 4 de novembro de 2026, 10:00)', () =
     expect(ranText(local(10, 11, 9, 0), now)).toBe('Rodou 11 out')
   })
 
+  it('ranText: o horário vai até o minuto, mesmo com segundos', () => {
+    expect(ranText(local(11, 4, 9, 15, 37), now)).toBe('Rodou 09:15')
+    expect(ranText(local(11, 4, 8, 0, 59), now)).toBe('Rodou 08h')
+    expect(ranText(local(11, 4, 0, 0, 5), now)).toBe('Rodou 00h')
+  })
+
+  it('formatWaitTime continua mostrando os segundos do prazo', () => {
+    expect(formatWaitTime(local(11, 6, 17, 30, 5), now)).toBe('sex 17:30:05')
+  })
+
   it('um horário que já passou não vira "em N min"', () => {
     expect(upcomingShort(now - 5 * 60_000, now)).toBe('09:55')
   })

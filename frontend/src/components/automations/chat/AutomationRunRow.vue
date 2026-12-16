@@ -11,6 +11,7 @@ import {
   RUN_LEAD_EVENT, RUN_LEAD_MANUAL, RUN_LEAD_SCHEDULED, RUN_LEAD_WAIT_OVER, RUN_QUEUED_STATUS, RUN_SEND_AGAIN, RUN_SENT_AGAIN, RUN_SHOW_ALL,
   RUN_SHOW_LESS, WAIT_HAPPENED,
 } from '../../../automations/textsChat'
+import { LATE_MS } from '../runs/display'
 import { useAutomationsStore } from '../../../stores/automations'
 import { useNoticeStore } from '../../../stores/notice'
 import type { RunTrigger } from '../../../types/automations'
@@ -23,8 +24,6 @@ import { hasWaitRow, waitEndedCard } from '../../../automations/waitState'
 // A run of an automation in the chat: the message it sent ("Agendada · nome", or "Na fila" while the chat is busy) and the card of a
 // run that never started ("Não começou · nome", with "Enviar de novo"). Both say why the run came and show the instructions it carries.
 
-/** A run that starts this much later than it was due says so. */
-const LATE_MS = 60_000
 /** Instructions longer than this are cut until "Mostrar tudo". */
 const CUT_LINES = 6
 const CUT_CHARS = 480

@@ -29,6 +29,9 @@ export function clockText(ms: number): string {
   return minute === 0 ? `${pad(hour)}h` : `${pad(hour)}:${pad(minute)}`
 }
 
+/** A moment cut to its minute: the seconds are for a deadline (`formatWaitTime`), not for a line that says when something happened. */
+export const toMinute = (ms: number): number => ms - (ms % MINUTE_MS)
+
 const dayAndMonth = (date: Date) => `${date.getDate()} ${MONTHS[date.getMonth()]}`
 
 /** The short time of the end of a row: `em 12 min`, `18:30`, `qui 03h`, `sex`, `24 nov`. */
@@ -61,11 +64,11 @@ export function upcomingAt(ms: number, now: number): string {
   return formatWaitTime(ms, now)
 }
 
-/** When the last run ran: `Rodou 09:15` today, `Rodou ontem`, `Rodou 11 nov` before. */
+/** When the last run ran: `Rodou 09:15` today (to the minute), `Rodou ontem`, `Rodou 11 nov` before. */
 export function ranText(ms: number, now: number): string {
   const days = dayDistance(ms, now)
   if (days === -1) return RAN_YESTERDAY
-  if (days === 0) return fill(RAN_AT, { time: clockText(ms) })
+  if (days === 0) return fill(RAN_AT, { time: clockText(toMinute(ms)) })
   return fill(RAN_AT, { time: dayAndMonth(new Date(ms)) })
 }
 
