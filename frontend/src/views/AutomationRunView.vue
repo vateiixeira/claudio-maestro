@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import AutomationRunDetails from '../components/automations/runs/AutomationRunDetails.vue'
 import PageFrame from '../components/ui/PageFrame.vue'
+import { PAGE_TITLE } from '../automations/textsPage'
+import { useMinuteClock } from '../minuteClock'
 
-// The route gives `runId`: the next task reads it.
+// One run of an automation (RA U 6.4), at `/automacoes/runs/:runId`. The route gives `runId`.
 defineProps<{ runId: string }>()
-
-// Only the frame: the next tasks fill the page in and give it its texts (the title here is a placeholder).
+const now = useMinuteClock()
 </script>
 
 <template>
-  <PageFrame title="Run" data-test="automation-run-page" />
+  <PageFrame :title="PAGE_TITLE" data-test="automation-run-page">
+    <AutomationRunDetails :run-id="runId" :now="now" />
+  </PageFrame>
 </template>

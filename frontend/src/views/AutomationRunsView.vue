@@ -1,12 +1,23 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
+import AutomationRunHistory from '../components/automations/runs/AutomationRunHistory.vue'
 import PageFrame from '../components/ui/PageFrame.vue'
+import { LOAD_FAILED } from '../automations/texts'
+import { PAGE_TITLE } from '../automations/textsPage'
+import { useMinuteClock } from '../minuteClock'
+import { useAutomationsStore } from '../stores/automations'
 
-// The route gives `id`: the next task reads it.
+// The history of the runs of an automation (RA U 6.4), at `/automacoes/:id/runs`. The route gives `id`.
 defineProps<{ id: string }>()
+const store = useAutomationsStore()
+const now = useMinuteClock()
 
-// Only the frame: the next tasks fill the page in and give it its texts (the title here is a placeholder).
+onMounted(() => { void store.load() })
 </script>
 
 <template>
-  <PageFrame title="Runs" data-test="automation-runs-page" />
+  <PageFrame :title="PAGE_TITLE" data-test="automation-runs-page">
+    <p v-if="!store.loaded && store.failed" data-test="automations-load-failed" role="alert" class="m-0 py-8 text-center text-sm text-diff-del-fg">{{ LOAD_FAILED }}</p>
+    <AutomationRunHistory v-else-if="store.loaded" :automation-id="id" :now="now" />
+  </PageFrame>
 </template>
