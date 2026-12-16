@@ -147,11 +147,11 @@ async def test_an_unknown_method_and_a_bad_token_answer_as_before(server, sessio
     assert answer["error"]["code"] == "invalid_token"
 
 
-def test_the_read_methods_a_look_may_call_exist_but_for_the_suggestion():
-    # `bots.suggest` is made by task 7; every other name must be a method of the socket, or the list is
-    # allowing a name nobody serves (and a renamed method would be refused to a look).
+def test_the_methods_a_look_may_call_exist():
+    # Every name must be a method of the socket, or the list is allowing a name nobody serves (and a renamed
+    # method would be refused to a look).
     served = {
         *orchestration_rpc.METHODS, *bots_rpc.METHODS, *bots_items_rpc.METHODS, *automations_rpc.METHODS,
         "status",
     }
-    assert look_policy.LOOK_READ_RPC_METHODS - served == {"bots.suggest"}
+    assert look_policy.LOOK_READ_RPC_METHODS - served == set()

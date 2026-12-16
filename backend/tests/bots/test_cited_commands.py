@@ -2,7 +2,7 @@
 backticks is a command the parser of `maestro` accepts, with each flag it cites (ruling 189 of the
 ledger): an agent that copies a command from a text must never find it unknown.
 
-What is read: the texts an agent reads (`bots/texts.py`, `bots/items_texts.py`), where the commands are
+What is read: the texts an agent reads (`bots/texts.py`, `bots/items_texts.py`, `bots/look_texts.py`), where the commands are
 whatever the module's strings spell out once put together, and the guide and the stub of the skill
 (`skill_docs/bots/guide.md`, `SKILL.md`), in their backticks and in their fenced blocks."""
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from claudio_maestro.bots import items_texts, texts
+from claudio_maestro.bots import items_texts, look_texts, texts
 from claudio_maestro.maestro_cli import __main__ as maestro_main
 from claudio_maestro.maestro_cli import skills
 
@@ -68,7 +68,7 @@ def _doc_spans(text: str) -> list[str]:
 def cited() -> list[tuple[str, str]]:
     """`(where, command)` for every command cited in the texts and the guides."""
     found: list[tuple[str, str]] = []
-    for module in (texts, items_texts):
+    for module in (texts, items_texts, look_texts):
         for where, text in _module_texts(module):
             found += [(where, span) for span in SPAN.findall(text) if span.startswith("maestro ")]
     for name in ("guide.md", "SKILL.md"):

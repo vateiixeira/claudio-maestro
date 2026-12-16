@@ -24,9 +24,9 @@ turn that answers it: a success closes it quietly, anything else is a failure wi
   failure of the streak told before it, or when it is the 10th: a timeout or a start that failed never does. Failures from before the Look around was last
   turned on do not count.
 
-The suggestions are not here: `on_look_end(conn, bot_id, session_id, ok, now)` is called inside the transaction
-that closes the run (a success replaces the open suggestions of other runs), and a callback that breaks never
-keeps a run open.
+The suggestions are in `bots/suggestions.py`: `on_look_end(conn, bot_id, session_id, ok, now)` (`suggestions.end_look`
+by default) is called inside the transaction that closes the run (a success replaces the open suggestions of other
+runs), and a callback that breaks never keeps a run open.
 """
 
 import asyncio
@@ -46,6 +46,7 @@ from claudio_maestro.bots import (
     look_schedule,
     look_texts,
     store,
+    suggestions,
 )
 from claudio_maestro.bots import routines_store as routines
 from claudio_maestro.bots.errors import BotError
@@ -68,17 +69,13 @@ FAILED_EVENT = "bots.routine_failed"
 
 CLOSING = "O Maestro está encerrando."
 
-# What the history of the prompt remembers (`lookHistory`): the listed suggestions made in the last 3 days, the
-# ones the person started in the last 14 and the ones they dismissed in the last 30.
-DAY_MS = 24 * 60 * 60 * 1000
-OPEN_DAYS, STARTED_DAYS, DISMISSED_DAYS = 3, 14, 30
-
 # A look that is the bot's own: refused as the Orca's `LookNowRefusal`.
 _REFUSALS = ("not_found", "off", "paused", "running")
 
 
-def _no_end(conn: sqlite3.Connection, bot_id: str, session_id: str, ok: bool, now: int) -> None:
-    """The default `on_look_end`: the Suggestions are not wired in."""
+def _end_suggestions(conn: sqlite3.Connection, bot_id: str, session_id: str, ok: bool, now: int) -> None:
+    """The default `on_look_end`: what the Suggestions do when a look ends (`suggestions.end_look`)."""
+    suggestions.end_look(conn, bot_id, session_id, ok=ok, now=now)
 
 
 @dataclass
@@ -125,23 +122,6 @@ def had_conversation(conn: sqlite3.Connection, bot: store.Bot) -> bool:
     return row is not None
 
 
-def history(conn: sqlite3.Connection, bot_id: str, now: int) -> dict[str, list[str]]:
-    """The titles the prompt remembers, the newest first: the suggestions still listed, started and dismissed."""
-    return {
-        "open": [
-            s["title"] for s in routines.suggestions(conn, bot_id, status="open")
-            if s["created_at"] >= now - OPEN_DAYS * DAY_MS
-        ],
-        "started": [
-            s["title"] for s in routines.suggestions(conn, bot_id, status="started")
-            if (s["resolved_at"] or s["created_at"]) >= now - STARTED_DAYS * DAY_MS
-        ],
-        "dismissed": [
-            d["title"] for d in routines.dismissals(conn, bot_id) if d["at"] >= now - DISMISSED_DAYS * DAY_MS
-        ],
-    }
-
-
 def idle_items(conn: sqlite3.Connection, bot: store.Bot, now: int) -> list[dict[str, Any]]:
     """The In progress items nothing runs for, the same ones `bot work list` and the notes of a turn call idle, as
     `look_prompt.idle_facts` takes them: at most 12, by number, each with the chat that owns it."""
@@ -173,7 +153,7 @@ class LookRunner:
         clock: Callable[[], float],
         zone: str,
         *,
-        on_look_end: Callable[[sqlite3.Connection, str, str, bool, int], None] = _no_end,
+        on_look_end: Callable[[sqlite3.Connection, str, str, bool, int], None] = _end_suggestions,
         call_later: Callable[[float, Callable[[], None]], Any] | None = None,
     ) -> None:
         self._service = service
@@ -334,7 +314,7 @@ class LookRunner:
                 return None
             if arm:
                 routines.arm_look(conn, bot_id, now)
-            prompt = look_prompt.prompt(config["focus"], history(conn, bot_id, now), self._idle(conn, bot, now))
+            prompt = look_prompt.prompt(config["focus"], suggestions.history(conn, bot_id, now), self._idle(conn, bot, now))
             record = chats.create_background_session(
                 self._service, conn, bot, "look", look_texts.LOOK_SESSION_TITLE
             )

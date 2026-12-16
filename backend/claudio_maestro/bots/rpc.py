@@ -29,8 +29,10 @@ from claudio_maestro.bots import (
     chats,
     items_texts,
     look_config,
+    look_texts,
     memory,
     store,
+    suggestions,
     texts,
     turns,
 )
@@ -405,6 +407,32 @@ async def bots_look_around_set(context: Any, params: dict[str, Any]) -> dict[str
     if session_id is not None:
         service.note_in_chat(session_id, change)
     return {"bot": saved.name, "change": change}
+
+
+# --- bots.suggest -------------------------------------------------------------------------------
+
+
+@method("bots.suggest")
+async def bots_suggest(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """A Look around adds a next step to its owner's Suggestions (`maestro bot suggest`): `{suggestion: {id,
+    title}}`. The bot is the one the look belongs to, never a parameter, and only a look that is still going may
+    suggest (a conversation of any other kind is refused by `suggestions.suggest`). The socket lets a look reach
+    this method and no other that writes."""
+    service = _service(context)
+    session_id = _session_id(context)
+    if session_id is None:
+        raise BotError("invalid_argument", look_texts.SUGGEST_RUN_FROM_LOOK)
+
+    def write() -> dict[str, Any]:
+        with closing(db.connect(service.db_path)) as conn:
+            return suggestions.suggest(
+                conn, session_id, params.get("title"), params.get("why"), params.get("ask"), params.get("link"),
+                int(service.clock() * 1000),
+            )
+
+    result = await asyncio.to_thread(write)
+    service.changed()
+    return result
 
 
 # --- repo.list ----------------------------------------------------------------------------------

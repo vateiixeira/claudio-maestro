@@ -113,6 +113,11 @@ class Rig:
         await self.until(lambda: len(self.runs(bot)) >= count and self.runs(bot)[0]["ended_at"] is not None)
         return self.runs(bot)[0]
 
+    async def settled(self, bot) -> None:
+        """Everything a look that is let go does after its run is closed has been done: the failure told, the
+        routine turned off, the conversation released (that is when the bot stops being the runner's)."""
+        await self.until(lambda: not self.runner.is_running(bot.id))
+
     def failed_events(self) -> list[dict]:
         return [data for name, data in self.events if name == "bots.routine_failed"]
 
@@ -203,11 +208,13 @@ async def test_an_armed_bot_is_never_armed_again(rig):
 async def test_a_bot_with_no_conversation_with_a_turn_is_not_armed(rig):
     env = rig.env
     bot = await daily_bot(rig)
-    # Every conversation of the bot is as it was born: no turn has touched it.
+    # Every conversation of the bot is as it was born: no turn has touched it. The bookkeeping of the turn that
+    # ended touches the row a few times more, from the event loop, so the plan is made right after the reset, with
+    # nothing awaited in between (what the tick does with the plan is the same call, in a thread).
     with closing(env.conn()) as conn, db.transaction(conn):
         conn.execute("UPDATE sessions SET last_activity_at = created_at, first_prompt = NULL WHERE project_id = ?",
                      (bot.project_id,))
-    await rig.runner.tick(T0)
+    assert rig.runner._plan(T0, frozenset()) == []
     assert rig.bot(bot).look_armed_at is None
     side_chat(env, bot, "Uma conversa")
     with closing(env.conn()) as conn, db.transaction(conn):
@@ -397,6 +404,22 @@ async def test_the_callback_of_the_suggestions_writes_in_the_same_transaction(ri
         conn.execute(
             "INSERT INTO bot_suggestions (id, bot_id, run_session_id, key, title, why, ask, status, created_at)"
             " VALUES ('s1', ?, 'antigo', 'k', 'T', 'w', 'a', 'open', 1)", (bot.id,))
+    await look_now(rig, bot)
+    await rig.over(bot)
+    assert [r["status"] for r in env.rows("SELECT status FROM bot_suggestions")] == ["replaced"]
+
+
+async def test_the_suggestions_end_the_look_unless_told_otherwise(rig):
+    """By default a look that ends calls `suggestions.end_look`: a success replaces what older looks left open."""
+    env = rig.env
+    bot = await daily_bot(rig)
+    assert look_runner.LookRunner(env.service, env.sessions, rig.clock, "UTC").on_look_end is (
+        look_runner._end_suggestions)
+    rig.runner.on_look_end = look_runner._end_suggestions
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_suggestions (id, bot_id, run_session_id, key, title, why, ask, status, created_at)"
+            " VALUES ('s1', ?, 'antigo', 'k', 'T', 'w', 'a', 'open', ?)", (bot.id, rig.clock.now))
     await look_now(rig, bot)
     await rig.over(bot)
     assert [r["status"] for r in env.rows("SELECT status FROM bot_suggestions")] == ["replaced"]
@@ -607,7 +630,9 @@ def fail_before(rig, bot, count: int, *, since: int = 0) -> None:
 async def failing_look(rig, bot, count: int = 1) -> dict:
     set_script(rig.env, lambda content: [init_message("s"), result_message("s", is_error=True)])
     await rig.runner.look_now(bot.id)
-    return await rig.over(bot, count)
+    done = await rig.over(bot, count)
+    await rig.settled(bot)
+    return done
 
 
 async def test_only_the_first_failure_tells_and_the_second_to_the_ninth_are_quiet(rig):

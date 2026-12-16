@@ -1,7 +1,7 @@
 """`maestro bot <command>`: the bots as an agent reads them (RB B.4, D.1.5; SPEC 4.14).
 
 The commands are the ones of Orca's `orca bot` that a bot of the Maestro has: `list`, `chats`,
-`chats open`, `new-chat`, `memory forget`, `item` (`maestro_cli/bot_items.py`), `work list|forget` and `look-around set`. Each builds the parameters of one `bots.*` method of
+`chats open`, `new-chat`, `memory forget`, `item` (`maestro_cli/bot_items.py`), `work list|forget`, `look-around set` and `suggest`. Each builds the parameters of one `bots.*` method of
 the runtime socket and prints the answer as the text the agent reads (`--json`: the answer line;
 `--full`: all of it, indented). `--bot` names a bot to read; the bot that acts is the one of the
 chat the call comes from, never a flag. The commands share the run loop of `maestro orchestration`.
@@ -197,6 +197,18 @@ def _look_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--focus", nargs="?", const="", default=None, metavar="TEXTO", help=help_of["focus"])
 
 
+def _suggest_flags(parser: argparse.ArgumentParser) -> None:
+    help_of = texts.CLI_SUGGEST_FLAG_HELP
+    parser.description = texts.CLI_SUGGEST_HELP
+    parser.epilog = "\n".join(texts.CLI_SUGGEST_NOTES)
+    parser.usage = texts.CLI_SUGGEST_USAGE
+    # The three texts are checked by the runtime, which says what is wrong with each one.
+    parser.add_argument("--title", required=True, help=help_of["title"])
+    parser.add_argument("--why", required=True, help=help_of["why"])
+    parser.add_argument("--ask", required=True, help=help_of["ask"])
+    parser.add_argument("--link", help=help_of["link"])
+
+
 def _look_params(args: argparse.Namespace) -> dict[str, Any]:
     if args.on and args.off:
         raise UsageError(look_texts.LOOK_SET_ON_AND_OFF)
@@ -250,6 +262,11 @@ LOOK_SET = Spec(
     "bot-look-around-set", "bots.lookAround.set", texts.CLI_LOOK_SET_HELP,
     _look_flags, _look_params, lambda result, args: result["change"], hidden=True,
 )
+SUGGEST = Spec(
+    "bot-suggest", "bots.suggest", texts.CLI_SUGGEST_HELP, _suggest_flags,
+    lambda args: _compact({"title": args.title, "why": args.why, "ask": args.ask, "link": args.link}),
+    lambda result, args: look_texts.SUGGESTED.format(title=result["suggestion"]["title"]), hidden=True,
+)
 WORK_FORGET = Spec(
     "bot-work-forget", "bots.work.forget",
     "esquece o trabalho desta conversa: o próximo pedido começa um worker do zero",
@@ -293,5 +310,6 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
     looking = look_sub.add_parser("set", parents=[flags], add_help=True)
     LOOK_SET.flags(looking)
     looking.set_defaults(command_spec=LOOK_SET)
+    add("suggest", SUGGEST)
     item = sub.add_parser("item", parents=[flags], help="os itens do bot: o que ele faz e espera do dono")
     bot_items.register(item, flags)
