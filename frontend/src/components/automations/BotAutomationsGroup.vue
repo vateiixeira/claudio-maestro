@@ -9,27 +9,41 @@ import {
   GROUP_ALL, GROUP_EMPTY, GROUP_FOLD, GROUP_NEW, GROUP_NEW_DRAFT, GROUP_PAUSED_COUNT, GROUP_PAUSED_COUNT_ONE, GROUP_TITLE, GROUP_UNFOLD,
 } from '../../automations/textsPanel'
 import { useAutomationDelete } from '../../automations/useAutomationDelete'
+import { useRoutineRowStates } from '../../bots/routineRowState'
 import { fill } from '../../bots/texts'
 import { useMinuteClock } from '../../minuteClock'
 import { useAutomationsStore } from '../../stores/automations'
+import { useBotRoutinesStore } from '../../stores/botRoutines'
 import type { Bot } from '../../types/api'
 import type { Automation } from '../../types/automations'
 import AutomationDeleteDialog from './AutomationDeleteDialog.vue'
 import BotAutomationRow from './BotAutomationRow.vue'
+import BotLookAroundRow from './BotLookAroundRow.vue'
+import BotTidyRow from './BotTidyRow.vue'
 import BotWaitRow from './BotWaitRow.vue'
 
-// The "Automações" group of the bot's panel (RA U 2): the bot's automations in a quiet order, its waits, and "Todas as N" when
-// there are more than the panel shows. Folded, only the failed ones stay. The group does not edit anything: it opens the chat with
+// The "Automações" group of the bot's panel (RA U 2): the two routines of the bot (the memory tidy-up and the Look around, always
+// there, even off, and not counted below), its automations in a quiet order, its waits, and "Todas as N" when there are more than
+// the panel shows. Folded, only the failed ones stay (the routines too). The group does not edit anything: it opens the chat with
 // a draft ("+"), the automations page, or asks before deleting.
 const props = defineProps<{ bot: Bot }>()
 
 const router = useRouter()
 const store = useAutomationsStore()
 const clock = useMinuteClock()
+const routines = useBotRoutinesStore()
 const { ask, dialog, confirm, cancel } = useAutomationDelete()
+const routineStates = useRoutineRowStates(() => props.bot)
+
+/** The rows of the routines read the Suggestions and the tidy-up of the bot: read them here only if nothing has yet (the Start tab does too). */
+function readRoutines(): void {
+  const id = props.bot.id
+  if (routines.upNext[id] === undefined && routines.tidy[id] === undefined) void routines.loadBot(id)
+}
 
 onMounted(() => {
   if (!store.loaded) void store.load()
+  readRoutines()
 })
 
 // --- Fold: remembered per bot, open by default ---------------------------------------------------------
@@ -78,6 +92,7 @@ watch(() => props.bot.id, () => {
   open.value = readOpen()
   deleting.clear()
   layout.value = arrange()
+  readRoutines()
 })
 watch(signatureNow, (signature) => {
   if (signature !== applied) layout.value = arrange()
@@ -107,6 +122,9 @@ const allText = computed(() => {
 const visible = computed(() => (open.value ? shown.value : shown.value.filter((automation) => rowState(automation) === 'failed')))
 const visibleWaits = computed(() => (open.value ? waits.value : []))
 const isEmpty = computed(() => mine.value.length === 0)
+/** The routines are always in the group; folded, only one that failed stays. */
+const showTidy = computed(() => open.value || routineStates.tidy.value === 'failed')
+const showLook = computed(() => open.value || routineStates.look.value === 'failed')
 
 // --- Actions -------------------------------------------------------------------------------------------
 
@@ -157,6 +175,11 @@ async function remove(automation: Automation): Promise<void> {
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </button>
     </div>
+
+    <ul v-if="showTidy || showLook" data-test="bot-routines" class="m-0 flex list-none flex-col gap-px p-0">
+      <BotTidyRow v-if="showTidy" :bot="bot" />
+      <BotLookAroundRow v-if="showLook" :bot="bot" :now="clock" />
+    </ul>
 
     <p v-if="!store.loaded && store.failed" data-test="automations-failed" role="alert" class="m-0 px-2 py-1 text-xs text-diff-del-fg">{{ LOAD_FAILED }}</p>
     <template v-else-if="store.loaded">

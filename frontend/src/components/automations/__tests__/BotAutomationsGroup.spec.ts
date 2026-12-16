@@ -9,7 +9,9 @@ import { clockNow, useMinuteClock } from '../../../minuteClock'
 import { useAutomationsStore } from '../../../stores/automations'
 import { useBotsStore } from '../../../stores/bots'
 import { useNoticeStore } from '../../../stores/notice'
-import { jsonResponse, makeAutomation, makeAutomationRun, makeBot, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeTidyUpView, makeUpNext, routeFetch } from '../../../test/factories'
+import { useBotRoutinesStore } from '../../../stores/botRoutines'
+import type { Bot } from '../../../types/api'
 import type { Automation } from '../../../types/automations'
 
 enableAutoUnmount(afterEach)
@@ -43,16 +45,17 @@ function wait(id: string, name: string, by?: number): Automation {
   return automation(id, { name, once: by === undefined ? {} : { by }, rrule: '', schedule: null, nextRunAt: null, createdAt: NOW })
 }
 
-async function mountGroup(list: Automation[], extra: { fold?: boolean } = {}) {
+async function mountGroup(list: Automation[], extra: { fold?: boolean; bot?: Bot } = {}) {
   const store = useAutomationsStore(pinia)
+  const shown = extra.bot ?? bot
   store.automations = list
   store.loaded = true
-  useBotsStore(pinia).bots = [bot]
+  useBotsStore(pinia).bots = [shown]
   if (extra.fold) localStorage.setItem('maestro.bot-automations-fold.b1', '1')
   const router = createAppRouter(createMemoryHistory())
   await router.push('/bots/b1')
   await router.isReady()
-  const wrapper = mount(BotAutomationsGroup, { props: { bot }, attachTo: document.body, global: { plugins: [pinia, router] } })
+  const wrapper = mount(BotAutomationsGroup, { props: { bot: shown }, attachTo: document.body, global: { plugins: [pinia, router] } })
   await flushPromises()
   return { wrapper, router, store }
 }
@@ -455,5 +458,93 @@ describe('grupo Automações: cabeçalho e dobra', () => {
     mount(BotAutomationsGroup, { props: { bot }, global: { plugins: [pinia, router] } })
     await flushPromises()
     expect(store.loaded).toBe(true)
+  })
+})
+
+describe('grupo Automações: rotinas do bot', () => {
+  const OFF_LOOK = { on: false, every: 'every-4h' as const, weekdaysOnly: true, focus: '' }
+  const OFF_TIDY = { on: false, every: 'night' as const }
+  const routineRows = (wrapper: VueWrapper) =>
+    wrapper.findAll('[data-test="tidy-row"], [data-test="look-row"], [data-test="automation-row"], [data-test="wait-row"]')
+      .map((node) => node.attributes('data-test'))
+
+  it('Arrumar memória e Look around vêm antes das automações e das esperas', async () => {
+    const { wrapper } = await mountGroup([...mixed(), wait('w1', 'Esperar o PR')])
+    expect(routineRows(wrapper)).toEqual([
+      'tidy-row', 'look-row', 'automation-row', 'automation-row', 'automation-row', 'automation-row', 'automation-row', 'wait-row',
+    ])
+    expect(wrapper.get('[data-test="tidy-name"]').text()).toBe('Arrumar memória')
+    expect(wrapper.get('[data-test="look-name"]').text()).toBe('Look around')
+  })
+
+  it('aparecem mesmo sem nenhuma automação, e o texto de vazio vem depois delas', async () => {
+    const { wrapper } = await mountGroup([])
+    expect(wrapper.find('[data-test="tidy-row"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="look-row"]').exists()).toBe(true)
+    const html = wrapper.html()
+    expect(html.indexOf('data-test="look-row"')).toBeLessThan(html.indexOf('data-test="automations-empty"'))
+  })
+
+  it('desligadas continuam na lista, esmaecidas e "Pausada"', async () => {
+    const { wrapper } = await mountGroup([], { bot: makeBot({ id: 'b1', name: 'Ana', look_around: OFF_LOOK, tidy_up: OFF_TIDY }) })
+    for (const test of ['tidy-row', 'look-row']) {
+      const row = wrapper.get(`[data-test="${test}"]`)
+      expect(row.classes()).toContain('opacity-60')
+      expect(row.attributes('title')).toContain('Pausada')
+    }
+  })
+
+  it('não entram na conta de "Todas as N automações" nem nas pausadas', async () => {
+    const list = [1, 2, 3, 4, 5, 6].map((n) => automation(String(n), { nextRunAt: NOW + n * HOUR }))
+    const { wrapper } = await mountGroup(list, { bot: makeBot({ id: 'b1', name: 'Ana', look_around: OFF_LOOK, tidy_up: OFF_TIDY }) })
+    expect(wrapper.get('[data-test="automations-all"]').text()).toBe('Todas as 6 automações')
+  })
+
+  it('só as rotinas não bastam para o "Todas as N"', async () => {
+    const { wrapper } = await mountGroup([])
+    expect(wrapper.find('[data-test="automations-all"]').exists()).toBe(false)
+  })
+
+  it('dobrado o grupo, as rotinas somem se estão bem', async () => {
+    const { wrapper } = await mountGroup(mixed(), { fold: true })
+    expect(wrapper.find('[data-test="tidy-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="look-row"]').exists()).toBe(false)
+  })
+
+  it('dobrado o grupo, fica só a rotina que falhou', async () => {
+    useBotRoutinesStore(pinia).upNext = { b1: makeUpNext({ error: 'Faltou permissão.' }) }
+    useBotRoutinesStore(pinia).tidy = { b1: makeTidyUpView() }
+    const { wrapper } = await mountGroup(mixed(), { fold: true })
+    expect(wrapper.find('[data-test="look-row"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="tidy-row"]').exists()).toBe(false)
+    useBotRoutinesStore(pinia).tidy = { b1: makeTidyUpView({ error: 'Sem resposta.' }) }
+    await flushPromises()
+    expect(wrapper.find('[data-test="tidy-row"]').exists()).toBe(true)
+  })
+
+  it('lê as rotinas do bot se ainda não foram lidas, e não lê de novo se já foram', async () => {
+    const reads: string[] = []
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/b1/up-next': () => { reads.push('up-next'); return jsonResponse(null) },
+      'GET /api/bots/b1/tidy-up': () => { reads.push('tidy-up'); return jsonResponse({ tidyUp: makeTidyUpView() }) },
+      'GET /api/automations': () => jsonResponse({ automations: [], firedWaits: [] }),
+    }))
+    await mountGroup([])
+    expect(reads.sort()).toEqual(['tidy-up', 'up-next'])
+    reads.length = 0
+    useBotRoutinesStore(pinia).upNext = { b1: null }
+    useBotRoutinesStore(pinia).tidy = { b1: makeTidyUpView() }
+    await mountGroup([])
+    expect(reads).toEqual([])
+  })
+
+  it('o nome leva às configurações da seção da rotina', async () => {
+    const { wrapper, router } = await mountGroup([])
+    await wrapper.get('[data-test="look-name"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/bots/b1?panel=settings&section=look-around')
+    await wrapper.get('[data-test="tidy-name"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/bots/b1?panel=settings&section=tidy-up')
   })
 })
