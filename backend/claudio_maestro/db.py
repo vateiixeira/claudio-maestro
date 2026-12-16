@@ -2179,6 +2179,8 @@ MIGRATIONS.append([
     "CREATE UNIQUE INDEX automation_run_messages_message ON automation_run_messages(session_id, message_id)"
     " WHERE message_id IS NOT NULL",
     "CREATE INDEX automation_run_messages_run ON automation_run_messages(session_id, run_id)",
+    # The facts of a run whose row is gone are looked up by the run alone (`chat_rows.run_facts`: `WHERE run_id = ?`).
+    "CREATE INDEX automation_run_messages_run_id ON automation_run_messages(run_id)",
     # The run that opened the conversation (a bot's run in a new chat, a project's run in a new session); NULL for
     # any other.
     "ALTER TABLE sessions ADD COLUMN automation_run_id TEXT",

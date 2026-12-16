@@ -2020,6 +2020,8 @@ def test_migration_47_creates_the_automation_chat_tables(tmp_path: Path):
         unique = {row["name"]: row for row in conn.execute("PRAGMA index_list(automation_run_messages)")}
         assert unique["automation_run_messages_message"]["unique"] == 1
         assert unique["automation_run_messages_message"]["partial"] == 1
+        # The reads of the origin of a run (`run_origins`, `for_run`) look by run alone.
+        assert [row["name"] for row in conn.execute("PRAGMA index_info(automation_run_messages_run_id)")] == ["run_id"]
 
 
 def test_a_version_46_database_migrates_to_47_without_losing_sessions(tmp_path: Path):
