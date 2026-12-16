@@ -233,3 +233,44 @@ async def test_the_engine_shares_one_notices_and_one_recovery(bot_env, engine):
     assert engine.recovery._runner is engine.bot_runner and engine.recovery._notices is engine.notices
     assert engine.scheduler._recovery == engine.recovery.reconcile
     assert bot_env.service.on_run_turn_end == engine.bot_runner.on_run_turn_end
+
+
+async def test_the_sweep_gives_the_routines_their_minute(bot_env, engine, monkeypatch):
+    ticks: list[int] = []
+
+    async def tick(now: int) -> None:
+        ticks.append(now)
+
+    monkeypatch.setattr(engine.routines, "tick", tick)
+    await engine.sweep(1_800_000_000_000)
+    assert ticks == [1_800_000_000_000]
+
+
+async def test_a_routine_that_breaks_never_stops_the_sweep(bot_env, engine, monkeypatch):
+    swept: list[str] = []
+
+    async def bot_sweep(now: int) -> None:
+        swept.append("bots")
+
+    async def project_sweep(now: int) -> None:
+        swept.append("projects")
+
+    async def tick(now: int) -> None:
+        raise RuntimeError("quebrou")
+
+    monkeypatch.setattr(engine.recovery, "sweep", bot_sweep)
+    monkeypatch.setattr(engine.project_runner, "sweep", project_sweep)
+    monkeypatch.setattr(engine.routines, "tick", tick)
+    await engine.sweep(1)
+    assert swept == ["bots", "projects"]
+
+
+async def test_the_engine_closes_the_routines(bot_env, engine, monkeypatch):
+    closed: list[str] = []
+
+    async def aclose() -> None:
+        closed.append("routines")
+
+    monkeypatch.setattr(engine.routines, "aclose", aclose)
+    await engine.aclose()
+    assert closed == ["routines"]

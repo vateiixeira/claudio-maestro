@@ -275,6 +275,41 @@ async def test_close_abandoned_on_boot(bot_env):
     assert routines.background_runs(env.conn(), bot.id, "tidy")[0]["ended_at"] == 99
 
 
+async def test_close_abandoned_stops_a_conversation_whose_run_had_already_ended(bot_env):
+    """A look stopped at its limit is closed as timed out while its conversation lives on, and one that ended well
+    may have had its release cut short: either comes back from the agentd with nobody to let it go."""
+    env = bot_env
+    bot = await env.create(name="Ana")
+    set_script(env, lambda content: text_turn("s", "ok"))
+    sessions_left = {}
+    for name, kind, error in (("timed_out", "look", "parou"), ("success", "look", None), ("tidy", "tidy", None)):
+        session_id = make_background(env, bot, kind, f"{BACKGROUND_TITLE} {name}").session_id
+        with closing(env.conn()) as conn, db.transaction(conn):
+            run = routines.begin_background_run(conn, bot.id, kind, session_id, scheduled=True, now=10)
+            routines.end_background_run(
+                conn, run, now=20, error=error, error_code="lookTimedOut" if error else None
+            )
+        await env.sessions.send(session_id, "olhe")
+        await env.sent(session_id)
+        sessions_left[name] = session_id
+    chat = side_chat(env, bot, "Comum")
+    await env.sessions.send(chat, "oi")
+    await env.sent(chat)
+    assert not any(client.closed for client in env.factory.clients)
+
+    await background.close_abandoned(env.service, 99)
+
+    for session_id in sessions_left.values():
+        assert env.sessions.get(session_id).record.finished is True
+        assert all(client.closed for client in env.clients(session_id))
+    # The runs that had ended stay as they were; an ordinary chat is not touched.
+    assert {r["ended_at"] for r in routines.background_runs(env.conn(), bot.id, "look")} == {20}
+    assert env.sessions.get(chat).record.finished is False
+    assert not any(client.closed for client in env.clients(chat))
+    # Asked again, there is nothing left to close.
+    await background.close_abandoned(env.service, 100)
+
+
 # --- Open by id ---------------------------------------------------------------------------------------
 
 

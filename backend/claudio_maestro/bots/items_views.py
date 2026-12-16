@@ -980,6 +980,19 @@ class TurnItems:
             and not _live_automation(self.views[item["uid"]]["links"])
         )
 
+    def idle_items(self) -> list[dict]:
+        """The In progress items of the bot, in every chat, with no live worker linked and no live automation:
+        nothing will move them on. By number. (`idle` is the same for one chat, as the notes of its turn tell it.)"""
+        return sorted(
+            (
+                item for item in self.items
+                if item["status"] == "working"
+                and not _live_worker(self.views[item["uid"]]["links"])
+                and not _live_automation(self.views[item["uid"]]["links"])
+            ),
+            key=lambda item: item["number"],
+        )
+
     def needs_you(self, chat_id: str) -> list[NeedsYou]:
         """The Needs you items of the chat, by number, each with its question: the first decision of
         its ask still open, else its first, else the first line of its comment."""

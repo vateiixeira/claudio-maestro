@@ -9,13 +9,16 @@ What it holds, and why one of each:
 - one `Recovery`, used by the scheduler at start-up (`reconcile`) and at the end of every pass (`sweep`, together with
   the project runner's);
 - the `Scheduler` (it ticks only when the app runs it: `run()`), the `Dispatcher` (the launcher) and the
-  `AutomationService` the runtime RPC and the API call.
+  `AutomationService` the runtime RPC and the API call;
+- the `RoutinesRunner` of the routines of the bots (the Look around, and later the tidy-up): it rides the minute of the
+  scheduler, so with `MAESTRO_AUTOMATIONS=0` nothing of it is scheduled, and only what the person asks for ("Olhar
+  agora", through the API) runs.
 
 Deleting a bot deletes its automations (`bots.before_delete`, reference G 8.5). The events of the sessions reach the
 runs of projects through `on_session_event` (the bots' arrive through the bot service, as before).
 
-Closing: the scheduler first (it stops launching), then the dispatcher, then the project runner; the app closes the
-bot service and the sessions after this.
+Closing: the scheduler first (it stops launching), then the dispatcher, then the project runner, then the routines;
+the app closes the bot service and the sessions after this.
 """
 
 import logging
@@ -24,12 +27,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from claudio_maestro.automations import schedule
 from claudio_maestro.automations.bot_runs import BotNotices, BotRunner, BotWaitEnds
 from claudio_maestro.automations.dispatch import Dispatcher, Refusal
 from claudio_maestro.automations.project_runs import ProjectRunner
 from claudio_maestro.automations.recovery import Recovery
 from claudio_maestro.automations.scheduler import Scheduler
 from claudio_maestro.automations.service import AutomationService
+from claudio_maestro.bots.look_runner import LookRunner
+from claudio_maestro.bots.routines import RoutinesRunner
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +67,7 @@ class AutomationEngine:
             project_recovery=self.project_runner.recover,
         )
         self.wait_ends = BotWaitEnds(bots, clock)
+        self.routines = RoutinesRunner(LookRunner(bots, sessions, clock, schedule.local_zone()))
         self.scheduler = Scheduler(
             db_path, launcher=self.dispatcher, wait_ends=self.wait_ends, clock=clock, monotonic=monotonic,
             recovery=self.recovery.reconcile, sweeper=self.sweep, refusal=self.refusal,
@@ -86,12 +93,17 @@ class AutomationEngine:
         return None
 
     async def sweep(self, now: int) -> None:
-        """The end of a pass of the scheduler: the runs nobody finished in 6 h are closed, bots' and projects'."""
+        """The end of a pass of the scheduler: the runs nobody finished in 6 h are closed, bots' and projects', and the
+        routines of the bots take their minute."""
         for sweeping in (self.recovery.sweep, self.project_runner.sweep):
             try:
                 await sweeping(now)
             except Exception:
                 logger.exception("[automations] the sweep of the unfinished runs failed")
+        try:
+            await self.routines.tick(now)
+        except Exception:
+            logger.exception("[automations] the routines of the bots failed in their tick")
 
     def on_session_event(self, envelope: dict) -> None:
         """An event of a session: the runs of projects close with the turn that carried them."""
@@ -105,3 +117,4 @@ class AutomationEngine:
         await self.scheduler.aclose()
         await self.dispatcher.aclose()
         await self.project_runner.aclose()
+        await self.routines.aclose()

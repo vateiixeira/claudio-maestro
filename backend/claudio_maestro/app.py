@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
@@ -18,6 +19,7 @@ from claudio_maestro.agent.sdk_client import clean_inherited_env
 from claudio_maestro.api import router
 from claudio_maestro.api.editor import SpawnEditor, spawn_detached
 from claudio_maestro.automations.engine import AutomationEngine
+from claudio_maestro.bots import background as bot_background
 from claudio_maestro.bots.service import BotService
 from claudio_maestro.claudecli import CACHE_SECONDS as CLAUDE_CLI_CACHE_SECONDS
 from claudio_maestro.claudecli import ClaudeCli, ClaudeCliResolver
@@ -261,6 +263,10 @@ def create_app(
             engine = getattr(app.state, "automation_engine", None)
             if engine is not None:
                 engine.on_session_event(event)
+            # A Look around (and a tidy-up) ends with the turn that carried it.
+            routines = getattr(app.state, "routines", None)
+            if routines is not None:
+                routines.on_session_event(event)
 
         app.state.sessions = SessionManager(
             app.state.settings.db_path,
@@ -353,6 +359,7 @@ def create_app(
             scheduler_on=app.state.settings.automations,
         )
         app.state.automations = app.state.automation_engine.service
+        app.state.routines = app.state.automation_engine.routines
         # A worker that starts for a bot's item moves it and tells its owner after the commit.
         app.state.orchestration.on_item_written = app.state.bots.items_written
         try:
@@ -360,6 +367,12 @@ def create_app(
             await app.state.bots.start(agentd_held)
         except Exception:
             logger.exception("Falha ao conferir as pastas dos bots")
+        try:
+            # A Look around or a tidy-up the last process left open ends as interrupted, its conversation stopped. After
+            # `reattach_all`, and whether or not the scheduler runs: nothing else would ever close it.
+            await bot_background.close_abandoned(app.state.bots, int(time.time() * 1000))
+        except Exception:
+            logger.exception("Falha ao fechar os runs de fundo que o último processo deixou abertos")
         try:
             # Mail the queue kept across the restart goes to its conversations now.
             await app.state.orchestration.delivery.start()

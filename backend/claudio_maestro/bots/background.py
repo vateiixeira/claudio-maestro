@@ -35,8 +35,10 @@ def is_background(conn: sqlite3.Connection, session_id: str) -> str | None:
     return row["background"] if row is not None else None
 
 
-def _abandoned(service: "BotService", now: int) -> list[sqlite3.Row]:
-    """Close every run with no end (blocking) and return what it was: `(id, session_id)` of each."""
+def _abandoned(service: "BotService", now: int) -> list[str]:
+    """Close every run with no end (blocking) and return the conversations to stop: those of the runs, and every
+    background conversation still open (one whose run had ended while it lived on, a look stopped at its limit or
+    a release cut short, comes back from the agentd with nobody to let it go)."""
     with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
         rows = conn.execute(
             "SELECT id, kind, session_id FROM bot_background_runs WHERE ended_at IS NULL ORDER BY id"
@@ -46,19 +48,22 @@ def _abandoned(service: "BotService", now: int) -> list[sqlite3.Row]:
             routines.end_background_run(
                 conn, row["id"], now=now, error=text, error_code=code, alerted=False
             )
-        return rows
+        left = conn.execute(
+            "SELECT session_id FROM sessions WHERE background IS NOT NULL AND finished = 0 ORDER BY created_at"
+        ).fetchall()
+        return list(dict.fromkeys([row["session_id"] for row in rows] + [row["session_id"] for row in left]))
 
 
 async def close_abandoned(service: "BotService", now: int) -> None:
     """On the start, after the sessions of the agentd were reattached: every run with no `ended_at` is closed
     as interrupted (`lookInterrupted` or `tidyUpUnfinished`, with the text of the appendix), not alerted: the
-    person is told of the failure by the rules of the routines, not by this. Its conversation is stopped, the
-    process the agentd may have kept included, since nobody is left to end the run. `now` is in ms."""
-    rows = await asyncio.to_thread(_abandoned, service, now)
-    for row in rows:
+    person is told of the failure by the rules of the routines, not by this. Every background conversation still
+    open is stopped, the process the agentd may have kept included, since nobody is left to end its run or let it
+    go: at the start none is in legitimate use. `now` is in ms."""
+    for session_id in await asyncio.to_thread(_abandoned, service, now):
         try:
-            await service.sessions.close_silently(row["session_id"], interrupt=True)
+            await service.sessions.close_silently(session_id, interrupt=True)
         except SessionNotFoundError:
             pass
         except Exception:
-            logger.exception("Falha ao parar a conversa de fundo %s", row["session_id"])
+            logger.exception("Falha ao parar a conversa de fundo %s", session_id)
