@@ -73,9 +73,15 @@ describe('AutomationsView', () => {
   it('apagar no detalhe volta para a lista', async () => {
     const { wrapper, router } = await mountAt('/automacoes?automation=a1', undefined, { 'DELETE /api/automations/a1': () => jsonResponse(undefined, 204) })
     useBotsStore().settings.confirm_delete_automation = false
+    // The page must never say the automation is gone while it is being deleted.
+    let sawNotFound = false
+    const watcher = new MutationObserver(() => { if (wrapper.find('[data-test="automation-not-found"]').exists()) sawNotFound = true })
+    watcher.observe(wrapper.element, { childList: true, subtree: true })
     await wrapper.get('[data-test="automation-actions"]').trigger('click')
     document.body.querySelector<HTMLElement>('[data-test="more-menu-item"][data-id="delete"]')!.click()
     await flushPromises()
+    watcher.disconnect()
+    expect(sawNotFound).toBe(false)
     expect(router.currentRoute.value.query.automation).toBeUndefined()
     expect(wrapper.findAll('[data-test="automation-row"]').map((r) => r.attributes('data-id'))).toEqual(['a2'])
   })

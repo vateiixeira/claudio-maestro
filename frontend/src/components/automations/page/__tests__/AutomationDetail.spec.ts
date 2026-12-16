@@ -6,6 +6,7 @@ import AutomationDetail from '../AutomationDetail.vue'
 import { createAppRouter } from '../../../../router'
 import { useAutomationsStore } from '../../../../stores/automations'
 import { useBotsStore } from '../../../../stores/bots'
+import { useModelsStore } from '../../../../stores/models'
 import { useNoticeStore } from '../../../../stores/notice'
 import { useProjectsStore } from '../../../../stores/projects'
 import { jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeProject, routeFetch } from '../../../../test/factories'
@@ -26,6 +27,7 @@ async function mountDetail(automation: Automation | null, props: { editable?: bo
   useProjectsStore().projects = [makeProject({ id: 7, name: 'loja-online' })]
   vi.stubGlobal('fetch', routeFetch({
     'GET /api/automations/a1/runs?limit=8': () => jsonResponse({ runs: [], nextCursor: null }),
+    'GET /api/models': () => jsonResponse([{ value: 'sonnet', displayName: 'Sonnet', description: '' }, { value: 'haiku', displayName: 'Haiku 4.5', description: '' }]),
     ...handlers,
   }))
   const router = createAppRouter(createMemoryHistory())
@@ -142,9 +144,24 @@ describe('AutomationDetail', () => {
       expect(wrapper.find('[data-test="execution-session"]').exists()).toBe(false)
     })
 
-    it('Execução de bot com agente próprio mostra o modelo', async () => {
-      const { wrapper } = await mountDetail(makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { model: 'sonnet', effort: 'high' } } }))
-      expect(text(wrapper, 'execution-agent')).toBe('sonnet · high')
+    it('Execução de bot com agente próprio mostra o nome do modelo e o raciocínio em palavras', async () => {
+      const { wrapper } = await mountDetail(makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { model: 'sonnet', effort: 'xhigh' } } }))
+      expect(text(wrapper, 'execution-agent')).toBe('Sonnet · raciocínio muito alto')
+    })
+
+    it('só o raciocínio próprio também aparece, e um modelo que o catálogo não conhece fica como foi salvo', async () => {
+      const only = await mountDetail(makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { effort: 'low' } } }))
+      expect(text(only.wrapper, 'execution-agent')).toBe('Igual a Ana')
+      const unknown = await mountDetail(makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { model: 'claude-x-9' } } }))
+      expect(text(unknown.wrapper, 'execution-agent')).toBe('claude-x-9')
+    })
+
+    it('o nome do modelo vem do catálogo, que pode chegar depois', async () => {
+      const { wrapper } = await mountDetail(makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { model: 'opus' } } }))
+      expect(text(wrapper, 'execution-agent')).toBe('opus')
+      useModelsStore().apply([{ value: 'opus', displayName: 'Opus 4.7', description: '' }])
+      await flushPromises()
+      expect(text(wrapper, 'execution-agent')).toBe('Opus 4.7')
     })
 
     it('Execução de bot apagado diz Bot apagado', async () => {
@@ -161,9 +178,9 @@ describe('AutomationDetail', () => {
     })
 
     it('a sessão nova a cada run e o modelo da automação', async () => {
-      const { wrapper } = await mountDetail(makeAutomation({ bot: null, projectId: 7, reuseSession: false, model: 'haiku', effort: null }))
+      const { wrapper } = await mountDetail(makeAutomation({ bot: null, projectId: 7, reuseSession: false, model: 'haiku', effort: 'high' }))
       expect(text(wrapper, 'execution-session')).toBe('Nova a cada run')
-      expect(text(wrapper, 'execution-agent')).toBe('haiku')
+      expect(text(wrapper, 'execution-agent')).toBe('Haiku 4.5 · raciocínio alto')
     })
   })
 
@@ -240,6 +257,24 @@ describe('AutomationDetail', () => {
       await wrapper.get('[data-test="confirm-ok"]').trigger('click')
       await flushPromises()
       expect(useAutomationsStore().byId('a1')).toBeUndefined()
+      expect(wrapper.emitted('deleted')).toHaveLength(1)
+    })
+
+    it('enquanto apaga, o detalhe fica na tela e nunca mostra que a automação não existe mais', async () => {
+      let release: () => void = () => {}
+      handlers['DELETE /api/automations/a1'] = () => new Promise<Response>((resolve) => { release = () => resolve(jsonResponse(undefined, 204)) })
+      const { wrapper } = await mountDetail(makeAutomation())
+      await wrapper.get('[data-test="automation-actions"]').trigger('click')
+      document.body.querySelector<HTMLElement>('[data-test="more-menu-item"][data-id="delete"]')!.click()
+      await flushPromises()
+      await wrapper.get('[data-test="confirm-ok"]').trigger('click')
+      // The store drops the automation (the screen passes null) before `deleted` takes the page away.
+      await wrapper.setProps({ automation: null })
+      expect(wrapper.find('[data-test="automation-not-found"]').exists()).toBe(false)
+      expect(wrapper.get('h2').text()).toBe('Resumo diário')
+      release()
+      await flushPromises()
+      expect(wrapper.find('[data-test="automation-not-found"]').exists()).toBe(false)
       expect(wrapper.emitted('deleted')).toHaveLength(1)
     })
 
