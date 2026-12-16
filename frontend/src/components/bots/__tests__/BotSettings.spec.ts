@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, reactive } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import BotSettings from '../BotSettings.vue'
 import { COLORS } from '../../../bots/mascots'
 import { useBotsStore } from '../../../stores/bots'
@@ -432,5 +433,79 @@ describe('BotSettings: bot que sumiu', () => {
     store.bots = []
     await flushPromises()
     expect(wrapper.find('[data-test="bot-settings"]').exists()).toBe(false)
+  })
+})
+
+describe('BotSettings: grupo Agenda', () => {
+  const groupTitles = (wrapper: Wrapper) => wrapper.findAll('h2').map((h) => h.text())
+
+  it('vem depois do grupo do agente, com o Look around e a Manutenção da memória', async () => {
+    const { wrapper } = await mountSettings()
+    const titles = groupTitles(wrapper)
+    expect(titles.indexOf('Agenda')).toBe(titles.indexOf('Agente') + 1)
+    expect(wrapper.find('#look-around').exists()).toBe(true)
+    expect(wrapper.find('#tidy-up').exists()).toBe(true)
+    expect(wrapper.get('#look-around').text()).toContain('Look around')
+    expect(wrapper.get('#tidy-up').text()).toContain('Manutenção da memória')
+  })
+
+  it('lê as rotinas do bot ao abrir', async () => {
+    await mountSettings()
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual(expect.arrayContaining(['/api/bots/b1/up-next', '/api/bots/b1/tidy-up']))
+  })
+
+  describe('?section=', () => {
+    let scrolled: string[]
+
+    beforeEach(() => {
+      scrolled = []
+      Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this.id) }
+    })
+    afterEach(() => { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView })
+
+    async function mountAt(section: string | undefined) {
+      bot = makeBot({ id: 'b1', name: 'Ana' })
+      const store = useBotsStore(pinia)
+      store.bots = [bot]
+      store.loaded = true
+      const route = reactive({ query: section ? { panel: 'settings', section } : { panel: 'settings' } })
+      const wrapper = mount(BotSettings, {
+        props: { botId: 'b1' },
+        global: { plugins: [pinia], stubs: STUBS, provide: { [routeLocationKey as symbol]: route } },
+        attachTo: document.body,
+      })
+      await flushPromises()
+      return { wrapper, route }
+    }
+
+    it('rola até a arrumação e põe o foco no cabeçalho dela', async () => {
+      await mountAt('tidy-up')
+      expect(scrolled).toEqual(['tidy-up'])
+      expect(document.activeElement?.getAttribute('data-test')).toBe('tidy-up-title')
+    })
+
+    it('rola até o Look around', async () => {
+      await mountAt('look-around')
+      expect(scrolled).toEqual(['look-around'])
+      expect(document.activeElement?.getAttribute('data-test')).toBe('look-around-title')
+    })
+
+    it('rola até a Memória', async () => {
+      await mountAt('memory')
+      expect(scrolled).toEqual(['memory'])
+    })
+
+    it('segue a seção quando ela muda com o painel já aberto', async () => {
+      const { route } = await mountAt('look-around')
+      route.query = { panel: 'settings', section: 'tidy-up' }
+      await flushPromises()
+      expect(scrolled).toEqual(['look-around', 'tidy-up'])
+    })
+
+    it('sem seção, ou com uma que não existe, não rola', async () => {
+      await mountAt(undefined)
+      await mountAt('nada')
+      expect(scrolled).toEqual([])
+    })
   })
 })

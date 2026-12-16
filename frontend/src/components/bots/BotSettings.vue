@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref, useId, watch } from 'vue'
+import { computed, inject, nextTick, reactive, ref, useId, watch } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { adoptBot, deleteBotAndForget } from '../../bots/botActions'
@@ -7,6 +8,7 @@ import { confirmLeave } from '../../bots/leaveGuard'
 import { fill } from '../../bots/texts'
 import { NEW_CHAT_DEFAULT, NEW_MODEL_LABEL, NEW_REASONING_LABEL } from '../../bots/textsNew'
 import { SETTINGS_EDIT_PICTURE } from '../../bots/textsPage'
+import { SCHEDULE_GROUP } from '../../bots/textsRoutineSettings'
 import {
   SETTINGS_ACTIVE, SETTINGS_AGENT_GROUP, SETTINGS_DELETE, SETTINGS_ITEMS_GROUP, SETTINGS_MEMORY, SETTINGS_MODEL,
   SETTINGS_MODEL_DESCRIPTION, SETTINGS_MUTE, SETTINGS_MUTE_DESCRIPTION, SETTINGS_NAME, SETTINGS_NOTIFICATIONS,
@@ -17,6 +19,7 @@ import {
   SETTINGS_STALE_TITLE,
 } from '../../bots/textsSettings'
 import { ALL_EFFORTS, ALL_MODES, EFFORT_LABELS, MODE_LABELS } from '../../sessionOptions'
+import { useBotRoutinesStore } from '../../stores/botRoutines'
 import { useBotsStore } from '../../stores/bots'
 import { useModelsStore } from '../../stores/models'
 import type { BotItemsStale, BotNotifications, BotUpdate, Effort, PermissionMode } from '../../types/api'
@@ -29,6 +32,8 @@ import BotMemoryPanel from './BotMemoryPanel.vue'
 import BotSkillsList from './BotSkillsList.vue'
 import BotSoulEditor from './BotSoulEditor.vue'
 import MascotPicker from './MascotPicker.vue'
+import BotLookAroundSettings from './routines/BotLookAroundSettings.vue'
+import BotTidyUpSettings from './routines/BotTidyUpSettings.vue'
 
 // The settings of a bot, in the side panel of its page (`?panel=settings`) and in Preferences → Bots. Every field saves by itself, as
 // in `OrchestrationPreferences`: the screen shows the value it asked for (`pending`) over the one the backend last confirmed (the bot in
@@ -49,6 +54,27 @@ const models = useModelsStore()
 void models.ensureFor('claude')
 
 const bot = computed(() => store.byId(props.botId))
+
+// The routines (Look around and the memory upkeep) read the bot's Suggestions and tidy-up; the bot's own events keep them fresh after.
+const routines = useBotRoutinesStore()
+watch(() => props.botId, (id) => { void routines.loadBot(id) }, { immediate: true })
+
+// `?section=` (from the rows of the routines, or from the review of a tidy-up) scrolls to a part of the settings and focuses its head.
+const SECTIONS = ['look-around', 'tidy-up', 'memory']
+const route = inject(routeLocationKey, null)
+const root = ref<HTMLElement | null>(null)
+const section = computed(() => {
+  const value = route?.query.section
+  return typeof value === 'string' && SECTIONS.includes(value) ? value : null
+})
+
+watch([root, section], async ([element, name]) => {
+  if (!element || !name) return
+  await nextTick()
+  const target = element.querySelector<HTMLElement>(`#${name}`)
+  target?.scrollIntoView?.({ block: 'start' })
+  target?.querySelector<HTMLElement>('[data-section-head]')?.focus({ preventScroll: true })
+}, { immediate: true, flush: 'post' })
 
 // What the screen asked for and the backend has not answered yet.
 type Pending = BotUpdate & { paused?: boolean }
@@ -219,7 +245,7 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
 </script>
 
 <template>
-  <div v-if="bot" data-test="bot-settings" class="flex flex-col gap-6 px-4 py-4">
+  <div v-if="bot" ref="root" data-test="bot-settings" class="flex flex-col gap-6 px-4 py-4">
     <p v-if="error" data-test="settings-error" role="alert" class="m-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ error }}</p>
 
     <section class="flex flex-col gap-4">
@@ -303,6 +329,12 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       </div>
     </section>
 
+    <section class="flex flex-col" :aria-labelledby="`${NAME_ID}-schedule`">
+      <h2 :id="`${NAME_ID}-schedule`" :class="group">{{ SCHEDULE_GROUP }}</h2>
+      <BotLookAroundSettings :bot-id="botId" />
+      <BotTidyUpSettings :bot-id="botId" />
+    </section>
+
     <section class="flex flex-col" :aria-labelledby="`${NAME_ID}-items`">
       <h2 :id="`${NAME_ID}-items`" :class="group">{{ SETTINGS_ITEMS_GROUP }}</h2>
       <div :class="[row, 'flex-wrap']">
@@ -328,8 +360,8 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
         <h3 class="m-0 text-sm font-semibold text-fg">{{ SETTINGS_SOUL }}</h3>
         <BotSoulEditor :bot-id="botId" />
       </div>
-      <div class="flex flex-col gap-2">
-        <h3 class="m-0 text-sm font-semibold text-fg">{{ SETTINGS_MEMORY }}</h3>
+      <div id="memory" class="flex flex-col gap-2">
+        <h3 tabindex="-1" data-section-head class="m-0 text-sm font-semibold text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ SETTINGS_MEMORY }}</h3>
         <BotMemoryPanel :bot-id="botId" />
       </div>
     </section>

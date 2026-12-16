@@ -5,7 +5,7 @@ export function botRoute(botId: string, chatId?: string | null): RouteLocationRa
   return { name: 'bot', params: { id: botId }, query: chatId ? { chat: chatId } : {} }
 }
 
-/** The settings of a bot, optionally on one of its routines (`?panel=settings&section=look-around`). */
-export function botSettingsRoute(botId: string, section?: 'look-around' | 'tidy-up'): RouteLocationRaw {
+/** The settings of a bot, optionally on one of its sections (`?panel=settings&section=look-around`, `tidy-up` or `memory`). */
+export function botSettingsRoute(botId: string, section?: 'look-around' | 'tidy-up' | 'memory'): RouteLocationRaw {
   return { name: 'bot', params: { id: botId }, query: { panel: 'settings', ...(section ? { section } : {}) } }
 }

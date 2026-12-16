@@ -1,10 +1,11 @@
 import { clockText, dayAndMonth, dayDistance, toMinute } from '../automations/when'
-import type { LookAround, TidyEvery, TidyUpView, UpNext } from '../types/botRoutines'
+import type { LookAround, TidyEvery, TidySummary, TidyUpView, UpNext, UpNextState } from '../types/botRoutines'
 import { fill } from './texts'
 import {
-  EVERY_TEXT, EVERY_WEEKDAYS, LOOKED_AT, LOOKED_ON, LOOKED_YESTERDAY, ROUTINE_OFF, TIDY_LAST_SUFFIX, TIDY_LINE_NIGHT,
+  EVERY_TEXT, EVERY_WEEKDAYS, LOOK_EVERY_SHORT, LOOKED_AT, LOOKED_ON, LOOKED_YESTERDAY, ROUTINE_OFF, TIDY_LAST_SUFFIX, TIDY_LINE_NIGHT,
   TIDY_LINE_WEEK, TIDY_WHEN_TODAY, TIDY_WHEN_YESTERDAY,
 } from './textsRoutines'
+import { LOOK_LINE } from './textsRoutineSettings'
 
 // What the screens of the routines of a bot (Look around and the memory tidy-up) say and the states their rows take. Functions
 // that only read: the moment (`now`) comes from the caller, which asks for it again when the minute changes.
@@ -61,4 +62,18 @@ export function tidyRowState(view: TidyUpView): RoutineRowState | null {
 /** A duration in minutes for a line (`levou 3 min`): rounded, and never less than 1. */
 export function minutesOf(ms: number): number {
   return Math.max(1, Math.round(ms / 60_000))
+}
+
+/** The Look around in one line (the settings): `Desligado`, or the short label followed by ` · olhou 08:30` once it has looked. */
+export function lookLine(look: LookAround, state: UpNextState | null | undefined, now: number): string {
+  if (!look.on) return ROUTINE_OFF
+  const every = LOOK_EVERY_SHORT[look.every]
+  if (state?.lastLookedAt === undefined) return every
+  return fill(LOOK_LINE, { every, when: lookedText(state.lastLookedAt, now).replace(/^Olhou /, '') })
+}
+
+/** How many changes a tidy-up made: what it learned, replaced, merged, filed and moved. */
+export function tidyChanges(summary: TidySummary): number {
+  return summary.learned.length + summary.replaced.length + summary.merged + summary.moved
+    + summary.filed.reduce((total, entry) => total + entry.count, 0)
 }
