@@ -23,7 +23,7 @@ const SettingsStub = defineComponent({
 })
 
 let pinia: Pinia
-let settings: { enabled: boolean; confirm_new_home: boolean }
+let settings: { enabled: boolean; confirm_new_home: boolean; confirm_delete_automation: boolean }
 let puts: Array<Record<string, unknown>>
 let putAnswer: ((body: Record<string, unknown>) => Response) | null
 const ana = makeBot({ id: 'ana', name: 'Ana', description: 'Cuida das finanças', mascot: 'A1' })
@@ -32,7 +32,7 @@ const caio = makeBot({ id: 'caio', name: 'Caio', description: null, paused: true
 beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
-  settings = { enabled: true, confirm_new_home: true }
+  settings = { enabled: true, confirm_new_home: true, confirm_delete_automation: true }
   puts = []
   putAnswer = null
   vi.stubGlobal('fetch', routeFetch({
@@ -77,8 +77,21 @@ describe('BotsPreferences: interruptores', () => {
     expect(toggle(wrapper, 'ask-new-home-chat').attributes('aria-checked')).toBe('true')
   })
 
+  it('"Perguntar antes de apagar uma automação" mostra a descrição, lê o backend e grava só a sua chave', async () => {
+    const { wrapper, store } = await mountTab()
+    const key = toggle(wrapper, 'ask-delete-automation')
+    expect(key.attributes('aria-label')).toBe('Perguntar antes de apagar uma automação')
+    expect(wrapper.text()).toContain('O histórico de runs também é apagado.')
+    expect(key.attributes('aria-checked')).toBe('true')
+    await key.trigger('click')
+    await flushPromises()
+    expect(puts).toEqual([{ confirm_delete_automation: false }])
+    expect(store.settings.confirm_delete_automation).toBe(false)
+    expect(toggle(wrapper, 'ask-delete-automation').attributes('aria-checked')).toBe('false')
+  })
+
   it('lê os interruptores do backend', async () => {
-    settings = { enabled: true, confirm_new_home: false }
+    settings = { enabled: true, confirm_new_home: false, confirm_delete_automation: true }
     const { wrapper } = await mountTab()
     expect(toggle(wrapper, 'ask-new-home-chat').attributes('aria-checked')).toBe('false')
   })
@@ -88,7 +101,7 @@ describe('BotsPreferences: interruptores', () => {
     await toggle(wrapper, 'ask-new-home-chat').trigger('click')
     await flushPromises()
     expect(puts).toEqual([{ confirm_new_home: false }])
-    expect(store.settings).toEqual({ enabled: true, confirm_new_home: false })
+    expect(store.settings).toEqual({ enabled: true, confirm_new_home: false, confirm_delete_automation: true })
     await toggle(wrapper, 'enable').trigger('click')
     await flushPromises()
     expect(puts[1]).toEqual({ enabled: false })
@@ -105,10 +118,11 @@ describe('BotsPreferences: interruptores', () => {
   })
 
   it('com os bots desligados só fica o interruptor de ativar', async () => {
-    settings = { enabled: false, confirm_new_home: true }
+    settings = { enabled: false, confirm_new_home: true, confirm_delete_automation: true }
     const { wrapper } = await mountTab()
     expect(toggle(wrapper, 'enable').attributes('aria-checked')).toBe('false')
     expect(wrapper.find('[data-test="bots-ask-new-home-chat"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="bots-ask-delete-automation"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="bots-list"]').exists()).toBe(false)
   })
 

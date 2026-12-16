@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import MessageComposer from '../MessageComposer.vue'
 import { jsonResponse, routeFetch } from '../../../test/factories'
 import { setPendingDraft, takePendingDraft } from '../../../conversation/pendingDrafts'
-import { resetComposerDrafts } from '../../../conversation/composerDrafts'
+import { loadDraftText, pushDraft, resetComposerDrafts } from '../../../conversation/composerDrafts'
 import { resetFileReads, settleReads, trackFileReads } from '../../../test/fileReader'
 
 enableAutoUnmount(afterEach)
@@ -230,5 +230,50 @@ describe('rascunho por sessão', () => {
     release()
     await flushPromises()
     expect(localStorage.getItem('maestro:composer-draft:s1')).toBe('vai falhar')
+  })
+})
+
+describe('rascunho vindo de fora (pushDraft)', () => {
+  function mountAttached(sessionId: string) {
+    vi.stubGlobal('fetch', routeFetch({}))
+    return mount(MessageComposer, { props: { sessionId, state: 'idle' }, attachTo: document.body })
+  }
+  const field = (w: ReturnType<typeof mountAttached>) => w.get('textarea').element as HTMLTextAreaElement
+
+  it('um composer montado troca o texto, ganha o foco e põe o cursor no fim', async () => {
+    const w = mountAttached('s1')
+    await w.get('textarea').setValue('algo que estava aqui')
+    pushDraft('s1', 'Monte uma automação que ')
+    await flushPromises()
+    expect(field(w).value).toBe('Monte uma automação que ')
+    expect(document.activeElement).toBe(field(w))
+    expect(field(w).selectionStart).toBe('Monte uma automação que '.length)
+    expect(field(w).selectionEnd).toBe('Monte uma automação que '.length)
+    expect(loadDraftText('s1')).toBe('Monte uma automação que ')
+  })
+
+  it('o composer de outra sessão não muda', async () => {
+    const w = mountAttached('s2')
+    await w.get('textarea').setValue('meu texto')
+    pushDraft('s1', 'de outro chat')
+    await flushPromises()
+    expect(field(w).value).toBe('meu texto')
+    expect(document.activeElement).not.toBe(field(w))
+    expect(loadDraftText('s1')).toBe('de outro chat')
+    expect(loadDraftText('s2')).toBe('meu texto')
+  })
+
+  it('um composer montado depois lê o rascunho salvo', async () => {
+    pushDraft('s1', 'Monte uma automação que ')
+    const w = mountAttached('s1')
+    await flushPromises()
+    expect(field(w).value).toBe('Monte uma automação que ')
+  })
+
+  it('depois de desmontado o composer não escuta mais', async () => {
+    const w = mountAttached('s1')
+    w.unmount()
+    expect(() => pushDraft('s1', 'x')).not.toThrow()
+    expect(loadDraftText('s1')).toBe('x')
   })
 })

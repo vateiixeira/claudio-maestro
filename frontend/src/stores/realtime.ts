@@ -1,9 +1,10 @@
 import type { EventSocket } from '../api/socket'
 import type { AgentProvider } from '../types/api'
 import type { WsEvent } from '../types/events'
+import { useAutomationsStore } from './automations'
 import { useBotsStore } from './bots'
 import { useBotItemsStore } from './botItems'
-import { notifyItemAsked } from '../notifications'
+import { notifyAutomation, notifyItemAsked } from '../notifications'
 import { useClaudeCliStore } from './claudeCli'
 import { useClosureStore } from './closure'
 import { useDeliveriesStore } from './deliveries'
@@ -52,6 +53,8 @@ export async function loadEverything(): Promise<void> {
 export interface RealtimeOptions {
   /** Where the click on the notice of a bot's question goes: the item, in the page of its bot. */
   openItem?: (botId: string, uid: string) => void
+  /** Where the click on the notice of an automation goes: the conversation it names. */
+  openSession?: (sessionId: string) => void
 }
 
 export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {}): () => void {
@@ -78,6 +81,10 @@ export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {})
     }),
     // A bot asked the person something on an item (the backend already left out the paused and muted bots).
     socket.on('bots.item_asked', (event) => { notifyItemAsked(event.data, options.openItem ?? (() => {})) }),
+    // An automation or one of its runs changed (global event, already spaced out by the backend): the store reads the list again.
+    socket.on('automations.changed', () => void useAutomationsStore().reload()),
+    // An automation of a bot has something to tell (the backend already left out the paused and muted bots).
+    socket.on('bots.automation_notice', (event) => { notifyAutomation(event.data, options.openSession ?? (() => {})) }),
     // The index was reread from the CLI history: sessions and hidden counts changed.
     socket.on('project.synced', (event) => {
       const projectId = (event.data as { project_id?: number } | null)?.project_id
@@ -127,6 +134,8 @@ export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {})
       if (!layout.loadedFromServer) void layout.restore()
       // The chats the bots' pages already show are reread too (`load` reads the list, the summary and the switches only).
       void useBotsStore().reload()
+      // Runs may have started or ended while the socket was down.
+      void useAutomationsStore().reload()
       // The items that wait for you may have changed while the socket was down (the Inbox lists them).
       const items = useBotItemsStore()
       void items.reloadNeedsYou()

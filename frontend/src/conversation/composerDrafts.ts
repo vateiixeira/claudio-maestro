@@ -39,6 +39,28 @@ export function saveDraftText(sessionId: string, text: string): void {
   }
 }
 
+const pushListeners = new Map<string, Set<(text: string) => void>>()
+
+/** Tells the composer mounted for the session that a draft was put in it from outside; returns the way to stop listening. */
+export function onDraftPushed(sessionId: string, listener: (text: string) => void): () => void {
+  const set = pushListeners.get(sessionId) ?? new Set()
+  set.add(listener)
+  pushListeners.set(sessionId, set)
+  return () => {
+    set.delete(listener)
+    if (set.size === 0 && pushListeners.get(sessionId) === set) pushListeners.delete(sessionId)
+  }
+}
+
+/**
+ * Puts `text` as the draft of the session, replacing what was there. A composer already mounted for it takes the text, gets the
+ * focus and puts the cursor at the end; one that mounts later reads the saved draft as always.
+ */
+export function pushDraft(sessionId: string, text: string): void {
+  saveDraftText(sessionId, text)
+  for (const listener of [...(pushListeners.get(sessionId) ?? [])]) listener(text)
+}
+
 export function loadDraftImages(sessionId: string): DraftImage[] {
   return [...(images.get(sessionId) ?? [])]
 }
@@ -52,6 +74,7 @@ export function saveDraftImages(sessionId: string, list: DraftImage[]): void {
 export function resetComposerDrafts(): void {
   texts.clear()
   images.clear()
+  pushListeners.clear()
   try {
     for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) localStorage.removeItem(key)
   } catch {

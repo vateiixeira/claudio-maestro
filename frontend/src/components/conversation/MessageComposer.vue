@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { errorMessage, interruptSession, sendMessage } from '../../api/http'
-import { loadDraftImages, loadDraftText, saveDraftImages, saveDraftText } from '../../conversation/composerDrafts'
+import { loadDraftImages, loadDraftText, onDraftPushed, saveDraftImages, saveDraftText } from '../../conversation/composerDrafts'
 import { useDictation } from '../../conversation/dictation'
 import { type DraftImage, attachImages, base64Of, filesFrom, formatSize } from '../../conversation/images'
 import { type PendingDraft, onPendingDraft, takePendingDraft } from '../../conversation/pendingDrafts'
@@ -127,12 +127,28 @@ function onScroll() {
   scrollTop.value = textarea.value?.scrollTop ?? 0
 }
 
+// A draft pushed from outside (a button that leaves the start of a sentence in the chat) replaces the text and puts the cursor at its end.
+function takePushedDraft(value: string) {
+  text.value = value
+  void nextTick(() => {
+    resize()
+    const el = textarea.value
+    el?.focus()
+    el?.setSelectionRange(value.length, value.length)
+  })
+}
+
 let stopPendingDraft = () => {}
+let stopPushedDraft = () => {}
 onMounted(() => {
   stopPendingDraft = onPendingDraft(props.sessionId, restorePendingDraft)
+  stopPushedDraft = onDraftPushed(props.sessionId, takePushedDraft)
   void nextTick(resize)
 })
-onBeforeUnmount(() => stopPendingDraft())
+onBeforeUnmount(() => {
+  stopPendingDraft()
+  stopPushedDraft()
+})
 
 const busy = computed(() => props.state === 'running' || props.state === 'awaiting_decision')
 

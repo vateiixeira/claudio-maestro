@@ -21,7 +21,7 @@ const beto = makeBot({ id: 'b2', name: 'Beto', chat_session_id: 'home2', project
 
 let calls: string[] = []
 let overviewBody = [makeBotOverview({ botId: 'b1' }), makeBotOverview({ botId: 'b2', needsYou: 2 })]
-let settingsBody = { enabled: true, confirm_new_home: true }
+let settingsBody = { enabled: true, confirm_new_home: true, confirm_delete_automation: true }
 
 function stubBackend() {
   calls = []
@@ -50,7 +50,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.useFakeTimers()
   overviewBody = [makeBotOverview({ botId: 'b1' }), makeBotOverview({ botId: 'b2', needsYou: 2 })]
-  settingsBody = { enabled: true, confirm_new_home: true }
+  settingsBody = { enabled: true, confirm_new_home: true, confirm_delete_automation: true }
   stubBackend()
 })
 afterEach(() => {
@@ -66,13 +66,13 @@ describe('store dos bots: carga', () => {
     expect(store.loaded).toBe(true)
     expect(store.bots.map((b) => b.id)).toEqual(['b1', 'b2'])
     expect(store.overview.b2?.needsYou).toBe(2)
-    expect(store.settings).toEqual({ enabled: true, confirm_new_home: true })
+    expect(store.settings).toEqual({ enabled: true, confirm_new_home: true, confirm_delete_automation: true })
     expect(store.byId('b2')?.name).toBe('Beto')
     expect(store.byId('nada')).toBeUndefined()
   })
 
   it('as configurações começam ligadas até a leitura chegar', () => {
-    expect(useBotsStore().settings).toEqual({ enabled: true, confirm_new_home: true })
+    expect(useBotsStore().settings).toEqual({ enabled: true, confirm_new_home: true, confirm_delete_automation: true })
   })
 
   it('loadChats guarda os chats do bot pelo id puro da sessão', async () => {

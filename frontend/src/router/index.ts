@@ -6,10 +6,16 @@ import {
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router'
+import {
+  AUTOMATION_RUN_PATH, AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_PATH, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_PATH, AUTOMATIONS_ROUTE,
+} from '../automations/routes'
 import { botRoute } from '../bots/routes'
 import { useBotsStore } from '../stores/bots'
 import { useSessionsStore } from '../stores/sessions'
 import { getSession } from '../api/http'
+import AutomationRunsView from '../views/AutomationRunsView.vue'
+import AutomationRunView from '../views/AutomationRunView.vue'
+import AutomationsView from '../views/AutomationsView.vue'
 import BotView from '../views/BotView.vue'
 import StartView from '../views/StartView.vue'
 import ConversationView from '../views/ConversationView.vue'
@@ -72,6 +78,10 @@ export const routes: RouteRecordRaw[] = [
   },
   // `?chat=` is the conversation open on the page (the bot's Home Chat when absent).
   { path: '/bots/:id', name: 'bot', component: BotView, props: true },
+  // `?bot=` filters the list by a bot (this visit only) and `?automation=` opens the detail of one.
+  { path: AUTOMATIONS_PATH, name: AUTOMATIONS_ROUTE, component: AutomationsView },
+  { path: AUTOMATION_RUNS_PATH, name: AUTOMATION_RUNS_ROUTE, component: AutomationRunsView, props: true },
+  { path: AUTOMATION_RUN_PATH, name: AUTOMATION_RUN_ROUTE, component: AutomationRunView, props: true },
   { path: '/preferencias', alias: '/settings', name: 'preferences', component: PreferencesView },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]

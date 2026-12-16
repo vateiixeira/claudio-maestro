@@ -10,6 +10,7 @@ import {
   PREFS_ASK_NEW_HOME_CHAT, PREFS_ASK_NEW_HOME_CHAT_DESCRIPTION, PREFS_DESCRIPTION, PREFS_EMPTY, PREFS_ENABLE,
   PREFS_ENABLE_DESCRIPTION, PREFS_STATE_ACTIVE, PREFS_STATE_PAUSED, PREFS_TITLE, SETTINGS_BACK_TO_BOTS, SETTINGS_PAGE_TITLE,
 } from '../../bots/textsSettings'
+import { PREFS_ASK_DELETE_AUTOMATION, PREFS_ASK_DELETE_AUTOMATION_HELP } from '../../automations/texts'
 import { useBotsStore } from '../../stores/bots'
 import { useNewBotStore } from '../../stores/newBot'
 import type { BotsSettings } from '../../types/api'
@@ -27,7 +28,7 @@ const store = useBotsStore()
 const newBot = useNewBotStore()
 
 // `saved` is what the backend last confirmed; `form` is what the screen shows. A switch the backend refuses goes back to `saved`.
-const saved = reactive<BotsSettings>({ enabled: true, confirm_new_home: true })
+const saved = reactive<BotsSettings>({ enabled: true, confirm_new_home: true, confirm_delete_automation: true })
 const form = reactive<BotsSettings>({ ...saved })
 const loading = ref(true)
 const loadError = ref<string | null>(null)
@@ -38,6 +39,7 @@ const ready = computed(() => !loading.value && loadError.value === null)
 function adopt(current: BotsSettings) {
   saved.enabled = form.enabled = current.enabled
   saved.confirm_new_home = form.confirm_new_home = current.confirm_new_home
+  saved.confirm_delete_automation = form.confirm_delete_automation = current.confirm_delete_automation
   store.settings = { ...current }
 }
 
@@ -141,6 +143,13 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
             <p class="m-0 text-xs text-fg-muted">{{ PREFS_ASK_NEW_HOME_CHAT_DESCRIPTION }}</p>
           </div>
           <ToggleSwitch data-test="bots-ask-new-home-chat" :model-value="form.confirm_new_home" :label="PREFS_ASK_NEW_HOME_CHAT" :disabled="!ready" @update:model-value="toggle('confirm_new_home', $event)" />
+        </div>
+        <div v-if="form.enabled" :class="row">
+          <div class="flex-1">
+            <div class="text-sm font-medium text-fg">{{ PREFS_ASK_DELETE_AUTOMATION }}</div>
+            <p class="m-0 text-xs text-fg-muted">{{ PREFS_ASK_DELETE_AUTOMATION_HELP }}</p>
+          </div>
+          <ToggleSwitch data-test="bots-ask-delete-automation" :model-value="form.confirm_delete_automation" :label="PREFS_ASK_DELETE_AUTOMATION" :disabled="!ready" @update:model-value="toggle('confirm_delete_automation', $event)" />
         </div>
         <p v-if="error" data-test="bots-error" role="alert" class="mt-3 mb-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ error }}</p>
       </section>

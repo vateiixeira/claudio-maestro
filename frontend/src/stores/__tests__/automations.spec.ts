@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { jsonResponse, makeAutomation, makeAutomationRun, routeFetch } from '../../test/factories'
+import { RUN_QUEUED } from '../../automations/texts'
+import { useAutomationsStore } from '../automations'
+import { useNoticeStore } from '../notice'
+
+const one = makeAutomation({ id: 'a1', name: 'Resumo', bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat' } })
+const two = makeAutomation({ id: 'a2', name: 'Faxina', bot: { botId: 'b2', runsIn: 'new', resultsTo: 'chat' } })
+const project = makeAutomation({ id: 'a3', name: 'Do projeto', bot: null, projectId: 1 })
+
+let reads: number
+let listBody: { automations: unknown[]; firedWaits: string[] }
+let handlers: Record<string, (init?: RequestInit) => Response | Promise<Response>>
+
+function stub(extra: typeof handlers = {}) {
+  handlers = {
+    'GET /api/automations': () => { reads++; return jsonResponse(listBody) },
+    ...extra,
+  }
+  vi.stubGlobal('fetch', routeFetch(handlers))
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.useFakeTimers()
+  reads = 0
+  listBody = { automations: [one, two, project], firedWaits: ['a2'] }
+  stub()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('useAutomationsStore', () => {
+  it('load lê a lista, as esperas já disparadas e sobe a versão', async () => {
+    const store = useAutomationsStore()
+    expect(store.loaded).toBe(false)
+    expect(store.version).toBe(0)
+    await store.load()
+    expect(store.automations.map((a) => a.id)).toEqual(['a1', 'a2', 'a3'])
+    expect(store.firedWaits).toEqual(['a2'])
+    expect(store.loaded).toBe(true)
+    expect(store.version).toBe(1)
+    await store.load()
+    expect(store.version).toBe(2)
+  })
+
+  it('byId e forBot', async () => {
+    const store = useAutomationsStore()
+    await store.load()
+    expect(store.byId('a2')?.name).toBe('Faxina')
+    expect(store.byId('x')).toBeUndefined()
+    expect(store.forBot('b1').map((a) => a.id)).toEqual(['a1'])
+    expect(store.forBot('b9')).toEqual([])
+  })
+
+  it('uma leitura que falha deixa a lista como estava e marca a falha, sem lançar', async () => {
+    const store = useAutomationsStore()
+    await store.load()
+    stub({ 'GET /api/automations': () => jsonResponse({ detail: 'quebrou' }, 500) })
+    await store.load()
+    expect(store.automations).toHaveLength(3)
+    expect(store.failed).toBe(true)
+    expect(store.version).toBe(1)
+    stub()
+    await store.load()
+    expect(store.failed).toBe(false)
+  })
+
+  it('três reload em 100 ms fazem uma leitura só', async () => {
+    const store = useAutomationsStore()
+    const first = store.reload()
+    await vi.advanceTimersByTimeAsync(50)
+    const second = store.reload()
+    await vi.advanceTimersByTimeAsync(50)
+    const third = store.reload()
+    expect(reads).toBe(0)
+    await vi.advanceTimersByTimeAsync(300)
+    await Promise.all([first, second, third])
+    expect(reads).toBe(1)
+    expect(store.loaded).toBe(true)
+    // A new burst is another reading.
+    void store.reload()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(reads).toBe(2)
+  })
+
+  it('uma resposta velha que chega depois da nova não a sobrescreve', async () => {
+    const resolvers: Array<(response: Response) => void> = []
+    stub({
+      'GET /api/automations': () => {
+        reads++
+        return new Promise<Response>((resolve) => { resolvers.push(resolve) })
+      },
+    })
+    const store = useAutomationsStore()
+    const old = store.load()
+    void store.reload()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(resolvers).toHaveLength(2)
+    resolvers[1]!(jsonResponse({ automations: [two], firedWaits: [] }))
+    await flushPromises()
+    expect(store.automations.map((a) => a.id)).toEqual(['a2'])
+    const versionAfterNew = store.version
+    resolvers[0]!(jsonResponse({ automations: [one, two, project], firedWaits: ['a2'] }))
+    await old
+    expect(store.automations.map((a) => a.id)).toEqual(['a2'])
+    expect(store.firedWaits).toEqual([])
+    expect(store.version).toBe(versionAfterNew)
+  })
+
+  describe('setEnabled', () => {
+    it('liga ou pausa e põe no lugar a automação que o backend devolveu, mantendo o último run', async () => {
+      const lastRun = makeAutomationRun({ automationId: 'a1' })
+      listBody = { automations: [{ ...one, lastRun }, two], firedWaits: [] }
+      let sent: unknown
+      stub({
+        'GET /api/automations': () => jsonResponse(listBody),
+        'PATCH /api/automations/a1': (init) => { sent = JSON.parse(String(init?.body)); return jsonResponse({ automation: { ...one, enabled: false } }) },
+      })
+      const store = useAutomationsStore()
+      await store.load()
+      expect(await store.setEnabled('a1', false)).toBe(true)
+      expect(sent).toEqual({ enabled: false })
+      expect(store.byId('a1')?.enabled).toBe(false)
+      expect(store.byId('a1')?.lastRun).toEqual(lastRun)
+    })
+
+    it('um erro mostra o aviso, devolve false e não muda a lista', async () => {
+      stub({
+        'PATCH /api/automations/a1': () => jsonResponse({ detail: { code: 'automation_invalid', message: 'Não deu para pausar.' } }, 400),
+      })
+      const store = useAutomationsStore()
+      await store.load()
+      expect(await store.setEnabled('a1', false)).toBe(false)
+      expect(useNoticeStore().message).toBe('Não deu para pausar.')
+      expect(store.byId('a1')?.enabled).toBe(true)
+    })
+  })
+
+  describe('runNow', () => {
+    it('pede o run e avisa que ele entrou na fila', async () => {
+      stub({ 'POST /api/automations/a1/run': () => jsonResponse({ run: makeAutomationRun({ status: 'pending', trigger: 'manual' }) }) })
+      const store = useAutomationsStore()
+      expect(await store.runNow('a1')).toBe(true)
+      expect(useNoticeStore().message).toBe(RUN_QUEUED)
+    })
+
+    it('um erro mostra o aviso do backend e devolve false', async () => {
+      stub({ 'POST /api/automations/a1/run': () => jsonResponse({ detail: { code: 'bot_paused', message: 'O bot está pausado.' } }, 400) })
+      const store = useAutomationsStore()
+      expect(await store.runNow('a1')).toBe(false)
+      expect(useNoticeStore().message).toBe('O bot está pausado.')
+    })
+  })
+
+  describe('remove', () => {
+    it('apaga e tira a automação da lista', async () => {
+      stub({ 'DELETE /api/automations/a1': () => jsonResponse({ removed: true, id: 'a1' }) })
+      const store = useAutomationsStore()
+      await store.load()
+      expect(await store.remove('a1')).toBe(true)
+      expect(store.byId('a1')).toBeUndefined()
+      expect(store.automations).toHaveLength(2)
+    })
+
+    it('uma automação que já não existe sai da lista sem aviso', async () => {
+      stub({ 'DELETE /api/automations/a1': () => jsonResponse({ detail: { code: 'automation_not_found', message: 'Não achei.' } }, 404) })
+      const store = useAutomationsStore()
+      await store.load()
+      expect(await store.remove('a1')).toBe(true)
+      expect(store.byId('a1')).toBeUndefined()
+      expect(useNoticeStore().message).toBeNull()
+    })
+
+    it('um erro mostra o aviso com o nome e devolve false', async () => {
+      stub({ 'DELETE /api/automations/a1': () => jsonResponse({ detail: { code: 'automation_busy', message: 'Tem um run em andamento.' } }, 400) })
+      const store = useAutomationsStore()
+      await store.load()
+      expect(await store.remove('a1')).toBe(false)
+      expect(useNoticeStore().message).toBe('Não deu para apagar Resumo: Tem um run em andamento.')
+      expect(store.byId('a1')).toBeDefined()
+    })
+  })
+})

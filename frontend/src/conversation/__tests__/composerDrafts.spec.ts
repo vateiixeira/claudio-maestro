@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   loadDraftImages,
   loadDraftText,
+  onDraftPushed,
+  pushDraft,
   resetComposerDrafts,
   saveDraftImages,
   saveDraftText,
@@ -59,5 +61,21 @@ describe('rascunho das imagens', () => {
     saveDraftImages('s1', [img(1)])
     saveDraftImages('s1', [])
     expect(loadDraftImages('s1')).toEqual([])
+  })
+})
+
+describe('pushDraft', () => {
+  it('grava como saveDraftText e avisa só quem escuta a sessão', () => {
+    const mine = vi.fn()
+    const other = vi.fn()
+    const stop = onDraftPushed('s1', mine)
+    onDraftPushed('s2', other)
+    pushDraft('s1', 'olá')
+    expect(loadDraftText('s1')).toBe('olá')
+    expect(mine).toHaveBeenCalledWith('olá')
+    expect(other).not.toHaveBeenCalled()
+    stop()
+    pushDraft('s1', 'de novo')
+    expect(mine).toHaveBeenCalledTimes(1)
   })
 })

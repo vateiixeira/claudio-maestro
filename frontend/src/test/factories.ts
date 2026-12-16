@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import type { Automation, AutomationRun } from '../types/automations'
 import type { Bot, BotChat, BotItem, BotItemGroupId, BotItemGroups, BotOverview, Delivery, Label, Project, Session, SessionGroup } from '../types/api'
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
@@ -302,6 +303,66 @@ export function makeDockRow(overrides: Partial<import('../types/api').DockRow> =
     approvalsOpen: 0,
     failedAt: null,
     lastFailure: null,
+    ...overrides,
+  }
+}
+
+export function makeAutomationRun(overrides: Partial<AutomationRun> = {}): AutomationRun {
+  return {
+    id: 'run1',
+    automationId: 'a1',
+    runNumber: 1,
+    title: null,
+    scheduledFor: null,
+    status: 'completed',
+    trigger: 'scheduled',
+    sessionId: null,
+    messageId: null,
+    outputSnapshot: null,
+    outputTruncated: false,
+    precheckResult: null,
+    error: null,
+    errorCode: null,
+    errorParams: null,
+    event: null,
+    occurrenceCount: 1,
+    lastOccurrenceAt: null,
+    sentAgain: false,
+    startedAt: null,
+    dispatchedAt: null,
+    createdAt: 1_790_000_000_000,
+    ...overrides,
+  }
+}
+
+/** An automation of the bot `b1` that runs every day at 08:30 (the next run is not set: pass `nextRunAt`). */
+export function makeAutomation(overrides: Partial<Automation> = {}): Automation {
+  return {
+    id: 'a1',
+    name: 'Resumo diário',
+    prompt: 'Resuma os PRs abertos.',
+    precheck: null,
+    bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat' },
+    projectId: null,
+    workspacePath: null,
+    reuseSession: false,
+    model: null,
+    effort: null,
+    on: null,
+    once: null,
+    schedule: 'Todo dia às 08:30',
+    rrule: 'FREQ=DAILY;BYHOUR=8;BYMINUTE=30',
+    dtstart: 1_790_000_000_000,
+    timezone: 'America/Sao_Paulo',
+    timezoneExplicit: false,
+    enabled: true,
+    nextRunAt: null,
+    lastRunAt: null,
+    missedRunGraceMinutes: 15,
+    cancelledWaitAt: null,
+    createdAt: 1_790_000_000_000,
+    updatedAt: 1_790_000_000_000,
+    lastRun: null,
     ...overrides,
   }
 }

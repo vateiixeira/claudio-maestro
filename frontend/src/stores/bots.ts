@@ -29,7 +29,7 @@ export interface ReloadScope {
 export const useBotsStore = defineStore('bots', () => {
   const bots = ref<Bot[]>([])
   const overview = ref<Record<string, BotOverview>>({})
-  const settings = ref<BotsSettings>({ enabled: true, confirm_new_home: true })
+  const settings = ref<BotsSettings>({ enabled: true, confirm_new_home: true, confirm_delete_automation: true })
   const chats = ref<Record<string, BotChat[]>>({})
   const loaded = ref(false)
 

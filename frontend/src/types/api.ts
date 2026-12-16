@@ -1097,6 +1097,8 @@ export interface BotChat {
 export interface BotsSettings {
   enabled: boolean
   confirm_new_home: boolean
+  /** Ask before deleting an automation ("Não perguntar de novo" turns it off). */
+  confirm_delete_automation: boolean
 }
 
 /** Fields of `POST /api/bots`. */

@@ -235,6 +235,44 @@ export function notifyItemAsked(data: unknown, open: (botId: string, uid: string
   return true
 }
 
+/** What `bots.automation_notice` carries: the title and the body come ready, in Portuguese, from the backend. */
+interface AutomationNotice {
+  id: string
+  title: string
+  body: string
+  sessionId: string | null
+}
+
+function asAutomationNotice(data: unknown): AutomationNotice | null {
+  if (!data || typeof data !== 'object') return null
+  const { id, title, body, sessionId } = data as Record<string, unknown>
+  if (typeof title !== 'string' || !title || typeof body !== 'string') return null
+  return { id: typeof id === 'string' ? id : title, title, body, sessionId: typeof sessionId === 'string' && sessionId ? sessionId : null }
+}
+
+/**
+ * The notice of an automation of a bot (a run that did not start, a result, a wait that ended). The backend already left out the
+ * paused and muted bots and wrote the title and the body; here only the options of the browser apply (permission granted, "só fora
+ * de foco", the beep). Clicking it focuses the window and calls `open` with the conversation, when there is one.
+ */
+export function notifyAutomation(data: unknown, open: (sessionId: string) => void): boolean {
+  const found = asAutomationNotice(data)
+  if (!found) return false
+  if (!useBotsStore().settings.enabled) return false
+  const prefs = notificationPrefs.value
+  if (!prefs.permission) return false
+  if (prefs.onlyWhenHidden && !document.hidden) return false
+  const shown = show(found.title, found.body, `automation-notice:${found.id}`)
+  if (!shown) return false
+  shown.onclick = () => {
+    window.focus()
+    shown.close()
+    if (found.sessionId) open(found.sessionId)
+  }
+  if (prefs.sound) playAlertSound()
+  return true
+}
+
 /** The "Testar" button: shows right away, whatever the options. */
 export function sendTestNotification(): boolean {
   return show('Cláudio Maestro', 'As notificações estão funcionando.', 'maestro-test') !== null

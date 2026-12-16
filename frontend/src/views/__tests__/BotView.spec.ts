@@ -26,7 +26,7 @@ enableAutoUnmount(afterEach)
 
 let pinia: Pinia
 let calls: Array<{ key: string; body: unknown }> = []
-let settingsBody = { enabled: true, confirm_new_home: true }
+let settingsBody = { enabled: true, confirm_new_home: true, confirm_delete_automation: true }
 let bot = makeBot({ id: 'b1', name: 'Ana', chat_session_id: 'home1' })
 let overviewBody = [makeBotOverview({ botId: 'b1' })]
 let chatsBody = [
@@ -84,7 +84,7 @@ beforeEach(() => {
   setActivePinia(pinia)
   calls = []
   extra = {}
-  settingsBody = { enabled: true, confirm_new_home: true }
+  settingsBody = { enabled: true, confirm_new_home: true, confirm_delete_automation: true }
   bot = makeBot({ id: 'b1', name: 'Ana', chat_session_id: 'home1' })
   overviewBody = [makeBotOverview({ botId: 'b1' })]
   chatsBody = [
@@ -144,7 +144,7 @@ describe('página do bot: ?chat= de outra conversa', () => {
 
 describe('página do bot: bots desligados', () => {
   it('leva a /inicio com o aviso, sem desenhar a conversa nem ler o bot', async () => {
-    settingsBody = { enabled: false, confirm_new_home: true }
+    settingsBody = { enabled: false, confirm_new_home: true, confirm_delete_automation: true }
     stubBackend()
     const { wrapper, router } = await open('/bots/b1')
     expect(router.currentRoute.value.path).toBe('/inicio')
@@ -153,7 +153,7 @@ describe('página do bot: bots desligados', () => {
   })
 
   it('numa carga fria, o aviso vem depois de as configurações chegarem', async () => {
-    settingsBody = { enabled: false, confirm_new_home: true }
+    settingsBody = { enabled: false, confirm_new_home: true, confirm_delete_automation: true }
     stubBackend()
     const { router } = await open('/bots/b1', false)
     expect(router.currentRoute.value.path).toBe('/inicio')
@@ -227,7 +227,7 @@ describe('página do bot: Novo Home Chat', () => {
   })
 
   it('cria direto quando a preferência está desligada', async () => {
-    settingsBody = { enabled: true, confirm_new_home: false }
+    settingsBody = { enabled: true, confirm_new_home: false, confirm_delete_automation: true }
     const { wrapper } = await open('/bots/b1')
     await openPlus(wrapper)
     await wrapper.get('[data-test="plus-new-home"]').trigger('click')
@@ -252,7 +252,7 @@ describe('página do bot: Novo Home Chat', () => {
   })
 
   it('mostra a mensagem do 409 de um bot pausado e a página continua inteira', async () => {
-    settingsBody = { enabled: true, confirm_new_home: false }
+    settingsBody = { enabled: true, confirm_new_home: false, confirm_delete_automation: true }
     extra['POST /api/bots/b1/home-chat'] = () => jsonResponse({ detail: { code: 'bot_paused', message: 'Este bot está pausado.' } }, 409)
     stubBackend()
     const { wrapper } = await open('/bots/b1')
