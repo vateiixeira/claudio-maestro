@@ -179,11 +179,11 @@ export interface NoticeItem {
   presentation?: NoticePresentation | null
   /** The note of the result of a run (`automation-result`). */
   automation_result?: AutomationResultNote | null
-  /** The card of an automation (`automation-saved`, `automation-run-not-started`, `wait-ended`); its `presentation` says which. */
+  /** The card of an automation (`automation-saved`, `automation-run-not-started`, `wait-ended`, `tidy-up`, `bot-status`); its `presentation` says which. */
   automation_card?: AutomationCard | null
 }
 
-export type NoticePresentation = 'automation-saved' | 'automation-run-not-started' | 'wait-ended' | 'automation-result'
+export type NoticePresentation = 'automation-saved' | 'automation-run-not-started' | 'wait-ended' | 'automation-result' | 'tidy-up' | 'bot-status'
 
 /** What a card remembers of the automation as it was (`automation_facts`). */
 export interface AutomationFacts {
@@ -228,7 +228,18 @@ export interface WaitEndedCard {
   at: number
 }
 
-export type AutomationCard = AutomationSavedCard | AutomationNotStartedCard | WaitEndedCard
+/** The line a tidy-up that changed something leaves in the Home Chat (`tidy_runner.note_tidied`). */
+export interface TidyUpCard {
+  presentation: 'tidy-up'
+  tidyUp: { botId: string; changes: number }
+}
+
+/** A passive progress line of a bot (`bot-status`): it stays plain text. */
+export interface BotStatusCard {
+  presentation: 'bot-status'
+}
+
+export type AutomationCard = AutomationSavedCard | AutomationNotStartedCard | WaitEndedCard | TidyUpCard | BotStatusCard
 
 /** The note a run of an automation leaves in a bot's Home Chat (`BotRunner._add_note`). */
 export interface AutomationResultNote {

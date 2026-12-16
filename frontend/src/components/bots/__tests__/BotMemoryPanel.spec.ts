@@ -286,6 +286,16 @@ describe('BotMemoryPanel, "Histórico"', () => {
     ])
   })
 
+  it('says "Arrumação" for a change made by the tidy-up and keeps its Undo', async () => {
+    history = [change(2, { removed: ['D'], author: { kind: 'tidy-up' } }), change(1, { added: ['A'], author: { kind: 'person' } })]
+    const wrapper = await mountPanel()
+    await openHistory(wrapper)
+    expect(wrapper.findAll('[data-test="history-author"]').map((author) => author.text())).toEqual([
+      'Arrumação · Desfazer devolve todas as mudanças dela no MEMORY.md', 'Você, nas configurações',
+    ])
+    expect(wrapper.findAll('[data-test="history-entry"]')[0].find('[data-test="history-undo"]').exists()).toBe(true)
+  })
+
   it('names the chat of the bot that forgot when the store already knows its title', async () => {
     history = [change(1, { removed: ['D'], author: { kind: 'bot', sessionId: 's3' } })]
     const wrapper = await mountPanel()
