@@ -58,6 +58,10 @@ HISTORY_NOT_FOUND = "Essa mudança não existe mais."
 JOURNAL_LINK = "O diário não segue link simbólico: "
 
 
+# The author of the History rows the memory tidy-up writes (`bots/tidy_apply.py`).
+AUTHOR_TIDY_UP = {"kind": "tidy-up"}
+
+
 @dataclass(frozen=True)
 class Change:
     added: list[str]

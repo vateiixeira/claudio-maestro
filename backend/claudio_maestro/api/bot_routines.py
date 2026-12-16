@@ -1,4 +1,5 @@
-"""The routines of the bots for the person: the Suggestions of the Look around and "Olhar agora" (milestone 51).
+"""The routines of the bots for the person: the Suggestions of the Look around, "Olhar agora", and the memory
+tidy-up with its "Arrumar agora" and its undo (milestone 51).
 
 The person has no session token: everything here acts as the person at the screen, behind the same Host, Origin
 and `X-Maestro` rules as the rest of `/api/`. A refusal is `detail: {code, message}`, the message in Portuguese for
@@ -11,6 +12,7 @@ from contextlib import closing
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
+from pydantic import BaseModel, StrictInt
 
 from claudio_maestro import db
 from claudio_maestro.automations import schedule
@@ -23,8 +25,14 @@ router = APIRouter(prefix="/api/bots")
 # The status of each refusal: a bot or a suggestion that is not there is a 404; a bot that cannot look now (the bots
 # or its Look around are off, it is paused, a look is already going) is a 409; the rest (a suggestion that was
 # started, dismissed or replaced already) is a 400.
-_NOT_FOUND = ("look_now_not_found", "bot_not_found", "not_found")
-_CONFLICT = ("look_now_off", "look_now_paused", "look_now_running", "look_now_closing", "bots_disabled", "bot_paused")
+# The same goes for "Arrumar agora" (paused, running or a chat busy is a 409) and for the undo of a tidy-up that a newer
+# one replaced (`tidy_up_stale`) or whose lines changed since (`bot_memory_undo_stale`).
+_NOT_FOUND = ("look_now_not_found", "tidy_now_not_found", "bot_not_found", "not_found")
+_CONFLICT = (
+    "look_now_off", "look_now_paused", "look_now_running", "look_now_closing", "bots_disabled", "bot_paused",
+    "tidy_now_paused", "tidy_now_running", "tidy_now_busy", "tidy_now_closing", "tidy_up_stale",
+    "bot_memory_undo_stale",
+)
 
 
 def refusal(error: BotError) -> HTTPException:
@@ -132,3 +140,40 @@ async def up_next_seen(bot_id: str, request: Request) -> dict:
     if changed:
         service.changed()
     return {"seen": True}
+
+
+# --- The memory tidy-up ---------------------------------------------------------------------------------------
+
+
+class TidyUndoBody(BaseModel):
+    rowId: StrictInt
+
+
+@router.get("/{bot_id}/tidy-up")
+async def tidy_up(bot_id: str, request: Request) -> dict:
+    """The tidy-up of a bot as the screen reads it: `{tidyUp: {setting, last, running, turnedOff, error, ...}}`."""
+    try:
+        return {"tidyUp": await request.app.state.routines.tidy.view(bot_id)}
+    except BotError as error:
+        raise refusal(error) from None
+
+
+@router.post("/{bot_id}/tidy-up/now")
+async def tidy_up_now(bot_id: str, request: Request) -> dict:
+    """"Arrumar agora": a run that belongs to no night, started in the background (it goes on after the answer). It
+    works with the scheduler off (`MAESTRO_AUTOMATIONS=0`): it is the person's explicit request."""
+    try:
+        await request.app.state.routines.tidy.tidy_now(bot_id)
+    except BotError as error:
+        raise refusal(error) from None
+    return {"started": True}
+
+
+@router.post("/{bot_id}/tidy-up/undo")
+async def tidy_up_undo(bot_id: str, body: TidyUndoBody, request: Request) -> dict:
+    """Undo the last tidy-up (`rowId` is the row of the History the screen shows it with): all of its MEMORY.md
+    changes or none; the copies in the topic files and the archive stay."""
+    try:
+        return await request.app.state.routines.tidy.undo(bot_id, body.rowId)
+    except BotError as error:
+        raise refusal(error) from None

@@ -5214,7 +5214,7 @@ class SessionManager:
             tool_denial=self._deny_tools,
             session_policy=self._policy_of,
             origin_of=self._origin_of_message,
-            origin_snapshot=self._origin_snapshot_of_session,
+            origin_snapshot=self.origin_snapshot_of_session,
             system_prompt=self._provided_system_prompt,
             bot_of=self.bot_of,
             bot_options_settled=self._project_options_settled,
@@ -5668,7 +5668,9 @@ class SessionManager:
         self._origin_provider = provider
         self._origin_snapshot_provider = snapshot
 
-    def _origin_snapshot_of_session(self, session_id: str) -> Callable[[str], dict[str, Any] | None]:
+    def origin_snapshot_of_session(self, session_id: str) -> Callable[[str], dict[str, Any] | None]:
+        """Whether a text of the conversation is a card of the orchestration (mail): `lookup(text)` is its origin
+        or None. One read answers every text of the conversation."""
         snapshot = self._origin_snapshot_provider
         if snapshot is None:
             return lambda text: self._origin_of_message(session_id, text)
@@ -5988,6 +5990,14 @@ class SessionManager:
             session.emit_updated()
         finally:
             session.users -= 1
+
+    def turn_live(self, session_id: str) -> bool:
+        """Whether a conversation held in memory has a turn going that is alive: open, and not closed or in error.
+        Reads two plain fields, so a thread may ask it while the loop works."""
+        session = self._sessions.get(session_id)
+        return (
+            session is not None and bool(session.record.turn_open) and session.state not in ("closed", "error")
+        )
 
     def worker_facts(self, session_id: str) -> dict[str, Any] | None:
         """What the observation of a worker needs to know about a conversation held in memory (None

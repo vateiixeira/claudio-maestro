@@ -64,7 +64,7 @@ def _origin_lookup(sessions: Any, session_id: str) -> Callable[[str], dict | Non
     asks it. Without sessions, nothing is mail."""
     if sessions is None:
         return lambda text: None
-    return sessions._origin_snapshot_of_session(session_id)
+    return sessions.origin_snapshot_of_session(session_id)
 
 
 def _texts_of(content: Any) -> list[str]:

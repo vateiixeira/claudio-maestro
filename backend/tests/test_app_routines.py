@@ -14,6 +14,7 @@ from claudio_maestro.bots import background, look_texts
 from claudio_maestro.bots import routines_store as routines
 from claudio_maestro.bots.look_runner import LookRunner
 from claudio_maestro.bots.routines import RoutinesRunner
+from claudio_maestro.bots.tidy_runner import TidyRunner
 from claudio_maestro.config import Settings
 
 BACKEND_URL = "http://127.0.0.1:6660"
@@ -46,7 +47,7 @@ def test_the_app_builds_the_routines_with_the_engine(home, data_dir):
     with TestClient(app, base_url=BACKEND_URL, headers=HEADERS):
         runner = app.state.routines
         assert isinstance(runner, RoutinesRunner) and runner is app.state.automation_engine.routines
-        assert isinstance(runner.look, LookRunner)
+        assert isinstance(runner.look, LookRunner) and isinstance(runner.tidy, TidyRunner)
 
 
 def test_the_events_of_the_sessions_reach_the_routines(home, data_dir):

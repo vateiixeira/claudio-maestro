@@ -193,3 +193,22 @@ async def test_acquire_needs_the_place_the_hold_gives():
     with pytest.raises(tidy_slots.SlotsNotHeld):
         await slots.acquire("a", now=False)
     assert slots.hold("a")  # and the failed ask did not take the place for itself
+
+
+async def test_holds_and_waits_say_where_a_bot_is():
+    slots = TidySlots(concurrency=1)
+    assert not slots.holds("a") and not slots.waiting("a")
+    first = start(slots, "a")
+    await settle()
+    waiting = start(slots, "b")
+    await settle()
+    # `a` has a slot, `b` waits for one (scheduled), and both hold their place.
+    assert slots.holds("a") and not slots.waiting("a")
+    assert slots.holds("b") and slots.waiting("b") and not slots.waiting_now("b")
+    slots.promote("b")
+    assert slots.waiting_now("b")
+    slots.release("a")
+    await settle()
+    assert first.done() and waiting.done() and not slots.waiting("b")
+    slots.release("b")
+    assert not slots.holds("a") and not slots.holds("b")

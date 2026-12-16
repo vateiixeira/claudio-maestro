@@ -10,7 +10,7 @@ What it holds, and why one of each:
   the project runner's);
 - the `Scheduler` (it ticks only when the app runs it: `run()`), the `Dispatcher` (the launcher) and the
   `AutomationService` the runtime RPC and the API call;
-- the `RoutinesRunner` of the routines of the bots (the Look around, and later the tidy-up): it rides the minute of the
+- the `RoutinesRunner` of the routines of the bots (the Look around and the memory tidy-up): it rides the minute of the
   scheduler, so with `MAESTRO_AUTOMATIONS=0` nothing of it is scheduled, and only what the person asks for ("Olhar
   agora", through the API) runs.
 
@@ -36,6 +36,8 @@ from claudio_maestro.automations.scheduler import Scheduler
 from claudio_maestro.automations.service import AutomationService
 from claudio_maestro.bots.look_runner import LookRunner
 from claudio_maestro.bots.routines import RoutinesRunner
+from claudio_maestro.bots.tidy_runner import TidyRunner
+from claudio_maestro.bots.tidy_slots import TidySlots
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +69,10 @@ class AutomationEngine:
             project_recovery=self.project_runner.recover,
         )
         self.wait_ends = BotWaitEnds(bots, clock)
-        self.routines = RoutinesRunner(LookRunner(bots, sessions, clock, schedule.local_zone()))
+        self.routines = RoutinesRunner(
+            LookRunner(bots, sessions, clock, schedule.local_zone()),
+            TidyRunner(bots, sessions, TidySlots(), clock, schedule.local_zone()),
+        )
         self.scheduler = Scheduler(
             db_path, launcher=self.dispatcher, wait_ends=self.wait_ends, clock=clock, monotonic=monotonic,
             recovery=self.recovery.reconcile, sweeper=self.sweep, refusal=self.refusal,

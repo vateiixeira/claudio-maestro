@@ -62,7 +62,7 @@ class FakeSessions:
     def __init__(self, mail: set[str] | None = None) -> None:
         self.mail = mail or set()
 
-    def _origin_snapshot_of_session(self, session_id: str):
+    def origin_snapshot_of_session(self, session_id: str):
         return lambda text: {"kind": "orchestration"} if text in self.mail else None
 
 

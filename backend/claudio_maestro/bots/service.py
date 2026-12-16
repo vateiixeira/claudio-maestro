@@ -45,7 +45,7 @@ from claudio_maestro.bots import (
 )
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots import items_store as istore
-from claudio_maestro.bots.errors import BotError
+from claudio_maestro.bots.errors import MEMORY_CHANGED, BotError
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.conversation import RESULT_ERROR_TEXT
 from claudio_maestro.orchestration.delivery import queue_cards
@@ -1019,22 +1019,7 @@ class BotService:
             with db.transaction(conn):
                 new_text = change(conn, text)
                 found = memory.diff(text, new_text)
-                current = store.get_bot(conn, bot.id)
-                base = current.memory_snapshot if current is not None else None
-                if base is None:
-                    base = turns.memory_floor(conn, bot.id)
-                if base is None:
-                    base = text
-                conn.execute(
-                    "UPDATE bots SET memory_snapshot = ? WHERE id = ?",
-                    (memory.apply_change(base, found), bot.id),
-                )
-                now = self.clock()
-                for row in conn.execute(
-                    "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ?", (bot.id,)
-                ).fetchall():
-                    for line in found.removed:
-                        turn_context.note_forgotten(conn, bot.id, row["session_id"], line, now)
+                self._settle_memory_change(conn, bot, text, found)
                 if not writes_itself:
                     memory.record_history(
                         conn, bot_id=bot.id, session_id=None, author={"kind": "person"},
@@ -1042,6 +1027,50 @@ class BotService:
                     )
                     memory._write_atomic(home / "MEMORY.md", new_text)
         return home_edit.memory_view(home)
+
+    def _settle_memory_change(
+        self, conn: sqlite3.Connection, bot: Bot, text: str, found: memory.Change
+    ) -> None:
+        """What a change of the MEMORY.md that is not a chat's does to the records (inside the transaction of
+        the write, under the memory lock): what the Maestro last saw of the file takes the same change, and the
+        lines it took out are noted as forgotten in every turn still unsettled. `text` is the file before."""
+        current = store.get_bot(conn, bot.id)
+        base = current.memory_snapshot if current is not None else None
+        if base is None:
+            base = turns.memory_floor(conn, bot.id)
+        if base is None:
+            base = text
+        conn.execute(
+            "UPDATE bots SET memory_snapshot = ? WHERE id = ?",
+            (memory.apply_change(base, found), bot.id),
+        )
+        now = self.clock()
+        for row in conn.execute(
+            "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ?", (bot.id,)
+        ).fetchall():
+            for line in found.removed:
+                turn_context.note_forgotten(conn, bot.id, row["session_id"], line, now)
+
+    def write_tidied_memory(
+        self, bot: Bot, home: Path, text: str, new_text: str, files: list[str]
+    ) -> int | None:
+        """The MEMORY.md as the tidy-up of the bot made it (`tidy_apply`), by the way of the person's edits:
+        the records and the History row of the tidy-up (`files` are the ones it touched, the topics first) are
+        written in one transaction with the file, so a write that fails leaves them as they were. Returns the
+        id of the row, None when the facts did not change. A file that is no longer `text` is not written
+        (`BotError` with `MEMORY_CHANGED`, and the transaction goes back). Blocking; the caller holds
+        `memory_lock(bot.id)`."""
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            found = memory.diff(text, new_text)
+            self._settle_memory_change(conn, bot, text, found)
+            row_id = memory.record_history(
+                conn, bot_id=bot.id, session_id=None, author=dict(memory.AUTHOR_TIDY_UP), change=found,
+                files=files, clock=self.clock,
+            )
+            if home_edit.read_memory_for_edit(home) != text:  # a write that came in since the caller read it
+                raise BotError(MEMORY_CHANGED, "O MEMORY.md mudou antes de ser gravado.")
+            memory._write_atomic(home / "MEMORY.md", new_text)
+            return row_id
 
     def note_forgotten(self, session_id: str, line: str) -> None:
         """The agent of the conversation took `line` out of its MEMORY.md with `forget`: the end of

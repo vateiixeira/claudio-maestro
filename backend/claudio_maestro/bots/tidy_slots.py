@@ -69,6 +69,14 @@ class TidySlots:
         self._held.add(bot_id)
         return True
 
+    def holds(self, bot_id: str) -> bool:
+        """Whether the bot has its place: a run that is waiting for a slot, or has one."""
+        return bot_id in self._held
+
+    def waiting(self, bot_id: str) -> bool:
+        """Whether the bot waits for a slot, whoever asked for the run."""
+        return bot_id in self._waiting
+
     def waiting_now(self, bot_id: str) -> bool:
         """Whether the bot waits for a slot with a tidy-up the person asked for (the screen shows it running)."""
         waiter = self._waiting.get(bot_id)
