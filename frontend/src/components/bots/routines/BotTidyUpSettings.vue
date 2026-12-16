@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId } from 'vue'
-import { formatWaitTime } from '../../../automations/when'
+import { toMinute, upcomingAt } from '../../../automations/when'
 import { minutesOf, tidyChanges, tidyLine } from '../../../bots/routines'
 import { fill } from '../../../bots/texts'
 import { MAESTRO_MUST_RUN, MEMORY_UPKEEP, TIDY_EVERY_LABELS, TIDY_NOW, TIDYING } from '../../../bots/textsRoutines'
@@ -66,7 +66,7 @@ const lastText = computed(() => {
   if (!summary) return null
   const count = tidyChanges(summary)
   return fill(count === 1 ? TIDY_LAST_LINE_ONE : TIDY_LAST_LINE, {
-    when: formatWaitTime(summary.at, now.value), minutes: minutesOf(summary.tookMs), count,
+    when: upcomingAt(toMinute(summary.at), now.value), minutes: minutesOf(summary.tookMs), count,
   })
 })
 

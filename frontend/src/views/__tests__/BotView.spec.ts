@@ -846,3 +846,29 @@ describe('página do bot: um item na URL (?item=)', () => {
     expect(wrapper.get('[data-test="item-view"]').text()).toContain('Outro item')
   })
 })
+
+describe('página do bot: ?reveal=suggestions (o contador da barra lateral)', () => {
+  it('na tela estreita, abre a gaveta no Início', async () => {
+    stubMedia(false)
+    localStorage.setItem('maestro:bot-panel-tab:b1', 'chats')
+    const { wrapper } = await open('/bots/b1?reveal=suggestions')
+    expect(wrapper.find('[data-test="bot-drawer"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="bot-drawer"] [data-test="panel-tab-home"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('na tela larga com o painel recolhido e na aba Conversas, abre o painel no Início sem mudar a escolha da pessoa', async () => {
+    localStorage.setItem('maestro:bot-panel-open', '0')
+    localStorage.setItem('maestro:bot-panel-tab:b1', 'chats')
+    const { wrapper } = await open('/bots/b1?reveal=suggestions')
+    expect(wrapper.find('[data-test="bot-panel"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="panel-tab-home"]').attributes('aria-selected')).toBe('true')
+    expect(localStorage.getItem('maestro:bot-panel-open')).toBe('0')
+    expect(localStorage.getItem('maestro:bot-panel-tab:b1')).toBe('chats')
+  })
+
+  it('sem ?reveal= a gaveta continua fechada', async () => {
+    stubMedia(false)
+    const { wrapper } = await open('/bots/b1')
+    expect(wrapper.find('[data-test="bot-drawer"]').exists()).toBe(false)
+  })
+})

@@ -41,8 +41,9 @@ test.describe('nota da arrumação da memória no Home Chat', () => {
 
       await expect(page).toHaveURL(/panel=settings/)
       await expect(review).toHaveCount(0)
-      const history = page.getByTestId('memory-tab-history')
-      if ((await history.getAttribute('aria-selected')) !== 'true') await history.click()
+      // "Abrir o histórico" já abre a aba Histórico da Memória, sem clique a mais.
+      await expect(page).toHaveURL(/section=memory-history/)
+      await expect(page.getByTestId('memory-tab-history')).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByTestId('history-author').first()).toContainText('Arrumação')
 
       await page.goto(`/bots/${bot.id}`)

@@ -61,6 +61,30 @@ test.describe('Sugestões do bot', () => {
     }
   })
 
+  test('com a tela estreita (gaveta fechada), o contador abre a gaveta nas Sugestões', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Sugestões Estreita')
+    try {
+      await page.setViewportSize({ width: 900, height: 800 })
+      await page.goto('/inbox')
+      await seedSuggestions(page, baseURL, bot.id)
+
+      const count = page.getByTestId('bot-row').filter({ hasText: 'Bot Sugestões Estreita' }).getByTestId('suggestions-count')
+      await expect(count).toHaveText('2')
+      await count.click()
+
+      // Sem clicar em mais nada: a gaveta abre no Início e as Sugestões aparecem.
+      await expect(page).toHaveURL(new RegExp(`/bots/${bot.id}`))
+      const drawer = page.getByTestId('bot-drawer')
+      await expect(drawer).toBeVisible()
+      const section = drawer.getByTestId('bot-suggestions')
+      await expect(section).toBeVisible()
+      await expect(section.getByTestId('suggestion-row')).toHaveCount(2)
+      await expect(count).toHaveCount(0)
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+
   test('desligar o Look around pelo PATCH não deixa erro na tela', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Sugestões Off')
     try {

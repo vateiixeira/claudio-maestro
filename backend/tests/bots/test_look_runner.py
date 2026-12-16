@@ -285,6 +285,19 @@ async def test_a_look_that_could_not_be_made_leaves_nothing(rig, monkeypatch):
     await rig.settled(bot)
 
 
+async def test_a_start_that_fails_tells_the_screens_so_that_they_stop_waiting(rig, monkeypatch):
+    # No run is written, so nothing else would tell them: "Olhando…" would stay on the screen.
+    told: list[int] = []
+    rig.env.service.on_changed = lambda: told.append(1)
+    bot = await daily_bot(rig)
+    monkeypatch.setattr(look_runner.chats, "create_background_session", lambda *a, **k: 1 / 0)
+    told.clear()
+    await rig.runner.look_now(bot.id)
+    await rig.runner.wait_launches()
+    assert told
+    assert not rig.runner.is_running(bot.id)
+
+
 async def test_a_start_that_always_fails_is_logged_once(rig, monkeypatch, caplog):
     bot = await daily_bot(rig)
     real = look_runner.chats.create_background_session

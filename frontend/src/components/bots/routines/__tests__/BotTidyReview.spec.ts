@@ -34,6 +34,7 @@ let reads: number
 
 function stubBackend() {
   vi.stubGlobal('fetch', routeFetch({
+    'GET /api/bots/b1/up-next': () => jsonResponse(null),
     'GET /api/bots/b1/tidy-up': () => { reads++; return jsonResponse({ tidyUp: view }) },
     'POST /api/bots/b1/tidy-up/undo': (init) => { undoBody = JSON.parse(String(init?.body)); return undoAnswer() },
   }))
@@ -138,7 +139,7 @@ describe('BotTidyReview: rodapé e botões', () => {
     expect(q('[data-test="review-done"]')?.textContent).toBe('Concluído')
   })
 
-  it('"Abrir o histórico" só aparece com fromChat e leva às configurações, na Memória', async () => {
+  it('"Abrir o histórico" só aparece com fromChat e leva às configurações, na Memória com o Histórico aberto', async () => {
     await mountReview(false)
     expect(q('[data-test="review-open-history"]')).toBeNull()
     document.body.innerHTML = ''
@@ -146,7 +147,7 @@ describe('BotTidyReview: rodapé e botões', () => {
     expect(q('[data-test="review-open-history"]')?.textContent).toBe('Abrir o histórico')
     q('[data-test="review-open-history"]')!.click()
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/bots/b1?panel=settings&section=memory')
+    expect(router.currentRoute.value.fullPath).toBe('/bots/b1?panel=settings&section=memory-history')
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
@@ -184,6 +185,7 @@ describe('BotTidyReview: Desfazer', () => {
   it('durante o pedido fica desabilitado', async () => {
     let answer!: (response: Response) => void
     vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/b1/up-next': () => jsonResponse(null),
       'GET /api/bots/b1/tidy-up': () => jsonResponse({ tidyUp: view }),
       'POST /api/bots/b1/tidy-up/undo': () => new Promise<Response>((resolve) => { answer = resolve }) as unknown as Response,
     }))
@@ -222,6 +224,26 @@ describe('BotTidyReview: Desfazer', () => {
     await flushPromises()
     expect(useNoticeStore(pinia).message).toBe('Uma arrumação mais nova ocupou o lugar.')
     expect(q('[role="dialog"]')).not.toBeNull()
+  })
+
+  it('a leitura do início, que chega depois do Desfazer, não desfaz o "Desfeito"', async () => {
+    const slow: Array<() => void> = []
+    const old = view
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots/b1/up-next': () => new Promise<Response>((resolve) => { slow.push(() => resolve(jsonResponse(null))) }) as unknown as Response,
+      'GET /api/bots/b1/tidy-up': () => new Promise<Response>((resolve) => { slow.push(() => resolve(jsonResponse({ tidyUp: old }))) }) as unknown as Response,
+      'POST /api/bots/b1/tidy-up/undo': () => jsonResponse({ undone: true, tidyUp: makeTidyUpView({ last: { ...EXAMPLE, undone: true } }) }),
+    }))
+    useBotRoutinesStore(pinia).tidy = { b1: old }
+    await mountReview()
+    expect(slow).toHaveLength(2)
+    q('[data-test="review-undo"]')!.click()
+    await flushPromises()
+    expect(q('[data-test="review-note"]')?.textContent).toContain('Desfeito')
+    slow.forEach((release) => release())
+    await flushPromises()
+    expect(q('[data-test="review-note"]')?.textContent).toContain('Desfeito')
+    expect(q('[data-test="review-undo"]')?.hasAttribute('disabled')).toBe(true)
   })
 
   it('segue o resumo que o store guarda depois de desfazer', async () => {

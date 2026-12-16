@@ -54,28 +54,37 @@ const summary = computed(() => {
 // --- New ones: the dots are drawn against what the person had seen when the panel opened ------------------
 
 const shownSeenAt = ref<number | null>(null)
-let marked = false
+// The newest suggestion a `seen` was sent for while the section is open (a backend that does not move `seenAt` is not asked again
+// for the same ones), and whether one is on its way.
+let markedThrough = 0
+let marking = false
 
 function forgetOpening(): void {
   shownSeenAt.value = null
-  marked = false
+  markedThrough = 0
 }
 
-async function markSeen(): Promise<void> {
+async function markSeen(through: number): Promise<void> {
   const botId = props.bot.id
-  if (await store.markSeen(botId)) void store.loadBot(botId)
+  marking = true
+  markedThrough = through
+  try {
+    if (await store.markSeen(botId)) void store.loadBot(botId)
+    else markedThrough = 0
+  } finally {
+    marking = false
+  }
 }
 
-// Open and with something new: they stop counting as new, once for each time the section is opened.
+// Open and with something the backend still counts as new (also what arrives while it is open): it stops counting as new. The one
+// that arrives while a `seen` is on its way is marked by the reading that follows it.
 watch([open, up, visible], () => {
   const state = up.value?.state
   if (!open.value) return forgetOpening()
   if (!visible.value || !state) return
   shownSeenAt.value ??= state.seenAt
-  if (!marked && items.value.some((item) => item.createdAt > shownSeenAt.value!)) {
-    marked = true
-    void markSeen()
-  }
+  const newest = Math.max(0, ...items.value.map((item) => item.createdAt))
+  if (!marking && newest > Math.max(state.seenAt, markedThrough)) void markSeen(newest)
 }, { immediate: true })
 
 const isNew = (createdAt: number): boolean => createdAt > (shownSeenAt.value ?? up.value?.state.seenAt ?? Infinity)
@@ -97,6 +106,7 @@ const canShowSteps = computed(() => looking.value && !!runSessionId.value)
 const lookDisabled = computed(() => (looking.value ? !runSessionId.value : props.bot.paused))
 const lookLabel = computed(() => {
   if (canShowSteps.value) return stepsOpen.value ? LOOK_STEPS_HIDE : LOOK_STEPS_SHOW
+  if (looking.value) return LOOKING
   const at = up.value?.state.lastLookedAt
   return at === undefined ? LOOK_NOW : `${LOOK_NOW} · ${lookedText(at, clock.value)}`
 })

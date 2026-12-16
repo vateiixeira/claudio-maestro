@@ -33,7 +33,6 @@ describe('textsRoutineSettings (TX 4)', () => {
     expect(texts.TIDY_LAST_LINE_ONE).toBe('{when} · levou {minutes} min · 1 mudança')
     expect(texts.TIDY_REVIEW).toBe('Revisar')
     expect(texts.TIDY_NOT_YET).toBe('Ainda não. A primeira vem depois de uma noite com conversas novas.')
-    expect(texts.TIDY_NOW_FAILED).toBe('Não foi possível começar uma arrumação. Tente de novo.')
   })
 
   it('revisão da última arrumação', () => {
@@ -57,8 +56,9 @@ describe('textsRoutineSettings (TX 4)', () => {
     expect(texts.REVIEW_DONE).toBe('Concluído')
     expect(texts.REVIEW_UNDO_FAILED).toBe('Não foi possível desfazer a arrumação.')
   })
-  it('tem todas as constantes do apêndice', () => {
-    expect(Object.keys(texts)).toHaveLength(43)
+  it('tem todas as constantes do apêndice, sem texto de falha do "Arrumar agora"', () => {
+    expect(Object.keys(texts)).not.toContain('TIDY_NOW_FAILED')
+    expect(Object.keys(texts)).toHaveLength(42)
   })
 
 })

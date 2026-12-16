@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { updateBot } from '../api/bots'
 import * as api from '../api/botRoutines'
-import { errorMessage } from '../api/http'
+import { ApiError, errorMessage } from '../api/http'
 import { adoptBot } from '../bots/botActions'
 import type { LookAroundPatch, TidyUpPatch, TidyUpView, UpNext } from '../types/botRoutines'
 import { useBotsStore } from './bots'
@@ -12,13 +12,15 @@ import { useNoticeStore } from './notice'
 const COALESCE_MS = 250
 /** The key of the reading of the counts (the readings of a bot use its id). */
 const UNSEEN_KEY = '\0unseen'
-/** A tidy-up the person asked for that no reading shows going, ending or failing is dropped from `tidying` after this long. */
-const TIDYING_DEADLINE_MS = 15_000
+/** A look or a tidy-up the person asked for that no reading shows going, ending or failing is dropped from `looking` / `tidying` after this long. */
+const WORKING_DEADLINE_MS = 15_000
 
 /**
  * The routines of the bots: the Suggestions of the Look around (`upNext`), the memory tidy-up (`tidy`) and how many suggestions are
  * new for each bot (`unseen`). `bindRealtime` calls `reload` on `bots.changed` and on reconnect: readings that come within 250 ms are
  * one, and a reading that ends after a newer one of the same thing started is dropped.
+ *
+ * `memoryVersion` counts, per bot, the times its memory was changed from here (an undone tidy-up): the screens that show the memory read it again.
  *
  * `looking` and `tidying` are the optimistic state of "Olhar agora" and "Arrumar agora": from the click until a reading says the run
  * is going on (or that a new one already ended), or until the backend refuses. Readings never show a notice; the actions do.
@@ -30,6 +32,7 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
   const unseen = ref<Record<string, number>>({})
   const looking = ref<Set<string>>(new Set())
   const tidying = ref<Set<string>>(new Set())
+  const memoryVersion = ref<Record<string, number>>({})
 
   // Per thing read: a reading only writes if nothing newer of the same thing started or changed it after it began.
   const tickets = new Map<string, number>()
@@ -45,12 +48,22 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
   // The tidy-up has no `last` for a run that changed nothing or failed, so its end is also seen by the error changing, or by a deadline.
   const tidyBaseline = new Map<string, { at: number | undefined; error: string | null; failure: string | undefined }>()
   const tidyDeadlines = new Map<string, ReturnType<typeof setTimeout>>()
+  const lookDeadlines = new Map<string, ReturnType<typeof setTimeout>>()
+  // Every bot read (or being read for the first time): what `reload` reads again. A bot that is gone (404) leaves it.
+  const known = new Set<string>()
 
   function stopTidying(botId: string): void {
     const timer = tidyDeadlines.get(botId)
     if (timer) clearTimeout(timer)
     tidyDeadlines.delete(botId)
     tidying.value = without(tidying.value, botId)
+  }
+
+  function stopLooking(botId: string): void {
+    const timer = lookDeadlines.get(botId)
+    if (timer) clearTimeout(timer)
+    lookDeadlines.delete(botId)
+    looking.value = without(looking.value, botId)
   }
 
   /** The reading says the tidy-up asked for is going on, or already ended (a new `last`, or a new failure). */
@@ -70,17 +83,23 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
   /** Reads the Suggestions and the tidy-up of a bot. Never throws: a failure leaves what there was. */
   async function loadBot(botId: string): Promise<void> {
     const ticket = bump(botId)
+    known.add(botId)
     try {
       const [up, view] = await Promise.all([api.getUpNext(botId), api.getTidyUp(botId)])
       if (!current(botId, ticket)) return
       upNext.value = { ...upNext.value, [botId]: up ?? null }
       tidy.value = { ...tidy.value, [botId]: view }
-      if (looking.value.has(botId) && (up?.state.running || up?.state.lastLookedAt !== lookBaseline.get(botId))) {
-        looking.value = without(looking.value, botId)
-      }
+      if (looking.value.has(botId) && (up?.state.running || up?.state.lastLookedAt !== lookBaseline.get(botId))) stopLooking(botId)
       if (tidying.value.has(botId) && tidySettled(botId, view)) stopTidying(botId)
-    } catch {
-      // The screen keeps what it had; the next event reads again.
+    } catch (failure) {
+      // The bot is gone: nothing of it is read again. Any other failure leaves the screen with what it had; the next event reads again.
+      if (failure instanceof ApiError && failure.status === 404 && current(botId, ticket)) {
+        known.delete(botId)
+        const { [botId]: _up, ...restUp } = upNext.value
+        const { [botId]: _tidy, ...restTidy } = tidy.value
+        upNext.value = restUp
+        tidy.value = restTidy
+      }
     }
   }
 
@@ -114,24 +133,26 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
     waiting = null
     timer = null
     try {
-      const known = new Set([...Object.keys(upNext.value), ...Object.keys(tidy.value)])
       await Promise.all([loadUnseen(), ...[...known].map(loadBot)])
     } finally {
       done.resolve()
     }
   }
 
-  /** "Olhar agora". The bot stays in `looking` until a reading says the look is on; a refusal goes to the notice bar. */
+  /** "Olhar agora". The bot stays in `looking` until a reading says the look is on (or 15 s pass); a refusal goes to the notice bar. */
   async function lookNow(botId: string): Promise<boolean> {
     lookBaseline.set(botId, upNext.value[botId]?.state.lastLookedAt)
     looking.value = new Set(looking.value).add(botId)
     try {
       await api.lookNow(botId)
     } catch (failure) {
-      looking.value = without(looking.value, botId)
+      stopLooking(botId)
       notice(failure)
       return false
     }
+    // Safety net, as in `tidyNow`: a look that fails before it is recorded shows in no reading.
+    clearTimeout(lookDeadlines.get(botId))
+    lookDeadlines.set(botId, setTimeout(() => { stopLooking(botId); void loadBot(botId) }, WORKING_DEADLINE_MS))
     void loadBot(botId)
     return true
   }
@@ -150,7 +171,7 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
     }
     // Safety net: if no reading settles it, the next one decides what the button says.
     clearTimeout(tidyDeadlines.get(botId))
-    tidyDeadlines.set(botId, setTimeout(() => { stopTidying(botId); void loadBot(botId) }, TIDYING_DEADLINE_MS))
+    tidyDeadlines.set(botId, setTimeout(() => { stopTidying(botId); void loadBot(botId) }, WORKING_DEADLINE_MS))
     void loadBot(botId)
     return true
   }
@@ -207,6 +228,7 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
       const result = await api.undoTidyUp(botId, rowId)
       bump(botId)
       tidy.value = { ...tidy.value, [botId]: result.tidyUp }
+      if (result.undone) memoryVersion.value = { ...memoryVersion.value, [botId]: (memoryVersion.value[botId] ?? 0) + 1 }
       if (result.message) useNoticeStore().show(result.message)
       return result.undone
     } catch (failure) {
@@ -234,7 +256,7 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
   const setTidyUp = (botId: string, patch: TidyUpPatch) => save(botId, { tidy_up: patch })
 
   return {
-    upNext, tidy, unseen, looking, tidying,
+    upNext, tidy, unseen, looking, tidying, memoryVersion,
     loadBot, loadUnseen, reload, lookNow, tidyNow, start, dismiss, markSeen, undo, setLookAround, setTidyUp,
   }
 })

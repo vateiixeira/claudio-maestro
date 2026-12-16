@@ -144,6 +144,15 @@ describe('BotTidyUpSettings: ligada', () => {
     expect(wrapper.get('[data-test="tidy-up-review"]').text()).toBe('Revisar')
   })
 
+  it('a hora vai até o minuto, sem segundos, hoje e em outro dia', async () => {
+    const summary = makeTidySummary({ at: at(4, 3, 10) + 42_000, tookMs: 180_000, learned: ['a'], merged: 2 })
+    const { wrapper, routines } = await mountSection({}, makeTidyUpView({ last: summary }))
+    expect(wrapper.get('[data-test="tidy-up-last"]').text()).toBe('Hoje às 03:10 · levou 3 min · 3 mudanças')
+    routines.tidy = { b1: makeTidyUpView({ last: { ...summary, at: at(3, 3, 10) + 42_000 } }) }
+    await flushPromises()
+    expect(wrapper.get('[data-test="tidy-up-last"]').text()).toBe('3 nov, 03:10 · levou 3 min · 3 mudanças')
+  })
+
   it('uma mudança no singular', async () => {
     const { wrapper } = await mountSection({}, makeTidyUpView({ last: makeTidySummary({ at: at(4, 3, 10), tookMs: 1000, moved: 1 }) }))
     expect(wrapper.get('[data-test="tidy-up-last"]').text()).toMatch(/ · levou 1 min · 1 mudança/)

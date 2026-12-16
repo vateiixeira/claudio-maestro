@@ -31,7 +31,6 @@ export const TIDY_LAST_LINE = '{when} · levou {minutes} min · {count} mudança
 export const TIDY_LAST_LINE_ONE = '{when} · levou {minutes} min · 1 mudança'
 export const TIDY_REVIEW = 'Revisar'
 export const TIDY_NOT_YET = 'Ainda não. A primeira vem depois de uma noite com conversas novas.'
-export const TIDY_NOW_FAILED = 'Não foi possível começar uma arrumação. Tente de novo.'
 
 // Review of the last tidy-up
 export const REVIEW_TITLE_NIGHT = 'Arrumação desta noite'

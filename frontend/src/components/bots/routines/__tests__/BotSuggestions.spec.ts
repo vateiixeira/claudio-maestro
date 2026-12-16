@@ -149,6 +149,14 @@ describe('Sugestões: Olhar agora', () => {
     expect(button.attributes('disabled')).toBeUndefined()
   })
 
+  it('olhando sem a conversa do look ainda, o title é só "Olhando…" (sem "Olhar agora · Olhou")', async () => {
+    const at = new Date(2026, 11, 16, 8, 30, 0).getTime()
+    const { wrapper } = await mountPanel(makeUpNext({ running: true, lastLookedAt: at }, [sg('1')]))
+    const button = wrapper.get('[data-test="suggestions-look"]')
+    expect(button.text()).toBe('Olhando…')
+    expect(button.attributes('title')).toBe('Olhando…')
+  })
+
   it('sem horário do último look o title é só o rótulo', async () => {
     const { wrapper } = await mountPanel(makeUpNext({}, [sg('1')]))
     expect(wrapper.get('[data-test="suggestions-look"]').attributes('title')).toBe('Olhar agora')
@@ -320,6 +328,37 @@ describe('Sugestões: marcar como vistas', () => {
     await flushPromises()
     expect(calls.filter((call) => call === 'seen')).toHaveLength(1)
     expect(wrapper.findAll('[data-test="suggestion-unseen"]')).toHaveLength(1)
+  })
+
+  it('uma sugestão nova que chega com a seção aberta também é marcada (um segundo seen)', async () => {
+    const { wrapper, store } = await mountPanel(threeWithOneNew())
+    expect(calls.filter((call) => call === 'seen')).toHaveLength(1)
+    const arrived = makeUpNext({ seenAt: SEEN + 5000 }, [sg('1'), sg('2'), sg('3', { createdAt: SEEN + 1000 }), sg('4', { createdAt: SEEN + 9000 })])
+    reading = arrived
+    store.upNext = { b1: arrived }
+    await flushPromises()
+    expect(calls.filter((call) => call === 'seen')).toHaveLength(2)
+    // The dots are still drawn against what was seen when the section opened.
+    expect(wrapper.findAll('[data-test="suggestion-unseen"]')).toHaveLength(2)
+  })
+
+  it('uma nova que chega com o pedido anterior ainda em andamento espera por ele e é marcada depois', async () => {
+    const releases: Array<() => void> = []
+    vi.stubGlobal('fetch', routeFetch({
+      'POST /api/bots/b1/up-next/seen': () => { calls.push('seen'); return new Promise<Response>((done) => { releases.push(() => done(jsonResponse({}))) }) as never },
+      'GET /api/bots/b1/up-next': () => jsonResponse(reading),
+      'GET /api/bots/b1/tidy-up': () => jsonResponse({ tidyUp: { setting: { on: true, every: 'night' }, last: null, running: false, turnedOff: null, error: null } }),
+    }))
+    const { store } = await mountPanel(threeWithOneNew())
+    expect(calls).toEqual(['seen'])
+    const arrived = makeUpNext({ seenAt: SEEN }, [sg('1'), sg('3', { createdAt: SEEN + 1000 }), sg('4', { createdAt: SEEN + 9000 })])
+    reading = arrived
+    store.upNext = { b1: arrived }
+    await flushPromises()
+    expect(calls).toEqual(['seen'])
+    releases[0]!()
+    await flushPromises()
+    expect(calls).toEqual(['seen', 'seen'])
   })
 
   it('dobrada não marca; ao abrir, marca', async () => {

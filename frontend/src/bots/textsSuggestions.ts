@@ -14,8 +14,5 @@ export const START = 'Começar'
 export const START_NAMED = 'Começar “{title}”'
 export const DISMISS = 'Dispensar'
 export const DISMISS_NAMED = 'Dispensar “{title}”'
-// For when the backend sends no text of its own.
-export const START_FAILED = 'Essa sugestão não está mais na lista.'
-export const LOOK_NOW_FAILED = 'Não foi possível começar um Look around. Tente de novo.'
 export const COUNT_LABEL = '{count} sugestões novas · clique para ver'
 export const COUNT_LABEL_ONE = '1 sugestão nova · clique para ver'

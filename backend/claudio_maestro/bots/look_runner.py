@@ -279,6 +279,8 @@ class LookRunner:
         except BaseException as error:
             self._running.discard(bot_id)
             if not isinstance(error, asyncio.CancelledError):
+                # No run was written, so nothing else tells the screens that the bot is not looking.
+                self._service.changed()
                 kind = f"{type(error).__name__}: {error}"
                 if self._start_errors.get(bot_id) != kind:
                     self._start_errors[bot_id] = kind

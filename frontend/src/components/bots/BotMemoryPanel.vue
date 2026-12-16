@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { editFact, forgetFact, getMemory, getMemoryHistory, rememberFact, undoMemory } from '../../api/bots'
 import { ApiError, errorMessage, openInEditor } from '../../api/http'
 import { fill } from '../../bots/texts'
@@ -10,14 +10,17 @@ import {
   MEMORY_CANCEL, MEMORY_EDIT, MEMORY_EMPTY, MEMORY_FACT_LABEL, MEMORY_FORGET, MEMORY_LINES, MEMORY_NO_FACT, MEMORY_SAVE,
   MEMORY_SOURCE, MEMORY_TAB_FACTS, MEMORY_TAB_HISTORY, MEMORY_TOPIC_FILES, SOUL_OPEN_AS_FILE, SOUL_READING,
 } from '../../bots/textsSoul'
+import { useBotRoutinesStore } from '../../stores/botRoutines'
 import { useBotsStore } from '../../stores/bots'
 import type { BotMemory, BotMemoryChange, BotMemoryFact } from '../../types/api'
 
 // The memory of a bot: what it knows (the facts of its MEMORY.md, which the person can add, edit and forget) and the history of
 // the changes, which can be undone. Every refusal shows the message of the backend; a fact that is gone reads the list again.
-const props = defineProps<{ botId: string }>()
+// `openHistory` (from `?section=memory-history`) opens the panel on the History, also when it turns on with the panel already open.
+const props = defineProps<{ botId: string; openHistory?: boolean }>()
 
 const store = useBotsStore()
+const routines = useBotRoutinesStore()
 
 const tab = ref<'facts' | 'history'>('facts')
 const memory = ref<BotMemory | null>(null)
@@ -55,6 +58,15 @@ async function select(next: 'facts' | 'history') {
     await loadHistory()
   }
 }
+
+watch(() => props.openHistory, (open) => { if (open && tab.value !== 'history') void select('history') }, { immediate: true })
+
+// The memory changed from outside this panel (an undone tidy-up): what is shown is read again, the History only if it was opened.
+watch(() => routines.memoryVersion[props.botId], (version, before) => {
+  if (version === before) return
+  void loadMemory()
+  if (history.value !== null || tab.value === 'history') void loadHistory()
+})
 
 /** Runs a change of the facts; the answer is the memory as it is now. False when it was refused (the message is on the screen). */
 async function run(job: () => Promise<BotMemory>): Promise<boolean> {

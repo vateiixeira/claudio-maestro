@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BotMemoryPanel from '../BotMemoryPanel.vue'
+import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
 import { jsonResponse, makeBot, makeBotChat, routeFetch } from '../../../test/factories'
 import type { BotMemory, BotMemoryChange } from '../../../types/api'
@@ -49,11 +50,11 @@ function stubBackend() {
   }))
 }
 
-async function mountPanel() {
+async function mountPanel(openHistory?: boolean) {
   const store = useBotsStore(pinia)
   store.bots = [bot]
   store.loaded = true
-  const wrapper = mount(BotMemoryPanel, { props: { botId: 'b1' }, global: { plugins: [pinia] } })
+  const wrapper = mount(BotMemoryPanel, { props: { botId: 'b1', openHistory }, global: { plugins: [pinia] } })
   await flushPromises()
   return wrapper
 }
@@ -383,11 +384,71 @@ describe('BotMemoryPanel, "Histórico"', () => {
     expect(wrapper.find('[data-test="history-undo"]').exists()).toBe(false)
   })
 
+  it('abre já no Histórico quando pedem (openHistory), lendo o Histórico', async () => {
+    history = [change(3, { added: ['Prefere Pix'] })]
+    const wrapper = await mountPanel(true)
+    expect(wrapper.get('[data-test="memory-tab-history"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-test="memory-tab-facts"]').attributes('aria-selected')).toBe('false')
+    expect(calls).toContain('GET history')
+    expect(wrapper.findAll('[data-test="history-what"]').map((what) => what.text())).toEqual(['Adicionou: Prefere Pix'])
+  })
+
+  it('sem openHistory abre nos fatos', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-test="memory-tab-facts"]').attributes('aria-selected')).toBe('true')
+  })
+
+  it('quando openHistory passa a valer com o painel já aberto, vai para o Histórico', async () => {
+    const wrapper = await mountPanel(false)
+    await wrapper.setProps({ openHistory: true })
+    await flushPromises()
+    expect(wrapper.get('[data-test="memory-tab-history"]').attributes('aria-selected')).toBe('true')
+  })
+
   it('comes back to the facts with the first tab', async () => {
     const wrapper = await mountPanel()
     await openHistory(wrapper)
     expect(wrapper.find('[data-test="memory-add"]').exists()).toBe(false)
     await wrapper.get('[data-test="memory-tab-facts"]').trigger('click')
     expect(wrapper.find('[data-test="memory-add"]').exists()).toBe(true)
+  })
+})
+
+describe('BotMemoryPanel, memória mudada de fora (Desfazer arrumação)', () => {
+  it('lê os fatos de novo quando a versão da memória do bot sobe', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('Gosta de café sem açúcar')
+    memory = { ...memory, facts: [fact('Só este fato agora')], lines: 1 }
+    const reads = calls.filter((call) => call === 'GET memory').length
+    useBotRoutinesStore(pinia).memoryVersion = { b1: 1 }
+    await flushPromises()
+    expect(calls.filter((call) => call === 'GET memory')).toHaveLength(reads + 1)
+    expect(wrapper.text()).toContain('Só este fato agora')
+    expect(wrapper.text()).not.toContain('Gosta de café sem açúcar')
+  })
+
+  it('lê o Histórico de novo quando ele já estava aberto', async () => {
+    history = [change(3, { added: ['Prefere Pix'] })]
+    const wrapper = await mountPanel()
+    await openHistory(wrapper)
+    history = [change(4, { removed: ['Prefere Pix'] }), ...history]
+    useBotRoutinesStore(pinia).memoryVersion = { b1: 1 }
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="history-what"]').map((what) => what.text())).toEqual(['Esqueceu: Prefere Pix', 'Adicionou: Prefere Pix'])
+  })
+
+  it('a versão de outro bot não faz nada', async () => {
+    await mountPanel()
+    const reads = calls.filter((call) => call === 'GET memory').length
+    useBotRoutinesStore(pinia).memoryVersion = { outro: 3 }
+    await flushPromises()
+    expect(calls.filter((call) => call === 'GET memory')).toHaveLength(reads)
+  })
+
+  it('não lê o Histórico se ninguém o abriu', async () => {
+    await mountPanel()
+    useBotRoutinesStore(pinia).memoryVersion = { b1: 1 }
+    await flushPromises()
+    expect(calls).not.toContain('GET history')
   })
 })

@@ -122,6 +122,53 @@ describe('useBotRoutinesStore: leituras', () => {
   })
 })
 
+describe('useBotRoutinesStore: bot apagado e leitura em andamento', () => {
+  it('um 404 tira o bot de upNext, tidy e da lista do reload', async () => {
+    const store = useBotRoutinesStore()
+    await store.loadBot('b1')
+    stub({
+      'GET /api/bots/b1/up-next': () => { reads.upNext++; return jsonResponse({ detail: 'Bot não encontrado.' }, 404) },
+      'GET /api/bots/b1/tidy-up': () => { reads.tidy++; return jsonResponse({ detail: 'Bot não encontrado.' }, 404) },
+    })
+    await store.loadBot('b1')
+    expect(store.upNext.b1).toBeUndefined()
+    expect(store.tidy.b1).toBeUndefined()
+    reads = { upNext: 0, tidy: 0, unseen: 0 }
+    const done = store.reload()
+    vi.advanceTimersByTime(300)
+    await done
+    expect(reads).toEqual({ upNext: 0, tidy: 0, unseen: 1 })
+  })
+
+  it('um 500 não tira o bot da lista', async () => {
+    const store = useBotRoutinesStore()
+    await store.loadBot('b1')
+    stub({ 'GET /api/bots/b1/up-next': () => jsonResponse({ detail: 'x' }, 500) })
+    await store.loadBot('b1')
+    reads = { upNext: 0, tidy: 0, unseen: 0 }
+    stub()
+    const done = store.reload()
+    vi.advanceTimersByTime(300)
+    await done
+    expect(reads.upNext).toBe(1)
+  })
+
+  it('o reload que chega durante a primeira leitura de um bot também o lê', async () => {
+    const waiting: Array<(response: Response) => void> = []
+    stub({ 'GET /api/bots/b1/up-next': () => new Promise<Response>((resolve) => { waiting.push(resolve) }) })
+    const store = useBotRoutinesStore()
+    const first = store.loadBot('b1')
+    await flushPromises()
+    const done = store.reload()
+    vi.advanceTimersByTime(300)
+    await flushPromises()
+    expect(waiting).toHaveLength(2)
+    waiting.forEach((resolve) => resolve(jsonResponse(upNext)))
+    await Promise.all([first, done])
+    expect(store.upNext.b1?.items).toHaveLength(2)
+  })
+})
+
 describe('useBotRoutinesStore: Olhar agora', () => {
   it('põe o bot em `looking` até a leitura trazer `running`', async () => {
     const store = useBotRoutinesStore()
@@ -145,6 +192,16 @@ describe('useBotRoutinesStore: Olhar agora', () => {
     expect(store.looking.has('b1')).toBe(true)
     upNext = makeUpNext({ lastLookedAt: 2000 })
     await store.loadBot('b1')
+    expect(store.looking.has('b1')).toBe(false)
+  })
+
+  it('um look que nenhuma leitura mostra sai de `looking` pelo prazo de 15 s', async () => {
+    const store = useBotRoutinesStore()
+    await store.loadBot('b1')
+    await store.lookNow('b1')
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(store.looking.has('b1')).toBe(true)
+    await vi.advanceTimersByTimeAsync(1_500)
     expect(store.looking.has('b1')).toBe(false)
   })
 
@@ -253,6 +310,17 @@ describe('useBotRoutinesStore: desfazer a arrumação', () => {
     expect(await store.undo('b1', 7)).toBe(true)
     expect(store.tidy.b1?.last?.undone).toBe(true)
     expect(useNoticeStore().message).toBeNull()
+  })
+
+  it('desfeito: a versão da memória do bot sobe; sem desfazer, não', async () => {
+    const store = useBotRoutinesStore()
+    expect(store.memoryVersion.b1 ?? 0).toBe(0)
+    stub({ [undoUrl]: () => jsonResponse({ undone: false, tidyUp: tidy, message: 'A memória mudou depois da arrumação.' }) })
+    await store.undo('b1', 7)
+    expect(store.memoryVersion.b1 ?? 0).toBe(0)
+    stub({ [undoUrl]: () => jsonResponse({ undone: true, tidyUp: tidy }) })
+    await store.undo('b1', 7)
+    expect(store.memoryVersion.b1).toBe(1)
   })
 
   it('manda o rowId no corpo', async () => {

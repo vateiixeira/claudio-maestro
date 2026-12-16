@@ -239,6 +239,15 @@ describe('BotLookAroundSettings: última olhada', () => {
     expect(wrapper.get('[data-test="look-around-last"]').text()).toMatch(/ · levou 3 min · 2 sugestões$/)
   })
 
+  it('a hora vai até o minuto, sem segundos, hoje e em outro dia', async () => {
+    const items = [makeSuggestion({ id: 'a' }), makeSuggestion({ id: 'b' })]
+    const { wrapper, routines } = await mountSection({}, makeUpNext({ lastLookedAt: at(4, 8, 30) + 42_000, tookMs: 180_000 }, items))
+    expect(wrapper.get('[data-test="look-around-last"]').text()).toBe('Hoje às 08:30 · levou 3 min · 2 sugestões')
+    routines.upNext = { b1: makeUpNext({ lastLookedAt: at(3, 23, 5) + 7_000, tookMs: 180_000 }, items) }
+    await flushPromises()
+    expect(wrapper.get('[data-test="look-around-last"]').text()).toBe('3 nov, 23:05 · levou 3 min · 2 sugestões')
+  })
+
   it('uma sugestão no singular, e nunca menos de 1 min', async () => {
     const { wrapper } = await mountSection({}, makeUpNext({ lastLookedAt: at(4, 8, 30), tookMs: 5_000 }, [makeSuggestion()]))
     expect(wrapper.get('[data-test="look-around-last"]').text()).toMatch(/ · levou 1 min · 1 sugestão$/)

@@ -60,7 +60,8 @@ const routines = useBotRoutinesStore()
 watch(() => props.botId, (id) => { void routines.loadBot(id) }, { immediate: true })
 
 // `?section=` (from the rows of the routines, or from the review of a tidy-up) scrolls to a part of the settings and focuses its head.
-const SECTIONS = ['look-around', 'tidy-up', 'memory']
+// `memory-history` is the memory too, with its History open.
+const SECTIONS = ['look-around', 'tidy-up', 'memory', 'memory-history']
 const route = inject(routeLocationKey, null)
 const root = ref<HTMLElement | null>(null)
 const section = computed(() => {
@@ -68,10 +69,12 @@ const section = computed(() => {
   return typeof value === 'string' && SECTIONS.includes(value) ? value : null
 })
 
+const openMemoryHistory = computed(() => section.value === 'memory-history')
+
 watch([root, section], async ([element, name]) => {
   if (!element || !name) return
   await nextTick()
-  const target = element.querySelector<HTMLElement>(`#${name}`)
+  const target = element.querySelector<HTMLElement>(`#${name === 'memory-history' ? 'memory' : name}`)
   target?.scrollIntoView?.({ block: 'start' })
   target?.querySelector<HTMLElement>('[data-section-head]')?.focus({ preventScroll: true })
 }, { immediate: true, flush: 'post' })
@@ -362,7 +365,7 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       </div>
       <div id="memory" class="flex flex-col gap-2">
         <h3 tabindex="-1" data-section-head class="m-0 text-sm font-semibold text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ SETTINGS_MEMORY }}</h3>
-        <BotMemoryPanel :bot-id="botId" />
+        <BotMemoryPanel :bot-id="botId" :open-history="openMemoryHistory" />
       </div>
     </section>
 

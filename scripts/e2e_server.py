@@ -934,9 +934,13 @@ def mount_automation_chat_seed(app: FastAPI) -> None:
         return {"ok": True}
 
 
-def require_e2e_database(database: Path, env: Mapping[str, str] | None = None) -> None:
+def require_e2e_database(
+    database: Path, env: Mapping[str, str] | None = None, tmp: Path | None = None,
+) -> None:
     """Refuse (403 `not_e2e_database`) unless `database` is the `maestro.db` of the throwaway layout `isolated_env`
-    makes: `<root>/data/maestro.db`, with the home and the Claude folder of the same `<root>`. The seed routes that
+    makes: `<root>/data/maestro.db`, with the home and the Claude folder of the same `<root>`, and `<root>` is a
+    `maestro-e2e-*` folder straight inside the temporary folder (`tmp`, by default the system's), as `main` makes it,
+    judged after the links are resolved. The seed routes that
     write straight to the database call this first, so a server that was not started by this script, or whose
     environment points elsewhere, never has them write to the real data (the same refusal as `e2eDatabase` in
     `frontend/e2e/e2e-database.ts`)."""
@@ -947,7 +951,9 @@ def require_e2e_database(database: Path, env: Mapping[str, str] | None = None) -
         data = Path(env["MAESTRO_DATA_DIR"]).resolve()
         root = data.parent
         inside = (
-            data.name == "data"
+            root.name.startswith("maestro-e2e-")
+            and root.parent == Path(tempfile.gettempdir() if tmp is None else tmp).resolve()
+            and data.name == "data"
             and Path(database).resolve() == data / "maestro.db"
             and Path(env["MAESTRO_HOME"]).resolve() == root / "home"
             and Path(env["CLAUDE_CONFIG_DIR"]).resolve() == root / "claude-config"

@@ -7,7 +7,7 @@ import {
 } from '../../../bots/textsRoutineSettings'
 import { lookLine, minutesOf } from '../../../bots/routines'
 import { fill } from '../../../bots/texts'
-import { formatWaitTime, upcomingAt } from '../../../automations/when'
+import { toMinute, upcomingAt } from '../../../automations/when'
 import { useMinuteClock } from '../../../minuteClock'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
@@ -106,7 +106,7 @@ const lastLine = computed(() => {
     return {
       label: LOOK_LAST,
       text: fill(count === 1 ? LOOK_LAST_LINE_ONE : LOOK_LAST_LINE, {
-        when: formatWaitTime(current.lastLookedAt, now.value), minutes: minutesOf(current.tookMs ?? 0), count,
+        when: upcomingAt(toMinute(current.lastLookedAt), now.value), minutes: minutesOf(current.tookMs ?? 0), count,
       }),
     }
   }

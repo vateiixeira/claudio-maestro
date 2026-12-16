@@ -127,7 +127,7 @@ const drawerOpen = ref(false)
 const panelOpen = computed(() => (wideScreen.value ? sideOpen.value : drawerOpen.value))
 
 const panelTab = ref<BotPanelTab>(readPanelTab(props.id))
-watch(() => props.id, (id) => { panelTab.value = itemQuery.value ? 'home' : readPanelTab(id) })
+watch(() => props.id, (id) => { panelTab.value = itemQuery.value || revealQuery.value ? 'home' : readPanelTab(id) })
 
 // `persist: false` opens the panel without changing what the person chose to leave open. Closing it with the settings in view asks
 // first: a soul that waits for a choice would be lost.
@@ -216,6 +216,15 @@ watch(settingsOpen, (open) => {
 const itemQuery = computed(() => (typeof route.query.item === 'string' && route.query.item ? route.query.item : null))
 watch(itemQuery, (item) => {
   if (!item) return
+  panelTab.value = 'home'
+  void setPanel(true, false)
+}, { immediate: true })
+
+// The counter of the sidebar (`?reveal=suggestions`) asks for the Suggestions, which are on "Início": the panel opens there, the same
+// way, whatever its state was (collapsed, a drawer that is closed, another tab). The Suggestions take the request off the address.
+const revealQuery = computed(() => route.query.reveal === 'suggestions')
+watch(revealQuery, (asked) => {
+  if (!asked) return
   panelTab.value = 'home'
   void setPanel(true, false)
 }, { immediate: true })

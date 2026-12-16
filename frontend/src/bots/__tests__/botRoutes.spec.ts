@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../router'
-import { botRoute } from '../routes'
+import { botRoute, botSettingsRoute } from '../routes'
 import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
 import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../test/factories'
@@ -29,6 +29,15 @@ describe('botRoute', () => {
     const router = createAppRouter(createMemoryHistory())
     expect(router.resolve(botRoute('b1', 's1')).fullPath).toBe('/bots/b1?chat=s1')
     expect(router.resolve(botRoute('b1')).fullPath).toBe('/bots/b1')
+  })
+})
+
+describe('botSettingsRoute', () => {
+  it('monta as configurações do bot, com a seção quando há uma', () => {
+    const router = createAppRouter(createMemoryHistory())
+    expect(router.resolve(botSettingsRoute('b1')).fullPath).toBe('/bots/b1?panel=settings')
+    expect(router.resolve(botSettingsRoute('b1', 'memory')).fullPath).toBe('/bots/b1?panel=settings&section=memory')
+    expect(router.resolve(botSettingsRoute('b1', 'memory-history')).fullPath).toBe('/bots/b1?panel=settings&section=memory-history')
   })
 })
 

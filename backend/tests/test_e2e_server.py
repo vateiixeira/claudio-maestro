@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import subprocess
+import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
@@ -712,8 +713,11 @@ SEED_ASK = {
 @pytest.fixture
 def seeded_app(tmp_path, monkeypatch):
     """The E2E app, started, with a bot whose Home Chat exists; the screens' events are recorded."""
-    apply_env(monkeypatch, e2e.isolated_env({}, tmp_path, 6620))
-    e2e.seed(tmp_path)
+    # The seed routes that write to the database want the root `maestro-e2e-*` straight inside the temporary folder.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    root = tmp_path / "maestro-e2e-seeded"
+    apply_env(monkeypatch, e2e.isolated_env({}, root, 6620))
+    e2e.seed(root)
     with TestClient(
         e2e.build_app(6620),
         base_url="http://127.0.0.1:6620",
@@ -1284,8 +1288,36 @@ def test_e2e_database_guard_accepts_only_the_isolated_layout(tmp_path):
     env = e2e.isolated_env({}, root, 6620)
     database = root / "data" / "maestro.db"
 
-    e2e.require_e2e_database(database, env)  # does not raise
+    e2e.require_e2e_database(database, env, tmp_path)  # does not raise
     for other in (tmp_path / "data" / "maestro.db", root / "data" / "other.db", Path.home() / ".local" / "share" / "maestro.db"):
         with pytest.raises(Exception) as refused:
-            e2e.require_e2e_database(other, env)
+            e2e.require_e2e_database(other, env, tmp_path)
         assert getattr(refused.value, "status_code", None) == 403
+
+
+def _refused(database, env, tmp):
+    with pytest.raises(Exception) as refused:
+        e2e.require_e2e_database(database, env, tmp)
+    assert getattr(refused.value, "status_code", None) == 403
+
+
+def test_e2e_database_guard_wants_a_maestro_e2e_root_straight_inside_the_temporary_folder(tmp_path):
+    # A layout that is well formed but not named `maestro-e2e-*`.
+    named_wrong = tmp_path / "something-else"
+    env = e2e.isolated_env({}, named_wrong, 6620)
+    _refused(named_wrong / "data" / "maestro.db", env, tmp_path)
+
+    # Named right, but not straight inside the temporary folder.
+    nested = tmp_path / "deeper" / "maestro-e2e-abc"
+    env = e2e.isolated_env({}, nested, 6620)
+    _refused(nested / "data" / "maestro.db", env, tmp_path)
+    e2e.require_e2e_database(nested / "data" / "maestro.db", env, tmp_path / "deeper")  # inside its own temporary folder it is fine
+
+    # A link named right that leads out of the temporary folder is judged by where it goes.
+    outside = tmp_path / "outside" / "real-root"
+    outside.mkdir(parents=True)
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    (tmp / "maestro-e2e-link").symlink_to(outside)
+    env = e2e.isolated_env({}, tmp / "maestro-e2e-link", 6620)
+    _refused(tmp / "maestro-e2e-link" / "data" / "maestro.db", env, tmp)

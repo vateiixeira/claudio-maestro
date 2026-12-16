@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useRouter } from 'vue-router'
-import { getTidyUp } from '../../../api/botRoutines'
 import { dayAndMonth } from '../../../automations/when'
 import { botSettingsRoute } from '../../../bots/routes'
 import { minutesOf } from '../../../bots/routines'
@@ -13,11 +12,10 @@ import {
 } from '../../../bots/textsRoutineSettings'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useNoticeStore } from '../../../stores/notice'
-import type { TidyUpView } from '../../../types/botRoutines'
 
 // The review of the last tidy-up: what it learned from the chats and what it tidied, with the Undo. From the settings it is opened
-// by "Revisar"; from the Home Chat (`fromChat`) it also offers to open the History of the memory. It reads the tidy-up when it opens,
-// so what it shows is the last one at that moment.
+// by "Revisar"; from the Home Chat (`fromChat`) it also offers to open the History of the memory. It shows what the store has and asks
+// the store to read the tidy-up when it opens; the store drops a reading that an Undo overtook, so the answer of the Undo is never lost.
 const props = defineProps<{ botId: string; fromChat: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -29,11 +27,7 @@ const notice = useNoticeStore()
 const router = useRouter()
 const titleId = useId()
 
-const view = ref<TidyUpView | null>(routines.tidy[props.botId] ?? null)
-// What the store learns later (the answer of the Undo) takes the place of what is shown.
-watch(() => routines.tidy[props.botId], (next) => {
-  if (next) view.value = next
-})
+const view = computed(() => routines.tidy[props.botId] ?? null)
 
 const panel = ref<HTMLElement | null>(null)
 const doneButton = ref<HTMLButtonElement | null>(null)
@@ -45,11 +39,7 @@ onMounted(async () => {
   document.addEventListener('keydown', onKeydown)
   await nextTick()
   doneButton.value?.focus()
-  try {
-    view.value = await getTidyUp(props.botId)
-  } catch {
-    // It keeps what the store had.
-  }
+  await routines.loadBot(props.botId)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
@@ -120,7 +110,7 @@ async function undo(): Promise<void> {
 }
 
 function openHistory(): void {
-  void router.push(botSettingsRoute(props.botId, 'memory'))
+  void router.push(botSettingsRoute(props.botId, 'memory-history'))
   emit('close')
 }
 

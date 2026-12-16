@@ -24,9 +24,9 @@ describe('textsSuggestions (TX 2)', () => {
     expect(texts.DISMISS_NAMED).toBe('Dispensar “{title}”')
   })
 
-  it('falhas sem texto do backend', () => {
-    expect(texts.START_FAILED).toBe('Essa sugestão não está mais na lista.')
-    expect(texts.LOOK_NOW_FAILED).toBe('Não foi possível começar um Look around. Tente de novo.')
+  it('não guarda textos de falha: a recusa mostra a mensagem do backend', () => {
+    expect(Object.keys(texts)).not.toContain('START_FAILED')
+    expect(Object.keys(texts)).not.toContain('LOOK_NOW_FAILED')
   })
 
   it('contador da barra lateral', () => {

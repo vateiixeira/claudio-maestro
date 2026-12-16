@@ -11,7 +11,11 @@ import type { Bot } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
 
-const stub = (name: string) => defineComponent({ name, props: ['botId'], setup: (props: { botId: string }) => () => h('div', { 'data-test': name, 'data-bot': props.botId }) })
+const stub = (name: string) => defineComponent({
+  name,
+  props: ['botId', 'openHistory'],
+  setup: (props: { botId: string; openHistory?: boolean }) => () => h('div', { 'data-test': name, 'data-bot': props.botId, 'data-open-history': String(props.openHistory ?? false) }),
+})
 const STUBS = { BotSoulEditor: stub('soul-stub'), BotMemoryPanel: stub('memory-stub'), BotSkillsList: stub('skills-stub') }
 
 const MODELS = [
@@ -493,6 +497,17 @@ describe('BotSettings: grupo Agenda', () => {
     it('rola até a Memória', async () => {
       await mountAt('memory')
       expect(scrolled).toEqual(['memory'])
+    })
+
+    it('memory-history rola até a Memória e manda o painel abrir o Histórico', async () => {
+      const { wrapper } = await mountAt('memory-history')
+      expect(scrolled).toEqual(['memory'])
+      expect(wrapper.get('[data-test="memory-stub"]').attributes('data-open-history')).toBe('true')
+    })
+
+    it('memory, sozinha, não pede o Histórico', async () => {
+      const { wrapper } = await mountAt('memory')
+      expect(wrapper.get('[data-test="memory-stub"]').attributes('data-open-history')).toBe('false')
     })
 
     it('segue a seção quando ela muda com o painel já aberto', async () => {
