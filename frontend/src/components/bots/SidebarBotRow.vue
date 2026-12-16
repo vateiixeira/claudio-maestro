@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import BotAvatar, { type BotBadge } from './BotAvatar.vue'
 import IconChevron from '../icons/IconChevron.vue'
+import BotSuggestionsCount from './routines/BotSuggestionsCount.vue'
 import { sidebarItemClass } from '../sidebar/itemClass'
 import { contextPoint } from '../marks/menuPoint'
 import { botRoute } from '../../bots/routes'
@@ -107,6 +108,7 @@ function openFromButton(event: MouseEvent) {
         <span v-if="second.kind" data-test="bot-second-line" :title="second.text" class="truncate text-xs" :class="secondTone">{{ second.text }}</span>
       </span>
     </RouterLink>
+    <BotSuggestionsCount :bot-id="bot.id" />
     <button
       type="button"
       data-test="bot-toggle"

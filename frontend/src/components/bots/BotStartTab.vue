@@ -26,6 +26,7 @@ import MoreMenu from '../ui/MoreMenu.vue'
 import BotAvatar from './BotAvatar.vue'
 import BotItemsBoard from './items/BotItemsBoard.vue'
 import MascotPicker from './MascotPicker.vue'
+import BotSuggestions from './routines/BotSuggestions.vue'
 
 // The "Início" tab of the panel: the bot (picture, name, state, settings, "Mais"), what needs the person (the pendings of the chats
 // here, then the board of items with its Needs you group right under them).
@@ -317,5 +318,7 @@ function openLabel(item: BotPending): string {
     </BotItemsBoard>
 
     <BotAutomationsGroup :bot="current" />
+
+    <BotSuggestions :bot="current" />
   </div>
 </template>
