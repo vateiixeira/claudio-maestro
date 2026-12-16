@@ -161,24 +161,27 @@ def hold(
     )
 
 
-def promote(conn: sqlite3.Connection, session_id: str, now: float) -> dict | None:
+def promote(
+    conn: sqlite3.Connection, session_id: str, now: float
+) -> tuple[dict | None, list[dict]]:
     """The agent took the message: what it carried is given now, and if the message was the person's,
-    the turn it opens is theirs. Returns the start of that turn (`TURN_START`), or None when there is
-    none to open."""
+    the turn it opens is theirs. Returns the start of that turn (`TURN_START`, None when there is none to
+    open) and the result notes this message marked as read (the caller shows them as read)."""
     row = conn.execute(
         "SELECT bot_id, given, pending FROM bot_session_context WHERE session_id = ?", (session_id,)
     ).fetchone()
     if row is None:
-        return None
+        return None, []
     given = _loads(row["given"])
     pending = _loads(row["pending"])
     owner = bool(pending.pop(OWNER_TURN, False))
     start = pending.pop(TURN_START, None)
     read = pending.pop(AUTOMATION_NOTES, None)
     read_with = pending.pop(NOTES_MESSAGE, None)
+    marked: list[dict] = []
     if isinstance(read, list) and read:
         # The results this message carried are read now, once: the next message does not tell them again.
-        automation_notes.mark_read(
+        marked = automation_notes.mark_read(
             conn, session_id, [run for run in read if isinstance(run, str)],
             read_with if isinstance(read_with, str) else "message",
         )
@@ -202,7 +205,7 @@ def promote(conn: sqlite3.Connection, session_id: str, now: float) -> dict | Non
         "UPDATE bot_session_context SET given = ?, pending = NULL, updated_at = ? WHERE session_id = ?",
         (json.dumps(given, ensure_ascii=False), int(now), session_id),
     )
-    return start if isinstance(start, dict) else None
+    return (start if isinstance(start, dict) else None), marked
 
 
 def turn_ended(

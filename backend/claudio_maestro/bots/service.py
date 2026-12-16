@@ -1643,17 +1643,33 @@ class BotService:
             return
         only_new = self._only_turn_is_new(session_id)
 
-        def work(busy_ms: int | None) -> "_Ended | None":
+        def work(busy_ms: int | None) -> "tuple[_Ended | None, list[dict[str, Any]]]":
             return self._record_accepted(session_id, only_new, busy_ms)
 
-        self._write_in_order(session_id, work, lambda ended: self._after_end(session_id, ended))
+        def follow(result: "tuple[_Ended | None, list[dict[str, Any]]]") -> None:
+            ended, read = result
+            self._show_notes_read(session_id, read)
+            self._after_end(session_id, ended)
+
+        self._write_in_order(session_id, work, follow)
+
+    def _show_notes_read(self, session_id: str, read: list[dict[str, Any]]) -> None:
+        """The chat shows the notes the message just taken marked as read (`readWith`), where it already shows them:
+        one that is not among its items is not put at the end."""
+        for each in read:
+            try:
+                self.sessions.replace_automation_note(session_id, each, automation_notes.old_client_text(each))
+            except Exception:
+                logger.exception("Falha ao mostrar a nota do run %s como lida", each.get("runId"))
 
     def _record_accepted(
         self, session_id: str, close_stale: bool, busy_ms: int | None
-    ) -> "_Ended | None":
+    ) -> "tuple[_Ended | None, list[dict[str, Any]]]":
         """One transaction: the turn left open is ended (when `close_stale`), the receipt of the
         message is given, and the turn it opens begins. The card of the message just taken is handed
-        to the chat, not read by the turn that ended."""
+        to the chat, not read by the turn that ended. The result notes the message carried are read now:
+        their lines of the chat are written again with `readWith` (keeping their time), and handed back to be
+        shown as read."""
         with closing(db.connect(self.db_path)) as conn:
             if busy_ms is not None:
                 conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
@@ -1664,10 +1680,18 @@ class BotService:
                         conn, session_id, good=False, reason=None, require_open=True,
                         mark_held=False, read_offered=False,
                     )
-                start = turn_context.promote(conn, session_id, self.clock())
+                start, read = turn_context.promote(conn, session_id, self.clock())
                 if start is not None:
                     turns.open_turn(conn, session_id, start, self.clock())
-        return ended
+                for each in read:
+                    # A line that cannot be rewritten must not undo the read: the agent was told all the same.
+                    try:
+                        chat_rows.save_note(
+                            conn, session_id, each, automation_notes.old_client_text(each), int(self.clock())
+                        )
+                    except sqlite3.Error:
+                        logger.exception("Falha ao regravar a linha da nota do run %s", each.get("runId"))
+        return ended, read
 
     def _only_turn_is_new(self, session_id: str) -> bool:
         """The conversation runs no turn but the one the message just taken opens (a chat of a bot

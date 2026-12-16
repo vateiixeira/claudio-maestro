@@ -255,6 +255,72 @@ async def test_a_line_that_cannot_be_rewritten_does_not_undo_the_clear(bot_env, 
     assert env.service.turn_notes(chat, True) is None
 
 
+def show(env, chat: str, each: dict, at: int = 1_800_000_000) -> None:
+    """As the runner does it: keep the note and its line of the chat, then show it."""
+    with closing(env.conn()) as conn, db.transaction(conn):
+        kept = automation_notes.save(conn, chat, each, now=each["at"])
+        chat_rows.save_note(conn, chat, kept, automation_notes.old_client_text(kept), at)
+    env.sessions.add_automation_note(chat, kept, automation_notes.old_client_text(kept), saved=True)
+
+
+async def test_a_note_the_agent_read_shows_as_read_live_and_after_a_reload(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    show(env, chat, note(1))
+    assert "readWith" not in shown(env, chat)["run-1"]
+
+    await env.service.person_send(chat, "e então?", [])
+    await env.sent(chat, 1)
+    await wait_idle(env, chat)
+
+    [row] = rows(env, chat)
+    assert row["read_with"] is not None
+    # The chat that is open learns it was read, with the id the agent was given.
+    assert shown(env, chat)["run-1"]["readWith"] == row["read_with"]
+    # The line that is kept says the same, with the time it was first written.
+    with closing(env.conn()) as conn:
+        [kept] = chat_rows.for_session(conn, chat)
+    assert kept["payload"]["readWith"] == row["read_with"] and kept["at"] == 1_800_000_000
+
+
+async def test_a_note_read_that_the_chat_does_not_show_is_not_put_at_its_end(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    old = note(1)
+    put(env, chat, old)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        chat_rows.save_note(conn, chat, old, automation_notes.old_client_text(old), 5)
+
+    await env.service.person_send(chat, "e então?", [])
+    await env.sent(chat, 1)
+    await wait_idle(env, chat)
+
+    assert shown(env, chat) == {}
+    with closing(env.conn()) as conn:
+        [kept] = chat_rows.for_session(conn, chat)
+    assert kept["payload"]["readWith"] and kept["at"] == 5
+
+
+async def test_a_line_that_cannot_be_rewritten_does_not_undo_the_read(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    put(env, chat, note(1))
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("disco cheio")
+
+    monkeypatch.setattr(chat_rows, "save_note", broken)
+    await env.service.person_send(chat, "e então?", [])
+    await env.sent(chat, 1)
+    await wait_idle(env, chat)
+
+    assert all(row["read_with"] is not None for row in rows(env, chat))
+    assert env.service.turn_notes(chat, True) is None
+
+
 async def test_a_clear_with_no_unread_notes_writes_nothing_to_the_chat(bot_env):
     env = bot_env
     bot = await ready_bot(env)

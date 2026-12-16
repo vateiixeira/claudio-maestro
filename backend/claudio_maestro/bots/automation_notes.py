@@ -76,13 +76,22 @@ def unread(conn: sqlite3.Connection, session_id: str) -> list[dict[str, Any]]:
     return sorted((_note(row) for row in rows), key=lambda note: note["at"])
 
 
-def mark_read(conn: sqlite3.Connection, session_id: str, run_ids: list[str], message_id: str) -> None:
+def mark_read(
+    conn: sqlite3.Connection, session_id: str, run_ids: list[str], message_id: str
+) -> list[dict[str, Any]]:
     """The agent took the message `message_id` with these notes: they are read, once (a note already read
-    stays read with the message it was read with)."""
-    conn.executemany(
-        "UPDATE bot_automation_notes SET read_with = ? WHERE run_id = ? AND session_id = ? AND read_with IS NULL",
-        [(message_id, run_id, session_id) for run_id in run_ids],
-    )
+    stays read with the message it was read with). The notes this call marked, as they are now (with `readWith`),
+    so the chat can show them as read."""
+    marked: list[dict[str, Any]] = []
+    for run_id in run_ids:
+        changed = conn.execute(
+            "UPDATE bot_automation_notes SET read_with = ? WHERE run_id = ? AND session_id = ? AND read_with IS NULL",
+            (message_id, run_id, session_id),
+        ).rowcount
+        found = get(conn, run_id) if changed else None
+        if found is not None:
+            marked.append(found)
+    return marked
 
 
 def clear_unread(conn: sqlite3.Connection, session_id: str, now: float) -> list[dict[str, Any]]:
