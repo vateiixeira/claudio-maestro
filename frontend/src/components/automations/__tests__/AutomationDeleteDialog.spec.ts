@@ -156,4 +156,14 @@ describe('useAutomationDelete e AutomationDeleteDialog', () => {
     expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1)
     wrapper.unmount()
   })
+
+  it('a tela que some com o diálogo aberto resolve o pedido como cancelado', async () => {
+    const wrapper = mountHost()
+    await wrapper.get('[data-test="ask"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    wrapper.unmount()
+    await flushPromises()
+    expect(answer).toBe(false)
+  })
 })

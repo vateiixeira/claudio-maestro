@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import { putBotsSettings } from '../api/bots'
 import { errorMessage } from '../api/http'
 import { useBotsStore } from '../stores/bots'
@@ -59,6 +59,9 @@ export function useAutomationDelete() {
   function cancel(): void {
     close(false)
   }
+
+  // A screen that goes away with the question open leaves no promise waiting: it counts as a cancel.
+  if (getCurrentScope()) onScopeDispose(() => close(false))
 
   return { ask, dialog, confirm, cancel }
 }

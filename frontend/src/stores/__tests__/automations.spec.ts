@@ -112,6 +112,94 @@ describe('useAutomationsStore', () => {
     expect(store.version).toBe(versionAfterNew)
   })
 
+  describe('uma leitura em voo e uma mudança feita aqui', () => {
+    /** The next readings wait for the test to answer them, one by one. */
+    function slowReads() {
+      const answers: Array<(response: Response) => void> = []
+      return {
+        answers,
+        handlers: {
+          'GET /api/automations': () => new Promise<Response>((resolve) => { answers.push(resolve) }),
+        } as typeof handlers,
+      }
+    }
+
+    it('setEnabled que termina antes da leitura velha: a leitura velha não o desfaz', async () => {
+      const store = useAutomationsStore()
+      await store.load()
+      const slow = slowReads()
+      stub({ ...slow.handlers, 'PATCH /api/automations/a1': () => jsonResponse({ automation: { ...one, enabled: false } }) })
+      const old = store.load()
+      expect(await store.setEnabled('a1', false)).toBe(true)
+      slow.answers[0]!(jsonResponse({ automations: [one, two, project], firedWaits: [] }))
+      await old
+      expect(store.byId('a1')?.enabled).toBe(false)
+    })
+
+    it('remove que termina antes da leitura velha: a automação não volta', async () => {
+      const store = useAutomationsStore()
+      await store.load()
+      const slow = slowReads()
+      stub({ ...slow.handlers, 'DELETE /api/automations/a1': () => jsonResponse({ removed: true, id: 'a1' }) })
+      const old = store.load()
+      expect(await store.remove('a1')).toBe(true)
+      slow.answers[0]!(jsonResponse({ automations: [one, two, project], firedWaits: [] }))
+      await old
+      expect(store.byId('a1')).toBeUndefined()
+    })
+
+    it('a leitura descartada é refeita: o que o servidor diz agora chega', async () => {
+      const store = useAutomationsStore()
+      await store.load()
+      const slow = slowReads()
+      stub({ ...slow.handlers, 'PATCH /api/automations/a1': () => jsonResponse({ automation: { ...one, enabled: false } }) })
+      const old = store.load()
+      await store.setEnabled('a1', false)
+      slow.answers[0]!(jsonResponse({ automations: [one], firedWaits: [] }))
+      await old
+      await vi.advanceTimersByTimeAsync(300)
+      expect(slow.answers).toHaveLength(2)
+      slow.answers[1]!(jsonResponse({ automations: [{ ...one, enabled: false }, two], firedWaits: [] }))
+      await flushPromises()
+      expect(store.automations.map((a) => a.id)).toEqual(['a1', 'a2'])
+      expect(store.byId('a1')?.enabled).toBe(false)
+    })
+
+    it('sem leitura em voo, uma mudança não manda ler de novo', async () => {
+      stub({ 'PATCH /api/automations/a1': () => jsonResponse({ automation: { ...one, enabled: false } }) })
+      const store = useAutomationsStore()
+      await store.load()
+      reads = 0
+      await store.setEnabled('a1', false)
+      await vi.advanceTimersByTimeAsync(600)
+      expect(reads).toBe(0)
+    })
+  })
+
+  it('a leitura mais nova que falha depois de uma velha descartada mantém a lista e marca a falha', async () => {
+    const store = useAutomationsStore()
+    await store.load()
+    const answers: Array<(response: Response) => void> = []
+    let calls = 0
+    stub({
+      'GET /api/automations': () => {
+        calls++
+        // The first one waits; the second fails at once.
+        if (calls === 1) return new Promise<Response>((resolve) => { answers.push(resolve) })
+        return jsonResponse({ detail: 'quebrou' }, 500)
+      },
+    })
+    const old = store.load()
+    void store.reload()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.failed).toBe(true)
+    answers[0]!(jsonResponse({ automations: [two], firedWaits: [] }))
+    await old
+    expect(store.automations.map((a) => a.id)).toEqual(['a1', 'a2', 'a3'])
+    expect(store.failed).toBe(true)
+    expect(store.version).toBe(1)
+  })
+
   describe('setEnabled', () => {
     it('liga ou pausa e põe no lugar a automação que o backend devolveu, mantendo o último run', async () => {
       const lastRun = makeAutomationRun({ automationId: 'a1' })

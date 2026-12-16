@@ -23,7 +23,9 @@ export const useAutomationsStore = defineStore('automations', () => {
   const failed = ref(false)
   const version = ref(0)
 
+  // Counts the readings and the local changes: a reading only writes if nothing newer started or ended after it began.
   let ticket = 0
+  let reading = 0
 
   function byId(id: string): Automation | undefined {
     return automations.value.find((automation) => automation.id === id)
@@ -36,6 +38,7 @@ export const useAutomationsStore = defineStore('automations', () => {
   /** Reads the list. Never throws: a failure leaves the list as it was and sets `failed`. */
   async function load(): Promise<void> {
     const mine = ++ticket
+    reading++
     try {
       const found = await api.listAutomations()
       if (mine !== ticket) return
@@ -46,7 +49,15 @@ export const useAutomationsStore = defineStore('automations', () => {
       version.value++
     } catch {
       if (mine === ticket) failed.value = true
+    } finally {
+      reading--
     }
+  }
+
+  /** A change made here ended: a reading that began before it would bring the list as it was, so it is dropped and read again. */
+  function invalidate(): void {
+    ticket++
+    if (reading > 0) void reload()
   }
 
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -76,6 +87,7 @@ export const useAutomationsStore = defineStore('automations', () => {
 
   function replace(automation: Automation): void {
     const index = automations.value.findIndex((entry) => entry.id === automation.id)
+    invalidate()
     // The list carries the latest run; the answer of a change does not.
     if (index >= 0) automations.value[index] = { ...automation, lastRun: automations.value[index]!.lastRun }
   }
@@ -115,6 +127,7 @@ export const useAutomationsStore = defineStore('automations', () => {
         return false
       }
     }
+    invalidate()
     automations.value = automations.value.filter((automation) => automation.id !== id)
     firedWaits.value = firedWaits.value.filter((waitId) => waitId !== id)
     return true
