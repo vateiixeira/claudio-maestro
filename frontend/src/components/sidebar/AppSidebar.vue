@@ -18,6 +18,7 @@ import { looseOpenSessions, openSessions } from './openList'
 import { sidebarItemClass } from './itemClass'
 import { AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_ROUTE, automationsRoute } from '../../automations/routes'
 import { NAV_AUTOMATIONS } from '../../automations/textsPage'
+import { SECTION_TITLE as NAV_BOTS } from '../../bots/textsSidebar'
 import { isActive } from '../../groupList'
 import { isDiscarded } from '../../conversation/marks'
 import { needsYou } from '../../conversation/needsYou'
@@ -32,6 +33,7 @@ import { useBotsStore } from '../../stores/bots'
 import { repoLabel, useGitStore } from '../../stores/git'
 import { useGroupsStore } from '../../stores/groups'
 import { useLayoutStore } from '../../stores/layout'
+import { useNewBotStore } from '../../stores/newBot'
 import { useNewConversationStore } from '../../stores/newConversation'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
@@ -43,6 +45,7 @@ import IconChat from '../icons/IconChat.vue'
 import IconChevron from '../icons/IconChevron.vue'
 import IconDashboard from '../icons/IconDashboard.vue'
 import IconDeliveries from '../icons/IconDeliveries.vue'
+import IconBots from '../icons/IconBots.vue'
 import IconInbox from '../icons/IconInbox.vue'
 import IconPlus from '../icons/IconPlus.vue'
 import IconSettings from '../icons/IconSettings.vue'
@@ -186,6 +189,10 @@ const currentGroupId = computed<number | null | undefined>(() => {
 })
 const itemClass = sidebarItemClass
 /** The three pages of the automations (list, history of one, one run) light the entry up. */
+const newBot = useNewBotStore()
+// Bots in the rail: the first bot (the sidebar's own list has the rest); with none yet, the "Novo bot" dialog.
+const botsShown = computed(() => bots.loaded && bots.settings.enabled)
+const firstBot = computed(() => bots.bots[0] ?? null)
 const inAutomations = computed(() => [AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE].includes(String(route.name)))
 
 const tools = ref<HTMLDetailsElement | null>(null)
@@ -242,6 +249,17 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
       <RouterLink to="/projects" data-test="nav-projects" aria-label="Projetos" title="Projetos" :class="railItem(route.name === 'projects' || route.name === 'project' || route.name === 'project-new')" :aria-current="route.name === 'projects' ? 'page' : undefined">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
       </RouterLink>
+      <template v-if="botsShown">
+        <RouterLink v-if="firstBot" :to="{ name: 'bot', params: { id: firstBot.id } }" data-test="nav-bots" :aria-label="NAV_BOTS" :title="NAV_BOTS" :class="railItem(route.name === 'bot')" :aria-current="route.name === 'bot' ? 'page' : undefined">
+          <IconBots /><span class="sr-only">{{ NAV_BOTS }}</span>
+        </RouterLink>
+        <button v-else type="button" data-test="nav-bots" :aria-label="NAV_BOTS" :title="NAV_BOTS" :class="[railItem(false), 'cursor-pointer']" @click="newBot.open($event.currentTarget as HTMLElement)">
+          <IconBots /><span class="sr-only">{{ NAV_BOTS }}</span>
+        </button>
+      </template>
+      <RouterLink :to="automationsRoute()" data-test="nav-automations" :aria-label="NAV_AUTOMATIONS" :title="NAV_AUTOMATIONS" :class="railItem(inAutomations)" :aria-current="inAutomations ? 'page' : undefined">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5" /><path d="M9 2h6" /></svg><span class="sr-only">{{ NAV_AUTOMATIONS }}</span>
+      </RouterLink>
       <details ref="tools" class="relative" @keydown.esc="onToolsEscape" @focusout="closeToolsOutside">
         <summary
           ref="toolsToggle"
@@ -270,9 +288,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
           </RouterLink>
           <RouterLink to="/entregas" data-test="nav-deliveries" :class="itemClass(route.name === 'deliveries')" :aria-current="route.name === 'deliveries' ? 'page' : undefined" @click="closeTools()">
             <IconDeliveries /><span class="grow">Entregas</span>
-          </RouterLink>
-          <RouterLink :to="automationsRoute()" data-test="nav-automations" :class="itemClass(inAutomations)" :aria-current="inAutomations ? 'page' : undefined" @click="closeTools()">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5" /><path d="M9 2h6" /></svg><span class="grow">{{ NAV_AUTOMATIONS }}</span>
           </RouterLink>
         </div>
       </details>

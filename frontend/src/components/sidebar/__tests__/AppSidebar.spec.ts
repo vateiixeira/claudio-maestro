@@ -15,6 +15,7 @@ import { createAppRouter } from '../../../router'
 import { useBotsStore } from '../../../stores/bots'
 import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
+import { useNewBotStore } from '../../../stores/newBot'
 import { useNewConversationStore } from '../../../stores/newConversation'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
@@ -24,7 +25,7 @@ import { useUsageStore } from '../../../stores/usage'
 import { setCollapsed, setSectionCollapsed, setSectionOpened } from '../../../sidebarCollapse'
 import { sidebarFilter } from '../../../sidebarFilter'
 import { sidebarWidth } from '../../../sidebarWidthPref'
-import { makeBotOverview, makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
+import { makeBot, makeBotOverview, makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -98,6 +99,51 @@ describe('menu lateral', () => {
     expect(rail.find('[data-test="project-session"]').exists()).toBe(false)
   })
 
+  it('Automações fica no trilho, fora de Mais ferramentas, com o nome na dica', () => {
+    const wrapper = mountSidebar()
+    const entry = wrapper.get('[data-test="navigation-rail"]').get('[data-test="nav-automations"]')
+    expect(entry.element.closest('details')).toBeNull()
+    expect(entry.attributes('title')).toBe('Automações')
+    expect(entry.attributes('aria-label')).toBe('Automações')
+  })
+
+  it('Bots no trilho abre o primeiro bot e acende na página de um bot', async () => {
+    const bots = useBotsStore(pinia)
+    bots.loaded = true
+    bots.settings = { ...bots.settings, enabled: true }
+    bots.bots = [makeBot({ id: 'b1', name: 'Ada' }), makeBot({ id: 'b2', name: 'Bia' })]
+    const router = createAppRouter(createMemoryHistory())
+    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    const entry = () => wrapper.get('[data-test="navigation-rail"]').get('[data-test="nav-bots"]')
+    expect(entry().attributes('title')).toBe('Bots')
+    expect(entry().attributes('href')).toBe('/bots/b1')
+    expect(entry().attributes('aria-current')).toBeUndefined()
+    await router.push('/bots/b2')
+    expect(entry().attributes('aria-current')).toBe('page')
+  })
+
+  it('Bots no trilho, sem nenhum bot, abre o diálogo Novo bot', async () => {
+    const bots = useBotsStore(pinia)
+    bots.loaded = true
+    bots.settings = { ...bots.settings, enabled: true }
+    bots.bots = []
+    const wrapper = mountSidebar()
+    await flushPromises()
+    await wrapper.get('[data-test="navigation-rail"]').get('[data-test="nav-bots"]').trigger('click')
+    expect(useNewBotStore(pinia).isOpen).toBe(true)
+  })
+
+  it('com os bots desligados, o trilho não mostra Bots', async () => {
+    const bots = useBotsStore(pinia)
+    bots.loaded = true
+    bots.settings = { ...bots.settings, enabled: false }
+    bots.bots = [makeBot({ id: 'b1' })]
+    const wrapper = mountSidebar()
+    await flushPromises()
+    expect(wrapper.find('[data-test="nav-bots"]').exists()).toBe(false)
+  })
+
   it('o menu não tem links para Agentes nem para Tarefas', () => {
     const wrapper = mountSidebar()
     const links = wrapper.findAll('[data-test^="nav-"]').map((l) => l.attributes('data-test'))
@@ -107,9 +153,10 @@ describe('menu lateral', () => {
     expect(wrapper.find('[href="/tarefas"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="agents-count"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="sidebar-agents-toggle"]').exists()).toBe(false)
-    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'nav-automations']) {
+    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries']) {
       expect(wrapper.get(`[data-test="${id}"]`).element.closest('details'), id).not.toBeNull()
     }
+    expect(wrapper.get('[data-test="nav-automations"]').element.closest('details')).toBeNull()
   })
 
 

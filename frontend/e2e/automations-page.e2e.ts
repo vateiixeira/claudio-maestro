@@ -1,6 +1,6 @@
 import { createAutomation } from './automations-support'
 import { createBot, headers, remove } from './bots-items-support'
-import { expect, openNavigationGroup, test } from './fixtures'
+import { expect, test } from './fixtures'
 
 // A página Automações: lista, detalhe e a entrada pela barra lateral (marco 52, tarefa 6).
 // Cada teste cria o próprio bot (e as automações dele somem com ele). A confirmação de Apagar vale para a execução toda:
@@ -17,10 +17,9 @@ test.describe('página de automações', () => {
       await createAutomation(page, baseURL, bot, 'Alfa relatório semanal', { enabled: true, prompt: 'Monte o relatório da semana' })
       const beta = await createAutomation(page, baseURL, bot, 'Beta limpeza pausada', { enabled: false, prompt: 'Limpe a pasta temporária' })
 
-      // Entrada pela barra lateral.
+      // Entrada pelo trilho da barra lateral.
       await page.goto('/inicio')
-      await openNavigationGroup(page, 'Mais ferramentas')
-      await page.getByTestId('nav-automations').click()
+      await page.getByTestId('navigation-rail').getByTestId('nav-automations').click()
       await expect(page).toHaveURL(/\/automacoes$/)
       await expect(page.getByTestId('automations-page')).toBeVisible()
 
