@@ -455,6 +455,13 @@ class ConversationBuilder:
             presentation="automation-result", automation_result=note,
         ))]
 
+    def replace_automation_note(self, note: dict[str, Any], text: str) -> list[Event]:
+        """The note of a run written again, only where the conversation already shows it: no event when it does not
+        (a long chat reads only its end, and an old note must not appear at the end of it)."""
+        if f"{chat_rows.NOTE_ID_PREFIX}{note['runId']}" not in self._positions:
+            return []
+        return self.add_automation_note(note, text)
+
     def add_automation_card(self, card_id: str, card: dict[str, Any], text: str) -> list[Event]:
         """A card of an automation in a chat (`NoticeItem.automation_card`; `card["presentation"]` says which): a run
         that did not start, a wait that ended. `card_id` keeps one card per subject (written again, it replaces

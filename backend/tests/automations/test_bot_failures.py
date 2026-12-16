@@ -13,7 +13,14 @@ from bots.test_pending_sends import hold_a_turn, pending_rows, ready_bot, wait_i
 from automations.test_bot_results import dispatched_run, own_ids, run_row
 from automations.test_bot_target import make, run_of
 from claudio_maestro import db
-from claudio_maestro.automations import bot_runs, schedule, scheduler, store, texts
+from claudio_maestro.automations import (
+    bot_runs,
+    chat_rows,
+    schedule,
+    scheduler,
+    store,
+    texts,
+)
 from claudio_maestro.automations.bot_runs import (
     BotNotices,
     BotRunner,
@@ -588,6 +595,35 @@ async def test_wait_cancelled_on_delete(bot_env):
     assert ends.cancelled(started) is False
     assert ends.cancelled(make(env, bot)) is False
     assert len(wait_events(env)) == 1
+
+
+async def test_a_cancelled_wait_leaves_its_card_in_the_chat_so_it_comes_back_on_a_reload(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    wait = wait_of(env, bot, once={"by": T0 + DAY})
+    ends = BotWaitEnds(env.service, lambda: T0 + 1_000)
+
+    assert ends.cancelled(wait) is True
+
+    [card] = cards(env, bot.chat_session_id, "wait-ended")
+    assert card.id == f"automation-card:wait-ended:{wait['id']}"
+    assert card.automation_card["ending"] == {"kind": "cancelled", "at": T0 + 1_000}
+    assert card.automation_card["automation"]["id"] == wait["id"] and card.text == "A wait Lembrete foi cancelada"
+    # Kept with the chat's lines, so a reload brings it back.
+    with closing(env.conn()) as conn:
+        [row] = [r for r in chat_rows.for_session(conn, bot.chat_session_id) if r["presentation"] == "wait-ended"]
+    assert row["payload"]["ending"]["kind"] == "cancelled"
+
+
+async def test_a_wait_deleted_after_its_run_started_is_not_a_cancelled_card(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    by = T0 + DAY
+    wait = wait_of(env, bot, once={"by": by})
+    with closing(env.conn()) as conn, db.transaction(conn):
+        store.create_run(conn, wait, trigger="scheduled", scheduled_for=by, now=by)
+    assert BotWaitEnds(env.service, lambda: by + 1).cancelled(wait) is False
+    assert cards(env, bot.chat_session_id, "wait-ended") == []
 
 
 async def test_a_wait_deleted_after_its_run_started_records_how_the_run_ended(bot_env):

@@ -4,6 +4,7 @@ next message of the person, once (a run's own prompt, mail and the kickoff leave
 conversations on a fake agent."""
 
 import os
+import sqlite3
 import time
 from contextlib import closing
 
@@ -13,6 +14,7 @@ from bots.conftest import bot_env  # noqa: F401
 from bots.test_chats import side_chat
 from bots.test_pending_sends import ready_bot, wait_idle
 from claudio_maestro import botnotes, db
+from claudio_maestro.automations import chat_rows
 from claudio_maestro.automations import texts as automation_texts
 from claudio_maestro.bots import automation_notes, turn_context
 
@@ -172,6 +174,95 @@ async def test_notes_before_clear_never_go(bot_env):
     assert env.service.turn_notes(chat, True) == "\n".join(
         [automation_texts.RESULTS_HEAD_ONE, line(3)]
     ) + automation_texts.RESULTS_CLOSE
+
+
+def shown(env, chat: str) -> dict[str, dict]:
+    """The result notes the live chat shows, by run id."""
+    return {
+        item.automation_result["runId"]: item.automation_result
+        for item in env.sessions.get(chat).builder.items if getattr(item, "presentation", None) == "automation-result"
+    }
+
+
+async def test_a_clear_marks_the_notes_the_chat_shows_as_cleared_and_keeps_them_for_a_reload(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    first, second, read = note(1), note(2), note(3)
+    put(env, chat, first, second, read)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        automation_notes.mark_read(conn, chat, ["run-3"], "msg-9")
+    for each in (first, second, read):
+        env.sessions.add_automation_note(chat, each, automation_notes.old_client_text(each))
+    assert all("cleared" not in value for value in shown(env, chat).values())
+
+    await env.service.person_send(chat, "/clear", [])
+    await env.sent(chat, 2)
+    await wait_idle(env, chat)
+
+    # The ones the agent never read are rewritten with `cleared`; the one it read stays as it was.
+    live = shown(env, chat)
+    assert live["run-1"]["cleared"] is True and live["run-2"]["cleared"] is True
+    assert "cleared" not in live["run-3"]
+    # The line is kept with the chat, so a reload shows the same.
+    with closing(env.conn()) as conn:
+        kept = {r["payload"]["runId"]: r["payload"] for r in chat_rows.for_session(conn, chat)}
+    assert kept["run-1"]["cleared"] is True and kept["run-2"]["cleared"] is True and "cleared" not in kept["run-3"]
+    # What the agent is told of is unchanged: nothing, they never go.
+    assert env.service.turn_notes(chat, True) is None
+
+
+async def test_a_clear_adds_nothing_to_the_live_chat_for_a_note_it_does_not_show(bot_env):
+    """The history of a long chat is cut: an old unread note is kept with the chat but is not among its live items.
+    The clear must not put it at the end of the conversation."""
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    old = note(1)
+    put(env, chat, old)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        chat_rows.save_note(conn, chat, old, automation_notes.old_client_text(old), 5)
+    before = [item.id for item in env.sessions.get(chat).builder.items]
+
+    await env.service.person_send(chat, "/clear", [])
+    await env.sent(chat, 2)
+    await wait_idle(env, chat)
+
+    assert shown(env, chat) == {}
+    assert "automation-result:run-1" not in [item.id for item in env.sessions.get(chat).builder.items]
+    assert [item.id for item in env.sessions.get(chat).builder.items][: len(before)] == before
+    # The kept line is rewritten all the same, so a reload that does show it says it was cleared.
+    with closing(env.conn()) as conn:
+        [kept] = chat_rows.for_session(conn, chat)
+    assert kept["payload"]["cleared"] is True and kept["at"] == 5
+
+
+async def test_a_line_that_cannot_be_rewritten_does_not_undo_the_clear(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    put(env, chat, note(1), note(2))
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("disco cheio")
+
+    monkeypatch.setattr(chat_rows, "save_note", broken)
+    await env.service.person_send(chat, "/clear", [])
+    await env.sent(chat, 2)
+    await wait_idle(env, chat)
+
+    assert all(row["cleared_at"] is not None for row in rows(env, chat))
+    assert env.service.turn_notes(chat, True) is None
+
+
+async def test_a_clear_with_no_unread_notes_writes_nothing_to_the_chat(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    await env.service.person_send(chat, "/clear", [])
+    await env.sent(chat, 1)
+    await wait_idle(env, chat)
+    assert shown(env, chat) == {}
 
 
 async def test_a_clear_of_a_side_chat_leaves_the_home_chat_notes(bot_env):

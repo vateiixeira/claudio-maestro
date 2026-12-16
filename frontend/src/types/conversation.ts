@@ -1,4 +1,5 @@
 import type { NoteCode } from '../conversation/terminalText'
+import type { RunTrigger } from './automations'
 import type { ContextUsage, DisplayState, Effort, PermissionMode, RemoteControlState, SessionState } from './api'
 
 // Conversation items as the backend sends them (snapshot `items` and `item.upsert`).
@@ -32,8 +33,11 @@ export interface UserItem {
   terminal_snippets?: string[]
   /** Sent live from the Claude app (Remote Control), not typed here. */
   remote?: boolean
-  /** Set when the orchestration wrote the message (mail of agents handed over as a card): shown as a compact row, not a bubble. */
-  origin?: MessageOrigin | null
+  /**
+   * Set when the Maestro wrote the message: the orchestration (mail of agents handed over as a card) or an automation run (the prompt
+   * it sent). Either one is shown as a compact row, not a bubble.
+   */
+  origin?: MessageOrigin | AutomationRunOrigin | null
   /** The notes a bot's turn carried before the words, by kind (`soul`, `memory`); the text may be empty. */
   bot_notes?: string[]
   /** The message that starts the setup of a bot (marked on every kickoff of the conversation): shown as a line, not a bubble. */
@@ -82,6 +86,25 @@ export interface MessageOrigin {
   kind: 'orchestration'
   pointer: boolean
   messages: OriginMessage[]
+}
+
+/**
+ * The message a run of an automation sent to the chat (`automations/chat_rows.py`). `messages` and `pointer` never exist here: they
+ * are there only so that code reading the origin of the orchestration keeps compiling when the kind is not narrowed.
+ */
+export interface AutomationRunOrigin {
+  kind: 'automation_run'
+  runId: string
+  automationId: string
+  /** The name of the automation (the one it has now, or the one it had when the message went). */
+  name: string
+  trigger: RunTrigger
+  /** When the run was due (ms); null for a run no schedule made. */
+  scheduledFor: number | null
+  /** When the run was sent (ms). */
+  dispatchedAt: number | null
+  messages?: never
+  pointer?: never
 }
 
 export interface TextItem {
@@ -152,6 +175,77 @@ export interface NoticeItem {
   memory?: { added: string[]; removed: string[]; files: string[] } | null
   /** The note of a change on a bot's items; `text` is the written line. */
   item_note?: ItemNote | null
+  /** How the screen paints a line of an automation; a notice with none stays plain text (`text` is also the line an old client paints). */
+  presentation?: NoticePresentation | null
+  /** The note of the result of a run (`automation-result`). */
+  automation_result?: AutomationResultNote | null
+  /** The card of an automation (`automation-saved`, `automation-run-not-started`, `wait-ended`); its `presentation` says which. */
+  automation_card?: AutomationCard | null
+}
+
+export type NoticePresentation = 'automation-saved' | 'automation-run-not-started' | 'wait-ended' | 'automation-result'
+
+/** What a card remembers of the automation as it was (`automation_facts`). */
+export interface AutomationFacts {
+  id: string
+  name: string
+  dtstart: number
+  rrule: string
+  on: unknown[] | null
+  botId: string | null
+  once: { by?: number } | null
+  /** Only on `automation-saved`. */
+  enabled?: boolean
+  nextRunAt?: number | null
+  timezone?: string
+}
+
+export interface AutomationSavedCard {
+  presentation: 'automation-saved'
+  kind: 'created' | 'updated'
+  automation: AutomationFacts
+}
+
+export interface AutomationNotStartedCard {
+  presentation: 'automation-run-not-started'
+  run: {
+    runId: string
+    automation: AutomationFacts
+    trigger: RunTrigger
+    instructionsLength: number
+    scheduledFor?: number
+  }
+  error: string
+  /** The exact words that were to be sent. */
+  text: string
+  at: number
+}
+
+export interface WaitEndedCard {
+  presentation: 'wait-ended'
+  ending: { kind: 'expired' | 'deadline' | 'event' | 'cancelled'; at: number }
+  automation: AutomationFacts
+  at: number
+}
+
+export type AutomationCard = AutomationSavedCard | AutomationNotStartedCard | WaitEndedCard
+
+/** The note a run of an automation leaves in a bot's Home Chat (`BotRunner._add_note`). */
+export interface AutomationResultNote {
+  automationId: string
+  automationName: string
+  botName: string
+  runId: string
+  sessionId?: string
+  trigger: 'schedule' | 'event'
+  outcome: 'finished' | 'couldNotFinish' | string
+  /** The words of the result, in markdown. */
+  result: string
+  at: number
+  /** The message of the person the agent read it with; absent while it has not been read. */
+  readWith?: string
+  /** A `/clear` of the chat left it behind, never to go. */
+  cleared?: boolean
 }
 
 /** The items a note names, in the order of the line. */

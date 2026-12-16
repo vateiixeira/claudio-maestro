@@ -226,6 +226,28 @@ async def test_the_result_note_of_a_run_is_kept_with_its_note_and_shown_once(bot
     assert [i.id for i in builder.items] == [row["id"]]
 
 
+async def test_a_note_cleared_while_it_was_being_saved_is_shown_as_cleared(bot_env, monkeypatch):
+    """A /clear that lands between the save of the note and its showing: what the chat gets says so."""
+    from claudio_maestro.bots import automation_notes
+
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    automation = make(env, bot, name="Revisão diária", target={"runsIn": "new"})
+    run = run_of(env, automation)
+    real = chat_rows.save_note
+
+    def save_then_clear(conn, session_id, note, text, at):
+        real(conn, session_id, note, text, at)
+        automation_notes.clear_unread(conn, session_id, 1)
+
+    monkeypatch.setattr(chat_rows, "save_note", save_then_clear)
+    await BotRunner(env.service)._add_note(bot, automation, run, "finished", "tudo certo")
+
+    [item] = [i for i in env.sessions.get(home).builder.items if i.id == f"automation-result:{run['id']}"]
+    assert item.automation_result["cleared"] is True
+
+
 # --- The origin of the message of a run --------------------------------------------------------------------
 
 

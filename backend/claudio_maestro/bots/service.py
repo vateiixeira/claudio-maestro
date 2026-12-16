@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, projects
+from claudio_maestro.automations import chat_rows
 from claudio_maestro.bots import (
     automation_notes,
     background,
@@ -1978,15 +1979,32 @@ class BotService:
         validate_images(list(images))
         if text.split(None, 1)[:1] == ["/clear"]:
             # The agent starts over: what the automations told the chat and it had not read never goes.
-            await asyncio.to_thread(self._clear_notes, session_id)
+            cleared = await asyncio.to_thread(self._clear_notes, session_id)
+            for each in cleared:
+                # The chat shows them as what they are now: they arrived before the clear and will not go.
+                try:
+                    self.sessions.replace_automation_note(session_id, each, automation_notes.old_client_text(each))
+                except Exception:
+                    logger.exception("Falha ao mostrar a nota do run %s como anterior ao /clear", each.get("runId"))
         return await self._submit(session, session_id, text, images)
 
-    def _clear_notes(self, session_id: str) -> None:
+    def _clear_notes(self, session_id: str) -> list[dict[str, Any]]:
+        """Leave the unread notes behind and rewrite their lines of the chat with `cleared`; those notes."""
         try:
             with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
-                automation_notes.clear_unread(conn, session_id, self.clock())
+                cleared = automation_notes.clear_unread(conn, session_id, self.clock())
+                for each in cleared:
+                    # A line that cannot be rewritten must not undo the mark: the note stays behind all the same.
+                    try:
+                        chat_rows.save_note(
+                            conn, session_id, each, automation_notes.old_client_text(each), int(self.clock())
+                        )
+                    except sqlite3.Error:
+                        logger.exception("Falha ao regravar a linha da nota do run %s", each.get("runId"))
+                return cleared
         except sqlite3.Error:
             logger.exception("Falha ao deixar para trás as notas de resultado da sessão %s", session_id)
+            return []
 
     async def run_send(
         self, session_id: str, text: str, *, run_id: str,

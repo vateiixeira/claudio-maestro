@@ -6,6 +6,7 @@ import { fill } from '../../bots/texts'
 import { KICKOFF_AGAIN, KICKOFF_CREATED, QUEUED_LABEL } from '../../bots/textsChat'
 import type { Attachment, UserItem } from '../../types/conversation'
 import AgentMailRow from '../orchestration/AgentMailRow.vue'
+import AutomationRunRow from '../automations/chat/AutomationRunRow.vue'
 import BashPane from './BashPane.vue'
 import BotContextLine from './BotContextLine.vue'
 import TerminalRunBox from './TerminalRunBox.vue'
@@ -58,6 +59,8 @@ function label(attachment: Attachment): string {
   />
   <!-- The mail of agents (a card the orchestration handed over) is not the person's message: a compact row on the left. -->
   <AgentMailRow v-else-if="item.origin?.kind === 'orchestration'" v-bind="$attrs" :item="item" />
+  <!-- The prompt a run of an automation sent is the Maestro's, not the person's: a line "Agendada · nome", not a bubble. -->
+  <AutomationRunRow v-else-if="item.origin?.kind === 'automation_run'" v-bind="$attrs" :item="item" />
   <!-- The message that starts a bot's setup is the Maestro's, not the person's: a line, no bubble. -->
   <p
     v-else-if="item.kickoff"

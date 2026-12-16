@@ -1889,6 +1889,10 @@ class ActiveSession:
         the agent never reads on its own)."""
         self._emit_events(self.builder.add_automation_note(note, text))
 
+    def replace_automation_note(self, note: dict[str, Any], text: str) -> None:
+        """The note of a run written again in the live conversation, when it shows it (it never adds one)."""
+        self._emit_events(self.builder.replace_automation_note(note, text))
+
     def add_automation_card(self, card_id: str, card: dict[str, Any], text: str) -> None:
         """A card of an automation (a run that did not start, a wait that ended), in the live conversation."""
         self._emit_events(self.builder.add_automation_card(card_id, card, text))
@@ -5648,6 +5652,15 @@ class SessionManager:
         if session is None:
             return False
         session.add_automation_note(note, text)
+        return True
+
+    def replace_automation_note(self, session_id: str, note: dict[str, Any], text: str) -> bool:
+        """The note of a run written again in the conversation when it is in memory and already shows it (whether it
+        was shown). Never adds the line, and saves nothing: the caller kept it with `chat_rows.save_note`."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            return False
+        session.replace_automation_note(note, text)
         return True
 
     def add_automation_card(self, session_id: str, card_id: str, card: dict[str, Any], text: str) -> bool:

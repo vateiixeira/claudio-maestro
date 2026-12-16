@@ -1,4 +1,5 @@
 import type { ConversationItem, ToolItem, UserItem } from '../types/conversation'
+import { waitEndedIsCovered } from '../automations/waitState'
 import { TASK_TOOLS } from './tasks'
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit'])
@@ -98,6 +99,8 @@ export function buildTurns(items: ConversationItem[]): Turn[] {
   const turns: { number: number; user: UserItem | null; items: ConversationItem[]; taskCalls: ToolItem[] }[] = []
   let current: (typeof turns)[number] | null = null
   for (const item of items) {
+    // The card that says a wait ended only updates the line of that wait: with the line in the chat it has no row of its own.
+    if (item.type === 'notice' && item.automation_card?.presentation === 'wait-ended' && waitEndedIsCovered(items, item.automation_card)) continue
     if (item.type === 'user') {
       current = { number: turns.length + 1, user: item, items: [], taskCalls: [] }
       turns.push(current)

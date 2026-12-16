@@ -41,12 +41,14 @@ def _note(row: sqlite3.Row) -> dict[str, Any]:
     note = json.loads(row["note"])
     if row["read_with"] is not None:
         note["readWith"] = row["read_with"]
+    if row["cleared_at"] is not None:
+        note["cleared"] = True
     return note
 
 
 def save(conn: sqlite3.Connection, session_id: str, note: dict[str, Any], *, now: float) -> dict[str, Any]:
     """The note of a run (one per run). Returns it as it is held: the result cut, `readWith` kept."""
-    kept = {key: value for key, value in note.items() if key != "readWith"}
+    kept = {key: value for key, value in note.items() if key not in ("readWith", "cleared")}
     kept["result"] = clip(str(kept.get("result") or ""), MAX_RESULT_CHARS)
     conn.execute(
         "INSERT INTO bot_automation_notes (run_id, session_id, note, created_at) VALUES (?, ?, ?, ?)"
@@ -83,13 +85,20 @@ def mark_read(conn: sqlite3.Connection, session_id: str, run_ids: list[str], mes
     )
 
 
-def clear_unread(conn: sqlite3.Connection, session_id: str, now: float) -> int:
-    """The chat was cleared: the notes it had not read stay as they are, never to go. How many."""
-    return conn.execute(
+def clear_unread(conn: sqlite3.Connection, session_id: str, now: float) -> list[dict[str, Any]]:
+    """The chat was cleared: the notes it had not read stay as they are, never to go. Those notes, with `cleared`
+    (so the chat can show that they arrived before the clear), oldest first."""
+    rows = conn.execute(
+        "SELECT run_id FROM bot_automation_notes WHERE session_id = ? AND read_with IS NULL AND cleared_at IS NULL",
+        (session_id,),
+    ).fetchall()
+    conn.execute(
         "UPDATE bot_automation_notes SET cleared_at = ?"
         " WHERE session_id = ? AND read_with IS NULL AND cleared_at IS NULL",
         (int(now), session_id),
-    ).rowcount
+    )
+    notes = [found for row in rows if (found := get(conn, row["run_id"])) is not None]
+    return sorted(notes, key=lambda note: note["at"])
 
 
 def results_block(notes: list[dict[str, Any]], format_time: Callable[[float], str]) -> str:

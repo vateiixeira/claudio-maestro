@@ -18,6 +18,20 @@ describe('buildTurns', () => {
     expect(turns.map((t) => t.number)).toEqual([1, 2])
   })
 
+  it('o cartão de espera encerrada que a linha da espera já cobre não ganha linha no trilho', () => {
+    const facts = { id: 'a1', name: 'Lembrar', dtstart: 1, rrule: '', on: null, botId: 'b1', once: { by: 5 } }
+    const wait: ConversationItem = {
+      type: 'notice', id: 'automation-card:saved', level: 'info', text: 'criada', presentation: 'automation-saved',
+      automation_card: { presentation: 'automation-saved', kind: 'created', automation: facts },
+    }
+    const ended = (id: string, automationId: string): ConversationItem => ({
+      type: 'notice', id, level: 'info', text: 'acabou', presentation: 'wait-ended',
+      automation_card: { presentation: 'wait-ended', ending: { kind: 'deadline', at: 5 }, automation: { ...facts, id: automationId }, at: 5 },
+    })
+    const turns = buildTurns([user('u1'), wait, ended('covered', 'a1'), ended('alone', 'a2'), text('a')])
+    expect(turns[0]!.entries.map((e) => (e.kind === 'item' ? e.item.id : e.id))).toEqual(['automation-card:saved', 'alone', 'a'])
+  })
+
   it('itens antes da primeira mensagem formam um turno sem mensagem', () => {
     const turns = buildTurns([text('a'), user('u1')])
     expect(turns).toHaveLength(2)

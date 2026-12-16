@@ -566,10 +566,15 @@ class BotRunner:
                 except sqlite3.Error:
                     logger.exception("Falha ao guardar a linha da nota do run %s", run["id"])
                     return kept, False
-                return kept, True
+                # What the database says now (a /clear may have left the note behind): that is what the chat shows.
+                return automation_notes.get(conn, run["id"]) or kept, True
 
         saved, kept_line = await asyncio.to_thread(write)
         try:
+            # Read again with nothing awaited before the note is shown: a /clear that was saved after the write above
+            # is told here, and one that is saved from now on finds the line in the chat and rewrites it.
+            with closing(db.connect(service.db_path)) as conn:
+                saved = automation_notes.get(conn, run["id"]) or saved
             service.sessions.add_automation_note(
                 home, saved, automation_notes.old_client_text(saved), saved=kept_line
             )
@@ -897,6 +902,8 @@ class BotWaitEnds:
         except Exception:
             logger.exception("Falha ao marcar a wait %s como cancelada", automation.get("id"))
         self._write_items(automation, {"kind": "cancelled", "at": now}, chat_id=None, run_id=None, now=now)
+        # The line of the wait in the chat says it was cancelled, and keeps saying it after a reload (the wait is gone).
+        self._write_card(automation, {"kind": "cancelled", "at": now})
         return True
 
     def _write_card(self, automation: dict, ending: dict) -> None:
@@ -914,7 +921,9 @@ class BotWaitEnds:
             }
             self._service.sessions.add_automation_card(
                 chat, f"wait-ended:{automation['id']}", card,
-                item_texts.WAIT_EXPIRED.format(name=automation["name"]),
+                (item_texts.WAIT_CANCELLED if ending["kind"] == "cancelled" else item_texts.WAIT_EXPIRED).format(
+                    name=automation["name"]
+                ),
             )
         except Exception:
             logger.exception("Falha ao mostrar o fim da wait %s", automation.get("id"))
