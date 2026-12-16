@@ -17,6 +17,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Bots: o correio entre agentes alcança os bots. `maestro orchestration send --to bot:<nome>` entrega um handoff ou uma pergunta ao Home Chat do bot (ou a um chat lateral com `--chat <chat:id>`, ou a um novo com `--chat new`); a resposta do bot volta à conversa de quem pediu, e quem pediu é avisado quando o bot termina o turno sem responder a um handoff, falha, é pausado ou apagado antes de ler. Um bot pausado segura o correio dos outros agentes até ser retomado.
 - Bots agendam lembretes, esperas e tarefas recorrentes com `maestro automations`, e automações rodam prompts em projetos numa agenda.
 - Bots olham por conta própria o que espera por você e deixam Sugestões, e arrumam a memória toda noite, com desfazer.
+- Automações ganham telas: grupo no painel do bot, linhas e cartão de revisão no chat, e a página Automações com detalhe, histórico e editor.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 
 ### Removido
