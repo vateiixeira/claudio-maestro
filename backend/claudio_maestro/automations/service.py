@@ -124,6 +124,12 @@ def _effort(value: Any) -> str | None:
     return value
 
 
+def _non_negative(value: Any, flag: str) -> int:
+    if not _is_int(value) or value < 0:
+        raise _invalid(texts.NON_NEGATIVE_INT.format(flag=flag))
+    return value
+
+
 def _positive(value: Any, flag: str) -> int:
     if not _is_int(value) or value <= 0:
         raise _invalid(texts.POSITIVE_INT.format(flag=flag))
@@ -363,7 +369,7 @@ class AutomationService:
         row.update(self._new_trigger(fields, bot=bot, is_bot=is_bot, wait=wait, now=now))
         row["precheck"] = _precheck(fields.get("precheck"))
         grace = fields.get("missedRunGraceMinutes")
-        row["missed_run_grace_minutes"] = DEFAULT_GRACE_MINUTES if grace is None else _positive(
+        row["missed_run_grace_minutes"] = DEFAULT_GRACE_MINUTES if grace is None else _non_negative(
             grace, "missed-run-grace-minutes"
         )
         row["enabled"] = True if fields.get("enabled") is None else bool(fields["enabled"])
@@ -589,7 +595,7 @@ class AutomationService:
         if "precheck" in changes:
             values["precheck"] = _precheck(changes["precheck"])
         if "missedRunGraceMinutes" in changes and changes["missedRunGraceMinutes"] is not None:
-            values["missed_run_grace_minutes"] = _positive(changes["missedRunGraceMinutes"], "missed-run-grace-minutes")
+            values["missed_run_grace_minutes"] = _non_negative(changes["missedRunGraceMinutes"], "missed-run-grace-minutes")
         if "enabled" in changes and changes["enabled"] is not None:
             values["enabled"] = bool(changes["enabled"])
         self._edited_zone_and_next(current, changes, values, now)

@@ -6,6 +6,7 @@ import AutomationsView from '../AutomationsView.vue'
 import { createAppRouter } from '../../router'
 import { useBotsStore } from '../../stores/bots'
 import { jsonResponse, makeAutomation, makeBot, routeFetch } from '../../test/factories'
+import { useNoticeStore } from '../../stores/notice'
 import type { Automation } from '../../types/automations'
 
 vi.mock('../../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resolve()) }))
@@ -34,11 +35,11 @@ beforeEach(() => {
 })
 
 describe('AutomationsView', () => {
-  it('mostra o título, o botão Nova automação (desabilitado até o editor) e a lista', async () => {
+  it('mostra o título, o botão Nova automação e a lista', async () => {
     const { wrapper } = await mountAt('/automacoes')
     expect(wrapper.get('h1').text()).toBe('Automações')
     expect(wrapper.get('[data-test="automation-new"]').text()).toBe('Nova automação')
-    expect(wrapper.get('[data-test="automation-new"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="automation-new"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.findAll('[data-test="automation-row"]')).toHaveLength(2)
   })
 
@@ -109,5 +110,49 @@ describe('AutomationsView', () => {
     const wrapper = mount(AutomationsView, { global: { plugins: [router] } })
     await flushPromises()
     expect(wrapper.get('[data-test="automations-load-failed"]').text()).toBe('Não deu para ler as automações.')
+  })
+
+  it('Nova automação abre o editor; criar abre o detalhe da nova e avisa', async () => {
+    const created = makeAutomation({ id: 'novo', name: 'Nova de teste' })
+    const { wrapper, router } = await mountAt('/automacoes', undefined, {
+      'POST /api/automations': () => jsonResponse({ automation: created }, 201),
+      'GET /api/automations/novo/runs?limit=8': () => jsonResponse({ runs: [], nextCursor: null }),
+    })
+    await wrapper.get('[data-test="automation-new"]').trigger('click')
+    const dialog = document.body.querySelector('[data-test="automation-editor"]')!
+    expect(dialog).not.toBeNull()
+    expect(wrapper.find('[data-test="automation-editor"]').exists()).toBe(false)
+    const field = (name: string) => document.body.querySelector<HTMLInputElement>(`[data-test="${name}"]`)!
+    field('editor-name').value = 'Nova de teste'
+    field('editor-name').dispatchEvent(new Event('input'))
+    field('editor-prompt').value = 'Faça algo.'
+    field('editor-prompt').dispatchEvent(new Event('input'))
+    field('editor-save').click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="automation-editor"]')).toBeNull()
+    expect(router.currentRoute.value.query.automation).toBe('novo')
+    expect(wrapper.get('[data-test="automation-detail"] h2').text()).toBe('Nova de teste')
+    expect(useNoticeStore().message).toBe('Automação salva.')
+  })
+
+  it('Editar no detalhe abre o editor com a automação e salvar avisa que foi alterada', async () => {
+    const changed = makeAutomation({ id: 'a1', name: 'Renomeada' })
+    const { wrapper } = await mountAt('/automacoes?automation=a1', undefined, { 'PATCH /api/automations/a1': () => jsonResponse({ automation: changed }) })
+    await wrapper.get('[data-test="automation-edit"]').trigger('click')
+    const name = document.body.querySelector<HTMLInputElement>('[data-test="editor-name"]')!
+    expect(name.value).toBe('Resumo diário')
+    name.value = 'Renomeada'
+    name.dispatchEvent(new Event('input'))
+    document.body.querySelector<HTMLElement>('[data-test="editor-save"]')!.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="automation-editor"]')).toBeNull()
+    expect(wrapper.get('[data-test="automation-detail"] h2').text()).toBe('Renomeada')
+    expect(useNoticeStore().message).toBe('Automação alterada.')
+  })
+
+  it('o detalhe de uma espera não oferece Editar', async () => {
+    const { wrapper } = await mountAt('/automacoes?automation=w1', [makeAutomation({ id: 'w1', once: { by: Date.now() + 3_600_000 }, rrule: '' })])
+    expect(wrapper.find('[data-test="automation-detail"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="automation-edit"]').exists()).toBe(false)
   })
 })

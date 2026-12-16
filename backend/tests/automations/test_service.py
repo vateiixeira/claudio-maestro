@@ -208,13 +208,28 @@ async def test_a_zone_that_comes_is_the_one_used_and_counts_as_named(setup):
     assert asked.message == texts.TIMEZONE_UNKNOWN.format(tz=None)
 
 
-@pytest.mark.parametrize("grace", [0, -5, 1.5, "10", True])
-async def test_the_grace_is_a_positive_integer(setup, grace):
+@pytest.mark.parametrize("grace", [-1, -5, 1.5, "10", True])
+async def test_the_grace_is_a_whole_number_of_zero_or_more(setup, grace):
     setup.project("alfa")
     error = await refused(setup.service.create, setup.of_project(missedRunGraceMinutes=grace), caller=PERSON)
-    assert error.message == texts.POSITIVE_INT.format(flag="missed-run-grace-minutes")
+    assert error.message == texts.NON_NEGATIVE_INT.format(flag="missed-run-grace-minutes")
     row = await setup.service.create(setup.of_project(missedRunGraceMinutes=45), caller=PERSON)
     assert row["missed_run_grace_minutes"] == 45
+
+
+async def test_a_grace_of_zero_is_no_tolerance_on_create_and_on_edit(setup):
+    """The screen offers "Sem tolerância": only the CLI flag asks for a positive number."""
+    setup.project("alfa")
+    row = await setup.service.create(setup.of_project(missedRunGraceMinutes=0), caller=PERSON)
+    assert row["missed_run_grace_minutes"] == 0
+    assert setup.row(row["id"])["missed_run_grace_minutes"] == 0
+    raised = await setup.service.update(row["id"], {"missedRunGraceMinutes": 30}, caller=PERSON)
+    assert raised["missed_run_grace_minutes"] == 30
+    zeroed = await setup.service.update(row["id"], {"missedRunGraceMinutes": 0}, caller=PERSON)
+    assert zeroed["missed_run_grace_minutes"] == 0
+    bad = await refused(setup.service.update, row["id"], {"missedRunGraceMinutes": -1}, caller=PERSON)
+    assert bad.message == texts.NON_NEGATIVE_INT.format(flag="missed-run-grace-minutes")
+    assert setup.row(row["id"])["missed_run_grace_minutes"] == 0
 
 
 async def test_the_precheck_is_normalized(setup):
@@ -567,8 +582,8 @@ async def test_edit_of_an_unknown_automation_and_a_bad_field(setup):
     missing = await refused(setup.service.update, "nao-existe", {"name": "x"}, caller=PERSON)
     assert (missing.code, missing.message) == ("automation_not_found", texts.AUTOMATION_NOT_FOUND)
     row = await setup.service.create(setup.of_project(), caller=PERSON)
-    bad = await refused(setup.service.update, row["id"], {"missedRunGraceMinutes": 0}, caller=PERSON)
-    assert bad.message == texts.POSITIVE_INT.format(flag="missed-run-grace-minutes")
+    bad = await refused(setup.service.update, row["id"], {"missedRunGraceMinutes": -1}, caller=PERSON)
+    assert bad.message == texts.NON_NEGATIVE_INT.format(flag="missed-run-grace-minutes")
     assert setup.row(row["id"])["missed_run_grace_minutes"] == 720
     blank = await setup.service.update(row["id"], {"name": " "}, caller=PERSON)
     assert blank["name"] == texts.UNTITLED

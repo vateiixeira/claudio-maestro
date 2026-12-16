@@ -27,7 +27,7 @@ import { graceText, lastRunText, nextRunText, precheckText, scheduleLine, target
 import AutomationRecentRuns from './AutomationRecentRuns.vue'
 
 // The detail of an automation on the global page (RA U 6.2 and 6.3). `automation` is null when it is gone: the screen says so.
-// "Editar" is wired by whoever draws the page (`editable` and `edit`); until then it is disabled.
+// "Editar" is wired by whoever draws the page (`editable` and `edit`); without `editable` it is disabled. A wait (`once`) has none.
 const props = defineProps<{ automation: Automation | null; now: number; editable?: boolean }>()
 const emit = defineEmits<{ edit: []; deleted: [] }>()
 

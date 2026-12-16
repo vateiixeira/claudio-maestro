@@ -60,6 +60,7 @@ FLAG_NO_VALUE = "--{flag} não aceita valor"                      # once, enable
 ENABLED_AND_DISABLED = "Use --enabled ou --disabled, não os dois."
 REUSE_AND_FRESH = "Use --reuse-session ou --fresh-session, não os dois."
 POSITIVE_INT = "--{flag} precisa de um inteiro positivo"         # missed-run-grace-minutes, precheck-timeout, limit
+NON_NEGATIVE_INT = "--{flag} precisa de um inteiro maior ou igual a zero"  # the grace of the screen: 0 is "Sem tolerância"
 PRECHECK_TIMEOUT_MAX = "--precheck-timeout precisa ser no máximo 600 segundos"
 PRECHECK_NEEDS_COMMAND = "--precheck precisa de um comando"
 PRECHECK_TIMEOUT_NEEDS_PRECHECK = "--precheck-timeout precisa de --precheck"

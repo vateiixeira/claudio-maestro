@@ -259,6 +259,16 @@ def test_unevaluable_never_ends_a_live_run(conn, make_scheduler):
     assert [r["status"] for r in runs_of(conn)] == ["dispatched"]
 
 
+@pytest.mark.parametrize(("late_minutes", "expected"), [(1, "pending"), (2, "pending"), (3, "skipped_missed")])
+def test_a_grace_of_zero_skips_what_is_missed(conn, make_scheduler, launcher, late_minutes, expected):
+    """"Sem tolerância": only the 2 minutes of slack of a tick are left; an older occurrence is skipped."""
+    make(conn, rrule="0 8 * * *", next_run_at=at(8), missed_run_grace_minutes=0)
+    go(pass_and_settle(make_scheduler(), at(8) + late_minutes * MIN))
+    [run] = runs_of(conn)
+    assert run["status"] == expected
+    assert (launcher.ids == []) == (expected == "skipped_missed")
+
+
 @pytest.mark.parametrize(("late_minutes", "expected"), [(61, "pending"), (62, "pending"), (63, "skipped_missed")])
 def test_missed_beyond_grace(conn, make_scheduler, launcher, late_minutes, expected):
     make(conn, rrule="0 8 * * *", next_run_at=at(8), missed_run_grace_minutes=60)

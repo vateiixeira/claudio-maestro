@@ -92,6 +92,14 @@ export const useAutomationsStore = defineStore('automations', () => {
     if (index >= 0) automations.value[index] = { ...automation, lastRun: automations.value[index]!.lastRun }
   }
 
+  /** Puts a saved automation in the list (new, or in place of the one it changes, which keeps its latest run). */
+  function upsert(automation: Automation): void {
+    invalidate()
+    const index = automations.value.findIndex((entry) => entry.id === automation.id)
+    if (index >= 0) automations.value[index] = { ...automation, lastRun: automations.value[index]!.lastRun }
+    else automations.value.push(automation)
+  }
+
   /** Turns an automation on or off. A refusal goes to the notice bar and the list stays as it was. */
   async function setEnabled(id: string, enabled: boolean): Promise<boolean> {
     try {
@@ -133,5 +141,5 @@ export const useAutomationsStore = defineStore('automations', () => {
     return true
   }
 
-  return { automations, firedWaits, loaded, failed, version, byId, forBot, load, reload, setEnabled, runNow, remove }
+  return { automations, firedWaits, loaded, failed, version, byId, forBot, load, reload, upsert, setEnabled, runNow, remove }
 })

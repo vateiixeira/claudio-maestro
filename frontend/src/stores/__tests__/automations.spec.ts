@@ -148,6 +148,20 @@ describe('useAutomationsStore', () => {
       expect(store.byId('a1')).toBeUndefined()
     })
 
+    it('upsert: uma leitura que já estava em voo não desfaz o que foi inserido, e é refeita', async () => {
+      const store = useAutomationsStore()
+      await store.load()
+      const slow = slowReads()
+      stub(slow.handlers)
+      const old = store.load()
+      store.upsert(makeAutomation({ id: 'a9', name: 'Nova' }))
+      slow.answers[0]!(jsonResponse({ automations: [one, two, project], firedWaits: [] }))
+      await old
+      expect(store.byId('a9')).toBeDefined()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(slow.answers).toHaveLength(2)
+    })
+
     it('a leitura descartada é refeita: o que o servidor diz agora chega', async () => {
       const store = useAutomationsStore()
       await store.load()
@@ -226,6 +240,37 @@ describe('useAutomationsStore', () => {
       expect(await store.setEnabled('a1', false)).toBe(false)
       expect(useNoticeStore().message).toBe('Não deu para pausar.')
       expect(store.byId('a1')?.enabled).toBe(true)
+    })
+  })
+
+  describe('upsert', () => {
+    it('insere a automação nova na lista', async () => {
+      const store = useAutomationsStore()
+      await store.load()
+      const fresh = makeAutomation({ id: 'a9', name: 'Nova' })
+      store.upsert(fresh)
+      expect(store.byId('a9')?.name).toBe('Nova')
+      expect(store.automations).toHaveLength(4)
+    })
+
+    it('troca a que já existe, mantendo o último run da lista', async () => {
+      const run = makeAutomationRun({ id: 'r1', automationId: 'a1' })
+      listBody = { automations: [{ ...one, lastRun: run }, two], firedWaits: [] }
+      const store = useAutomationsStore()
+      await store.load()
+      store.upsert({ ...one, name: 'Renomeada' })
+      expect(store.automations).toHaveLength(2)
+      expect(store.byId('a1')?.name).toBe('Renomeada')
+      expect(store.byId('a1')?.lastRun?.id).toBe('r1')
+    })
+
+    it('sem leitura em voo não manda ler de novo', async () => {
+      const store = useAutomationsStore()
+      await store.load()
+      reads = 0
+      store.upsert(makeAutomation({ id: 'a9' }))
+      await vi.advanceTimersByTimeAsync(500)
+      expect(reads).toBe(0)
     })
   })
 

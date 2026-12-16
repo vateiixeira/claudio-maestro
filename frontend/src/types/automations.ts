@@ -94,14 +94,25 @@ export interface RunsPage {
   nextCursor: string | null
 }
 
+/** The bot target a save names (`bot` of the body): on an edit only the keys that change; `agentSetup: null` clears the agent. */
+export interface BotInput {
+  botId?: string
+  runsIn?: 'new' | 'chat'
+  resultsTo?: 'chat' | 'none'
+  chat?: { sessionId: string } | null
+  letBotReact?: boolean
+  agentSetup?: { model?: string; effort?: string } | null
+}
+
 /** Body of `POST /api/automations` and `PATCH /api/automations/{id}`: the names of the runtime RPC (`automations/rpc.py`). */
 export interface AutomationInput {
   name?: string
   prompt?: string
   precheck?: unknown
-  bot?: Partial<BotTarget> | string
-  projectId?: number
-  workspacePath?: string | null
+  bot?: BotInput | string
+  /** A project automation: the registered project (`id:<n>`, `name:<name>`, a path) or one folder of it, a project or a worktree (`workspace`, absolute). One of the two. */
+  repo?: string
+  workspace?: string
   reuseSession?: boolean
   model?: string | null
   effort?: string | null
