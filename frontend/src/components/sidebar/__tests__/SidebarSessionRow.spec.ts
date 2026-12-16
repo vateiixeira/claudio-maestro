@@ -346,4 +346,13 @@ describe('linha do menu com trabalho que dura', () => {
     const row = await mountRow({ display_state: 'waiting', crons: [{ id: 'a', schedule: '7 * * * *', recurring: true, prompt: 'diga oi' }] })
     expect(row.get('[data-test="cron-badge"]').attributes('aria-label')).toBe('1 agendamento')
   })
+
+  it('a prop automationRun põe o ícone de agenda; sem ela a linha não muda', async () => {
+    const marked = await mountRow({ display_state: 'waiting' }, '/inbox', { automationRun: true })
+    const icon = marked.get('[data-test="row-automation-run"]')
+    expect(icon.attributes('aria-label')).toBe('Run de automação')
+    expect(icon.attributes('role')).toBe('img')
+    const plain = await mountRow({ display_state: 'waiting' })
+    expect(plain.find('[data-test="row-automation-run"]').exists()).toBe(false)
+  })
 })

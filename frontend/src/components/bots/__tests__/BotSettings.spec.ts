@@ -342,8 +342,8 @@ describe('BotSettings: notificações', () => {
     expect(wrapper.get(key('taskComplete')).attributes('aria-label')).toBe('Tarefa concluída')
     expect(wrapper.get(key('couldNotFinish')).attributes('aria-label')).toBe('Não conseguiu terminar')
     expect(wrapper.text()).toContain('Quando o bot ou um worker pede sua aprovação.')
-    expect(wrapper.text()).toContain('Quando uma conversa ou um worker termina.')
-    expect(wrapper.text()).toContain('Um turno ou um worker falha.')
+    expect(wrapper.text()).toContain('Quando uma conversa, uma automação ou um worker termina.')
+    expect(wrapper.text()).toContain('Um run de automação ou um worker falha.')
   })
 
   it('cada interruptor grava as notificações com só a chave dele trocada', async () => {

@@ -1,9 +1,10 @@
+import { LINK_AUTOMATION, LINK_AUTOMATION_PAUSED } from '../automations/textsLinks'
 import { fill } from './texts'
 import { ITEM_LINK_PR } from './textsItems'
 
-// How the non-worker links of an item (`url`, `pr`, `file`) read in the chips and in the lines of the Activity.
+// How the non-worker links of an item (`url`, `pr`, `file`, `automation`) read in the chips and in the lines of the Activity.
 
-export type PlainLinkKind = 'url' | 'pr' | 'file'
+export type PlainLinkKind = 'url' | 'pr' | 'file' | 'automation'
 
 export interface LinkView {
   kind: PlainLinkKind
@@ -29,7 +30,15 @@ function lastName(path: string): string {
   return trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1) || path
 }
 
-export function linkView(kind: PlainLinkKind, ref: string): LinkView {
+/** The chip of an automation: its name ("Automação" when it has none), and "· pausada" when it is off. */
+export function automationLabel(name: string, active: boolean): string {
+  const shown = name || LINK_AUTOMATION
+  return active ? shown : fill(LINK_AUTOMATION_PAUSED, { name: shown })
+}
+
+/** `name` only matters for an automation (the link carries just its id); without one the label is "Automação". */
+export function linkView(kind: PlainLinkKind, ref: string, name?: string | null): LinkView {
+  if (kind === 'automation') return { kind, ref, label: name || LINK_AUTOMATION, href: null }
   const url = webAddress(ref)
   if (kind === 'url') return { kind, ref, label: url ? url.hostname.replace(/^www\./, '') : ref, href: url ? url.href : null }
   if (kind === 'pr') {
@@ -40,11 +49,12 @@ export function linkView(kind: PlainLinkKind, ref: string): LinkView {
   return { kind, ref, label: lastName(ref), href: null }
 }
 
-/** `kind:ref` as the events of the item carry a link; null for a kind the chips do not draw (the workers, which have their own). */
-export function parseLinkWords(words: string): LinkView | null {
+/** `kind:ref` as the events of the item carry a link; null for a kind the chips do not draw (the workers, which have their own).
+ *  `name` is the name the event kept of an automation. */
+export function parseLinkWords(words: string, name?: string | null): LinkView | null {
   const colon = words.indexOf(':')
   if (colon < 1) return null
   const kind = words.slice(0, colon)
   const ref = words.slice(colon + 1)
-  return kind === 'url' || kind === 'pr' || kind === 'file' ? linkView(kind, ref) : null
+  return kind === 'url' || kind === 'pr' || kind === 'file' || kind === 'automation' ? linkView(kind, ref, name) : null
 }

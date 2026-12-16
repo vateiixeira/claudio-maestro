@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import BotItemLinks from '../BotItemLinks.vue'
 import { useNoticeStore } from '../../../../stores/notice'
 import { jsonResponse, makeBotItem, routeFetch } from '../../../../test/factories'
-import type { BotItemDispatchLink, BotItemLink } from '../../../../types/api'
+import type { BotItemAutomationLink, BotItemDispatchLink, BotItemLink } from '../../../../types/api'
 
 enableAutoUnmount(afterEach)
 
@@ -17,6 +17,7 @@ const router = createRouter({
   routes: [
     { path: '/sessions/:id', name: 'session', component: { render: () => null } },
     { path: '/bots/:id', name: 'bot', component: { render: () => null } },
+    { path: '/automacoes', name: 'automations', component: { render: () => null } },
   ],
 })
 
@@ -207,5 +208,45 @@ describe('links do item: abrir um arquivo', () => {
     await wrapper.get('[data-test="link-file"]').trigger('click')
     await flushPromises()
     expect(useNoticeStore().message).toBe('Comando do editor não encontrado: code')
+  })
+})
+
+describe('links do item: automações', () => {
+  const link = (overrides: Partial<BotItemAutomationLink> = {}): BotItemAutomationLink =>
+    ({ kind: 'automation', ref: 'a1', name: 'Resposta da Nora', active: true, ...overrides })
+
+  it('o chip mostra o nome, o ícone de agenda e abre a página na automação', async () => {
+    const wrapper = mountLinks([link()])
+    expect(texts(wrapper)).toEqual(['Resposta da Nora'])
+    expect(wrapper.find('[data-test="link-automation-icon"]').exists()).toBe(true)
+    const open = wrapper.get('[data-test="link-automation"]')
+    expect(open.attributes('href')).toBe('/automacoes?automation=a1')
+    await open.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/automacoes?automation=a1')
+  })
+
+  it('automação desligada leva "· pausada"', () => {
+    const wrapper = mountLinks([link({ active: false })])
+    expect(texts(wrapper)).toEqual(['Resposta da Nora · pausada'])
+    expect(wrapper.find('[data-test="link-automation"]').exists()).toBe(true)
+  })
+
+  it('automação com nome vazio leva "Automação"', () => {
+    expect(texts(mountLinks([link({ name: '' })]))).toEqual(['Automação'])
+    expect(texts(mountLinks([link({ name: '', active: false })]))).toEqual(['Automação · pausada'])
+  })
+
+  it('automação apagada diz "Automação apagada" e não é link', () => {
+    const wrapper = mountLinks([link({ name: null, active: false })])
+    expect(texts(wrapper)).toEqual(['Automação apagada'])
+    expect(wrapper.find('[data-test="link-automation"]').exists()).toBe(false)
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.find('[data-test="link-automation-gone"]').exists()).toBe(true)
+  })
+
+  it('vem depois dos workers e junto com os outros links', () => {
+    const wrapper = mountLinks([link(), { kind: 'url', ref: 'https://exemplo.com' }, worker({ title: 'Revisor' })])
+    expect(texts(wrapper)).toEqual(['Revisor', 'Resposta da Nora', 'exemplo.com'])
   })
 })

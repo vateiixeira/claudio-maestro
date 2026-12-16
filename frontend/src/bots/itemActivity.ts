@@ -72,12 +72,22 @@ function eventRows(event: BotItemEvent, who: string, now: number): ActivityRow[]
       return rows
     }
     case 'linked': {
+      // The event keeps the facts of the automations it linked, in the order of their links: the names come from there.
+      const facts = Array.isArray(data.automations) ? (data.automations as Array<{ name?: unknown } | null>) : []
+      let automations = 0
       const links = (Array.isArray(data.links) ? data.links : [])
-        .map((words) => (typeof words === 'string' ? parseLinkWords(words) : null))
+        .map((words) => {
+          if (typeof words !== 'string') return null
+          const name = words.startsWith('automation:') ? text(facts[automations++]?.name) : null
+          return parseLinkWords(words, name)
+        })
         .filter((view) => view !== null)
       // The workers have lines of their own: an event that only linked workers adds nothing here.
       return links.length ? [line('', fill(ITEM_ACTIVITY_LINKED, { links: links.map((view) => view.label).join(', ') }))] : []
     }
+    case 'wait_ended':
+      // The backend words it as a whole sentence ("A wait X acordou ..."): no author in front, and nothing when it is not readable.
+      return event.words ? [{ ...base, key: event.id, text: event.words, note: null }] : []
     case 'snoozed':
       return [typeof data.until === 'number'
         ? line('', fill(ITEM_ACTIVITY_SNOOZED, { when: formatSnoozeTime(data.until, now) }))

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from claudio_maestro import botnotes, db
 from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.app import create_app
+from claudio_maestro.automations import store as automations
 from claudio_maestro.bots import store, texts
 from claudio_maestro.config import Settings
 
@@ -290,6 +291,32 @@ def test_start_a_side_chat_and_list_it(api):
     assert titles[f"chat:{chat}"] == "Revisar"
     # With no body at all: an empty chat.
     assert api.post(f"/api/bots/{bot['id']}/chats").status_code == 201
+
+
+def test_a_chat_a_run_opened_carries_its_run_and_the_others_carry_none(api):
+    bot = create(api, name="Ana")
+    chat = api.post(f"/api/bots/{bot['id']}/chats", json={"title": "Resumo"}).json()["session_id"]
+    now = int(time.time() * 1000)
+    with closing(db.connect(api.app_state.state.settings.db_path)) as conn, db.transaction(conn):
+        row = {
+            "id": "auto-1", "name": "Revisão diária", "prompt": "p", "timezone": "UTC", "rrule": "* * * * *",
+            "dtstart": now, "created_at": now, "next_run_at": now + 60_000, "bot_id": bot["id"],
+        }
+        automation = automations.insert_automation(conn, row, now=now)
+        run, _ = automations.create_run(conn, automation, trigger="manual", scheduled_for=now, now=now)
+        conn.execute("UPDATE sessions SET automation_run_id = ? WHERE session_id = ?", (run["id"], chat))
+    # A loaded conversation is described from memory, where the run was put when the conversation was made.
+    api.app_state.state.sessions.get(chat).record.automation_run = {
+        "automation_id": "auto-1", "run_id": run["id"], "run_number": run["run_number"],
+    }
+    listed = {r["id"]: r for r in api.get(f"/api/bots/{bot['id']}/chats").json()}
+    assert listed[f"chat:{chat}"]["automation_run"] == {
+        "automation_id": "auto-1", "run_id": run["id"], "run_number": run["run_number"],
+    }
+    assert listed[f"chat:{bot['chat_session_id']}"]["automation_run"] is None
+    # The closed chats read through the same rows.
+    everything = {r["id"]: r for r in api.get(f"/api/bots/{bot['id']}/chats?include_closed=true").json()}
+    assert everything[f"chat:{chat}"]["automation_run"]["run_id"] == run["id"]
 
 
 def test_start_a_side_chat_refusals(api):

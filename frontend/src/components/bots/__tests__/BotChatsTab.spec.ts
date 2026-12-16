@@ -187,3 +187,24 @@ describe('aba Conversas', () => {
     expect(wrapper.text()).toContain('Tentar de novo')
   })
 })
+
+describe('aba Conversas: runs de automação', () => {
+  const run = { automation_id: 'a1', run_id: 'r1', run_number: 3 }
+
+  it('a conversa aberta por um run leva o ícone de agenda e o rótulo "Run de automação"', async () => {
+    chatsOpen = [
+      makeBotChat({ id: 'chat:home1', sessionId: 'home1', home: true, title: 'Home Chat' }),
+      makeBotChat({ id: 'chat:run1', sessionId: 'run1', home: false, title: 'Resumo da manhã', automation_run: run }),
+      makeBotChat({ id: 'chat:side1', sessionId: 'side1', home: false, title: 'Pedidos da loja' }),
+    ]
+    const { wrapper } = await mountTab()
+    const rows = wrapper.findAll('[data-test="chat-row"]')
+    expect(rows.map((row) => row.get('[data-test="chat-kind"]').text())).toEqual(['Home Chat', 'Run de automação', 'Chat lateral'])
+    expect(rows.map((row) => row.find('[data-test="chat-run-icon"]').exists())).toEqual([false, true, false])
+  })
+
+  it('uma conversa comum continua "Chat lateral", sem ícone', async () => {
+    const { wrapper } = await mountTab()
+    expect(wrapper.find('[data-test="chat-run-icon"]').exists()).toBe(false)
+  })
+})

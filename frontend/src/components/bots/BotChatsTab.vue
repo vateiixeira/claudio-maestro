@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { createBotChat } from '../../api/bots'
 import { errorMessage } from '../../api/http'
+import { CHAT_KIND_AUTOMATION } from '../../automations/textsLinks'
 import { botRoute } from '../../bots/routes'
 import { ROW_UNREAD, fill } from '../../bots/texts'
 import {
@@ -14,6 +15,7 @@ import {
 import { formatElapsedShort } from '../../format'
 import { useBotsStore } from '../../stores/bots'
 import type { Bot, BotChat, BotChatWorker } from '../../types/api'
+import AutomationCalendarIcon from '../automations/AutomationCalendarIcon.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 
 // The "Conversas" tab of the panel: the chats of the bot (the Home Chat first, then the side ones), each one with the workers it
@@ -65,6 +67,14 @@ async function toggleClosed() {
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const needle = computed(() => plain(query.value.trim()))
+
+// A chat a run of an automation opened carries that run.
+const isRunChat = (chat: BotChat): boolean => !!chat.automation_run
+
+function kindOf(chat: BotChat): string {
+  if (isRunChat(chat)) return CHAT_KIND_AUTOMATION
+  return chat.home ? CHATS_HOME : CHATS_KIND_SIDE
+}
 
 function titleOf(chat: BotChat): string {
   return chat.title || (chat.home ? CHATS_HOME : CHATS_UNTITLED)
@@ -195,7 +205,10 @@ async function createChat() {
               <span v-if="row.chat.unread" data-test="chat-unread" class="size-2 shrink-0 rounded-full bg-info" role="img" :aria-label="ROW_UNREAD" />
               <span class="shrink-0 text-xs text-fg-subtle">{{ formatElapsedShort(row.chat.lastActivityAt) }}</span>
             </span>
-            <span data-test="chat-kind" class="text-xs text-fg-muted">{{ row.chat.home ? CHATS_HOME : CHATS_KIND_SIDE }}</span>
+            <span class="flex items-center gap-1 text-xs text-fg-muted">
+              <AutomationCalendarIcon v-if="isRunChat(row.chat)" data-test="chat-run-icon" :size="11" class="shrink-0" />
+              <span data-test="chat-kind">{{ kindOf(row.chat) }}</span>
+            </span>
             <span v-if="row.chat.lastSaid" data-test="chat-preview" class="truncate text-xs text-fg-muted">{{ row.chat.lastSaid }}</span>
           </RouterLink>
           <ul v-if="row.workers.length" :aria-label="CHATS_WORKERS" class="m-0 ml-4 flex list-none flex-col gap-0.5 border-l border-line p-0 pl-2">

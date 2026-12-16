@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import AutomationCalendarIcon from '../automations/AutomationCalendarIcon.vue'
 import ClosureBadge from '../ClosureBadge.vue'
 import CronBadge from '../CronBadge.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
@@ -19,12 +20,17 @@ import { useMinuteClock } from '../../minuteClock'
 import { useLabelsStore } from '../../stores/labels'
 import { useProjectsStore } from '../../stores/projects'
 import { worktreeLabel } from '../../worktree'
+import { CHAT_KIND_AUTOMATION } from '../../automations/textsLinks'
 import { botRoute } from '../../bots/routes'
 import type { Session } from '../../types/api'
 
 const WORKER_LABEL = 'Worker de orquestração'
 // `botId`: the row belongs to the conversations of a bot, which open on the page of the bot instead of their own page.
-const props = withDefaults(defineProps<{ session: Session; hideProject?: boolean; nested?: boolean; botId?: string }>(), { hideProject: false, nested: false, botId: undefined })
+// `automationRun`: a run of an automation opened the conversation, which the row marks with a calendar.
+const props = withDefaults(
+  defineProps<{ session: Session; hideProject?: boolean; nested?: boolean; botId?: string; automationRun?: boolean }>(),
+  { hideProject: false, nested: false, botId: undefined, automationRun: false },
+)
 const route = useRoute()
 const projects = useProjectsStore()
 const labels = useLabelsStore()
@@ -68,7 +74,7 @@ const labelHint = computed(() => {
 const compactDetails = computed(() => {
   const verdict = shownVerdict(props.session)
   const details = [
-    labelHint.value, markTitle.value, props.session.priority ? 'Prioridade' : null,
+    props.automationRun ? CHAT_KIND_AUTOMATION : null, labelHint.value, markTitle.value, props.session.priority ? 'Prioridade' : null,
     verdict ? CLOSURE_LABELS[verdict] : null, !props.hideProject ? project.value?.name : null,
     worktree.value, props.session.orchestration_role === 'worker' ? WORKER_LABEL : null,
   ].filter(Boolean)
@@ -95,6 +101,9 @@ const titleClass = computed(() => [
     <span class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="session.display_state" :size="nested ? 10 : 11" :quiet="isQuietSession(session)" /></span>
     <span data-test="row-line" class="flex min-h-5 min-w-0 flex-1 items-center gap-1" :class="{ 'collapsible-details': compactDetails }">
       <span data-test="row-title" :title="session.title" :class="titleClass">{{ session.title }}</span>
+      <span v-if="automationRun" data-test="row-automation-run" role="img" :title="CHAT_KIND_AUTOMATION" :aria-label="CHAT_KIND_AUTOMATION" class="row-detail shrink-0 text-fg-muted">
+        <AutomationCalendarIcon />
+      </span>
       <span v-if="labelHint" data-test="row-labels" role="img" :title="labelHint" :aria-label="labelHint" class="row-detail shrink-0 text-fg-muted">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 4v6l10 10 7-7L10 3H4a1 1 0 0 0-1 1Z" /><path d="M7.5 7.5h.01" />

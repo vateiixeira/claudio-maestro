@@ -158,7 +158,8 @@ async def chats_with_state(
     service: "BotService", bot: Bot, rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The rows of `chats.list_chats` with what the screen shows of each: `state` (the display state of
-    its conversation), `unread` and `workers`, the open work it started."""
+    its conversation), `unread`, `workers` (the open work it started) and `automation_run` (the run of an
+    automation that opened the conversation, None for any other)."""
     found = await asyncio.to_thread(_read, service, [bot], needs_you=False)
     # A closed chat is listed too (with `include_closed`): its summary is read from the same rows.
     by_session = {
@@ -180,6 +181,7 @@ async def chats_with_state(
             "sessionId": session_id,
             "state": summary["display_state"] if summary is not None else None,
             "unread": bool(summary and summary["unread"]),
+            "automation_run": summary.get("automation_run") if summary is not None else None,
             "workers": workers.get(session_id, []),
         })
     return result

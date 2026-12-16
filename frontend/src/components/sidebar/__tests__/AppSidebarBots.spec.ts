@@ -100,6 +100,19 @@ describe('menu lateral: bots', () => {
     expect(wrapper.get('[data-test="project-session"]').attributes('aria-current')).toBe('page')
   })
 
+  it('a conversa aberta por um run de automação leva o ícone de agenda com o rótulo "Run de automação"', async () => {
+    const { wrapper } = await mountSidebar([
+      botSession({ session_id: 'h1', title: 'Home Chat', bot: ana }),
+      botSession({ session_id: 'r1', title: 'Resumo da manhã', bot: { ...ana, home: false }, automation_run: { automation_id: 'a1', run_id: 'run1', run_number: 2 } }),
+    ])
+    const rows = wrapper.findAll('[data-test="project-session"]')
+    expect(rows.map((row) => row.find('[data-test="row-automation-run"]').exists())).toEqual([false, true])
+    const icon = rows[1]!.get('[data-test="row-automation-run"]')
+    expect(icon.attributes('aria-label')).toBe('Run de automação')
+    expect(icon.attributes('title')).toBe('Run de automação')
+    expect(rows[1]!.attributes('href')).toBe('/bots/ana?chat=r1')
+  })
+
   it('a conversa de um bot encerrada não aparece', async () => {
     const { wrapper } = await mountSidebar([
       botSession({ session_id: 'h1', bot: ana }),

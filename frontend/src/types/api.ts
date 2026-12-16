@@ -81,6 +81,13 @@ export interface SearchMatch {
   at: number | null
 }
 
+/** The run of an automation that opened a conversation. */
+export interface SessionAutomationRun {
+  automation_id: string
+  run_id: string
+  run_number: number
+}
+
 export interface Session {
   session_id: string
   project_id: number
@@ -96,6 +103,8 @@ export interface Session {
   display_state: DisplayState
   unread: boolean
   awaiting_decision: boolean
+  /** The run of an automation that opened this conversation; null (or absent) for any other. */
+  automation_run?: SessionAutomationRun | null
   summary?: string | null
   first_prompt?: string | null
   model?: string | null
@@ -979,7 +988,15 @@ export interface BotItemPlainLink {
   ref: string
 }
 
-export type BotItemLink = BotItemPlainLink | BotItemDispatchLink
+/** A link to an automation. `name` is null when the automation is gone; `active` is whether it is on (it wakes the item). */
+export interface BotItemAutomationLink {
+  kind: 'automation'
+  ref: string
+  name: string | null
+  active: boolean
+}
+
+export type BotItemLink = BotItemPlainLink | BotItemDispatchLink | BotItemAutomationLink
 
 /** An item as the lists show it (`description`, `doneMeans` and `closeNote` are null in the summaries). Times are in milliseconds. */
 export interface BotItem {
@@ -1008,7 +1025,7 @@ export interface BotItem {
   closedAt: number | null
 }
 
-export type BotItemEventKind = 'made' | 'edited' | 'status' | 'commented' | 'linked' | 'snoozed' | 'unsnoozed'
+export type BotItemEventKind = 'made' | 'edited' | 'status' | 'commented' | 'linked' | 'snoozed' | 'unsnoozed' | 'wait_ended'
 
 export interface BotItemActor {
   kind: 'bot' | 'owner' | 'maestro'
@@ -1025,6 +1042,8 @@ export interface BotItemEvent {
   actor: BotItemActor
   data: Record<string, unknown>
   at: number
+  /** Only a `wait_ended`: how the end of the wait reads ("" when it is not readable). */
+  words?: string
 }
 
 export type BotItemGroups = Record<BotItemGroupId, { items: BotItem[]; count: number }>
@@ -1091,6 +1110,8 @@ export interface BotChat {
   state: DisplayState | null
   unread: boolean
   workers: BotChatWorker[]
+  /** The run of an automation that opened the chat, when the backend says so; else the screen asks the list of sessions. */
+  automation_run?: SessionAutomationRun | null
 }
 
 /** The global switches of the section (`GET/PUT /api/bots/settings`). */

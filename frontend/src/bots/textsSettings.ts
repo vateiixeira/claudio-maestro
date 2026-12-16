@@ -32,9 +32,9 @@ export const SETTINGS_MUTE_DESCRIPTION = 'Para de enviar notificações do siste
 export const SETTINGS_NOTIFY_NEEDS_PERMISSION = 'Precisa de permissão'
 export const SETTINGS_NOTIFY_NEEDS_PERMISSION_DESCRIPTION = 'Quando o bot ou um worker pede sua aprovação.'
 export const SETTINGS_NOTIFY_TASK_COMPLETE = 'Tarefa concluída'
-export const SETTINGS_NOTIFY_TASK_COMPLETE_DESCRIPTION = 'Quando uma conversa ou um worker termina.'
+export const SETTINGS_NOTIFY_TASK_COMPLETE_DESCRIPTION = 'Quando uma conversa, uma automação ou um worker termina.'
 export const SETTINGS_NOTIFY_COULD_NOT_FINISH = 'Não conseguiu terminar'
-export const SETTINGS_NOTIFY_COULD_NOT_FINISH_DESCRIPTION = 'Um turno ou um worker falha.'
+export const SETTINGS_NOTIFY_COULD_NOT_FINISH_DESCRIPTION = 'Um run de automação ou um worker falha.'
 export const SETTINGS_DELETE = 'Apagar bot…'
 
 // 10. Preferences → Bots

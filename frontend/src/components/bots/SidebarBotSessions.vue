@@ -69,6 +69,7 @@ const active = (group: Group) =>
           data-test="project-session"
           :session="s"
           :bot-id="group.bot.id"
+          :automation-run="!!s.automation_run"
           hide-project
           nested
         />
