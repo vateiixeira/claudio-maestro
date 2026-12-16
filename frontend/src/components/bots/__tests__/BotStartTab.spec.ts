@@ -4,8 +4,12 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import BotStartTab from '../BotStartTab.vue'
 import { createAppRouter } from '../../../router'
+import { clockNow, useMinuteClock } from '../../../minuteClock'
+import { useAutomationsStore } from '../../../stores/automations'
 import { useBotsStore } from '../../../stores/bots'
-import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, routeFetch } from '../../../test/factories'
+import {
+  jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, routeFetch,
+} from '../../../test/factories'
 import type { BotPending } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -90,8 +94,8 @@ describe('painel Início: Precisa de você', () => {
     const html = wrapper.html()
     expect(html.indexOf('data-test="needs-row"')).toBeLessThan(html.indexOf('Decidir o preço'))
     expect(wrapper.get('[data-test="bot-items-board"]').text()).toContain('Decidir o preço')
-    // One section: the title of the pendings, no second header for the items.
-    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual(['Precisa de você'])
+    // One section: the title of the pendings, no second header for the items (the other heading is the Automações group).
+    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual(['Precisa de você', 'Automações'])
     expect(wrapper.findAll('[data-test="group-toggle"]')).toHaveLength(0)
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
   })
@@ -213,6 +217,51 @@ describe('painel Início: cabeçalho', () => {
     expect(await lineOf(makeBotOverview({ botId: 'b1', replying: true }))).toBe('Respondendo')
     expect(await lineOf(makeBotOverview({ botId: 'b1', working: 2 }))).toBe('2 trabalhando')
     expect(await lineOf(makeBotOverview({ botId: 'b1' }))).toBe('Disponível')
+  })
+
+  describe('linha de estado com automações', () => {
+    const NOW = new Date(2026, 11, 16, 10, 0, 0).getTime()
+
+    async function lineWith(automations: ReturnType<typeof makeAutomation>[], overview = makeBotOverview({ botId: 'b1' }), paused = false) {
+      bot = makeBot({ id: 'b1', name: 'Ana', paused })
+      useMinuteClock()
+      clockNow.value = NOW
+      const automationsStore = useAutomationsStore(pinia)
+      automationsStore.automations = automations
+      automationsStore.loaded = true
+      const { wrapper } = await mountTab(overview)
+      return wrapper.get('[data-test="bot-state-line"]').text()
+    }
+
+    it('com uma automação rodando diz "Rodando nome", mesmo trabalhando', async () => {
+      const running = makeAutomation({ name: 'Resumo', lastRun: makeAutomationRun({ status: 'dispatched' }) })
+      expect(await lineWith([running], makeBotOverview({ botId: 'b1', working: 1 }))).toBe('Rodando Resumo')
+    })
+
+    it('ocioso com a próxima automação do dia', async () => {
+      const next = makeAutomation({ name: 'Resumo', nextRunAt: new Date(2026, 11, 16, 18, 30, 0).getTime() })
+      expect(await lineWith([next])).toBe('Ocioso · próximo 18:30 · Resumo')
+    })
+
+    it('ocioso sem horário à vista', async () => {
+      expect(await lineWith([makeAutomation({ enabled: false })])).toBe('Ocioso')
+    })
+
+    it('sem automações a linha continua a de antes', async () => {
+      expect(await lineWith([makeAutomation({ bot: { botId: 'b2', runsIn: 'new', resultsTo: 'chat' } })])).toBe('Disponível')
+    })
+
+    it('pausado e "precisa de você" continuam na frente', async () => {
+      const running = makeAutomation({ lastRun: makeAutomationRun({ status: 'dispatched' }) })
+      expect(await lineWith([running], makeBotOverview({ botId: 'b1' }), true)).toBe('Pausado')
+      expect(await lineWith([running], makeBotOverview({ botId: 'b1', needsYou: 2 }))).toBe('2 precisam de você')
+    })
+
+    it('o grupo Automações aparece depois do quadro dos itens', async () => {
+      const { wrapper } = await mountTab()
+      const html = wrapper.html()
+      expect(html.indexOf('data-test="bot-automations"')).toBeGreaterThan(html.indexOf('data-test="bot-items-board"'))
+    })
   })
 
   it('a engrenagem põe ?panel=settings no endereço', async () => {

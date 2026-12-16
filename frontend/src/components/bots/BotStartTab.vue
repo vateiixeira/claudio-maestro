@@ -4,6 +4,8 @@ import { RouterLink, useRoute } from 'vue-router'
 import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { ApiError, errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
+import { headerLine } from '../../automations/rows'
+import { HEADER_IDLE, HEADER_IDLE_NEXT, HEADER_RUNNING } from '../../automations/textsPanel'
 import { pageBadge } from '../../bots/pageBadge'
 import { botRoute } from '../../bots/routes'
 import { secondLine } from '../../bots/secondLine'
@@ -13,8 +15,11 @@ import {
   NEEDS_CHAT, NEEDS_OPEN, NEEDS_PERMISSION, NEEDS_PERMISSION_TOOL, NEEDS_TITLE, NEEDS_WAITING, NEEDS_WORKER, PANEL_MORE,
   PANEL_SETTINGS_TITLE, ROW_IDLE, ROW_RENAME_ARIA, SETTINGS_EDIT_PICTURE,
 } from '../../bots/textsPage'
+import { useMinuteClock } from '../../minuteClock'
+import { useAutomationsStore } from '../../stores/automations'
 import { useBotsStore } from '../../stores/bots'
 import type { Bot, BotPending } from '../../types/api'
+import BotAutomationsGroup from '../automations/BotAutomationsGroup.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import MoreMenu from '../ui/MoreMenu.vue'
 import BotAvatar from './BotAvatar.vue'
@@ -27,6 +32,8 @@ const props = defineProps<{ bot: Bot }>()
 
 const route = useRoute()
 const store = useBotsStore()
+const automations = useAutomationsStore()
+const clock = useMinuteClock()
 
 // What the screen knows of the bot now: a change the backend just confirmed shows before the next reading.
 const current = computed(() => store.byId(props.bot.id) ?? props.bot)
@@ -49,10 +56,18 @@ function say(text: string) {
 
 // --- State line ----------------------------------------------------------------------------------------
 
-// The line of the panel is the state only: with nothing happening it says the bot is available, not its description.
+// The line of the panel is the state only: with nothing happening it says the bot is available, not its description. A bot with
+// automations says what they are doing instead (RA U 2.12): "Rodando nome", or "Ocioso" with the next one that will start. Paused and
+// "needs you" still come first; the rest gives way to an automation that is running.
 const stateLine = computed(() => {
   const line = secondLine({ paused: current.value.paused, description: null }, overview.value)
-  return line.kind ? line : { kind: 'idle' as const, text: ROW_IDLE }
+  const mine = automations.forBot(props.bot.id)
+  if (mine.length === 0 || line.kind === 'paused' || line.kind === 'needs_you') return line.kind ? line : { kind: 'idle' as const, text: ROW_IDLE }
+  const head = headerLine(mine, clock.value)
+  if (head.kind === 'running') return { kind: 'automation' as const, text: fill(HEADER_RUNNING, { name: head.name }) }
+  if (line.kind) return line
+  if (head.kind === 'idleNext') return { kind: 'idle' as const, text: fill(HEADER_IDLE_NEXT, { name: head.name, when: head.when }) }
+  return { kind: 'idle' as const, text: HEADER_IDLE }
 })
 
 // --- Picture -------------------------------------------------------------------------------------------
@@ -236,7 +251,7 @@ function openLabel(item: BotPending): string {
         >{{ current.name }}</button>
         <p data-test="bot-state-line" class="m-0 flex min-w-0 items-center gap-1.5 px-2 text-sm text-fg-muted">
           <DisplayStateIcon v-if="stateLine.kind === 'needs_you'" display="waiting" :size="12" />
-          <DisplayStateIcon v-else-if="stateLine.kind === 'replying'" display="running" :size="12" />
+          <DisplayStateIcon v-else-if="stateLine.kind === 'replying' || stateLine.kind === 'automation'" display="running" :size="12" />
           <span class="min-w-0 truncate">{{ stateLine.text }}</span>
         </p>
       </div>
@@ -284,5 +299,7 @@ function openLabel(item: BotPending): string {
         </section>
       </template>
     </BotItemsBoard>
+
+    <BotAutomationsGroup :bot="current" />
   </div>
 </template>

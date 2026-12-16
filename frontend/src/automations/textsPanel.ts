@@ -1,0 +1,21 @@
+// Texts of the "Automações" group of the bot's panel and of its header line (plan TX 2). One constant lives in one file; the
+// texts the automations share are in `texts.ts`.
+
+export const GROUP_TITLE = 'Automações'
+export const GROUP_NEW = 'Nova automação'
+export const GROUP_NEW_DRAFT = 'Configure uma automação que '
+export const GROUP_ALL = 'Todas as {count} automações'
+export const GROUP_PAUSED_COUNT = '{count} pausadas'
+export const GROUP_PAUSED_COUNT_ONE = '1 pausada'
+export const GROUP_EMPTY = 'Peça a {name} no chat para rodar algo numa agenda ou quando algo acontecer.'
+export const GROUP_FOLD = 'Recolher Automações'
+export const GROUP_UNFOLD = 'Expandir Automações'
+export const ROW_MORE = 'Mais'
+export const ROW_FAILED = 'Falhou'
+export const ROW_RUNNING = 'Rodando'
+export const ROW_DELETING = 'Apagando…'
+export const ROW_NEXT = 'Próximo'
+export const WAIT_CANCEL_NAMED = 'Cancelar a espera por {name}'
+export const HEADER_RUNNING = 'Rodando {name}'
+export const HEADER_IDLE = 'Ocioso'
+export const HEADER_IDLE_NEXT = 'Ocioso · próximo {when} · {name}'
