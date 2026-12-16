@@ -24,6 +24,7 @@ from claudio_maestro.agent.fake import (
     scripted,
     text_turn,
 )
+from claudio_maestro.automations.bot_runs import NOTICE_EVENT, BotNotices
 from claudio_maestro.bots import background, look_runner, look_texts, store
 from claudio_maestro.bots import routines_store as routines
 from claudio_maestro.bots.errors import BotError
@@ -119,7 +120,8 @@ class Rig:
         await self.until(lambda: not self.runner.is_running(bot.id))
 
     def failed_events(self) -> list[dict]:
-        return [data for name, data in self.events if name == "bots.routine_failed"]
+        """The notices of a look that failed (`bots.automation_notice`, kind `lookFailed`)."""
+        return [data for name, data in self.events if name == NOTICE_EVENT and data["kind"] == "lookFailed"]
 
 
 @pytest.fixture
@@ -127,7 +129,7 @@ async def rig(bot_env):
     env = bot_env
     clock, timers, ended, events = Clock(), Timers(), [], []
     runner = look_runner.LookRunner(
-        env.service, env.sessions, clock, "UTC", call_later=timers.call_later,
+        env.service, env.sessions, clock, "UTC", call_later=timers.call_later, notices=BotNotices(env.service, clock),
         on_look_end=lambda conn, bot_id, session_id, ok, now: ended.append((bot_id, session_id, ok, now)),
     )
     env.service.on_event = lambda name, data: events.append((name, data))
@@ -450,7 +452,9 @@ async def test_a_failed_turn_is_unfinished_and_tells_the_owner(rig):
     assert rig.ended == [(bot.id, run["session_id"], False, rig.clock.now)]
     await rig.settled(bot)  # the owner is told, then the conversation is let go
     assert rig.failed_events() == [{
-        "botId": bot.id, "kind": "look", "code": "lookUnfinished", "text": look_texts.LOOK_FAILURES["lookUnfinished"],
+        "id": f"bot-routine-failed:{bot.id}:look", "kind": "lookFailed", "botId": bot.id,
+        "title": f"{bot.name} não conseguiu terminar", "body": look_texts.LOOK_FAILURES["lookUnfinished"],
+        "sessionId": bot.chat_session_id,
     }]
     assert session_row(env, run["session_id"])["finished"] == 1
 
@@ -481,7 +485,7 @@ async def test_only_a_failed_turn_tells_the_owner(rig, monkeypatch):
     env.factory.connect_error = None
     done = await failing_look(rig, bot, 3)
     assert (done["error_code"], done["alerted"]) == ("lookUnfinished", True)
-    assert [e["code"] for e in rig.failed_events()] == ["lookUnfinished"]
+    assert [e["body"] for e in rig.failed_events()] == [look_texts.LOOK_FAILURES["lookUnfinished"]]
     # And the next turn failures are quiet.
     done = await failing_look(rig, bot, 4)
     assert done["alerted"] is False and len(rig.failed_events()) == 1
@@ -658,7 +662,7 @@ async def test_tenth_failure_turns_off_with_home_chat_note(rig, monkeypatch):
     assert routines.look_config(rig.bot(bot))["on"] is False
     await rig.until(lambda: notes)
     assert notes == [(bot.chat_session_id, look_texts.LOOK_TURNED_OFF.format(count=10))]
-    assert [e["code"] for e in rig.failed_events()] == ["lookUnfinished"]
+    assert [e["body"] for e in rig.failed_events()] == [look_texts.LOOK_FAILURES["lookUnfinished"]]
     # Off, it never looks again: not on the schedule, and not when asked.
     rig.clock.now = T0 + 30 * HOUR
     await rig.runner.tick(rig.clock.now)

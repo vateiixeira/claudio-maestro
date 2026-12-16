@@ -934,6 +934,219 @@ def mount_automation_chat_seed(app: FastAPI) -> None:
         return {"ok": True}
 
 
+def require_e2e_database(database: Path, env: Mapping[str, str] | None = None) -> None:
+    """Refuse (403 `not_e2e_database`) unless `database` is the `maestro.db` of the throwaway layout `isolated_env`
+    makes: `<root>/data/maestro.db`, with the home and the Claude folder of the same `<root>`. The seed routes that
+    write straight to the database call this first, so a server that was not started by this script, or whose
+    environment points elsewhere, never has them write to the real data (the same refusal as `e2eDatabase` in
+    `frontend/e2e/e2e-database.ts`)."""
+    from fastapi import HTTPException
+
+    env = os.environ if env is None else env
+    try:
+        data = Path(env["MAESTRO_DATA_DIR"]).resolve()
+        root = data.parent
+        inside = (
+            data.name == "data"
+            and Path(database).resolve() == data / "maestro.db"
+            and Path(env["MAESTRO_HOME"]).resolve() == root / "home"
+            and Path(env["CLAUDE_CONFIG_DIR"]).resolve() == root / "claude-config"
+        )
+    except (KeyError, OSError, RuntimeError):
+        inside = False
+    if not inside:
+        raise HTTPException(status_code=403, detail={
+            "code": "not_e2e_database",
+            "message": "O banco não é o do servidor de E2E; recuso gravar.",
+        })
+
+
+ROUTINE_SEED_KINDS = ("look", "tidy")
+
+
+def mount_bot_routines_seed(app: FastAPI) -> None:
+    """The seeds of the screens of the routines of a bot (Suggestions, Look around, memory tidy-up), for the specs.
+
+    Only `build_app` calls this, so the real app has no such routes. The middleware of the app already asks
+    `/api/` for `X-Maestro` and a write for the Origin of the app, and each route refuses (403) unless the database
+    is the throwaway one (`require_e2e_database`). A refusal is `detail: {code, message}`.
+
+    - `POST /api/e2e/bot-suggestions` `{botId, suggestions: [{title, why, ask, link?}]}`: a look that began, made its
+      suggestions as the bot does (`bots.suggestions.suggest`) and ended well (`end_look`). `{sessionId, ids}`.
+    - `POST /api/e2e/bot-routine-failure` `{botId, kind: "look"|"tidy", code}`: a run of the routine that is over, with
+      the code and the text of its failure (`look_texts.LOOK_FAILURES`, `tidy_texts.TIDY_FAILURES`). `{ok: true}`.
+    - `POST /api/e2e/bot-tidy-last` `{botId, before: [lines], after: [lines], summary, chats, tookMs}`: the MEMORY.md
+      `before`, then `after` written as a tidy-up writes it (`BotService.write_tidied_memory`: the History row of
+      the author `tidy-up` and the records, in one transaction with the file), `tidy_last` of the bot with that row,
+      and the note of the tidy-up in the Home Chat, as a run that applied leaves them. `{rowId}`.
+    """
+    from fastapi import HTTPException, Request
+
+    from claudio_maestro.bots import (
+        chats,
+        look_texts,
+        memory,
+        store,
+        suggestions,
+        tidy_draft,
+        tidy_runner,
+        tidy_texts,
+    )
+    from claudio_maestro.bots import routines_store as routines
+    from claudio_maestro.bots.errors import BotError
+
+    def refuse(status_code: int, code: str, message: str) -> HTTPException:
+        return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+    def of_bot(error: BotError) -> HTTPException:
+        code = 404 if error.code in ("bot_not_found", "not_found") else (409 if error.code == "bots_disabled" else 400)
+        return refuse(code, error.code, error.message)
+
+    async def read_body(request: Request, fields: tuple[str, ...]) -> dict:
+        require_e2e_database(request.app.state.settings.db_path)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise refuse(400, "invalid_argument", "O corpo precisa ser um objeto JSON.")
+        unknown = sorted(set(body) - set(fields))
+        if unknown:
+            raise refuse(400, "invalid_argument", f"Campo que não existe: {', '.join(unknown)}.")
+        bot_id = body.get("botId")
+        if not isinstance(bot_id, str) or not bot_id:
+            raise refuse(400, "invalid_argument", "botId é obrigatório.")
+        return body
+
+    async def read_bot(request: Request, bot_id: str) -> store.Bot:
+        service, db_path = request.app.state.bots, request.app.state.settings.db_path
+
+        def read() -> store.Bot | None:
+            with closing(db.connect(db_path)) as conn:
+                return store.get_bot(conn, bot_id)
+
+        try:
+            service.require_enabled()
+        except BotError as error:
+            raise of_bot(error) from None
+        bot = await asyncio.to_thread(read)
+        if bot is None:
+            raise refuse(404, "bot_not_found", store.BOT_NOT_FOUND)
+        return bot
+
+    @app.post("/api/e2e/bot-suggestions")
+    async def seed_suggestions(request: Request) -> dict:
+        body = await read_body(request, ("botId", "suggestions"))
+        made = body.get("suggestions")
+        if not isinstance(made, list) or not all(
+            isinstance(one, dict) and set(one) <= {"title", "why", "ask", "link"} for one in made
+        ):
+            raise refuse(400, "invalid_argument", "suggestions precisa ser uma lista de {title, why, ask, link?}.")
+        if len(made) > suggestions.PER_RUN:
+            raise refuse(400, "invalid_argument", f"Um look faz no máximo {suggestions.PER_RUN} sugestões.")
+        bot = await read_bot(request, body["botId"])
+        service, db_path = request.app.state.bots, request.app.state.settings.db_path
+        try:  # what a look would refuse is refused before anything is made (no conversation is left behind)
+            checked = [suggestions._checked(one.get("title"), one.get("why"), one.get("ask"), one.get("link")) for one in made]
+        except BotError as error:
+            raise of_bot(error) from None
+        if len({suggestions.key(title, link) for title, _, _, link in checked}) != len(checked):
+            raise refuse(400, "invalid_argument", look_texts.SUGGEST_REPEATED)
+
+        def write() -> tuple[str, list[str]]:
+            now = int(service.clock() * 1000)
+            with closing(db.connect(db_path)) as conn, db.transaction(conn):
+                record = chats.create_background_session(service, conn, bot, "look", look_texts.LOOK_SESSION_TITLE)
+                run_id = routines.begin_background_run(conn, bot.id, "look", record.session_id, scheduled=False, now=now)
+                ids = [
+                    suggestions.suggest(conn, record.session_id, title, why, ask, link, now)["suggestion"]["id"]
+                    for title, why, ask, link in checked
+                ]
+                routines.end_background_run(conn, run_id, now=now)
+                suggestions.end_look(conn, bot.id, record.session_id, ok=True, now=now)
+            return record.session_id, ids
+
+        try:
+            session_id, ids = await asyncio.to_thread(write)
+        except BotError as error:
+            raise of_bot(error) from None
+        service.changed()
+        try:  # a look lets its conversation go when it ends
+            await request.app.state.sessions.close_silently(session_id)
+        except Exception:
+            pass
+        return {"sessionId": session_id, "ids": ids}
+
+    @app.post("/api/e2e/bot-routine-failure")
+    async def seed_routine_failure(request: Request) -> dict:
+        body = await read_body(request, ("botId", "kind", "code"))
+        kind, code = body.get("kind"), body.get("code")
+        if kind not in ROUTINE_SEED_KINDS:
+            raise refuse(400, "invalid_argument", f"kind precisa ser um de: {', '.join(ROUTINE_SEED_KINDS)}.")
+        failures = look_texts.LOOK_FAILURES if kind == "look" else tidy_texts.TIDY_FAILURES
+        if code not in failures:
+            raise refuse(400, "invalid_argument", f"code precisa ser um de: {', '.join(failures)}.")
+        bot = await read_bot(request, body["botId"])
+        service, db_path = request.app.state.bots, request.app.state.settings.db_path
+        text = failures[code].format(minutes=10, max=memory.CAP)
+        title = look_texts.LOOK_SESSION_TITLE if kind == "look" else tidy_texts.TIDY_SESSION_TITLE
+
+        def write() -> None:
+            now = int(service.clock() * 1000)
+            with closing(db.connect(db_path)) as conn, db.transaction(conn):
+                record = chats.create_background_session(service, conn, bot, kind, title)
+                run_id = routines.begin_background_run(conn, bot.id, kind, record.session_id, scheduled=False, now=now)
+                routines.end_background_run(conn, run_id, now=now, error=text, error_code=code)
+
+        await asyncio.to_thread(write)
+        service.changed()
+        return {"ok": True}
+
+    @app.post("/api/e2e/bot-tidy-last")
+    async def seed_tidy_last(request: Request) -> dict:
+        body = await read_body(request, ("botId", "before", "after", "summary", "chats", "tookMs"))
+        before, after, summary = body.get("before"), body.get("after"), body.get("summary")
+        for name, lines in (("before", before), ("after", after)):
+            if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+                raise refuse(400, "invalid_argument", f"{name} precisa ser uma lista de linhas.")
+        if not isinstance(summary, dict) or not set(summary) <= {"learned", "replaced", "filed", "moved", "merged"}:
+            raise refuse(400, "invalid_argument", "summary precisa ser {learned, replaced, filed, moved, merged}.")
+        summary = {"learned": [], "replaced": [], "filed": [], "moved": 0, "merged": 0, **summary}
+        for name in ("chats", "tookMs"):
+            if type(body.get(name)) is not int or body[name] < 0:
+                raise refuse(400, "invalid_argument", f"{name} precisa ser um número inteiro.")
+        before_text, after_text = "\n".join(before) + "\n", "\n".join(after) + "\n"
+        found = memory.diff(before_text, after_text)
+        if not found.added and not found.removed:
+            raise refuse(400, "invalid_argument", "before e after não mudam nenhum fato.")
+        bot = await read_bot(request, body["botId"])
+        service, db_path = request.app.state.bots, request.app.state.settings.db_path
+        chat_id = bot.chat_session_id or await chats.ensure_home_chat(service, bot)
+        changes = tidy_draft.change_count(summary)
+
+        def write() -> int | None:
+            home = service.home_of(bot)
+            with service.memory_lock(bot.id):
+                memory._write_atomic(home / "MEMORY.md", before_text)
+                with closing(db.connect(db_path)) as conn, db.transaction(conn):
+                    conn.execute("UPDATE bots SET memory_snapshot = ? WHERE id = ?", (before_text, bot.id))
+                row_id = service.write_tidied_memory(bot, home, before_text, after_text, ["MEMORY.md"])
+                with closing(db.connect(db_path)) as conn, db.transaction(conn):
+                    routines.set_tidy_state(conn, bot.id, tidy_last={
+                        "at": int(service.clock() * 1000), "tookMs": body["tookMs"], "chats": body["chats"],
+                        "rowId": row_id, **summary,
+                    })
+            return row_id
+
+        try:
+            row_id = await asyncio.to_thread(write)
+        except BotError as error:
+            raise of_bot(error) from None
+        tidy_runner.note_tidied(request.app.state.sessions, chat_id, bot.id, changes)
+        service.changed()
+        return {"rowId": row_id}
+
+
 def build_app(port: int) -> FastAPI:
     """The app on top of the real frontend build, with every way out switched off.
 
@@ -1002,6 +1215,7 @@ def build_app(port: int) -> FastAPI:
     )
     mount_bot_item_seed(app)
     mount_automation_chat_seed(app)
+    mount_bot_routines_seed(app)
     return app
 
 

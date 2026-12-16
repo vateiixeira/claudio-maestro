@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import threading
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import closing, nullcontext
 from dataclasses import dataclass, field
@@ -2610,7 +2611,10 @@ class BotService:
     @staticmethod
     def _check_routines(changes: dict[str, Any]) -> dict[str, dict[str, Any]]:
         """The routine changes in `changes`, each checked: an object that holds only fields of the routine."""
-        checks = {"look_around": look_config.check_look_patch, "tidy_up": look_config.check_tidy_patch}
+        checks = {
+            "look_around": lambda patch: look_config.check_look_patch(patch, screen=True),
+            "tidy_up": look_config.check_tidy_patch,
+        }
         checked: dict[str, dict[str, Any]] = {}
         for name in ROUTINES:
             if name not in changes:
@@ -2648,12 +2652,18 @@ class BotService:
         return bot, seen["before"], seen["after"]
 
     def note_in_chat(self, session_id: str, text: str) -> None:
-        """A plain line in a conversation that is open, for the person to read. Never raises."""
-        add = getattr(self.sessions, "add_info", None)
-        if add is None:
-            return
+        """A plain line in a conversation, for the person to read: kept with the conversation (it comes back when
+        it is read again) and shown in the live one. It is a card of the presentation `bot-status`, which the chat
+        draws as the plain text it is. A sessions object that cannot keep it (a double of a test) only shows it.
+        Never raises."""
+        keep = getattr(self.sessions, "add_automation_card", None)
         try:
-            add(session_id, text)
+            if keep is not None:
+                keep(session_id, f"bot-status:{uuid.uuid4().hex}", {"presentation": "bot-status"}, text)
+                return
+            add = getattr(self.sessions, "add_info", None)
+            if add is not None:
+                add(session_id, text)
         except Exception:
             logger.exception("Falha ao mostrar a linha na sessão %s", session_id)
 

@@ -3,7 +3,7 @@ controller decided (spec 4, `app.py` wiring), so `app.py` has one object to crea
 
 What it holds, and why one of each:
 
-- one `BotNotices`, shared by the dispatcher and the bot runner (what the owner hears, and the card "Não começou");
+- one `BotNotices`, shared by the dispatcher, the bot runner and the routines (what the owner hears, and the card "Não começou");
 - one `BotRunner` (it takes the bot service's `on_run_turn_end`, so it must exist **before** `bots.start()`) and one
   `ProjectRunner`;
 - one `Recovery`, used by the scheduler at start-up (`reconcile`) and at the end of every pass (`sweep`, together with
@@ -76,8 +76,8 @@ class AutomationEngine:
         )
         self.wait_ends = BotWaitEnds(bots, clock)
         self.routines = RoutinesRunner(
-            LookRunner(bots, sessions, clock, schedule.local_zone()),
-            TidyRunner(bots, sessions, TidySlots(), clock, schedule.local_zone()),
+            LookRunner(bots, sessions, clock, schedule.local_zone(), notices=self.notices),
+            TidyRunner(bots, sessions, TidySlots(), clock, schedule.local_zone(), notices=self.notices),
         )
         self.scheduler = Scheduler(
             db_path, launcher=self.dispatcher, wait_ends=self.wait_ends, clock=clock, monotonic=monotonic,

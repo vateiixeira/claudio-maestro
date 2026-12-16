@@ -69,6 +69,8 @@ CODE_STRANDED_BEFORE_RESULT = "strandedBeforeResult"
 
 # What the screens are told when an automation needs the owner (`BotNotices`): the browser shows it.
 NOTICE_EVENT = "bots.automation_notice"
+# The notice of a routine of the bot that failed (a Look around or a tidy-up): its `kind`, by the routine.
+ROUTINE_FAILED_KINDS = {"look": "lookFailed", "tidy": "tidyUpFailed"}
 CARD_NOT_STARTED = "automation-run-not-started"
 CARD_WAIT_ENDED = "wait-ended"
 # The error of the card "Não começou" is cut here (reference L 5.4, `MAX_NOT_STARTED_ERROR_LENGTH`).
@@ -786,6 +788,26 @@ class BotNotices:
     def could_not_finish(self, bot_id: str, automation: dict, session_id: str) -> None:
         """A turn of the automation ended before it finished; a click opens the chat of the run."""
         self._tell(automation, texts.NOTICE_TURN_ENDED, "couldNotFinish", session_id=session_id)
+
+    def routine_failed(self, bot_id: str, routine: str, text: str) -> bool:
+        """A routine of the bot (`look` or `tidy`) failed and its streak says the owner is to be told: the notice
+        `bot-routine-failed:<bot id>:<routine>`, with the text of the failure for its body and a click that opens
+        the Home Chat. The same silence as the others (bots off, a paused or muted bot, "Não conseguiu terminar"
+        off). Whether it was announced."""
+        try:
+            with closing(db.connect(self._service.db_path)) as conn:
+                bot = bot_store.get_bot(conn, bot_id)
+            if bot is None or not self._speaks(bot):
+                return False
+            self._service.announce(NOTICE_EVENT, {
+                "id": f"bot-routine-failed:{bot.id}:{routine}", "kind": ROUTINE_FAILED_KINDS[routine],
+                "botId": bot.id, "title": texts.NOTICE_TITLE.format(bot=bot.name), "body": text,
+                "sessionId": bot.chat_session_id,
+            })
+            return True
+        except Exception:
+            logger.exception("Falha ao avisar o dono sobre a rotina %s do bot %s", routine, bot_id)
+            return False
 
     # --- The pieces ---------------------------------------------------------------------------------
 

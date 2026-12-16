@@ -20,9 +20,11 @@ turn that answers it: a success closes it quietly, anything else is a failure wi
 - What a start of the app finds open is closed by `background.close_abandoned`, as interrupted; the end of the turn
   of the old process, if it comes, finds the run closed and writes nothing.
 - The 10th failure in a row, of any kind, turns the Look around off (`patch_look(on=False)`) and leaves a line in the
-  Home Chat. Only a turn that failed (`lookUnfinished`) tells the screens (`bots.routine_failed`), and only when no
-  failure of the streak told before it, or when it is the 10th: a timeout or a start that failed never does. Failures from before the Look around was last
-  turned on do not count.
+  Home Chat, kept with the conversation (`note_in_chat`). Only a turn that failed (`lookUnfinished`) tells the owner
+  (`notices.routine_failed`, the notice `bot-routine-failed:<bot>:look` that follows the switches of the bot), and
+  only when no failure of the streak told before it, or when it is the 10th: a timeout or a start that failed never
+  does. Failures from before the Look around was last turned on do not count.
+- The screens are told (`service.changed()`) when a look starts, after its run is written, and when it ends.
 
 The suggestions are in `bots/suggestions.py`: `on_look_end(conn, bot_id, session_id, ok, now)` (`suggestions.end_look`
 by default) is called inside the transaction that closes the run (a success replaces the open suggestions of other
@@ -64,8 +66,6 @@ LIMIT_MS = int(LIMIT_S * 1000)
 CODE_UNFINISHED = "lookUnfinished"
 CODE_TIMED_OUT = "lookTimedOut"
 CODE_COULD_NOT_START = "lookCouldNotStart"
-
-FAILED_EVENT = "bots.routine_failed"
 
 CLOSING = "O Maestro está encerrando."
 
@@ -155,8 +155,10 @@ class LookRunner:
         *,
         on_look_end: Callable[[sqlite3.Connection, str, str, bool, int], None] = _end_suggestions,
         call_later: Callable[[float, Callable[[], None]], Any] | None = None,
+        notices: Any | None = None,
     ) -> None:
         self._service = service
+        self._notices = notices
         self._sessions = sessions
         self._clock = clock
         self._zone = zone
@@ -289,6 +291,7 @@ class LookRunner:
             return
         look = _Look(bot_id, begun.session_id, begun.run_id, self._now())
         self._looks[look.session_id] = look
+        self._service.changed()  # the run is written: the screens see a bot that is looking
         look.timers["limit"] = self._call_later(LIMIT_S, lambda: self._spawn(self._time_out(look)))
         try:
             await self._sessions.send(look.session_id, begun.prompt, carried=False, on_sent=look.taken)
@@ -428,15 +431,11 @@ class LookRunner:
 
     async def _after_failure(self, look: _Look, ended: _Ended) -> None:
         self._service.changed()
-        if ended.alerted:
-            emit = getattr(self._service, "on_event", None)
-            if emit is not None:
-                try:
-                    emit(FAILED_EVENT, {
-                        "botId": look.bot_id, "kind": "look", "code": ended.code, "text": ended.text,
-                    })
-                except Exception:
-                    logger.exception("Falha ao avisar que o Look around falhou")
+        if ended.alerted and self._notices is not None:
+            try:
+                self._notices.routine_failed(look.bot_id, "look", ended.text)
+            except Exception:
+                logger.exception("Falha ao avisar que o Look around falhou")
         if ended.streak >= background_runs.TURN_OFF_AFTER:
             await self._turn_off(look.bot_id)
 

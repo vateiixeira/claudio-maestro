@@ -27,7 +27,11 @@ SEPARATOR = "; "
 FIELD_NOT_BOOLEAN = "{name} precisa ser verdadeiro ou falso."
 FIELD_NOT_TEXT = "{name} precisa ser um texto."
 FIELD_UNKNOWN = "Campo que não existe: {name}."
-TIDY_EVERY_INVALID = "--every precisa ser night ou week"
+# The refusals of the screen's `PATCH`, with no flag in them (the CLI keeps `LOOK_SET_EVERY_VALUES` and
+# `LOOK_SET_FOCUS_LONG`); the tidy-up has no CLI, so its one refusal is the screen's.
+LOOK_EVERY_INVALID_SCREEN = "Escolha uma das frequências da lista."
+LOOK_FOCUS_LONG_SCREEN = "“Procurar por” passa de 500 caracteres."
+TIDY_EVERY_INVALID = "Escolha toda noite ou uma vez por semana."
 SET_FORBIDDEN = "Só um chat do próprio bot pode mudar o Look around dele."
 
 assert tuple(HOURS) == LOOK_EVERY
@@ -60,9 +64,10 @@ def _check(patch: dict[str, Any], fields: tuple[str, ...]) -> None:
             raise BotError("invalid_argument", FIELD_UNKNOWN.format(name=name))
 
 
-def check_look_patch(patch: dict[str, Any]) -> dict[str, Any]:
+def check_look_patch(patch: dict[str, Any], *, screen: bool = False) -> dict[str, Any]:
     """The change of a Look around as the store takes it, or a `BotError`: `on` and `weekdaysOnly` are
-    booleans, `every` is a preset, `focus` is a text up to 500 characters (`None` clears it)."""
+    booleans, `every` is a preset, `focus` is a text up to 500 characters (`None` clears it). The refusals name
+    the flags of `maestro bot look-around set`; with `screen` (the `PATCH` of the app) they name none."""
     _check(patch, ("on", "every", "weekdaysOnly", "focus"))
     checked: dict[str, Any] = {}
     for name, value in patch.items():
@@ -70,13 +75,17 @@ def check_look_patch(patch: dict[str, Any]) -> dict[str, Any]:
             checked[name] = _boolean(name, value)
         elif name == "every":
             if not isinstance(value, str) or value not in LOOK_EVERY:
-                raise BotError("invalid_argument", look_texts.LOOK_SET_EVERY_VALUES)
+                raise BotError(
+                    "invalid_argument", LOOK_EVERY_INVALID_SCREEN if screen else look_texts.LOOK_SET_EVERY_VALUES
+                )
             checked[name] = value
         else:
             if value is not None and not isinstance(value, str):
                 raise BotError("invalid_argument", FIELD_NOT_TEXT.format(name=name))
             if value is not None and len(value) > FOCUS_MAX_LENGTH:
-                raise BotError("invalid_argument", look_texts.LOOK_SET_FOCUS_LONG)
+                raise BotError(
+                    "invalid_argument", LOOK_FOCUS_LONG_SCREEN if screen else look_texts.LOOK_SET_FOCUS_LONG
+                )
             checked[name] = value or ""
     return checked
 

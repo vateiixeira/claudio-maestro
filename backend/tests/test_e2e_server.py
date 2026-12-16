@@ -1059,3 +1059,233 @@ def test_e2e_automation_chat_needs_header_and_origin(seeded_app):
     assert client.post(CHAT_URL, json=body, headers={"x-maestro": ""}).status_code == 403
     assert client.post(CHAT_URL, json=body, headers={"origin": "http://evil.example"}).status_code == 403
     assert _automation_items(client, session_id) == []
+
+
+# routine screens seed routes ---------------------------------------------------
+
+
+SUGGESTIONS_URL = "/api/e2e/bot-suggestions"
+FAILURE_URL = "/api/e2e/bot-routine-failure"
+TIDY_LAST_URL = "/api/e2e/bot-tidy-last"
+ROUTINE_URLS = (SUGGESTIONS_URL, FAILURE_URL, TIDY_LAST_URL)
+SUGGESTIONS = [
+    {"title": "Revisar o PR 41", "why": "Está parado há dois dias.", "ask": "Revise o PR 41 e resuma o que falta."},
+    {
+        "title": "Atualizar o changelog", "why": "Saíram duas correções.", "ask": "Anote as correções no changelog.",
+        "link": "https://example.com/changelog",
+    },
+]
+TIDY_BEFORE = ["# Memória", "", "- 2026-12-01 usa pytest", "- 2026-12-02 usa pytest com -n 2"]
+TIDY_AFTER = ["# Memória", "", "- 2026-12-01 usa pytest com -n 2"]
+TIDY_SUMMARY = {"learned": [], "replaced": ["usa pytest com -n 2"], "filed": [], "moved": 0, "merged": 1}
+
+
+def test_e2e_bot_suggestions_seeds_the_up_next(seeded_app):
+    client = seeded_app
+    bot_id = client.bot["id"]
+
+    response = client.post(SUGGESTIONS_URL, json={"botId": bot_id, "suggestions": SUGGESTIONS})
+
+    assert response.status_code == 200, response.text
+    made = response.json()
+    assert set(made) == {"sessionId", "ids"} and len(made["ids"]) == 2
+    up_next = client.get(f"/api/bots/{bot_id}/up-next").json()
+    assert [item["id"] for item in up_next["items"]] == made["ids"]
+    assert [item["title"] for item in up_next["items"]] == [s["title"] for s in SUGGESTIONS]
+    assert up_next["items"][1]["link"] == "https://example.com/changelog"
+    # The look is over and well: the screens read a Look around that finished, not one that is running.
+    assert up_next["state"]["running"] is False
+    assert up_next["state"]["lastSessionId"] == made["sessionId"] and "error" not in up_next["state"]
+    # What a look makes is hidden from the lists of chats.
+    chats = client.get(f"/api/bots/{bot_id}/chats").json()
+    assert made["sessionId"] not in str(chats)
+
+
+def test_e2e_bot_suggestions_announces_the_change(seeded_app):
+    client = seeded_app
+    client.post(SUGGESTIONS_URL, json={"botId": client.bot["id"], "suggestions": SUGGESTIONS[:1]})
+
+    assert any(event.get("type") == "bots.changed" for event in client.published)
+
+
+def test_e2e_bot_suggestions_with_none_is_a_look_that_found_nothing(seeded_app):
+    client = seeded_app
+    bot_id = client.bot["id"]
+
+    response = client.post(SUGGESTIONS_URL, json={"botId": bot_id, "suggestions": []})
+
+    assert response.status_code == 200 and response.json()["ids"] == []
+    assert client.get(f"/api/bots/{bot_id}/up-next").json()["items"] == []
+
+
+def test_e2e_bot_suggestions_refuses_what_the_look_would_refuse_and_leaves_nothing(seeded_app):
+    client = seeded_app
+    bot_id = client.bot["id"]
+    bad = [SUGGESTIONS[0], {**SUGGESTIONS[1], "link": "ftp://nao-e-http"}]
+
+    response = client.post(SUGGESTIONS_URL, json={"botId": bot_id, "suggestions": bad})
+
+    assert response.status_code == 400, response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+    assert client.get(f"/api/bots/{bot_id}/up-next").json()["items"] == []
+
+
+def test_e2e_bot_routine_failure_closes_a_run_with_the_text_of_the_51(seeded_app):
+    client = seeded_app
+    bot_id = client.bot["id"]
+
+    look = client.post(FAILURE_URL, json={"botId": bot_id, "kind": "look", "code": "lookTimedOut"})
+    tidy = client.post(FAILURE_URL, json={"botId": bot_id, "kind": "tidy", "code": "tidyUpNoDraft"})
+
+    assert look.status_code == 200 and look.json() == {"ok": True}
+    assert tidy.status_code == 200 and tidy.json() == {"ok": True}
+    state = client.get(f"/api/bots/{bot_id}/up-next").json()["state"]
+    assert state["running"] is False
+    assert state["error"] == "O último Look around foi parado depois de 10 min."
+    assert state["failure"] == {"code": "lookTimedOut"}
+    shown = client.get(f"/api/bots/{bot_id}/tidy-up").json()["tidyUp"]
+    assert shown["running"] is False
+    assert (shown["error"], shown["failure"]) == ("A última arrumação não respondeu com um MEMORY.md novo.", "tidyUpNoDraft")
+
+
+@pytest.mark.parametrize("body", [
+    {"kind": "look", "code": "lookUnfinished", "botId": None},
+    {"kind": "look", "code": "lookUnfinished", "botId": "nao-existe"},
+    {"kind": "outro", "code": "lookUnfinished"},
+    {"kind": "look", "code": "tidyUpNoDraft"},
+    {"kind": "tidy", "code": "lookUnfinished"},
+    {"kind": "look", "code": "lookUnfinished", "extra": 1},
+])
+def test_e2e_bot_routine_failure_refuses_a_bad_body(seeded_app, body):
+    body = {**body, "botId": body["botId"] if "botId" in body else seeded_app.bot["id"]}
+    if body["botId"] is None:
+        del body["botId"]
+
+    response = seeded_app.post(FAILURE_URL, json=body)
+
+    assert response.status_code in (400, 404), response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+
+
+def test_e2e_bot_tidy_last_writes_what_a_tidy_up_would(seeded_app):
+    client = seeded_app
+    bot_id = client.bot["id"]
+
+    response = client.post(TIDY_LAST_URL, json={
+        "botId": bot_id, "before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 3,
+        "tookMs": 42_000,
+    })
+
+    assert response.status_code == 200, response.text
+    row_id = response.json()["rowId"]
+    assert isinstance(row_id, int)
+    # MEMORY.md is what the tidy-up left.
+    memory = client.get(f"/api/bots/{bot_id}/memory").json()
+    assert "usa pytest com -n 2" in str(memory) and "2026-12-02" not in str(memory)
+    # The History has the row, written by the tidy-up.
+    history = client.get(f"/api/bots/{bot_id}/memory/history").json()
+    [row] = [entry for entry in history if entry["id"] == row_id]
+    assert row["author"] == {"kind": "tidy-up"}
+    # `last` of the tidy-up carries the row, the summary and what the run read.
+    last = client.get(f"/api/bots/{bot_id}/tidy-up").json()["tidyUp"]["last"]
+    assert last["rowId"] == row_id and (last["chats"], last["tookMs"]) == (3, 42_000)
+    assert last["replaced"] == ["usa pytest com -n 2"] and last["merged"] == 1 and last["undone"] is False
+    assert isinstance(last["at"], int)
+    # The Home Chat has the note of the tidy-up, as a run that applied leaves it.
+    items = client.get(f"/api/sessions/{client.bot['chat_session_id']}").json()["items"]
+    [note] = [item for item in items if item.get("presentation") == "tidy-up"]
+    assert note["automation_card"]["tidyUp"] == {"botId": bot_id, "changes": 2}
+
+
+def test_e2e_bot_tidy_last_can_be_undone_like_a_real_one(seeded_app):
+    client = seeded_app
+    bot_id = client.bot["id"]
+    row_id = client.post(TIDY_LAST_URL, json={
+        "botId": bot_id, "before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1,
+    }).json()["rowId"]
+
+    undone = client.post(f"/api/bots/{bot_id}/tidy-up/undo", json={"rowId": row_id})
+
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["undone"] is True
+
+
+@pytest.mark.parametrize("body", [
+    {"botId": None, "before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1},
+    {"botId": "nao-existe", "before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1},
+    {"before": "texto", "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1},
+    {"before": TIDY_BEFORE, "after": TIDY_BEFORE, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1},
+    {"before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": "texto", "chats": 1, "tookMs": 1},
+    {"before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": "1", "tookMs": 1},
+    {"before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1, "extra": 1},
+])
+def test_e2e_bot_tidy_last_refuses_a_bad_body(seeded_app, body):
+    if "botId" not in body:
+        body = {"botId": seeded_app.bot["id"], **body}
+    memory_before = seeded_app.get(f"/api/bots/{seeded_app.bot['id']}/memory").json()
+    if body["botId"] is None:
+        del body["botId"]
+
+    response = seeded_app.post(TIDY_LAST_URL, json=body)
+
+    assert response.status_code in (400, 404), response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+    assert seeded_app.get(f"/api/bots/{seeded_app.bot['id']}/memory").json() == memory_before
+
+
+@pytest.mark.parametrize("url", ROUTINE_URLS)
+def test_e2e_routine_seeds_absent_from_real_app(tmp_path, url):
+    from claudio_maestro.app import create_app
+    from claudio_maestro.config import Settings
+
+    app = create_app(settings=Settings(home_dir=tmp_path / "plain-home", data_dir=tmp_path / "plain-data"))
+
+    assert url not in {getattr(route, "path", None) for route in app.routes}
+    with TestClient(
+        app, base_url="http://127.0.0.1:6660",
+        headers={"origin": "http://localhost:6660", "x-maestro": "1"},
+    ) as client:
+        assert client.post(url, json={"botId": "x"}).status_code in (404, 405)
+
+
+@pytest.mark.parametrize("url", ROUTINE_URLS)
+def test_e2e_routine_seeds_need_header_and_origin(seeded_app, url):
+    client = seeded_app
+    body = {"botId": client.bot["id"], "suggestions": SUGGESTIONS, "kind": "look", "code": "lookUnfinished"}
+
+    assert client.post(url, json=body, headers={"x-maestro": ""}).status_code == 403
+    assert client.post(url, json=body, headers={"origin": "http://evil.example"}).status_code == 403
+    assert client.get(f"/api/bots/{client.bot['id']}/up-next").json()["items"] == []
+
+
+@pytest.mark.parametrize("url", ROUTINE_URLS)
+def test_e2e_routine_seeds_refuse_to_write_outside_the_e2e_database(seeded_app, monkeypatch, tmp_path, url):
+    """The data folder the server was started with is not the throwaway one: nothing is written."""
+    client = seeded_app
+    bot_id = client.bot["id"]
+    real_data_dir = os.environ["MAESTRO_DATA_DIR"]
+    monkeypatch.setenv("MAESTRO_DATA_DIR", str(tmp_path / "somewhere-else" / "data"))
+    body = {
+        "botId": bot_id, "suggestions": SUGGESTIONS, "kind": "look", "code": "lookUnfinished",
+        "before": TIDY_BEFORE, "after": TIDY_AFTER, "summary": TIDY_SUMMARY, "chats": 1, "tookMs": 1,
+    }
+
+    response = client.post(url, json=body)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == "not_e2e_database"
+    monkeypatch.setenv("MAESTRO_DATA_DIR", real_data_dir)
+    assert client.get(f"/api/bots/{bot_id}/up-next").json()["items"] == []
+    assert client.get(f"/api/bots/{bot_id}/tidy-up").json()["tidyUp"]["last"] is None
+
+
+def test_e2e_database_guard_accepts_only_the_isolated_layout(tmp_path):
+    root = tmp_path / "maestro-e2e-abc"
+    env = e2e.isolated_env({}, root, 6620)
+    database = root / "data" / "maestro.db"
+
+    e2e.require_e2e_database(database, env)  # does not raise
+    for other in (tmp_path / "data" / "maestro.db", root / "data" / "other.db", Path.home() / ".local" / "share" / "maestro.db"):
+        with pytest.raises(Exception) as refused:
+            e2e.require_e2e_database(other, env)
+        assert getattr(refused.value, "status_code", None) == 403

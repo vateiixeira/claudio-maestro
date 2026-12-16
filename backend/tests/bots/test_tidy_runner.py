@@ -29,6 +29,7 @@ from claudio_maestro.agent.fake import (
     scripted,
     text_turn,
 )
+from claudio_maestro.automations.bot_runs import NOTICE_EVENT, BotNotices
 from claudio_maestro.bots import (
     background,
     memory,
@@ -143,7 +144,8 @@ class Rig:
         await self.until(lambda: not self.runner.is_running(bot.id))
 
     def failed_events(self) -> list[dict]:
-        return [data for name, data in self.events if name == "bots.routine_failed"]
+        """The notices of a tidy-up that failed (`bots.automation_notice`, kind `tidyUpFailed`)."""
+        return [data for name, data in self.events if name == NOTICE_EVENT and data["kind"] == "tidyUpFailed"]
 
     def memory(self, bot) -> str:
         return (self.env.service.home_of(bot) / "MEMORY.md").read_text(encoding="utf-8")
@@ -176,7 +178,8 @@ async def rig(bot_env, monkeypatch):
     env = bot_env
     clock, timers, events, notes = Clock(), Timers(), [], []
     runner = tidy_runner.TidyRunner(
-        env.service, env.sessions, tidy_slots.TidySlots(), clock, "UTC", call_later=timers.call_later
+        env.service, env.sessions, tidy_slots.TidySlots(), clock, "UTC", call_later=timers.call_later,
+        notices=BotNotices(env.service, clock),
     )
     result = Rig(env, runner, clock, timers, events, notes)
     env.service.on_event = lambda name, data: events.append((name, data))
@@ -661,8 +664,9 @@ async def test_a_turn_that_failed_tells_the_owner_once(rig):
         "tidyUpUnfinished", tidy_texts.TIDY_FAILURES["tidyUpUnfinished"], True
     )
     assert rig.failed_events() == [{
-        "botId": bot.id, "kind": "tidy", "code": "tidyUpUnfinished",
-        "text": tidy_texts.TIDY_FAILURES["tidyUpUnfinished"],
+        "id": f"bot-routine-failed:{bot.id}:tidy", "kind": "tidyUpFailed", "botId": bot.id,
+        "title": f"{bot.name} não conseguiu terminar", "body": tidy_texts.TIDY_FAILURES["tidyUpUnfinished"],
+        "sessionId": bot.chat_session_id,
     }]
     assert session_row(env, run["session_id"])["finished"] == 1
     assert rig.bot(bot).tidy_through is None and rig.bot(bot).tidy_first_from == T0 - 24 * HOUR
@@ -730,7 +734,7 @@ async def test_the_tenth_failure_of_a_turn_tells_the_owner(rig):
     done = await rig.over(bot, 10)
     await rig.settled(bot)
     assert done["alerted"] is True
-    assert [e["code"] for e in rig.failed_events()] == ["tidyUpUnfinished"]
+    assert [e["body"] for e in rig.failed_events()] == [tidy_texts.TIDY_FAILURES["tidyUpUnfinished"]]
 
 
 async def test_a_success_ends_the_streak_and_failures_before_turning_it_on_do_not_count(rig):

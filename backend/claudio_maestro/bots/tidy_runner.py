@@ -23,7 +23,7 @@ with the failure that stopped it (`tidy_texts.TIDY_FAILURES`), and the failures 
   and the conversation is let go 30 seconds after the limit); applying has 60 seconds, and an apply that goes over is
   settled when it ends (`_settle_late`).
 - The 10th failure in a row turns the tidy-up off and leaves a line in the Home Chat. Only a turn that failed
-  (`tidyUpUnfinished`) tells the screens (`bots.routine_failed`), under the same rules as the look's.
+  (`tidyUpUnfinished`) tells the owner (`notices.routine_failed`), under the same rules as the look's.
 """
 
 import asyncio
@@ -78,7 +78,6 @@ CODE_UNREAD_CHATS = "tidyUpUnreadChats"
 CODE_NO_DRAFT = "tidyUpNoDraft"
 CODE_NOT_APPLIED = "tidyUpNotApplied"
 
-FAILED_EVENT = "bots.routine_failed"
 NOTE_PRESENTATION = "tidy-up"
 
 CLOSING = "O Maestro está encerrando."
@@ -127,6 +126,17 @@ class _Ended:
     chat_id: str | None = None
 
 
+def note_tidied(sessions: Any, chat_id: str, bot_id: str, changes: int) -> None:
+    """The line a tidy-up that changed something leaves in the Home Chat: kept with the conversation and shown in
+    the live one. Never raises."""
+    line = tidy_texts.TIDY_NOTE_ONE if changes == 1 else tidy_texts.TIDY_NOTE.format(count=changes)
+    card = {"presentation": NOTE_PRESENTATION, "tidyUp": {"botId": bot_id, "changes": changes}}
+    try:
+        sessions.add_automation_card(chat_id, f"{NOTE_PRESENTATION}:{uuid.uuid4().hex}", card, line)
+    except Exception:
+        logger.exception("Falha ao mostrar a linha da Arrumação no Home Chat do bot %s", bot_id)
+
+
 def _local_day(now: int, zone: str) -> str:
     try:
         tz = ZoneInfo(zone or local_zone())
@@ -149,8 +159,10 @@ class TidyRunner:
         zone: str,
         *,
         call_later: Callable[[float, Callable[[], None]], Any] | None = None,
+        notices: Any | None = None,
     ) -> None:
         self._service = service
+        self._notices = notices
         self._sessions = sessions
         self.slots = slots
         self._clock = clock
@@ -675,24 +687,15 @@ class TidyRunner:
         """The line a tidy-up that changed something leaves in the Home Chat (no turn, no notification)."""
         if ended.changes <= 0 or not ended.chat_id:
             return
-        line = tidy_texts.TIDY_NOTE_ONE if ended.changes == 1 else tidy_texts.TIDY_NOTE.format(count=ended.changes)
-        card = {"presentation": NOTE_PRESENTATION, "tidyUp": {"botId": run.bot_id, "changes": ended.changes}}
-        try:
-            self._sessions.add_automation_card(ended.chat_id, f"{NOTE_PRESENTATION}:{uuid.uuid4().hex}", card, line)
-        except Exception:
-            logger.exception("Falha ao mostrar a linha da Arrumação no Home Chat do bot %s", run.bot_id)
+        note_tidied(self._sessions, ended.chat_id, run.bot_id, ended.changes)
 
     async def _after_failure(self, bot_id: str, ended: _Ended) -> None:
         self._service.changed()
-        if ended.alerted:
-            emit = getattr(self._service, "on_event", None)
-            if emit is not None:
-                try:
-                    emit(FAILED_EVENT, {
-                        "botId": bot_id, "kind": "tidy", "code": ended.code, "text": ended.text,
-                    })
-                except Exception:
-                    logger.exception("Falha ao avisar que a Arrumação falhou")
+        if ended.alerted and self._notices is not None:
+            try:
+                self._notices.routine_failed(bot_id, "tidy", ended.text)
+            except Exception:
+                logger.exception("Falha ao avisar que a Arrumação falhou")
         if ended.streak >= background_runs.TURN_OFF_AFTER:
             await self._turn_off(bot_id, ended.text)
 
