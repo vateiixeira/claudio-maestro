@@ -16,6 +16,8 @@ import ClaudeUpdateNotice from '../updates/ClaudeUpdateNotice.vue'
 import UpdatedNotice from '../updates/UpdatedNotice.vue'
 import { looseOpenSessions, openSessions } from './openList'
 import { sidebarItemClass } from './itemClass'
+import { AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_ROUTE, automationsRoute } from '../../automations/routes'
+import { NAV_AUTOMATIONS } from '../../automations/textsPage'
 import { isActive } from '../../groupList'
 import { isDiscarded } from '../../conversation/marks'
 import { needsYou } from '../../conversation/needsYou'
@@ -183,6 +185,8 @@ const currentGroupId = computed<number | null | undefined>(() => {
   return session ? (session.group_id ?? null) : undefined
 })
 const itemClass = sidebarItemClass
+/** The three pages of the automations (list, history of one, one run) light the entry up. */
+const inAutomations = computed(() => [AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE].includes(String(route.name)))
 
 const tools = ref<HTMLDetailsElement | null>(null)
 const toolsToggle = ref<HTMLElement | null>(null)
@@ -266,6 +270,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
           </RouterLink>
           <RouterLink to="/entregas" data-test="nav-deliveries" :class="itemClass(route.name === 'deliveries')" :aria-current="route.name === 'deliveries' ? 'page' : undefined" @click="closeTools()">
             <IconDeliveries /><span class="grow">Entregas</span>
+          </RouterLink>
+          <RouterLink :to="automationsRoute()" data-test="nav-automations" :class="itemClass(inAutomations)" :aria-current="inAutomations ? 'page' : undefined" @click="closeTools()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5" /><path d="M9 2h6" /></svg><span class="grow">{{ NAV_AUTOMATIONS }}</span>
           </RouterLink>
         </div>
       </details>

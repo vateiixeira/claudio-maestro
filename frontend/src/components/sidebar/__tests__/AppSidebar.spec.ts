@@ -68,8 +68,25 @@ describe('menu lateral', () => {
     expect(wrapper.find('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox')
     expect(wrapper.find('[data-test="nav-conversations"]').attributes('href')).toBe('/sessions')
     expect(wrapper.find('[data-test="nav-deliveries"]').attributes('href')).toBe('/entregas')
+    expect(wrapper.find('[data-test="nav-automations"]').attributes('href')).toBe('/automacoes')
+    expect(wrapper.find('[data-test="nav-automations"]').text()).toBe('Automações')
     expect(wrapper.find('[data-test="preferences"]').attributes('href')).toBe('/preferencias')
     expect(wrapper.find('[data-test="new-project"]').attributes('href')).toBe('/projects/new')
+  })
+
+  it('a entrada Automações leva a /automacoes e acende nas páginas das automações', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
+    const entry = () => wrapper.get('[data-test="nav-automations"]')
+    expect(entry().attributes('aria-current')).toBeUndefined()
+    await entry().trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/automacoes')
+    expect(entry().attributes('aria-current')).toBe('page')
+    await router.push('/automacoes/a1/runs')
+    expect(entry().attributes('aria-current')).toBe('page')
+    await router.push('/entregas')
+    expect(entry().attributes('aria-current')).toBeUndefined()
   })
 
   it('leva as páginas fixas para o trilho, ao lado da lista', () => {
@@ -90,7 +107,7 @@ describe('menu lateral', () => {
     expect(wrapper.find('[href="/tarefas"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="agents-count"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="sidebar-agents-toggle"]').exists()).toBe(false)
-    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries']) {
+    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'nav-automations']) {
       expect(wrapper.get(`[data-test="${id}"]`).element.closest('details'), id).not.toBeNull()
     }
   })
@@ -284,9 +301,9 @@ describe('menu lateral', () => {
     expect(localStorage.getItem('maestro:sidebar-width')).toBe('288')
   })
 
-  it('Inbox, Dashboard, Conversas, Entregas e Preferências têm ícone', () => {
+  it('Inbox, Dashboard, Conversas, Entregas, Automações e Preferências têm ícone', () => {
     const w = mountSidebar()
-    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'preferences']) {
+    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'nav-automations', 'preferences']) {
       expect(w.find(`[data-test="${id}"] svg`).exists(), id).toBe(true)
     }
   })
