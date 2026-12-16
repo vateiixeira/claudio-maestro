@@ -23,6 +23,7 @@ from typing import Protocol
 
 from claudio_maestro import db
 from claudio_maestro.automations import schedule, store, texts, waits
+from claudio_maestro.automations.changes import Changes
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ class Scheduler:
         recovery: Callable[[], Awaitable[None]] | None = None,
         sweeper: Callable[[int], Awaitable[None]] | None = None,
         refusal: Callable[[dict], tuple[str, str] | None] | None = None,
+        changes: Changes | None = None,
         tick_s: float = TICK_S,
         heartbeat_s: float = HEARTBEAT_S,
         sleep: Callable[[float], Awaitable[None]] | None = None,
@@ -94,6 +96,8 @@ class Scheduler:
         # before the row is made (reference G 6.3, `describeRefusal`). The scheduler only uses the text, to fold a
         # refusal that repeats the last row; the first one goes to the launcher, which records it and tells the owner.
         self._refusal = refusal
+        # Tells the screens a run changed: what a pass writes is told once, when the pass ends.
+        self._changes = changes or Changes()
         self._tick_s = tick_s
         self._heartbeat_s = heartbeat_s
         self._sleep = sleep or asyncio.sleep
@@ -213,23 +217,25 @@ class Scheduler:
         if self._stopped:
             return
         try:
-            with closing(db.connect(self._db_path)) as conn:
-                for listed in store.list_automations(conn):
-                    if self._stopped:
-                        break
-                    try:
-                        await self._evaluate(conn, listed["id"], now, credit_ms)
-                    except asyncio.CancelledError:
-                        raise
-                    except sqlite3.OperationalError:
-                        # The database, not the schedule (a lock that outlasted the busy timeout, say): nothing is
-                        # given up; the next pass looks at this automation again.
-                        logger.exception("[automations] the database failed while evaluating automation %s", listed["id"])
-                    except Exception as error:
-                        self._record_unevaluable(conn, listed["id"], now, error)
-                    await asyncio.sleep(0)  # a long list never holds the loop
-            if self._sweeper is not None and not self._stopped:
-                await self._sweeper(now)
+            # The sweeper is inside the hold: what it closes (the 6 h of several runs) is told with the rest, once.
+            with self._changes.holding():
+                with closing(db.connect(self._db_path)) as conn:
+                    for listed in store.list_automations(conn):
+                        if self._stopped:
+                            break
+                        try:
+                            await self._evaluate(conn, listed["id"], now, credit_ms)
+                        except asyncio.CancelledError:
+                            raise
+                        except sqlite3.OperationalError:
+                            # The database, not the schedule (a lock that outlasted the busy timeout, say): nothing is
+                            # given up; the next pass looks at this automation again.
+                            logger.exception("[automations] the database failed while evaluating automation %s", listed["id"])
+                        except Exception as error:
+                            self._record_unevaluable(conn, listed["id"], now, error)
+                        await asyncio.sleep(0)  # a long list never holds the loop
+                if self._sweeper is not None and not self._stopped:
+                    await self._sweeper(now)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -285,6 +291,7 @@ class Scheduler:
             with db.transaction(conn):
                 self._record_missed(conn, automation, scheduled_for, now)
                 self._advance(conn, automation, following, now)
+            self._changes.notify()
             return
         # A refusal that repeats the last row folds into it (reference G 6.3, step 3). The first one makes the
         # row and launches: the launcher refuses it, writes the skip and tells the owner, once.
@@ -297,6 +304,7 @@ class Scheduler:
                 if repeated is not None:
                     self._advance(conn, automation, following, now)
             if repeated is not None:
+                self._changes.notify()
                 return
         if _queued_behind(runs, scheduled_for):
             with db.transaction(conn):
@@ -305,10 +313,12 @@ class Scheduler:
                     error=texts.EARLIER_RUN_QUEUED, error_code=CODE_QUEUED, scheduled_for=scheduled_for, now=now,
                 )
                 self._advance(conn, automation, following, now)
+            self._changes.notify()
             return
         with db.transaction(conn):
             run, _created = store.create_run(conn, automation, trigger="scheduled", scheduled_for=scheduled_for, now=now)
             self._advance(conn, automation, following, now)
+        self._changes.notify()
         if run["status"] == "pending":  # the same occurrence found `pending` is reused: the start-up held it
             self._spawn_launch(run["id"])
 
@@ -354,6 +364,7 @@ class Scheduler:
                     conn, None, automation, status="skipped_unavailable", error=texts.UNEVALUABLE_SCHEDULE,
                     error_code=CODE_UNEVALUABLE, now=now,
                 )
+                self._changes.notify()
                 return
             scheduled_for = automation["next_run_at"] if automation["next_run_at"] is not None else now
             runs = store.runs_page(conn, automation_id=automation_id)[0]
@@ -364,6 +375,7 @@ class Scheduler:
                 conn, automation, trigger="scheduled", status="skipped_unavailable",
                 error=texts.UNEVALUABLE_SCHEDULE, error_code=CODE_UNEVALUABLE, scheduled_for=scheduled_for, now=now,
             )
+            self._changes.notify()
         except Exception:
             logger.exception("[automations] failed to record the unevaluable automation %s", automation_id)
 
@@ -376,6 +388,7 @@ class Scheduler:
             ended = next(run for run in runs if run["trigger"] != "manual" and not run["status"].startswith("skipped_"))
             self._wait_ends.finished(automation, ended)
             store.delete_automation(conn, automation["id"])
+            self._changes.notify()
             return
         due = waits.due_at(automation)
         if not automation["enabled"] or due is None or due > now or waits.claimed(runs):
@@ -384,6 +397,7 @@ class Scheduler:
         if by is None:
             self._wait_ends.expired(automation)
             store.delete_automation(conn, automation["id"])
+            self._changes.notify()
             return
         # A refusal that repeats the last row folds into it and the wait keeps waiting; the first one makes the run
         # and launches, so the launcher refuses it, frees the occurrence of the deadline and tells the owner.
@@ -394,9 +408,11 @@ class Scheduler:
                     conn, automation, trigger="scheduled", error=message, scheduled_for=None, now=now,
                 )
             if repeated is not None:
+                self._changes.notify()
                 return
         # The deadline run has no grace: it runs when the backend is back, however late.
         run, _created = store.create_run(conn, automation, trigger="scheduled", scheduled_for=by, now=now)
+        self._changes.notify()
         if run["status"] == "pending":
             self._spawn_launch(run["id"])
 
@@ -439,6 +455,7 @@ class Scheduler:
                     store.update_run(
                         conn, run_id, {"status": "dispatch_failed", "error": message}, now=int(self._clock())
                     )
+                    self._changes.notify()
         except Exception:
             logger.exception("[automations] could not record the failed launch of run %s", run_id)
 
@@ -458,7 +475,10 @@ class Scheduler:
             except Exception:
                 logger.exception("[automations] the recovery of the runs left by the last process failed")
         try:
-            relaunch = self._catch_up(int(self._clock()))
+            # Only the catch-up is held (it is synchronous): the recovery may wait seconds for the deliveries, and
+            # whatever another piece tells meanwhile must not wait with it.
+            with self._changes.holding():
+                relaunch = self._catch_up(int(self._clock()))
         except Exception:
             logger.exception("[automations] the start-up catch-up failed")
             return
@@ -506,10 +526,10 @@ class Scheduler:
                 # "due": the first pass finds the same occurrence due and reuses the row.
         return relaunch
 
-    @staticmethod
-    def _strand(conn, run: dict, now: int) -> None:
+    def _strand(self, conn, run: dict, now: int) -> None:
         try:
             store.update_run(conn, run["id"], {"status": "dispatch_failed", "error": texts.STRANDED_BEFORE_LAUNCH}, now=now)
+            self._changes.notify()
         except Exception:
             logger.exception("[automations] could not fail the stranded run %s", run["id"])
 

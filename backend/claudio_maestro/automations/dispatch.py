@@ -34,6 +34,7 @@ from typing import Literal, Protocol
 
 from claudio_maestro import db
 from claudio_maestro.automations import precheck, store, texts
+from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.scheduler import Launcher
 
 logger = logging.getLogger(__name__)
@@ -220,8 +221,11 @@ class Dispatcher(Launcher):
         notices: Notices,
         clock: Callable[[], float],
         sleep: Callable[[float], Awaitable[None]] | None = None,
+        changes: Changes | None = None,
     ) -> None:
         self._db_path = db_path
+        # Tells the screens the run moved (right after each write of its status).
+        self._changes = changes or Changes()
         self._bot_runner = bot_runner
         self._project_runner = project_runner
         self._notices = notices
@@ -459,6 +463,7 @@ class Dispatcher(Launcher):
             if run is None or run["status"] != "pending":
                 return False
             store.update_run(conn, run_id, {"status": "dispatching", "started_at": now, "error": None}, now=now)
+        self._changes.notify()
         return True
 
     def _transition(self, run_id: str, fields: dict, *, from_pending: bool = False) -> bool:
@@ -473,6 +478,7 @@ class Dispatcher(Launcher):
             if run["started_at"] is None:
                 fields = {**fields, "started_at": now}
             store.update_run(conn, run_id, fields, now=now)
+        self._changes.notify()
         return True
 
     def _skip(self, run_id: str, automation: dict, refusal: Refusal) -> None:
@@ -489,6 +495,7 @@ class Dispatcher(Launcher):
                 _, folded = store.skip_run_freeing_occurrence(conn, run_id, automation, **fields)
             else:
                 _, folded = store.skip_run_folding_repeat(conn, run_id, automation, **fields)
+        self._changes.notify()
         if not folded:
             self._notify(self._notices.refused, automation, refusal)
 
@@ -528,11 +535,14 @@ class Dispatcher(Launcher):
             sent = finished.result()
             with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
                 run = store.get_run(conn, run_id)
-                if run is not None and run["status"] == "dispatched" and run["session_id"] is None:
+                recorded = run is not None and run["status"] == "dispatched" and run["session_id"] is None
+                if recorded:
                     store.update_run(
                         conn, run_id, {"session_id": sent.session_id, "message_id": sent.message_id},
                         now=int(self._clock()),
                     )
+            if recorded:
+                self._changes.notify()
         except Exception:
             logger.exception("[automations] could not record the end of the send of run %s", run_id)
 

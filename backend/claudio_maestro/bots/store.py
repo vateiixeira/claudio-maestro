@@ -348,10 +348,12 @@ SETTINGS_UNKNOWN = "Configuração desconhecida: {name}."
 
 @dataclass(frozen=True)
 class BotsSettings:
-    """What the person tunes in the preferences: whether bots are on, and the new-Home-Chat prompt."""
+    """What the person tunes in the preferences: whether bots are on, the new-Home-Chat prompt and the
+    confirmation before an automation is deleted."""
 
     enabled: bool = True
     confirm_new_home: bool = True
+    confirm_delete_automation: bool = True
 
 
 def _settings_from(saved: dict) -> BotsSettings:
@@ -389,10 +391,10 @@ def load_bots_settings(db_path: Path) -> BotsSettings:
 def save_bots_settings(conn: sqlite3.Connection, changes: dict[str, Any]) -> BotsSettings:
     """Save `changes` over the settings in force (the caller commits) and return the result.
 
-    Only the two booleans exist; another name, or a non-boolean value, is a `ValueError` whose
-    message is for the person."""
+    Only the booleans of `BotsSettings` exist; another name, or a non-boolean value, is a `ValueError`
+    whose message is for the person."""
     for name, value in changes.items():
-        if name not in ("enabled", "confirm_new_home"):
+        if name not in BotsSettings.__dataclass_fields__:
             raise ValueError(SETTINGS_UNKNOWN.format(name=name))
         if type(value) is not bool:
             raise ValueError(OPTION_INVALID)

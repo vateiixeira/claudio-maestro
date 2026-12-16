@@ -872,6 +872,68 @@ def mount_bot_item_seed(app: FastAPI) -> None:
         return JSONResponse({"uid": added["item"]["uid"], "number": number}, status_code=201)
 
 
+AUTOMATION_CHAT_FIELDS = ("sessionId", "kind", "id", "payload", "text")
+AUTOMATION_CHAT_KINDS = ("card", "note")
+
+
+def mount_automation_chat_seed(app: FastAPI) -> None:
+    """`POST /api/e2e/automation-chat`: a line of an automation in a conversation, for the specs to find.
+
+    Only `build_app` calls this, so the real app has no such route. The line goes through the same
+    functions the engine uses to write one (`SessionManager.add_automation_card` and
+    `add_automation_note`): it is saved with the conversation (it comes back on a reload) and shown in
+    the live one. The middleware of the app already asks `/api/` for `X-Maestro` and a write for the
+    Origin of the app.
+
+    Body: `{sessionId, kind: "card"|"note", id, payload, text}`. `id` is the id of the card (the line
+    is `automation-card:<id>`); for a note the line is `automation-result:<payload.runId>`, so `id` only
+    has to be a text. Answers `{ok: true}`; a refusal is `detail: {code, message}`.
+    """
+    from fastapi import HTTPException, Request
+
+    from claudio_maestro.sessions import SessionNotFoundError
+
+    def refuse(status_code: int, code: str, message: str) -> HTTPException:
+        return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+    @app.post("/api/e2e/automation-chat")
+    async def seed_automation_chat(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise refuse(400, "invalid_argument", "O corpo precisa ser um objeto JSON.")
+        unknown = sorted(set(body) - set(AUTOMATION_CHAT_FIELDS))
+        if unknown:
+            raise refuse(400, "invalid_argument", f"Campo que não existe: {', '.join(unknown)}.")
+        session_id, kind, line_id = body.get("sessionId"), body.get("kind"), body.get("id")
+        payload, text = body.get("payload"), body.get("text")
+        if not isinstance(session_id, str) or not session_id:
+            raise refuse(400, "invalid_argument", "sessionId é obrigatório.")
+        if kind not in AUTOMATION_CHAT_KINDS:
+            raise refuse(400, "invalid_argument", f"kind precisa ser um de: {', '.join(AUTOMATION_CHAT_KINDS)}.")
+        if not isinstance(line_id, str) or not line_id:
+            raise refuse(400, "invalid_argument", "id é obrigatório.")
+        if not isinstance(payload, dict):
+            raise refuse(400, "invalid_argument", "payload precisa ser um objeto.")
+        if not isinstance(text, str):
+            raise refuse(400, "invalid_argument", "text precisa ser um texto.")
+        if kind == "note" and not isinstance(payload.get("runId"), str):
+            raise refuse(400, "invalid_argument", "A nota precisa de payload.runId.")
+
+        sessions = request.app.state.sessions
+        try:
+            await asyncio.to_thread(sessions.find_record, session_id)
+        except SessionNotFoundError:
+            raise refuse(404, "session_not_found", "A conversa não existe.") from None
+        if kind == "card":
+            sessions.add_automation_card(session_id, line_id, payload, text)
+        else:
+            sessions.add_automation_note(session_id, payload, text)
+        return {"ok": True}
+
+
 def build_app(port: int) -> FastAPI:
     """The app on top of the real frontend build, with every way out switched off.
 
@@ -939,6 +1001,7 @@ def build_app(port: int) -> FastAPI:
         fetch_codex_version=lambda: "0.173.0",
     )
     mount_bot_item_seed(app)
+    mount_automation_chat_seed(app)
     return app
 
 

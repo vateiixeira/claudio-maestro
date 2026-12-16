@@ -47,6 +47,7 @@ from claudio_maestro.automations.bot_runs import (
     CODE_TURN_ENDED_UNFINISHED,
     BotRunner,
 )
+from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.dispatch import Notices
 from claudio_maestro.bots.service import run_ref_parts
 
@@ -74,8 +75,11 @@ class Recovery:
         notices: Notices,
         clock: Callable[[], float],
         project_recovery: ProjectRecovery | None = None,
+        changes: Changes | None = None,
     ) -> None:
         self._db_path = db_path
+        # Tells the screens a run was closed or adopted.
+        self._changes = changes or Changes()
         self._runner = runner
         self._notices = notices
         self._clock = clock
@@ -149,6 +153,7 @@ class Recovery:
             # write that says so was lost.
             adopted = self._runner.adopt(run["id"], chat)
             if adopted is not None:
+                self._changes.notify()
                 self._bot_dispatched(adopted, automation)
             return
         if self._fail(run, texts.STRANDED_BEFORE_STARTED, CODE_STRANDED_BEFORE_STARTED, "dispatching"):
@@ -238,6 +243,7 @@ class Recovery:
             store.update_run(
                 conn, run["id"], {"status": "dispatch_failed", "error": error, "error_code": code}, now=now,
             )
+        self._changes.notify()
         return True
 
     def _settle_completed(self, run: dict, note: dict | None = None) -> None:
@@ -247,8 +253,11 @@ class Recovery:
             fields["output_snapshot"] = note["result"]
         with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
             current = store.get_run(conn, run["id"])
-            if current is not None and current["status"] == "dispatched":
+            written = current is not None and current["status"] == "dispatched"
+            if written:
                 store.update_run(conn, run["id"], fields, now=now)
+        if written:
+            self._changes.notify()
 
     def _tell_not_started(self, automation: dict) -> None:
         """The owner hears that the run did not start (once per automation). A run a restart stranded leaves no card."""

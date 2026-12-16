@@ -590,10 +590,14 @@ def list_items(
 
 
 def _event_view(event: dict) -> dict:
-    return {
+    view = {
         "id": _event_ref(event["id"]), "kind": event["kind"], "actor": event["actor"],
         "data": event["data"], "at": event["created_at"],
     }
+    if event["kind"] == "wait_ended":
+        # The words of the Activity, so the screen says it as the CLI does ("" when the ending is not readable).
+        view["words"] = store.wait_ended_words(event["data"]) or ""
+    return view
 
 
 def show(conn: sqlite3.Connection, ref: int | str, *, after: int | None, now: int | None = None) -> dict:

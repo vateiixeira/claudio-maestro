@@ -956,3 +956,106 @@ def test_seed_route_refuses_an_empty_or_odd_ask_and_leaves_no_item(seeded_app, a
     assert response.status_code == 400, response.text
     assert set(response.json()["detail"]) == {"code", "message"}
     assert _seeded_items(client) == 0
+
+
+# automation chat seed route ----------------------------------------------------
+
+
+CHAT_URL = "/api/e2e/automation-chat"
+WAIT_CARD = {
+    "presentation": "wait-ended", "ending": {"kind": "expired", "at": 5},
+    "automation": {"id": "a1", "name": "Resposta da Nora"}, "at": 5,
+}
+
+
+def _plain_session(client) -> str:
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "Loja Demo")
+    created = client.post(f"/api/projects/{project['id']}/sessions", json={})
+    assert created.status_code == 201, created.text
+    return created.json()["session_id"]
+
+
+def _automation_items(client, session_id: str) -> list[dict]:
+    snapshot = client.get(f"/api/sessions/{session_id}")
+    assert snapshot.is_success, snapshot.text
+    return [i for i in snapshot.json()["items"] if str(i.get("id", "")).startswith("automation-")]
+
+
+def test_e2e_automation_chat_seeds_a_card(seeded_app):
+    client = seeded_app
+    session_id = _plain_session(client)
+
+    response = client.post(CHAT_URL, json={
+        "sessionId": session_id, "kind": "card", "id": "wait-ended:a1", "payload": WAIT_CARD,
+        "text": "A wait Resposta da Nora expirou.",
+    })
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"ok": True}
+    [card] = _automation_items(client, session_id)
+    assert card["id"] == "automation-card:wait-ended:a1"
+    assert card["automation_card"] == WAIT_CARD and card["text"] == "A wait Resposta da Nora expirou."
+
+
+def test_e2e_automation_chat_seeds_a_note(seeded_app):
+    client = seeded_app
+    session_id = _plain_session(client)
+    note = {"runId": "r1", "readWith": None}
+
+    response = client.post(CHAT_URL, json={
+        "sessionId": session_id, "kind": "note", "id": "r1", "payload": note, "text": "Resultado da run.",
+    })
+
+    assert response.status_code == 200, response.text
+    [item] = _automation_items(client, session_id)
+    assert item["id"] == "automation-result:r1" and item["automation_result"] == note
+
+
+@pytest.mark.parametrize("body", [
+    {"kind": "card", "id": "x", "payload": WAIT_CARD, "text": "t"},
+    {"sessionId": "s", "kind": "outro", "id": "x", "payload": WAIT_CARD, "text": "t"},
+    {"sessionId": "s", "kind": "card", "id": "", "payload": WAIT_CARD, "text": "t"},
+    {"sessionId": "s", "kind": "card", "id": "x", "payload": "texto", "text": "t"},
+    {"sessionId": "s", "kind": "card", "id": "x", "payload": WAIT_CARD},
+    {"sessionId": "s", "kind": "note", "id": "x", "payload": {"sem": "runId"}, "text": "t"},
+    {"sessionId": "s", "kind": "card", "id": "x", "payload": WAIT_CARD, "text": "t", "extra": 1},
+])
+def test_e2e_automation_chat_refuses_a_bad_body(seeded_app, body):
+    response = seeded_app.post(CHAT_URL, json=body)
+
+    assert response.status_code == 400, response.text
+    assert set(response.json()["detail"]) == {"code", "message"}
+
+
+def test_e2e_automation_chat_refuses_a_session_that_does_not_exist(seeded_app):
+    response = seeded_app.post(CHAT_URL, json={
+        "sessionId": "nao-existe", "kind": "card", "id": "x", "payload": WAIT_CARD, "text": "t",
+    })
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"]["code"] == "session_not_found"
+
+
+def test_e2e_automation_chat_absent_from_real_app(tmp_path):
+    from claudio_maestro.app import create_app
+    from claudio_maestro.config import Settings
+
+    app = create_app(settings=Settings(home_dir=tmp_path / "plain-home", data_dir=tmp_path / "plain-data"))
+
+    assert CHAT_URL not in {getattr(route, "path", None) for route in app.routes}
+    with TestClient(
+        app, base_url="http://127.0.0.1:6660",
+        headers={"origin": "http://localhost:6660", "x-maestro": "1"},
+    ) as client:
+        body = {"sessionId": "s", "kind": "card", "id": "x", "payload": WAIT_CARD, "text": "t"}
+        assert client.post(CHAT_URL, json=body).status_code in (404, 405)
+
+
+def test_e2e_automation_chat_needs_header_and_origin(seeded_app):
+    client = seeded_app
+    session_id = _plain_session(client)
+    body = {"sessionId": session_id, "kind": "card", "id": "x", "payload": WAIT_CARD, "text": "t"}
+
+    assert client.post(CHAT_URL, json=body, headers={"x-maestro": ""}).status_code == 403
+    assert client.post(CHAT_URL, json=body, headers={"origin": "http://evil.example"}).status_code == 403
+    assert _automation_items(client, session_id) == []

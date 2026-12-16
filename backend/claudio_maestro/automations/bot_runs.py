@@ -34,6 +34,7 @@ from typing import Any
 
 from claudio_maestro import db
 from claudio_maestro.automations import chat_rows, schedule, store, texts, waits
+from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.dispatch import (
     Gate,
     LaunchWithdrawn,
@@ -136,10 +137,13 @@ class BotRunner:
 
     def __init__(
         self, service: BotService, notices: Notices | None = None, clock: Callable[[], float] | None = None,
+        changes: Changes | None = None,
     ) -> None:
         self._service = service
         self._notices = notices
         self._clock = clock or (lambda: service.clock() * 1000)
+        # Tells the screens a run moved (when the turn closes it, when "Enviar de novo" spends its try).
+        self._changes = changes or Changes()
         self._delivering: set[str] = set()
         # The deliveries this runner has in flight (what `settled` waits for: nothing else of the service).
         self._deliveries: set[asyncio.Task[Any]] = set()
@@ -392,6 +396,8 @@ class BotRunner:
                 # A turn answered a run this process never handed over: the last process did, and stopped before it
                 # wrote `dispatched`. The turn is the receipt that the prompt went.
                 adopted = await asyncio.to_thread(self.adopt, run_id)
+                if adopted is not None:
+                    self._changes.notify()
                 return (adopted, automation) if adopted is not None else None
             if run["status"] != "dispatching" or waited >= DISPATCHED_WAIT_S:
                 if run["status"] == "dispatching":
@@ -427,8 +433,11 @@ class BotRunner:
         return run, automation
 
     async def _settle(self, run_id: str, fields: dict) -> bool:
-        """Write `fields` on the run while it is `dispatched` (a settled run stays settled)."""
-        return await asyncio.to_thread(self._settle_blocking, run_id, fields)
+        """Write `fields` on the run while it is `dispatched` (a settled run stays settled); the screens are told."""
+        written = await asyncio.to_thread(self._settle_blocking, run_id, fields)
+        if written:
+            self._changes.notify()
+        return written
 
     def _settle_blocking(self, run_id: str, fields: dict) -> bool:
         now = int(self._clock())
@@ -607,6 +616,7 @@ class BotRunner:
         message_id = str(uuid.uuid4())
         if not await asyncio.to_thread(self._spend, run_id):
             raise SendAgainError("already_sent", texts.RUN_ALREADY_SENT)
+        self._changes.notify()  # the card is spent, whatever comes of the send
         try:
             chat = await self._chat_of_card(bot, card)
             outcome = await self._service.run_send(chat, card["text"], run_id=run_id, again_id=message_id)

@@ -463,6 +463,9 @@ class SessionRecord:
     # "look" or "tidy" for the conversation of a Look around or a tidy-up of a bot: hidden from every list;
     # None for any other. Written with the row, before the conversation exists.
     background: str | None = None
+    # The run of an automation that opened this conversation (`{automation_id, run_id, run_number}`), None for any
+    # other. Read with the row (the run's number is not in `sessions`); kept as it was when the conversation was made.
+    automation_run: dict[str, Any] | None = None
 
     @property
     def history_directory(self) -> str:
@@ -507,6 +510,8 @@ _COLUMNS = (
     + ", mark, mark_note, mark_until, priority, detached_at"
     + ", remote_control, remote_control_bridge, spawn_version"
     + ", provider, provider_session_id, crons, background"
+    + ", (SELECT json_object('automation_id', r.automation_id, 'run_id', r.id, 'run_number', r.run_number)"
+    + " FROM automation_runs r WHERE r.id = sessions.automation_run_id) AS automation_run"
 )
 # Record fields kept out of what the frontend receives.
 _INTERNAL_FIELDS = (
@@ -523,6 +528,8 @@ def _record(row: sqlite3.Row) -> SessionRecord:
     fields = {key: row[key] for key in row.keys()}
     for key in _BOOL_FIELDS:
         fields[key] = bool(fields[key])
+    if isinstance(fields.get("automation_run"), str):
+        fields["automation_run"] = json.loads(fields["automation_run"])
     return SessionRecord(**fields)
 
 
@@ -5225,6 +5232,13 @@ class SessionManager:
             conn.execute(
                 "UPDATE sessions SET automation_run_id = ? WHERE session_id = ?", (automation_run_id, record.session_id)
             )
+            found = conn.execute(
+                "SELECT automation_id, id, run_number FROM automation_runs WHERE id = ?", (automation_run_id,)
+            ).fetchone()
+            if found is not None:
+                record.automation_run = {
+                    "automation_id": found["automation_id"], "run_id": found["id"], "run_number": found["run_number"],
+                }
         return record
 
     @property

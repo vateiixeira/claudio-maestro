@@ -994,6 +994,26 @@ def test_wait_event_words(conn):
     assert views._event_words({**broken, "id": f"e{broken['id']}"}) is None
 
 
+def test_wait_ended_event_carries_its_words(conn):
+    item = make(conn, status="working")
+    data = {
+        "id": "a1", "name": "Resposta da Nora", "chatId": "chat-7",
+        "ending": {"kind": "event", "at": 1, "event": {"source": "github", "event": "pr_merged"}},
+    }
+    ended_event(conn, item, data)
+    comment(conn, item, "Um comentário", at=NOW + 2)
+    events = views.show(conn, item["number"], after=None)["events"]
+    [woke] = [event for event in events if event["kind"] == "wait_ended"]
+    assert woke["words"] == store.wait_ended_words(data)
+    assert woke["words"] == "A wait Resposta da Nora acordou quando github.pr_merged · chat chat-7"
+    assert woke["data"] == data
+    # An ending nobody can read says nothing, and the other events carry no words.
+    broken = ended_event(conn, item, {"id": "a1", "name": "x", "ending": {"kind": "other"}}, at=NOW + 3)
+    shown = {event["id"]: event for event in views.show(conn, item["number"], after=None)["events"]}
+    assert shown[f"e{broken['id']}"]["words"] == ""
+    assert all("words" not in event for event in shown.values() if event["kind"] != "wait_ended")
+
+
 def test_the_item_is_not_idle_while_a_linked_automation_is_on(conn):
     automation(conn, "on-1")
     automation(conn, "off-1", enabled=0)

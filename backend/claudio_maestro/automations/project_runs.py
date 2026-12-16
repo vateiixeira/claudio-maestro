@@ -67,6 +67,7 @@ from typing import Any
 from claudio_maestro import db, projects
 from claudio_maestro.automations import store, texts
 from claudio_maestro.automations.bot_runs import CODE_STRANDED_BEFORE_RESULT
+from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.dispatch import (
     Gate,
     LaunchWithdrawn,
@@ -139,10 +140,13 @@ class ProjectRunner:
     def __init__(
         self, sessions: SessionManager, db_path: Path, *, clock: Callable[[], float],
         call_later: Callable[[float, Callable[[], None]], Any] | None = None,
+        changes: Changes | None = None,
     ) -> None:
         self._sessions = sessions
         self._db_path = db_path
         self._clock = clock
+        # Tells the screens a run was closed.
+        self._changes = changes or Changes()
         # Arms the timers of the held prompts (a handle with `cancel`); injected so the tests never sleep.
         self._call_later = call_later or (lambda delay, call: asyncio.get_running_loop().call_later(delay, call))
         self._timers: dict[str, Any] = {}
@@ -458,6 +462,8 @@ class ProjectRunner:
         the ids the dispatcher would have written when the end came first. The run leaves the watch."""
         written = await asyncio.to_thread(self._settle_blocking, run_id, session_id, fields)
         self._forget(run_id, session_id)
+        if written:
+            self._changes.notify()
         return written
 
     def _settle_blocking(self, run_id: str, session_id: str | None, fields: dict) -> bool:

@@ -211,10 +211,10 @@ def test_delete(api):
 
 
 def test_settings_roundtrip_and_disabled(api):
-    assert api.get("/api/bots/settings").json() == {"enabled": True, "confirm_new_home": True}
+    assert api.get("/api/bots/settings").json() == {"enabled": True, "confirm_new_home": True, "confirm_delete_automation": True}
     bot = create(api, name="Ana")
     saved = api.put("/api/bots/settings", json={"enabled": False})
-    assert saved.json() == {"enabled": False, "confirm_new_home": True}
+    assert saved.json() == {"enabled": False, "confirm_new_home": True, "confirm_delete_automation": True}
     refused = api.post("/api/bots", json={"name": "Bia"})
     assert refused.status_code == 409
     assert refused.json()["detail"]["code"] == "bots_disabled"
@@ -224,6 +224,9 @@ def test_settings_roundtrip_and_disabled(api):
     assert api.put("/api/bots/settings", json={"ligado": True}).status_code == 400
     assert api.put("/api/bots/settings", json=[1]).status_code == 400
     assert api.put("/api/bots/settings", json={"enabled": True}).json()["enabled"] is True
+    off = api.put("/api/bots/settings", json={"confirm_delete_automation": False})
+    assert off.status_code == 200 and off.json()["confirm_delete_automation"] is False
+    assert api.get("/api/bots/settings").json()["confirm_delete_automation"] is False
 
 
 def test_sessions_of_a_bot_carry_it_in_the_listing(api):

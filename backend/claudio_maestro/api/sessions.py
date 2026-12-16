@@ -107,6 +107,14 @@ class CronOut(BaseModel):
     prompt: str
 
 
+class SessionAutomationRunOut(BaseModel):
+    """The run of an automation that opened a conversation."""
+
+    automation_id: str
+    run_id: str
+    run_number: int
+
+
 class SessionBotOut(BaseModel):
     id: str
     name: str
@@ -183,6 +191,8 @@ class SessionOut(BaseModel):
     # "look" or "tidy": the conversation of a routine of a bot, hidden from the lists (the screens that
     # follow `session.updated` leave it out too); None for any other.
     background: Literal["look", "tidy"] | None = None
+    # The run of an automation that opened the conversation; None for any other.
+    automation_run: SessionAutomationRunOut | None = None
     # Linked worktree the session works in (None outside worktrees) and the newest
     # branch of its transcript.
     worktree_name: str | None = None

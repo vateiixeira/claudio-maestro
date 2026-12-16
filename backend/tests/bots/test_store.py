@@ -278,9 +278,9 @@ def test_name_key_race_is_a_bot_error(conn, monkeypatch):
 
 
 def test_bots_settings_roundtrip(conn, db_path):
-    assert store.load_bots_settings(db_path) == store.BotsSettings(True, True)
+    assert store.load_bots_settings(db_path) == store.BotsSettings(True, True, True)
     saved = store.save_bots_settings(conn, {"enabled": False})
-    assert saved == store.BotsSettings(enabled=False, confirm_new_home=True)
+    assert saved == store.BotsSettings(enabled=False, confirm_new_home=True, confirm_delete_automation=True)
     assert store.load_bots_settings(db_path) == saved
     with pytest.raises(ValueError, match="Configuração desconhecida: x."):
         store.save_bots_settings(conn, {"x": 1})

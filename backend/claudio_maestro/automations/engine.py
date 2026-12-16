@@ -29,6 +29,7 @@ from typing import Any
 
 from claudio_maestro.automations import schedule
 from claudio_maestro.automations.bot_runs import BotNotices, BotRunner, BotWaitEnds
+from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.dispatch import Dispatcher, Refusal
 from claudio_maestro.automations.project_runs import ProjectRunner
 from claudio_maestro.automations.recovery import Recovery
@@ -58,15 +59,20 @@ class AutomationEngine:
         clock: Callable[[], float] = wall_clock_ms,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        # What the pieces do by themselves (a run that starts, moves or ends, a wait that goes) reaches the screens
+        # through this one: a pass of the scheduler tells once, whatever it did. The service tells what the person asks
+        # for at once, one event each.
+        self.changes = Changes(on_changed)
         self.notices = BotNotices(bots, clock)
-        self.bot_runner = BotRunner(bots, self.notices, clock)
-        self.project_runner = ProjectRunner(sessions, db_path, clock=clock)
+        self.bot_runner = BotRunner(bots, self.notices, clock, changes=self.changes)
+        self.project_runner = ProjectRunner(sessions, db_path, clock=clock, changes=self.changes)
         self.dispatcher = Dispatcher(
             db_path, bot_runner=self.bot_runner, project_runner=self.project_runner, notices=self.notices, clock=clock,
+            changes=self.changes,
         )
         self.recovery = Recovery(
             db_path, runner=self.bot_runner, notices=self.notices, clock=clock,
-            project_recovery=self.project_runner.recover,
+            project_recovery=self.project_runner.recover, changes=self.changes,
         )
         self.wait_ends = BotWaitEnds(bots, clock)
         self.routines = RoutinesRunner(
@@ -75,7 +81,7 @@ class AutomationEngine:
         )
         self.scheduler = Scheduler(
             db_path, launcher=self.dispatcher, wait_ends=self.wait_ends, clock=clock, monotonic=monotonic,
-            recovery=self.recovery.reconcile, sweeper=self.sweep, refusal=self.refusal,
+            recovery=self.recovery.reconcile, sweeper=self.sweep, refusal=self.refusal, changes=self.changes,
         )
         self.service = AutomationService(
             db_path, clock=clock, bots=bots, sessions=sessions, launch=self.scheduler.launch_detached,
