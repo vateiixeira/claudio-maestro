@@ -44,7 +44,7 @@ _HAND_WRITTEN_MARK = re.compile(r"\s*·\s*from:")
 _LIST_MARKER = re.compile(r"^[-*]\s+")
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?:\s*[:–—-]\s*|\s+)")
 _SEPARATOR = re.compile(r"^([-*_=])(\s*\1){2,}$")
-_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 _HASHED = re.compile(r"sha256:[0-9a-f]{64}")
 
 NO_MATCH = "Nenhuma linha do MEMORY.md casa com essas palavras."
@@ -71,7 +71,7 @@ def _is_fact_line(line: str) -> bool:
     text = line.strip()
     if not text or text == MEMORY_INTRO:
         return False
-    if text.startswith(("#", "|", "<!--")) or _SEPARATOR.match(text) or _FENCE.match(line):
+    if text.startswith(("#", "|", "<!--")) or _SEPARATOR.match(text) or FENCE.match(line):
         return False
     return True
 
@@ -81,7 +81,7 @@ def is_fact(line: str, *, in_fence: bool = False) -> bool:
     return not in_fence and _is_fact_line(line)
 
 
-def _fact_mask(lines: list[str]) -> tuple[list[bool], int | None]:
+def fact_mask(lines: list[str]) -> tuple[list[bool], int | None]:
     """For each line whether it is a fact, and the index of a code block left open (or None).
 
     Lines inside ``` or ~~~ blocks and inside multi-line HTML comments are never facts.
@@ -91,7 +91,7 @@ def _fact_mask(lines: list[str]) -> tuple[list[bool], int | None]:
     fence_start = 0
     in_comment = False
     for index, line in enumerate(lines):
-        opener = _FENCE.match(line)
+        opener = FENCE.match(line)
         if fence is not None:
             mask.append(False)
             if opener and opener.group(1) == fence:
@@ -125,7 +125,7 @@ def loaded_lines(text: str) -> tuple[list[str], int]:
 def facts(text: str) -> list[str]:
     """The fact lines of a MEMORY.md, as written (stripped), in file order."""
     lines = text.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     return [line.strip() for line, is_one in zip(lines, mask, strict=True) if is_one]
 
 
@@ -180,7 +180,7 @@ def _wants_trailing_newline(text: str) -> bool:
 
 def _top_index(lines: list[str]) -> int:
     """Where a new fact goes: above the first fact, else at the end (never inside a code block)."""
-    mask, open_fence = _fact_mask(lines)
+    mask, open_fence = fact_mask(lines)
     for index, is_one in enumerate(mask):
         if is_one:
             return index
@@ -225,7 +225,7 @@ def other_lines(text: str) -> list[str]:
     """The lines of a text that are not facts (headings, tables, comments, code blocks), stripped,
     blank ones left out, in file order."""
     lines = text.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     return [line.strip() for line, is_fact_line in zip(lines, mask, strict=True)
             if not is_fact_line and line.strip()]
 
@@ -247,7 +247,7 @@ def tag_new_facts(before: str, after: str, label: str | None) -> str:
         marks.setdefault(_unmarked(line), []).append(line)
     suffix = SOURCE_SEPARATOR + _one_line(label) if label and _one_line(label) else ""
     lines = after.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     out: list[str] = []
     for line, is_one in zip(lines, mask, strict=True):
         if not is_one:
@@ -271,7 +271,7 @@ def restore_lost(before: str, after: str, *, forgotten: set[str]) -> str:
     forgotten_texts = {_fact_text(item) for item in forgotten}
     before_facts = facts(before)
     lines = after.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     # Each entry: [line, index of the `before` fact it is, or None].
     entries: list[list] = [[line, None] for line in lines]
     available: dict[str, list[int]] = {}
@@ -318,7 +318,7 @@ def forget(text: str, fact_words: str) -> tuple[str, str]:
     wanted = _fact_text(fact_words)
     wanted_words = set(_words(wanted))
     lines = text.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     found = [
         index
         for index, (line, is_one) in enumerate(zip(lines, mask, strict=True))
@@ -358,7 +358,7 @@ def add_fact(text: str, fact: str, today: date) -> str:
 def edit_fact(text: str, old: str, new: str) -> str:
     """`text` with the fact line `old` (as the person saw it) replaced by `new`."""
     lines = text.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     target = next(
         (
             index
@@ -391,7 +391,7 @@ def apply_change(text: str, change: Change) -> str:
     For the record of what the Maestro last saw of the file, when the person changes the file.
     """
     lines = text.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     to_drop = Counter(change.removed)
     kept: list[str] = []
     for line, is_one in zip(lines, mask, strict=True):
@@ -400,7 +400,7 @@ def apply_change(text: str, change: Change) -> str:
             to_drop[key] -= 1
             continue
         kept.append(line)
-    kept_mask, _ = _fact_mask(kept)
+    kept_mask, _ = fact_mask(kept)
     present = Counter(_unmarked(line) for line, is_one in zip(kept, kept_mask, strict=True) if is_one)
     new: list[str] = []
     for entry in change.added:
@@ -520,7 +520,7 @@ def undo(
     if any(present[key] > 0 for key in entry["removed"]):
         raise BotError("bot_memory_undo_stale", UNDO_STALE)
     lines = text.splitlines()
-    mask, _ = _fact_mask(lines)
+    mask, _ = fact_mask(lines)
     to_drop = Counter(entry["added"])
     kept: list[str] = []
     for line, is_one in zip(lines, mask, strict=True):
