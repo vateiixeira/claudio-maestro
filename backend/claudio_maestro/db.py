@@ -2139,6 +2139,51 @@ MIGRATIONS.append([
     """,
 ])
 
+# What a chat keeps of the automations, so it comes back when the conversation is read again (milestone 52,
+# `automations/chat_rows.py`). The conversation file holds only what was said; the cards and the result notes the
+# Maestro writes in a chat live here, and `at` (epoch seconds, as the items') puts each back in its place.
+MIGRATIONS.append([
+    # `id` is the id of the item (`automation-result:<run id>`, `automation-card:<...>`); `payload` is the note or
+    # the card as JSON; writing a row again replaces it and keeps the `at` of the first time.
+    """
+    CREATE TABLE automation_chat_rows (
+      id           TEXT PRIMARY KEY,
+      session_id   TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+      presentation TEXT NOT NULL,
+      text         TEXT NOT NULL,
+      payload      TEXT NOT NULL,
+      at           INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX automation_chat_rows_session ON automation_chat_rows(session_id, at)",
+    # The message a run sent to a chat (its prompt or its "Enviar de novo", never the result told to a bot). The load of
+    # the conversation finds it by `message_id`, the uuid the conversation file keeps for it (NULL when the send had
+    # no id of its own: then only the hash of the exact text, `text_sha256`, can tell it from a message of the person
+    # with the same words). It keeps the facts of the run as they were when it was sent (ms, like the run's), with no
+    # foreign key to the run or the automation: the origin outlives them.
+    """
+    CREATE TABLE automation_run_messages (
+      id            INTEGER PRIMARY KEY,
+      session_id    TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+      run_id        TEXT NOT NULL,
+      message_id    TEXT,
+      text_sha256   TEXT NOT NULL,
+      at            INTEGER NOT NULL,
+      automation_id TEXT NOT NULL,
+      name          TEXT NOT NULL,
+      trigger       TEXT NOT NULL,
+      scheduled_for INTEGER,
+      dispatched_at INTEGER
+    )
+    """,
+    "CREATE UNIQUE INDEX automation_run_messages_message ON automation_run_messages(session_id, message_id)"
+    " WHERE message_id IS NOT NULL",
+    "CREATE INDEX automation_run_messages_run ON automation_run_messages(session_id, run_id)",
+    # The run that opened the conversation (a bot's run in a new chat, a project's run in a new session); NULL for
+    # any other.
+    "ALTER TABLE sessions ADD COLUMN automation_run_id TEXT",
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 # The one predicate every list of conversations shares: a Look around or a tidy-up (`sessions.background`)

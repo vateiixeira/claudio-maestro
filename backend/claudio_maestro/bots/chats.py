@@ -373,13 +373,14 @@ def recent_chats(
 
 
 def create_chat_session(
-    service: "BotService", conn: sqlite3.Connection, bot: Bot
+    service: "BotService", conn: sqlite3.Connection, bot: Bot, *, automation_run_id: str | None = None
 ) -> "SessionRecord":
     """A new conversation in the bot's folder, born with the bot's model, effort and mode (never
-    plan). Inside the caller's transaction."""
+    plan). `automation_run_id` is the run of an automation the conversation is made for, written with
+    the row. Inside the caller's transaction."""
     project = projects.get_project(conn, bot.project_id)
     return service.sessions.create_session_in_transaction(
-        conn, project, None, model=bot.model, effort=bot.effort
+        conn, project, None, model=bot.model, effort=bot.effort, automation_run_id=automation_run_id
     )
 
 
@@ -462,17 +463,19 @@ def _require_open(service: "BotService", bot: Bot | None = None) -> None:
 
 
 async def start_side_chat(
-    service: "BotService", bot: Bot, *, title: str | None, first_message: str | None
+    service: "BotService", bot: Bot, *, title: str | None, first_message: str | None,
+    automation_run_id: str | None = None,
 ) -> str:
     """A new chat besides the Home Chat, with the title if there is one and the first message sent
-    to it (the send is awaited, not the turn). Not for a paused bot."""
+    to it (the send is awaited, not the turn). Not for a paused bot. `automation_run_id` is the run
+    of an automation the chat is made for (it is written with the row of the conversation)."""
     title = title.strip()[:TITLE_MAX_LENGTH].strip() if isinstance(title, str) else None
 
     def make() -> str:
         with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
             current = _current(conn, service, bot.id)
             _require_open(service, current)
-            return create_chat_session(service, conn, current).session_id
+            return create_chat_session(service, conn, current, automation_run_id=automation_run_id).session_id
 
     service.require_enabled()
     session_id = await asyncio.to_thread(make)

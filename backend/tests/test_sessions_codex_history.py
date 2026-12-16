@@ -326,3 +326,19 @@ async def test_a_forgotten_session_reads_the_file_again_and_still_does_not_repla
     await wait_until(lambda: env.manager.get(sid).state == "idle")
     assert env.factory.clients[0].options.replay_history is False
     assert len((await env.manager.open(sid))["items"]) == 5
+
+
+@pytest.mark.anyio
+async def test_automation_lines_come_back_in_a_closed_codex_conversation(make_env):
+    env = make_env()
+    sid = env.add_codex_session()
+    env.rollout(conversation())
+    assert env.manager.add_automation_card(sid, "k", {"presentation": "wait-ended"}, "A espera acabou.") is False
+    with closing(db.connect(env.db_path)) as conn:
+        conn.execute("UPDATE automation_chat_rows SET at = 1795841601")
+
+    snapshot = await env.manager.open(sid)
+
+    # After the command that ran at the same second, before the answer.
+    assert [i["type"] for i in snapshot["items"]] == ["user", "tool", "notice", "text"]
+    assert (snapshot["items"][2]["id"], snapshot["items"][2]["text"]) == ("automation-card:k", "A espera acabou.")

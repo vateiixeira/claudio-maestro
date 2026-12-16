@@ -129,6 +129,8 @@ class Env:
                 session_id, subtype="error_during_execution", is_error=True, errors=["boom"],
             )]
         turn = text_turn(session_id, self.replies.pop(0) if self.replies else "Feito.")
+        # The init of the process confirms the mode the session was made with, as the real one does.
+        turn[0] = init_message(session_id, permission_mode=self.sessions.find_record(session_id).permission_mode)
         if self.pauses:
             return [*turn[:2], self.pauses.pop(0), *turn[2:]]
         return turn

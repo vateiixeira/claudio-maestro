@@ -40,6 +40,7 @@ from claude_agent_sdk import (
 )
 
 from claudio_maestro import botnotes
+from claudio_maestro.automations import chat_rows
 from claudio_maestro.bots import quiet
 from claudio_maestro.termformat import parse_terminal_message, split_terminal_snippets
 from claudio_maestro.textsafety import safe_display
@@ -258,7 +259,13 @@ class ConversationBuilder:
         origin_snapshot: Callable[[], Callable[[str], dict[str, Any] | None]] | None = None,
         quiet_replies: Callable[[], bool] | None = None,
         bot_chat: Callable[[], bool] | None = None,
+        run_origin_snapshot: Callable[[], Callable[[str, str | None], dict[str, Any] | None]] | None = None,
     ) -> None:
+        # Says which message of a conversation a run of an automation sent: `run_origin_snapshot()` is the lookup
+        # of a whole load, `lookup(text, message_id)` with the id the file keeps for the message. Asked after
+        # `origin_of`/`origin_snapshot` (the orchestration's mail comes first). None marks none.
+        self._run_origin_snapshot = run_origin_snapshot
+        self._load_run_origin: Callable[[str, str | None], dict[str, Any] | None] | None = None
         # Whether the conversation is a bot's (the Home Chat it had, too: the one a new Home Chat
         # replaced is still the bot's): a message with the text of the kickoff there is the
         # kickoff. None: no conversation here is.
@@ -444,7 +451,7 @@ class ConversationBuilder:
         """The status item the result of a run of an automation leaves in a bot's Home Chat: one per run
         (`automation-result:<run id>`; written again, it replaces itself). `text` is the line an old client paints."""
         return [self._put(NoticeItem(
-            id=f"automation-result:{note['runId']}", level="info", text=text,
+            id=f"{chat_rows.NOTE_ID_PREFIX}{note['runId']}", level="info", text=text,
             presentation="automation-result", automation_result=note,
         ))]
 
@@ -453,9 +460,58 @@ class ConversationBuilder:
         that did not start, a wait that ended. `card_id` keeps one card per subject (written again, it replaces
         itself). `text` is the line an old client paints."""
         return [self._put(NoticeItem(
-            id=f"automation-card:{card_id}", level="info", text=text,
+            id=f"{chat_rows.CARD_ID_PREFIX}{card_id}", level="info", text=text,
             presentation=card.get("presentation"), automation_card=card,
         ))]
+
+    def first_item_at(self) -> int | None:
+        """The earliest time among the items (None when none has one)."""
+        times = [item.at for item in self.items if item.at is not None]
+        return min(times) if times else None
+
+    def restore_automation_rows(self, rows: list[dict[str, Any]]) -> None:
+        """Put back the automation lines a chat kept (`automations/chat_rows.py`) among the items read from the
+        saved conversation: each goes after the last item whose time is not later than its own (before them all
+        when none is that old, after them all when none has a time). A line whose item is already here, or that no
+        longer reads as a note or a card, is skipped. Shows no event: the snapshot is taken after the load."""
+        has_dated = any(item.at is not None for item in self.items)
+        inserted = False
+        for row in sorted(rows, key=lambda r: r["at"]):
+            item_id = row["id"]
+            if item_id in self._positions:
+                continue
+            payload = row["payload"]
+            if item_id.startswith(chat_rows.NOTE_ID_PREFIX):
+                item = NoticeItem(
+                    id=item_id, level="info", text=row["text"], at=row["at"],
+                    presentation=row["presentation"] or None, automation_result=payload,
+                )
+            elif item_id.startswith(chat_rows.CARD_ID_PREFIX):
+                item = NoticeItem(
+                    id=item_id, level="info", text=row["text"], at=row["at"],
+                    presentation=row["presentation"] or None, automation_card=payload,
+                )
+            else:
+                continue
+            index = self._slot_of(row["at"], has_dated)
+            # What stands at or after the slot moves down one: the floor of the open turn keeps pointing at the
+            # same item (or at the end, when the line closes the conversation).
+            if index <= self._turn_floor:
+                self._turn_floor += 1
+            self.items.insert(index, item)
+            self._positions[item_id] = -1  # a mark against a repeated id of `rows`; rebuilt below
+            has_dated = True
+            inserted = True
+        if inserted:
+            self._positions = {each.id: position for position, each in enumerate(self.items)}
+
+    def _slot_of(self, at: int, has_dated: bool) -> int:
+        """Where a line of time `at` goes among the items."""
+        for index in range(len(self.items) - 1, -1, -1):
+            item_at = self.items[index].at
+            if item_at is not None and item_at <= at:
+                return index + 1
+        return 0 if has_dated else len(self.items)
 
     def final_text(self) -> str | None:
         """The last words of the main agent in the turn that just ended, with `NO_REPLY` as the agent wrote it (the
@@ -584,6 +640,7 @@ class ConversationBuilder:
         self._live = self._live or live
         self._loading = True
         self._load_origin = None
+        self._load_run_origin = None
         # Live only: the output tokens the saved messages of the open turn already generated
         # (those after the last message of the user), by message id.
         saved_tokens: dict[str, int] = {}
@@ -624,6 +681,7 @@ class ConversationBuilder:
                     )
         self._loading = False
         self._load_origin = None
+        self._load_run_origin = None
         self._entry_time = None
         self.close_open_items()
         if self._quiet_replies is not None and self._quiet_replies():
@@ -871,6 +929,10 @@ class ConversationBuilder:
             lookup = self._origin_for_load()
             if lookup is not None:
                 item.origin = lookup(raw_texts[0])
+            if item.origin is None and self._run_origin_snapshot is not None:
+                if self._load_run_origin is None:
+                    self._load_run_origin = self._run_origin_snapshot()
+                item.origin = self._load_run_origin(raw_texts[0], entry_uuid)
         if item.text.strip() or images or item.terminal_run or item.terminal_snippets:
             if item.origin is None and not terminal_run and not snippets:
                 item.kickoff = self._is_kickoff(item.text)

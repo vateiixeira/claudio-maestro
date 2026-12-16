@@ -245,7 +245,7 @@ class ProjectRunner:
             reused = await self._reusable(run, automation, target)
             if reused is not None:
                 return reused, False
-        session_id = await asyncio.to_thread(self._create, automation)
+        session_id = await asyncio.to_thread(self._create, automation, run["id"])
         try:
             await self._sessions.update(session_id, title=run["title"])
         except BaseException:
@@ -253,11 +253,12 @@ class ProjectRunner:
             raise
         return session_id, True
 
-    def _create(self, automation: dict) -> str:
+    def _create(self, automation: dict, run_id: str) -> str:
         with closing(db.connect(self._db_path)) as conn:
             project = projects.get_project(conn, automation["project_id"])
         record = self._sessions.create_session(
             project, model=automation["model"], effort=automation["effort"], cwd=automation.get("workspace_path"),
+            automation_run_id=run_id,
         )
         return record.session_id
 

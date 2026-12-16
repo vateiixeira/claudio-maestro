@@ -1419,7 +1419,7 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
     with open_db(tmp_path / "fresh.db") as conn:
         db.migrate(conn)
         assert table_names(conn) == {
-            "app_state", "automation_not_started", "automation_runs", "automations", "bot_automation_notes", "bot_background_runs", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
+            "app_state", "automation_chat_rows", "automation_not_started", "automation_run_messages", "automation_runs", "automations", "bot_automation_notes", "bot_background_runs", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
             "bot_pending_sends", "bot_requests", "bot_session_context", "bot_suggestion_dismissals", "bot_suggestions", "bot_turns", "bot_work", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
@@ -1465,7 +1465,8 @@ def _fill_org_db(conn) -> None:
 def _sessions_without_agent_id(conn) -> list[tuple]:
     columns = [
         row["name"] for row in conn.execute("PRAGMA table_info(sessions)")
-        if row["name"] not in ("agent_id", "background")  # `background`: migration 46, after the old schema
+        # `background` and `automation_run_id`: migrations 46 and 47, after the old schema
+        if row["name"] not in ("agent_id", "background", "automation_run_id")
     ]
     rows = conn.execute(f"SELECT {', '.join(columns)} FROM sessions ORDER BY session_id")
     return [tuple(row) for row in rows]
@@ -1995,3 +1996,56 @@ def test_a_version_45_database_migrates_to_46_without_losing_sessions(tmp_path: 
         row = conn.execute("SELECT title, created_at, last_activity_at, background FROM sessions").fetchone()
         assert tuple(row) == ("antiga", 5, 6, None)
         assert conn.execute("SELECT id, look_around, tidy_up FROM bots").fetchone()["look_around"] is None
+
+
+def test_migration_47_creates_the_automation_chat_tables(tmp_path: Path):
+    with open_db(tmp_path / "chat-rows.db") as conn:
+        migrate_to(conn, 46)
+        assert "automation_chat_rows" not in table_names(conn)
+        assert "automation_run_id" not in _columns(conn, "sessions")
+        db.migrate(conn)
+        assert db.schema_version(conn) == db.SCHEMA_VERSION >= 47
+        assert {"automation_chat_rows", "automation_run_messages"} <= table_names(conn)
+        assert list(_columns(conn, "automation_chat_rows")) == ["id", "session_id", "presentation", "text", "payload", "at"]
+        assert list(_columns(conn, "automation_run_messages")) == [
+            "id", "session_id", "run_id", "message_id", "text_sha256", "at", "automation_id", "name", "trigger",
+            "scheduled_for", "dispatched_at",
+        ]
+        # The origin outlives the run and its automation: no foreign key but the session's.
+        assert [row["table"] for row in conn.execute("PRAGMA foreign_key_list(automation_run_messages)")] == ["sessions"]
+        assert _columns(conn, "sessions")["automation_run_id"]["notnull"] == 0
+        assert [row["name"] for row in conn.execute("PRAGMA index_info(automation_chat_rows_session)")] == [
+            "session_id", "at",
+        ]
+        unique = {row["name"]: row for row in conn.execute("PRAGMA index_list(automation_run_messages)")}
+        assert unique["automation_run_messages_message"]["unique"] == 1
+        assert unique["automation_run_messages_message"]["partial"] == 1
+
+
+def test_a_version_46_database_migrates_to_47_without_losing_sessions(tmp_path: Path):
+    with open_db(tmp_path / "v46.db") as conn:
+        migrate_to(conn, 46)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at) VALUES (1, 'p', '/p', '#fff', 0, 0)"
+        )
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at)"
+            " VALUES ('old', 1, '/p', 'antiga', 5, 6)"
+        )
+        db.migrate(conn)
+        row = conn.execute(
+            "SELECT title, created_at, last_activity_at, background, automation_run_id FROM sessions"
+        ).fetchone()
+        assert tuple(row) == ("antiga", 5, 6, None, None)
+        # The new tables work against that session, and go with it.
+        conn.execute(
+            "INSERT INTO automation_chat_rows (id, session_id, presentation, text, payload, at)"
+            " VALUES ('automation-card:x', 'old', 'wait-ended', 't', '{}', 9)"
+        )
+        conn.execute(
+            "INSERT INTO automation_run_messages (session_id, run_id, message_id, text_sha256, at, automation_id, name,"
+            " trigger) VALUES ('old', 'r', 'm', 'h', 9, 'a', 'n', 'manual')"
+        )
+        conn.execute("DELETE FROM sessions WHERE session_id = 'old'")
+        assert conn.execute("SELECT COUNT(*) FROM automation_chat_rows").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM automation_run_messages").fetchone()[0] == 0

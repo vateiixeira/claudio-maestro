@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db
-from claudio_maestro.automations import schedule, store, texts, waits
+from claudio_maestro.automations import chat_rows, schedule, store, texts, waits
 from claudio_maestro.automations.dispatch import (
     Gate,
     LaunchWithdrawn,
@@ -238,7 +238,9 @@ class BotRunner:
         saved = automation.get("bot_target") or {}
         try:
             if target.runs_in == "new":
-                session_id = await chats.start_side_chat(service, bot, title=run["title"], first_message=None)
+                session_id = await chats.start_side_chat(
+                    service, bot, title=run["title"], first_message=None, automation_run_id=run["id"]
+                )
                 service.release_when_done(session_id)
                 try:
                     await self._own_agent(session_id, saved.get("agentSetup"))
@@ -544,13 +546,24 @@ class BotRunner:
         if note["sessionId"] is None:
             del note["sessionId"]
 
-        def write() -> dict:
+        def write() -> tuple[dict, bool]:
             with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
-                return automation_notes.save(conn, home, note, now=note["at"])
+                kept = automation_notes.save(conn, home, note, now=note["at"])
+                # The line of the chat is kept with the note, before the chat shows it (it comes back on a reload).
+                try:
+                    chat_rows.save_note(
+                        conn, home, kept, automation_notes.old_client_text(kept), int(service.clock())
+                    )
+                except sqlite3.Error:
+                    logger.exception("Falha ao guardar a linha da nota do run %s", run["id"])
+                    return kept, False
+                return kept, True
 
-        saved = await asyncio.to_thread(write)
+        saved, kept_line = await asyncio.to_thread(write)
         try:
-            service.sessions.add_automation_note(home, saved, automation_notes.old_client_text(saved))
+            service.sessions.add_automation_note(
+                home, saved, automation_notes.old_client_text(saved), saved=kept_line
+            )
         except Exception:
             logger.exception("Falha ao mostrar a nota do run %s no Home Chat", run["id"])
 

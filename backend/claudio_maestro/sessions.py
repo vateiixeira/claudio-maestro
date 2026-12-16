@@ -56,8 +56,10 @@ from claudio_maestro.agent.base import (
     AttachInfo,
 )
 from claudio_maestro.authsettings import auxiliary_auth_settings
+from claudio_maestro.automations import chat_rows
 from claudio_maestro.bots import look_policy, tidy_texts
 from claudio_maestro.bots import titles as bot_titles
+from claudio_maestro.bots import turns as bot_turns
 from claudio_maestro.codexcli import CODEX_EFFORTS
 from claudio_maestro.config import claude_projects_dir, read_user_claude_settings
 from claudio_maestro.contextprobe import delete_fork_files, probe_context
@@ -1526,6 +1528,8 @@ class ActiveSession:
         self.seq = 0
 
         self._db_path = db_path
+        # The writes of the origin of a run's message in flight (`_send_message`), kept so they are not collected.
+        self._run_note_tasks: set[asyncio.Task[None]] = set()
         self._publish = publish
         self._agent_factory = agent_factory
         self._history_exists = history_exists
@@ -1821,7 +1825,7 @@ class ActiveSession:
     def _new_builder(self) -> ConversationBuilder:
         return ConversationBuilder(
             self._origin_for_text, self._origin_snapshot_for_load, self._is_bot_conversation,
-            bot_chat=self._is_bot_conversation,
+            bot_chat=self._is_bot_conversation, run_origin_snapshot=self._run_origins_for_load,
         )
 
     def _is_read(self) -> bool:
@@ -1928,6 +1932,37 @@ class ActiveSession:
         except Exception:
             logger.exception("Falha ao ler a origem das mensagens da sessão %s", self.session_id)
             return lambda text: None
+
+    def _run_facts(self, run_id: str) -> dict[str, Any] | None:
+        """The facts of a run a message of it keeps (`chat_rows.run_facts`); None when nothing knows the run or the
+        read failed (the message then goes with no origin)."""
+        try:
+            with closing(db.connect(self._db_path)) as conn:
+                return chat_rows.run_facts(conn, run_id)
+        except Exception:
+            logger.exception("Falha ao ler o run %s da sessão %s", run_id, self.session_id)
+            return None
+
+    def _note_run_message(
+        self, run_id: str, message_id: str | None, text: str, at: int, facts: dict[str, Any]
+    ) -> None:
+        """Keep that the chat took `text` as the message the run `run_id` sent (`chat_rows.note_run_message`).
+        Never fails the send: what could not be kept shows the message as the person's after a reload."""
+        try:
+            with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
+                chat_rows.note_run_message(conn, self.session_id, run_id, message_id, text, at, facts)
+        except Exception:
+            logger.exception("Falha ao guardar a origem da mensagem do run %s na sessão %s", run_id, self.session_id)
+
+    def _run_origins_for_load(self) -> Callable[[str, str | None], dict[str, Any] | None]:
+        """Whether a message of the conversation is the one a run of an automation sent: `lookup(text, message_id)`
+        is its origin or None (`chat_rows.run_origins`; one read answers the whole load)."""
+        try:
+            with closing(db.connect(self._db_path)) as conn:
+                return chat_rows.run_origins(conn, self.session_id)
+        except sqlite3.Error:
+            logger.exception("Falha ao ler a origem dos runs da sessão %s", self.session_id)
+            return lambda text, message_id=None: None
 
     async def send_mail(
         self,
@@ -2272,6 +2307,7 @@ class ActiveSession:
                 subagent_models=subagent_models, process_started_at=process_started_at,
                 background_entries=background_entries, background_launches=background_launches,
             )
+            await self._restore_automation_rows()
             if (
                 self.record.turn_open and not self.active and not live
                 and not await asyncio.to_thread(self._settle_ended_turn)
@@ -2285,6 +2321,23 @@ class ActiveSession:
             if retry:
                 # Other tabs still show the warning: they fetch the snapshot again.
                 self._emit("conversation.reset", {})
+
+    async def _restore_automation_rows(self) -> None:
+        """Put back, among the items just read, the lines the automations left in this chat (cards, result notes).
+        A failed read leaves the conversation as the file has it."""
+        # Only the end of the conversation was read: what the lines kept from before it stays out.
+        since = self.builder.first_item_at() if self.history_truncated else None
+        try:
+            rows = await asyncio.to_thread(self._read_automation_rows, since)
+        except Exception:
+            logger.exception("Falha ao ler as linhas das automações da sessão %s", self.session_id)
+            return
+        if rows:
+            self.builder.restore_automation_rows(rows)
+
+    def _read_automation_rows(self, since: int | None) -> list[dict[str, Any]]:
+        with closing(db.connect(self._db_path)) as conn:
+            return chat_rows.for_session(conn, self.session_id, since)
 
     async def _load_codex_history(self) -> None:
         """Show a closed Codex conversation from its rollout file, as Claude's is shown.
@@ -2318,6 +2371,7 @@ class ActiveSession:
                 return
             self._history_from_disk = True
             self.history_truncated = history.total > len(history.items)
+            await self._restore_automation_rows()
             if self.record.turn_open:
                 self.builder.add_notice("warning", INTERRUPTED_TEXT)
                 if self._exit_note:
@@ -2554,6 +2608,14 @@ class ActiveSession:
                     await self._connect()
         if still_wanted is not None and not still_wanted():
             raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
+        run_facts = None
+        run_at = int(self._wall_clock())
+        if automation_run_id is not None and dispatch_id != bot_turns.result_message_id(automation_run_id):
+            # The prompt of a run (or its "Enviar de novo"; the result told to a bot has an id of its own and is
+            # no prompt): it shows who sent it, and is kept once the chat takes it (below).
+            run_facts = await asyncio.to_thread(self._run_facts, automation_run_id)
+            if run_facts is not None and origin is None:
+                origin = chat_rows.origin_of(automation_run_id, run_facts, run_at)
         # The user's message is recorded first so it is never lost.
         if dispatch_id is None and (
             self.record.provider == providers_module.CODEX or self._is_bot_conversation()
@@ -2650,6 +2712,7 @@ class ActiveSession:
             # Until the agent takes the message the notes it carries are only held: any way out
             # that is not an acceptance (an agent error, a cancellation, anything else) gives them back.
             settled = not notes_asked
+            run_taken = False
             if dispatch_id is not None:
                 self.builder.note_sent_message(dispatch_id)
             try:
@@ -2657,6 +2720,7 @@ class ActiveSession:
                     await client.send(content)
                 else:
                     await client.send(content, message_id=dispatch_id)
+                run_taken = True
                 if on_sent is not None:
                     try:
                         on_sent()
@@ -2687,6 +2751,15 @@ class ActiveSession:
             finally:
                 if not settled:
                     await asyncio.shield(self._notes_settled(self._turn_notes_refused))
+            if run_taken and run_facts is not None and automation_run_id is not None:
+                # The chat took it: the load tells it from the person's by the id the file keeps for it. Only a
+                # message that was taken leaves a row (a withdrawn one, or one the chat refused, leaves none). The
+                # write goes to a thread without holding the send: the turn it opened is already running.
+                task = asyncio.create_task(asyncio.to_thread(
+                    self._note_run_message, automation_run_id, dispatch_id, text, run_at, run_facts
+                ))
+                self._run_note_tasks.add(task)
+                task.add_done_callback(self._run_note_tasks.discard)
             # True means client.send was entered. An error there may have happened
             # after delivery; callers must not blindly retry that uncertain send.
             return True
@@ -5019,12 +5092,14 @@ class SessionManager:
         effort: str | None = None,
         cwd: str | None = None,
         provider: str = providers_module.CLAUDE,
+        automation_run_id: str | None = None,
     ) -> SessionRecord:
         """A new session. `cwd` is the folder it works in: the project folder (default) or a linked worktree of
-        the project (see `_session_folder`). Optional providers must be enabled."""
+        the project (see `_session_folder`). Optional providers must be enabled. `automation_run_id` is the run
+        of an automation the session is made for."""
         with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
             return self.create_session_in_transaction(conn, project, group_id,
-                model=model, effort=effort, cwd=cwd, provider=provider)
+                model=model, effort=effort, cwd=cwd, provider=provider, automation_run_id=automation_run_id)
 
     def new_session_options(
         self, conn: sqlite3.Connection
@@ -5046,11 +5121,13 @@ class SessionManager:
         provider: str = providers_module.CLAUDE,
         background: str | None = None,
         title: str | None = None,
+        automation_run_id: str | None = None,
     ) -> SessionRecord:
         """A new session. `cwd` is the folder it works in: the project folder (default) or a linked worktree of
         the project (see `_session_folder`). `background` ("look" or "tidy") marks the conversation of a routine
         of a bot as hidden from every list, in the very row that creates it; `title` names it for good (the
-        app never retitles it)."""
+        app never retitles it). `automation_run_id` is the run of an automation the session is made for, written
+        with the row."""
         if not conn.in_transaction:
             raise RuntimeError('Criar sessão exige uma transação ativa.')
         if project.kind == BOT_KIND and provider != providers_module.CLAUDE:
@@ -5144,6 +5221,10 @@ class SessionManager:
                 record.background,
             ),
         )
+        if automation_run_id is not None:
+            conn.execute(
+                "UPDATE sessions SET automation_run_id = ? WHERE session_id = ?", (automation_run_id, record.session_id)
+            )
         return record
 
     @property
@@ -5529,8 +5610,26 @@ class SessionManager:
         if session is not None:
             session.add_item_note(summary, note)
 
-    def add_automation_note(self, session_id: str, note: dict[str, Any], text: str) -> bool:
-        """The note of the result of a run, in the conversation if it is in memory (whether it was shown)."""
+    def _keep_automation_row(self, write: Callable[[sqlite3.Connection], None], what: str) -> None:
+        """Save a line of the chat, so it comes back when the conversation is read again (`chat_rows`), whether or
+        not the conversation is in memory. Never fails what is being shown: a line that could not be saved is
+        logged and shows once. One small write, on the caller's thread: the callers of the cards are not async;
+        the async one (`bot_runs`) saves in the thread of its own write and says so (`saved`)."""
+        try:
+            with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
+                write(conn)
+        except Exception:
+            logger.exception("Falha ao guardar a linha %s da conversa", what)
+
+    def add_automation_note(self, session_id: str, note: dict[str, Any], text: str, *, saved: bool = False) -> bool:
+        """The note of the result of a run, in the conversation if it is in memory (whether it was shown). Saved
+        first, in any case, to come back when the conversation is read again (`saved`: the caller did it already,
+        with `chat_rows.save_note`, in its own thread)."""
+        if not saved:
+            self._keep_automation_row(
+                lambda conn: chat_rows.save_note(conn, session_id, note, text, int(self._clock())),
+                f"{chat_rows.NOTE_ID_PREFIX}{note['runId']} ({session_id})",
+            )
         session = self._sessions.get(session_id)
         if session is None:
             return False
@@ -5538,7 +5637,12 @@ class SessionManager:
         return True
 
     def add_automation_card(self, session_id: str, card_id: str, card: dict[str, Any], text: str) -> bool:
-        """A card of an automation, in the conversation if it is in memory (whether it was shown)."""
+        """A card of an automation, in the conversation if it is in memory (whether it was shown). Saved first, in
+        any case, to come back when the conversation is read again."""
+        self._keep_automation_row(
+            lambda conn: chat_rows.save_card(conn, session_id, card_id, card, text, int(self._clock())),
+            f"{chat_rows.CARD_ID_PREFIX}{card_id} ({session_id})",
+        )
         session = self._sessions.get(session_id)
         if session is None:
             return False
