@@ -56,7 +56,22 @@ def conn_of(api: TestClient):
 def make_bot(api: TestClient, name: str = "Ana") -> str:
     response = api.post("/api/bots", json={"name": name})
     assert response.status_code == 201, response.text
-    return response.json()["id"]
+    bot_id = response.json()["id"]
+    # A new bot starts its first chat on its own (the kickoff): what a test does to the bot waits for that turn to be
+    # over, or its end puts back the lines the test took out and the chat is busy.
+    assert wait_for(lambda: kickoff_over(api, bot_id), 15.0)
+    return bot_id
+
+
+def kickoff_over(api: TestClient, bot_id: str) -> bool:
+    bots = api.app_state.state.bots
+    if bots._kickoffs or bots._settling:  # the message is not sent yet, or the end of its turn is not settled
+        return False
+    with conn_of(api) as conn:
+        going = conn.execute(
+            "SELECT 1 FROM sessions WHERE turn_open = 1 UNION ALL SELECT 1 FROM bot_turns WHERE state = 'open'"
+        ).fetchone()
+    return going is None
 
 
 def now_ms() -> int:
@@ -347,9 +362,26 @@ def test_undo_of_the_last_tidy_up(api):
     assert "Passo 1 do release" in text and "memory/release.md" not in text
     # Once only: the lines are back already.
     again = api.post(f"/api/bots/{bot_id}/tidy-up/undo", json={"rowId": row_id})
-    assert (again.status_code, again.json()["detail"]) == (409, {
-        "code": "bot_memory_undo_stale", "message": tidy_texts.TIDY_UNDO_CHANGED,
-    })
+    assert again.status_code == 200
+    assert again.json()["undone"] is False and again.json()["tidyUp"]["last"]["undone"] is True
+
+
+def test_undo_after_a_later_change_is_a_success_that_undid_nothing(api):
+    bot_id = make_bot(api)
+    row_id = tidied(api, bot_id)
+    service = api.app_state.state.bots
+    path = service.home_of(service.get(bot_id)) / "MEMORY.md"
+    from bots.test_tidy_draft import TAG
+
+    path.write_text(path.read_text(encoding="utf-8").replace(TAG + "\n", ""), encoding="utf-8")  # a chat took a line
+    before = path.read_text(encoding="utf-8")
+    answer = api.post(f"/api/bots/{bot_id}/tidy-up/undo", json={"rowId": row_id})
+
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert (body["undone"], body["message"]) == (False, tidy_texts.TIDY_UNDO_CHANGED)
+    assert body["tidyUp"]["last"]["undone"] is False
+    assert path.read_text(encoding="utf-8") == before
 
 
 def test_undo_of_a_summary_a_newer_tidy_up_replaced(api):

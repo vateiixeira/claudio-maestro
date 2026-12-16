@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Awaitable, Callable, Collection
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -979,9 +979,10 @@ class BotService:
 
         return self._person_memory(bot_id, change)
 
-    def person_undo(self, bot_id: str, entry_id: int) -> dict[str, Any]:
+    def person_undo(self, bot_id: str, entry_id: int, *, lock_held: bool = False) -> dict[str, Any]:
         """The person undoes one entry of the history (refused when its lines changed since). The
-        entry is marked undone; no entry of the person's is written for it."""
+        entry is marked undone; no entry of the person's is written for it. `lock_held`: the caller
+        already holds `memory_lock(bot_id)` (the tidy-up's undo, which reads its own state under it)."""
         home = self.home_of(self.get(bot_id))
 
         def undo(conn: sqlite3.Connection, current: str) -> str:
@@ -990,7 +991,7 @@ class BotService:
                 memory._write_atomic(path, current)  # the seed: the undo reads the file itself
             return memory.undo(conn, home, bot_id, entry_id, self.clock)
 
-        return self._person_memory(bot_id, undo, writes_itself=True)
+        return self._person_memory(bot_id, undo, writes_itself=True, lock_held=lock_held)
 
     @staticmethod
     def _require_fact(text: str, line: str) -> None:
@@ -1003,6 +1004,7 @@ class BotService:
         change: Callable[[sqlite3.Connection, str], str],
         *,
         writes_itself: bool = False,
+        lock_held: bool = False,
     ) -> dict[str, Any]:
         """Change the MEMORY.md as the person, under the memory lock, and the records that go with it
         in one transaction (the file is written inside it, so a failed write leaves them as they
@@ -1014,7 +1016,7 @@ class BotService:
         writes the file (the undo), and writes no history entry of the person's."""
         bot = self.get(bot_id)
         home = self.home_of(bot)
-        with self.memory_lock(bot.id), closing(db.connect(self.db_path)) as conn:
+        with nullcontext() if lock_held else self.memory_lock(bot.id), closing(db.connect(self.db_path)) as conn:
             text = home_edit.read_memory_for_edit(home)
             with db.transaction(conn):
                 new_text = change(conn, text)

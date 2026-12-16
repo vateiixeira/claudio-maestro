@@ -887,10 +887,12 @@ async def test_a_stopped_run_whose_turn_ends_is_let_go_and_writes_nothing(rig, m
     await rig.tick(rig.clock.advance(10 * MINUTE))
     done = await rig.over(bot)
     assert done["error_code"] == "tidyUpTimedOut"
+    # The turn ends (the Stop does it; the pause is let go too, as a Stop that finds the turn not yet listening
+    # leaves it to run on): the conversation is let go and what it replied is not written.
+    pause.release.set()
     await rig.settled(bot)
     assert session_row(env, run["session_id"])["finished"] == 1
     assert len(rig.runs(bot)) == 1 and rig.memory(bot) == EXAMPLE_MEMORY
-    pause.release.set()
 
 
 async def test_a_run_closed_while_its_reply_was_being_checked_writes_nothing(rig, monkeypatch):
@@ -937,7 +939,8 @@ async def test_an_apply_that_goes_over_its_limit_is_settled_when_it_ends(rig, mo
     await rig.until(lambda: rig.bot(bot).tidy_through == T0)
     after = rig.runs(bot)[0]
     assert (after["error"], after["error_code"]) == (None, None)
-    assert rig.memory(bot) == EXAMPLE_INDEX and len(rig.notes) == 1
+    assert rig.memory(bot) == EXAMPLE_INDEX
+    await rig.until(lambda: len(rig.notes) == 1)  # the note comes after the state is written
 
 
 async def test_the_app_closing_in_the_middle_of_an_apply_waits_for_it_and_closes_the_run(rig, monkeypatch):
@@ -981,6 +984,40 @@ async def test_nothing_is_spawned_once_the_runner_is_closed(rig):
     rig.runner._spawn(work())
     await asyncio.sleep(0)
     assert ran == [] and not rig.runner._tasks
+
+
+async def test_a_closing_that_fails_once_is_tried_again(rig, monkeypatch):
+    bot = await tidy_bot(rig)
+    real = rig.runner._end_run
+    calls = []
+
+    def flaky(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("banco ocupado")
+        return real(*args)
+
+    monkeypatch.setattr(rig.runner, "_end_run", flaky)
+    await tick(rig, bot)
+    done = await rig.over(bot)
+    await rig.settled(bot)
+    assert len(calls) == 2 and (done["error"], done["error_code"]) == (None, None)
+    assert rig.bot(bot).tidy_through == T0 and rig.bot(bot).tidy_last is not None
+
+
+async def test_a_closing_that_keeps_failing_still_ends_the_run(rig, monkeypatch):
+    bot = await tidy_bot(rig)
+
+    def broken(*args):
+        raise RuntimeError("banco ocupado")
+
+    monkeypatch.setattr(rig.runner, "_end_run", broken)
+    await tick(rig, bot)
+    # Not left open with `running: true` until the next start: it is closed with its end and nothing else.
+    done = await rig.over(bot)
+    await rig.settled(bot)
+    assert done["ended_at"] is not None and (done["error"], done["error_code"]) == (None, None)
+    assert (await rig.runner.view(bot.id))["running"] is False
 
 
 async def test_a_late_apply_does_not_move_back_what_a_newer_run_applied(rig, monkeypatch):

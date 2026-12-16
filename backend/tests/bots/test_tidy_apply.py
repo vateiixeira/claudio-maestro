@@ -412,10 +412,11 @@ async def test_undo_after_later_change_refused(world):
     before = world.text()
     runner = runner_of(world.env)
 
-    with pytest.raises(BotError) as refusal:
-        await runner.undo(world.bot.id, applied.row_id)
+    done = await runner.undo(world.bot.id, applied.row_id)
 
-    assert (refusal.value.code, refusal.value.message) == ("bot_memory_undo_stale", tidy_texts.TIDY_UNDO_CHANGED)
+    # Like the Orca: a success that says nothing was undone (the text of why is in `message`), the row not undone.
+    assert (done["undone"], done["message"]) == (False, tidy_texts.TIDY_UNDO_CHANGED)
+    assert done["tidyUp"]["last"]["undone"] is False
     assert world.text() == before
 
 
@@ -431,14 +432,39 @@ async def test_undo_stale_row(world):
     assert world.text() == EXAMPLE_INDEX
 
 
-async def test_undone_twice_is_left_as_it_is(world):
+async def test_undone_twice_is_left_as_it_is(world, monkeypatch):
     applied = world.apply()
     remember_last(world, applied.row_id)
     runner = runner_of(world.env)
     await runner.undo(world.bot.id, applied.row_id)
-    with pytest.raises(BotError) as refusal:
-        await runner.undo(world.bot.id, applied.row_id)
-    assert (refusal.value.code, refusal.value.message) == ("bot_memory_undo_stale", tidy_texts.TIDY_UNDO_CHANGED)
+    after = world.text()
+    calls = []
+    real = world.env.service.person_undo
+    monkeypatch.setattr(world.env.service, "person_undo", lambda *a, **k: calls.append(a) or real(*a, **k))
+
+    again = await runner.undo(world.bot.id, applied.row_id)
+
+    # The row is undone already: a success that says so, and the History is not asked.
+    assert again["undone"] is False and "message" not in again and again["tidyUp"]["last"]["undone"] is True
+    assert calls == [] and world.text() == after
+
+
+async def test_undo_runs_under_the_memory_lock_of_the_bot(world, monkeypatch):
+    applied = world.apply()
+    remember_last(world, applied.row_id)
+    held = []
+    real = world.env.service.person_undo
+    service = world.env.service
+
+    def spy(*args, **kwargs):
+        held.append(service.memory_lock(world.bot.id).locked())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(service, "person_undo", spy)
+
+    done = await runner_of(world.env).undo(world.bot.id, applied.row_id)
+
+    assert done["undone"] is True and held == [True]
 
 
 async def test_a_topic_the_draft_checks_never_lets_in_is_never_a_path(world):

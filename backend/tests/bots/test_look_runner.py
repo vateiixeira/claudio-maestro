@@ -280,7 +280,7 @@ async def test_a_look_that_could_not_be_made_leaves_nothing(rig, monkeypatch):
     await rig.runner.wait_launches()
     assert rig.runs(bot) == [] and env.rows("SELECT 1 FROM sessions WHERE background IS NOT NULL") == []
     # The bot is free again.
-    assert not rig.runner.is_running(bot.id)
+    await rig.settled(bot)
 
 
 async def test_a_start_that_always_fails_is_logged_once(rig, monkeypatch, caplog):
@@ -387,8 +387,8 @@ async def test_success_is_quiet_and_replaces_suggestions(rig):
     assert rig.ended == [(bot.id, run["session_id"], True, rig.clock.now)]
     assert rig.failed_events() == []
     # The conversation is let go: nothing is left running for it.
-    await rig.until(lambda: session_row(env, run["session_id"])["finished"] == 1)
-    assert not rig.runner.is_running(bot.id)
+    await rig.settled(bot)
+    assert session_row(env, run["session_id"])["finished"] == 1
 
 
 async def test_the_callback_of_the_suggestions_writes_in_the_same_transaction(rig):
@@ -448,10 +448,11 @@ async def test_a_failed_turn_is_unfinished_and_tells_the_owner(rig):
         "lookUnfinished", look_texts.LOOK_FAILURES["lookUnfinished"], True
     )
     assert rig.ended == [(bot.id, run["session_id"], False, rig.clock.now)]
+    await rig.settled(bot)  # the owner is told, then the conversation is let go
     assert rig.failed_events() == [{
         "botId": bot.id, "kind": "look", "code": "lookUnfinished", "text": look_texts.LOOK_FAILURES["lookUnfinished"],
     }]
-    await rig.until(lambda: session_row(env, run["session_id"])["finished"] == 1)
+    assert session_row(env, run["session_id"])["finished"] == 1
 
 
 async def test_only_a_failed_turn_tells_the_owner(rig, monkeypatch):
@@ -473,6 +474,7 @@ async def test_only_a_failed_turn_tells_the_owner(rig, monkeypatch):
     await rig.runner.look_now(bot.id)
     could_not = await rig.over(bot, 2)
     assert (could_not["error_code"], could_not["alerted"]) == ("lookCouldNotStart", False)
+    await rig.settled(bot)
     assert rig.failed_events() == []
 
     # The first failure of the turn is the one that tells, though it is the third of the streak.
@@ -501,7 +503,7 @@ async def test_a_prompt_the_agent_never_took_could_not_start(rig):
     await look_now(rig, bot)
     done = await rig.over(bot)
     assert (done["error_code"], done["error"]) == ("lookCouldNotStart", look_texts.LOOK_FAILURES["lookCouldNotStart"])
-    assert not rig.runner.is_running(bot.id)
+    await rig.settled(bot)
 
 
 async def test_a_send_that_raises_could_not_start(rig, monkeypatch):
@@ -515,7 +517,7 @@ async def test_a_send_that_raises_could_not_start(rig, monkeypatch):
     await look_now(rig, bot)
     done = await rig.over(bot)
     assert done["error_code"] == "lookCouldNotStart"
-    assert not rig.runner.is_running(bot.id)
+    await rig.settled(bot)
 
 
 # --- The limit ---------------------------------------------------------------------------------------------
@@ -597,12 +599,14 @@ async def test_a_stopped_look_whose_turn_ends_is_let_go(rig, monkeypatch):
     await rig.runner.tick(rig.clock.advance(10 * MINUTE))
     done = await rig.over(bot)
     assert done["error_code"] == "lookTimedOut"
-    await rig.until(lambda: not rig.runner.is_running(bot.id))
+    # The turn ends (the Stop does it; the pause is let go too, as a Stop that finds the turn not yet listening
+    # leaves it to run on, and the second Stop of the limit is a timer these tests do not fire).
+    pause.release.set()
+    await rig.settled(bot)
     assert session_row(env, run["session_id"])["finished"] == 1
     # The end of its turn did not make a second failure of it.
     assert len(rig.runs(bot)) == 1 and len(rig.ended) == 1
     assert rig.timers.live(look_runner.STOP_GRACE_S) == [] and rig.timers.live(look_runner.GIVE_UP_S) == []
-    pause.release.set()
 
 
 async def test_a_look_that_ends_in_time_cancels_its_limit(rig):

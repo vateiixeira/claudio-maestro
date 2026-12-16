@@ -577,10 +577,14 @@ class TidyRunner:
         run.finished = True
         self._cancel(run, "limit")
         ended: _Ended | None = None
-        try:
-            ended = await asyncio.to_thread(self._end_run, run, code, text, applied)
-        except Exception:
-            logger.exception("Falha ao fechar a Arrumação %s", run.session_id)
+        for attempt in (1, 2):  # a closing that failed is tried once more
+            try:
+                ended = await asyncio.to_thread(self._end_run, run, code, text, applied)
+                break
+            except Exception:
+                logger.exception("Falha ao fechar a Arrumação %s (tentativa %d)", run.session_id, attempt)
+        else:
+            await asyncio.to_thread(self._end_run_bare, run)
         if ended is not None and ended.code is not None:
             await self._after_failure(run.bot_id, ended)
         elif ended is not None:
@@ -604,6 +608,18 @@ class TidyRunner:
             if code is None:
                 return self._close_applied(conn, run, applied, now)
             return self._close_failed(conn, run.bot_id, run.run_id, code, text, now, chats=run.chats, read_at=run.read_at)
+
+    def _end_run_bare(self, run: _Run) -> None:
+        """Blocking. The last resort when the closing keeps failing: only the end of the run, so it is not left
+        open (`running`) until the next start. Never raises."""
+        try:
+            with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
+                conn.execute(
+                    "UPDATE bot_background_runs SET ended_at = ? WHERE id = ? AND ended_at IS NULL",
+                    (self._now(), run.run_id),
+                )
+        except Exception:
+            logger.exception("Falha ao fechar a Arrumação %s, nem pelo mínimo", run.session_id)
 
     def _close_applied(
         self, conn: sqlite3.Connection, run: _Run, applied: tidy_apply.Applied | None, now: int,
@@ -834,23 +850,41 @@ class TidyRunner:
 
     async def undo(self, bot_id: str, row_id: int) -> dict[str, Any]:
         """Undo the last tidy-up: all of its MEMORY.md changes or none (the topic files and the archive stay).
-        `tidy_up_stale` when `row_id` is not the row of the last one (a newer tidy-up took its place), and
-        `bot_memory_undo_stale` when lines it touched were changed after it, or it was undone already."""
+        `tidy_up_stale` when `row_id` is not the row of the last one (a newer tidy-up took its place). As the Orca
+        answers, a row that was undone already, or whose lines were changed after it, is a success with
+        `undone: false` (and `message` with why, for the second), never an error."""
         self._service.require_enabled()
-        bot = await asyncio.to_thread(self._bot, bot_id)
-        if bot is None:
-            raise BotError("bot_not_found", store.BOT_NOT_FOUND)
-        last = _last_of(bot)
-        if last is None or last.get("rowId") is None or last["rowId"] != row_id:
-            raise BotError("tidy_up_stale", tidy_texts.TIDY_UNDO_STALE)
-        try:
-            await asyncio.to_thread(self._service.person_undo, bot_id, row_id)
-        except BotError as error:
-            if error.code == "bot_memory_undo_stale":
-                raise BotError(error.code, tidy_texts.TIDY_UNDO_CHANGED) from None
-            raise
-        self._service.changed()
-        return {"undone": True, "tidyUp": await self.view(bot_id)}
+        outcome = await asyncio.to_thread(self._undo_locked, bot_id, row_id)
+        if outcome == "undone":
+            self._service.changed()
+        answer: dict[str, Any] = {"undone": outcome == "undone", "tidyUp": await self.view(bot_id)}
+        if outcome == "changed":
+            answer["message"] = tidy_texts.TIDY_UNDO_CHANGED
+        return answer
+
+    def _undo_locked(self, bot_id: str, row_id: int) -> str:
+        """Blocking. What the last tidy-up is, and its undo, under the memory lock of the bot: a new tidy-up does
+        not come in between. `undone`, `already` or `changed`."""
+        with self._service.memory_lock(bot_id):
+            bot = self._bot(bot_id)
+            if bot is None:
+                raise BotError("bot_not_found", store.BOT_NOT_FOUND)
+            last = _last_of(bot)
+            if last is None or last.get("rowId") is None or last["rowId"] != row_id:
+                raise BotError("tidy_up_stale", tidy_texts.TIDY_UNDO_STALE)
+            with closing(db.connect(self._service.db_path)) as conn:
+                row = conn.execute(
+                    "SELECT undone_at FROM bot_memory_history WHERE id = ? AND bot_id = ?", (row_id, bot_id)
+                ).fetchone()
+            if row is not None and row["undone_at"] is not None:
+                return "already"
+            try:
+                self._service.person_undo(bot_id, row_id, lock_held=True)
+            except BotError as error:
+                if error.code == "bot_memory_undo_stale":
+                    return "changed"
+                raise
+            return "undone"
 
 
 def _last_of(bot: store.Bot) -> dict[str, Any] | None:
