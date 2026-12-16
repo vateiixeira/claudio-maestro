@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MessageComposer from '../MessageComposer.vue'
-import { jsonResponse, routeFetch } from '../../../test/factories'
+import { useSessionsStore } from '../../../stores/sessions'
+import { useTerminalStore } from '../../../stores/terminal'
+import { jsonResponse, makeSession, routeFetch } from '../../../test/factories'
 import { FakeRecognition } from '../../../test/fakeRecognition'
 
 enableAutoUnmount(afterEach)
@@ -34,6 +36,19 @@ function setup() {
 }
 
 describe('MessageComposer com sugestões', () => {
+  it('preserva o comando e o trecho anexado sem enviá-los ao modelo', async () => {
+    useSessionsStore().setForProject(1, [makeSession({ session_id: 's1', provider: 'codex' })])
+    useTerminalStore().attach('s1', 'saída local')
+    const { w, type, sent, el } = setup()
+    await type('/status')
+    await w.get('[data-test="send"]').trigger('click')
+    await flushPromises()
+    expect(sent()).toHaveLength(0)
+    expect(el.value).toBe('/status')
+    expect(w.get('[role="alert"]').text()).toContain('anexos')
+    expect(w.get('[data-test="terminal-attachment"]').text()).toContain('saída local')
+  })
+
   it('Enter com menu aberto escolhe e não envia', async () => {
     const { w, ta, type, sent } = setup()
     await type('/co')

@@ -96,6 +96,8 @@ function selectProvider(value: AgentProvider) {
   draft.value.permissionMode = null
 }
 
+if (store.presetProvider && !draft.value.prompt && !draft.value.title) selectProvider(store.presetProvider)
+
 listProviders()
   .then((list) => { providers.value = Array.isArray(list) ? list : [] })
   .catch(() => {})
@@ -285,6 +287,7 @@ const promptText = computed({
 })
 // The menus read the commands and files of the chosen project; changing it resets the list and closes the menu.
 const suggestions = useComposerSuggestions({
+  controls: dialogEl,
   textarea: promptEl,
   text: promptText,
   scope: () => (draft.value.projectId != null ? { projectId: draft.value.projectId } : null),
@@ -375,8 +378,12 @@ function onPromptKey(event: KeyboardEvent) {
 }
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || suggestions.runLocalCommand()) return
   suggestions.close()
+  if (images.value.length) {
+    error.value = suggestions.attachmentError()
+    if (error.value) return
+  }
   stopDictation()
   submitting.value = true
   error.value = null
@@ -609,12 +616,12 @@ function onKeydown(event: KeyboardEvent) {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
               </button>
               <span class="mx-1.5 h-4 w-px bg-line-strong" aria-hidden="true" />
-              <OptionMenu name="Modelo" :text="modelText" :options="modelOptions" :selected="draft.model ?? INHERIT" @select="selectModel">
+              <OptionMenu data-codex-control="model" name="Modelo" :text="modelText" :options="modelOptions" :selected="draft.model ?? INHERIT" @select="selectModel">
                 <template v-if="provider === 'claude'" #footer><ClaudeCliFooter /></template>
                 <template v-else-if="provider === 'codex'" #footer><CodexCliFooter /></template>
               </OptionMenu>
               <OptionMenu name="Raciocínio" :text="effortText" :options="effortOptions" :selected="draft.effort ?? 'default'" @select="(v) => (draft.effort = v === 'default' ? null : (v as Effort))" />
-              <OptionMenu name="Modo" :text="modeText" :options="modeOptions" :selected="draft.permissionMode ?? 'default-account'" :highlight="effectiveMode === 'bypassPermissions'" @select="selectMode" />
+              <OptionMenu data-codex-control="permissions" name="Modo" :text="modeText" :options="modeOptions" :selected="draft.permissionMode ?? 'default-account'" :highlight="effectiveMode === 'bypassPermissions'" @select="selectMode" />
             </div>
           </div>
           <div v-if="images.length" class="flex flex-wrap gap-2">

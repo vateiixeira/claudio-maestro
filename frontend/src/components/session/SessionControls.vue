@@ -173,6 +173,7 @@ function confirmBypass() {
       @toggle="(enabled) => apply({ remote_control: enabled })"
     />
     <OptionMenu
+      data-codex-control="model"
       :name="`Modelo: ${modelText}`"
       :text="shortModelLabel(modelText)"
       :title="modelTitle"
@@ -194,6 +195,7 @@ function confirmBypass() {
       @select="(v) => apply({ effort: v as Effort | 'default' })"
     />
     <OptionMenu
+      data-codex-control="permissions"
       :name="`Permissões: ${modeLabel(mode).toLowerCase()}`"
       :text="modeLabel(mode)"
       :options="modeOptions"

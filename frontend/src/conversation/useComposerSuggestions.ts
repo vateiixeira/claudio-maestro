@@ -27,11 +27,23 @@ export interface ComposerSuggestionsOptions {
   text: Ref<string>
   scope: () => SuggestionScope | null
   isCodex?: () => boolean
+  controls?: Ref<HTMLElement | null>
+  revealControls?: () => void
+  newConversation?: () => void
   /** After the text changed by a choice (e.g. `resize`). */
   onApplied?: () => void
 }
 
 const CODEX_COMMANDS: CommandInfo[] = [
+  { name: 'model', description: 'Escolher o modelo', argument_hint: '' },
+  { name: 'permissions', description: 'Escolher o modo de permissão', argument_hint: '' },
+  { name: 'usage', description: 'Ver limites da conta no menu de modelo', argument_hint: '' },
+  { name: 'mention', description: 'Mencionar um arquivo', argument_hint: '' },
+  { name: 'status', description: 'Ver configuração e uso de contexto', argument_hint: '' },
+  { name: 'pwd', description: 'Mostrar a pasta de trabalho', argument_hint: '' },
+  { name: 'skills', description: 'Listar skills disponíveis', argument_hint: '' },
+  { name: 'mcp', description: 'Ver servidores MCP e seus estados', argument_hint: '' },
+  { name: 'ps', description: 'Listar terminais em segundo plano do Codex', argument_hint: '' },
   { name: 'goal', description: 'Consultar ou definir a meta da conversa', argument_hint: '<objetivo> | pause | resume | clear' },
   { name: 'plan', description: 'Planejar esta tarefa em modo de leitura', argument_hint: '<tarefa>' },
   { name: 'review', description: 'Revisar mudanças locais ou seguir instruções', argument_hint: '[instruções]' },
@@ -55,6 +67,8 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
   mentions: Ref<Set<string>>
   /** The command's argument hint while the whole text is '/name ' ('' otherwise). */
   argumentHint: ComputedRef<string>
+  attachmentError: () => string | null
+  runLocalCommand: () => boolean
   refresh: () => void
   onKeydown: (event: KeyboardEvent) => boolean
   /** Fetches the command list ahead of the first `/`, without showing "loading". */
@@ -63,6 +77,9 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
   close: () => void
   onBlur: () => void
 } {
+  const codexCommands = options.newConversation
+    ? [...CODEX_COMMANDS, { name: 'new', description: 'Abrir nova conversa neste projeto', argument_hint: '' }]
+    : CODEX_COMMANDS
   const menuId = `suggestions-${++nextMenu}`
   const trigger = ref<Trigger | null>(null)
   const suppressed = ref(false)
@@ -160,7 +177,7 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
       error.value = null
     }
     try {
-      const list = isCodex() ? CODEX_COMMANDS : await listCommands(scope)
+      const list = isCodex() ? codexCommands : await listCommands(scope)
       if (key === scopeKey()) {
         // An equal list keeps the selection (a new list moves it back to the top).
         if (JSON.stringify(list) !== JSON.stringify(commands.value)) commands.value = list
@@ -269,6 +286,52 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
     }
   }
 
+  function attachmentError(): string | null {
+    if (!isCodex()) return null
+    const [command] = options.text.value.trim().split(/\s+/, 1)
+    if (command === '/cwd' || codexCommands.some((item) => command === '/' + item.name)) {
+      return `Use ${command} sem anexos. Remova os anexos para continuar.`
+    }
+    return null
+  }
+
+  // Use the same controls (including permission confirmations) as a manual click.
+  function runLocalCommand(): boolean {
+    if (!isCodex()) return false
+    const command = options.text.value.trim()
+    const el = options.textarea.value
+    if (command === '/mention' && el) {
+      close()
+      options.text.value = el.value = '@'
+      el.focus()
+      el.setSelectionRange(1, 1)
+      refresh()
+      return true
+    }
+    if (command === '/new' && options.newConversation) {
+      close()
+      options.text.value = ''
+      options.newConversation()
+      return true
+    }
+    if (!['/permissions', '/model', '/usage'].includes(command)) return false
+    const control = command === '/permissions' ? 'permissions' : 'model'
+    const button = options.controls?.value?.querySelector<HTMLButtonElement>(
+      `[data-codex-control="${control}"] button[aria-haspopup="menu"]`,
+    )
+    close()
+    if (!button || button.disabled) return true
+    options.text.value = ''
+    options.revealControls?.()
+    void nextTick(() => {
+      button.click()
+      if (command === '/usage') {
+        void nextTick(() => document.querySelector('[data-test="codex-cli-footer"]')?.scrollIntoView?.({ block: 'nearest' }))
+      }
+    })
+    return true
+  }
+
   function choose(index: number, via: 'enter' | 'tab' | 'click') {
     const t = trigger.value
     const item = items.value[index]
@@ -283,6 +346,7 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
       el.value = result.text
       el.setSelectionRange(result.cursor, result.cursor)
     }
+    if (item.kind === 'command' && runLocalCommand()) return
     if (descend) {
       refresh()
     } else {
@@ -333,5 +397,5 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
     if (!commands.value) void loadCommands(true)
   }
 
-  return { isOpen, kind, items, active, status, error, menuId, optionId, commands, mentions, argumentHint, refresh, onKeydown, onFocus, choose, close, onBlur }
+  return { isOpen, kind, items, active, status, error, menuId, optionId, commands, mentions, argumentHint, attachmentError, runLocalCommand, refresh, onKeydown, onFocus, choose, close, onBlur }
 }

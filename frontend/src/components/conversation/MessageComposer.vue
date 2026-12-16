@@ -9,6 +9,7 @@ import { formatTerminalAttachments } from '../../conversation/terminalText'
 import { useComposerSuggestions } from '../../conversation/useComposerSuggestions'
 import { rememberSentImages } from '../../conversation/localImages'
 import { useConversationStore } from '../../stores/conversation'
+import { useNewConversationStore } from '../../stores/newConversation'
 import { useSessionsStore } from '../../stores/sessions'
 import { useTerminalStore } from '../../stores/terminal'
 import type { SessionState } from '../../types/api'
@@ -87,7 +88,15 @@ function onDrop(event: DragEvent) {
 }
 
 const sessions = useSessionsStore()
+const controls = ref<HTMLElement | null>(null)
+const newConversation = useNewConversationStore()
 const suggestions = useComposerSuggestions({
+  controls,
+  revealControls: () => { mobileOptionsOpen.value = true },
+  newConversation: () => {
+    const session = sessions.find(props.sessionId)
+    if (session) newConversation.open(session.project_id, session.group_id, 'codex')
+  },
   textarea,
   text,
   scope: () => ({ sessionId: props.sessionId }),
@@ -177,8 +186,12 @@ async function send() {
   // A copy: an image that finishes reading while the request is out is not part of this message.
   const attached = [...images.value]
   const sentSnippets = [...snippets.value]
-  if (!canSend.value) return
+  if (!canSend.value || suggestions.runLocalCommand()) return
   suggestions.close()
+  if (attached.length || sentSnippets.length) {
+    error.value = suggestions.attachmentError()
+    if (error.value) return
+  }
   if (dictation.recording.value) dictation.stop()
   sending.value = true
   error.value = null
@@ -325,7 +338,7 @@ async function interrupt() {
         class="flex flex-wrap items-center gap-1 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-8 [&_[aria-haspopup=menu]:not(.bg-secondary-tint)]:border-transparent [&_[aria-haspopup=menu]:not(.bg-secondary-tint):hover]:bg-card"
       >
         <button v-if="compactOnMobile" type="button" data-test="composer-options-toggle" class="composer-options-toggle" :aria-expanded="mobileOptionsOpen" :aria-controls="`composer-options-${sessionId}`" @click="mobileOptionsOpen = !mobileOptionsOpen">{{ mobileOptionsOpen ? 'Fechar opções da conversa' : 'Opções da conversa' }}</button>
-        <div :id="`composer-options-${sessionId}`" data-test="composer-options" class="composer-options flex min-w-0 grow basis-48 flex-wrap items-center gap-0.5" :class="{ 'mobile-expanded': mobileOptionsOpen }">
+        <div ref="controls" :id="`composer-options-${sessionId}`" data-test="composer-options" class="composer-options flex min-w-0 grow basis-48 flex-wrap items-center gap-0.5" :class="{ 'mobile-expanded': mobileOptionsOpen }">
           <slot name="controls" />
         </div>
         <!-- Dictate, interrupt and send never wrap: the group of controls beside them is what shrinks. -->

@@ -234,6 +234,18 @@ for line in sys.stdin:
         event("item/agentMessage/delta", itemId=answer_id, delta="posta")
         event("item/completed", item={"id": answer_id, "type": "agentMessage", "text": "Resposta"})
         finish()
+    elif method == "skills/list":
+        assert params["cwds"] == [os.getcwd()]
+        output(id=req_id, result={"data": [{"skills": [
+            {"name": "testar", "enabled": True}, {"name": "oculta", "enabled": False}
+        ]}]})
+    elif method == "mcpServerStatus/list":
+        assert params["threadId"] == thread
+        output(id=req_id, result={"data": [{"name": "arquivos", "runtimeStatus": "connected",
+                                            "httpUrl": "oculta"}]})
+    elif method == "thread/backgroundTerminals/list":
+        assert params["threadId"] == thread
+        output(id=req_id, result={"data": [{"osPid": 4321, "command": "oculta"}]})
     elif method == "thread/settings/update":
         assert params["threadId"] == thread and params["sandboxPolicy"]["type"] == "readOnly"
         output(id=req_id, result={})
@@ -466,6 +478,10 @@ async def test_automatic_title_for_new_codex_conversation(tmp_path, command, mon
         session = manager.get(sid)
         if scenario == "manual":
             await manager.update(sid, title=manual_title)
+        if scenario == "generated":
+            await manager.send(sid, "/status")
+            await wait_until(lambda: session.state == "idle")
+            assert session.record.title == DEFAULT_TITLE and session._title_task is None
         if scenario == "after_image":
             await manager.send(sid, "", [{"media_type": "image/png", "data": "AA=="}])
             await wait_until(lambda: session.state == "idle")
@@ -526,9 +542,10 @@ async def test_automatic_title_for_new_codex_conversation(tmp_path, command, mon
         assert titles == expected_events
         snapshot = session.snapshot()
         response_count = 2 if scenario in {"after_image", "after_snippet"} else 1
-        assert [item["text"] for item in snapshot["items"] if item["type"] == "text"] == (
-            ["Resposta"] * response_count
-        )
+        texts = [item["text"] for item in snapshot["items"] if item["type"] == "text"]
+        if scenario == "generated":
+            assert "cli-model" in texts.pop(0)
+        assert texts == ["Resposta"] * response_count
     finally:
         gate.touch()
         await manager.shutdown()
@@ -675,6 +692,30 @@ async def test_bypass_cannot_be_selected_when_disabled(tmp_path, command):
         with pytest.raises(AgentError) as error:
             await client.set_permission_mode("bypassPermissions")
         assert error.value.refused
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_codex_information_commands(tmp_path, command):
+    client = create_client(tmp_path, command)
+    try:
+        await client.connect()
+        await client.send("Olá")
+        await completed_turn(client.messages())
+        await client.set_permission_mode("dontAsk")
+        for prompt, expected in [
+            ("/status", "Só o pré-aprovado"),
+            ("/status", "cli-model"), ("/status", "120 / 1000"), ("/pwd", str(tmp_path)),
+            ("/cwd", str(tmp_path)), ("/skills", "$testar"), ("/mcp", "arquivos"),
+            ("/ps", "4321"),
+        ]:
+            await client.send(prompt)
+            messages = await completed_turn(client.messages())
+            assert not messages[-1].is_error
+            texts = [b.text for m in messages if isinstance(m, AssistantMessage)
+                     for b in m.content if isinstance(b, TextBlock)]
+            assert len(texts) == 1 and expected in texts[0] and "oculta" not in texts[0]
     finally:
         await client.close()
 

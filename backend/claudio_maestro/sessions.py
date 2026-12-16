@@ -45,7 +45,7 @@ from claudio_maestro import db, groups, labels, sessiontemp
 from claudio_maestro import history as history_module
 from claudio_maestro import providers as providers_module
 from claudio_maestro import scratch as scratch_module
-from claudio_maestro.agent import codex_messages, codex_rollout
+from claudio_maestro.agent import codex_commands, codex_messages, codex_rollout
 from claudio_maestro.agent.agentd_client import AgentdUnavailable
 from claudio_maestro.agent.base import (
     AgentClient,
@@ -2210,6 +2210,8 @@ class ActiveSession:
         return changed
 
     def _seed_codex_title(self, text: str) -> str:
+        if text.strip() in codex_commands.INFO_COMMANDS:
+            return ""
         if self.record.title not in (DEFAULT_TITLE, SNIPPET_TITLE) or self.record.first_prompt:
             return ""
         source = terminal_title_text(text, snippet_fallback="").strip()

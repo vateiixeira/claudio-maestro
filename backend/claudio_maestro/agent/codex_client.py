@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from claude_agent_sdk import Message, PermissionResultAllow, ToolPermissionContext
 
+from claudio_maestro.agent import codex_commands
 from claudio_maestro.agent.base import AgentError, AgentOptions
 from claudio_maestro.agent.codex_messages import (
     TEXT_DELTAS,
@@ -299,8 +300,22 @@ class CodexAgentClient:
         parts = text.split(maxsplit=1)
         command = parts[0] if parts else ""
         argument = parts[1] if len(parts) > 1 else ""
-        if command in {"/goal", "/compact", "/review", "/plan"} and len(prompt) > 1:
+        if len(prompt) > 1 and (
+            command in {"/goal", "/compact", "/review", "/plan"}
+            or text in codex_commands.INFO_COMMANDS
+        ):
             self._queue.put_nowait(self._messages.result({}, f"Use {command} sem anexos."))
+            return
+        if text in codex_commands.INFO_COMMANDS:
+            assert thread_id is not None
+            if text == "/status":
+                reply = codex_commands.status_text(
+                    self.options.cwd, self._model, self._effort or self._inherited_effort,
+                    self._mode, await self.get_context_usage("summary"),
+                )
+            else:
+                reply = await codex_commands.inventory(text, self._transport, thread_id, self.options.cwd)
+            self._command_reply(reply)
             return
         if command == "/goal":
             await self._goal(argument)
