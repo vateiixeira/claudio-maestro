@@ -4,6 +4,10 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ## [Não lançado]
 
+### Corrigido
+
+- O menu `/` do Codex agora sugere `/goal`, `/plan`, `/review` e `/compact` em conversas novas e abertas. Use `/goal <objetivo>` para definir uma meta, `/goal` para consultar e `/goal pause`, `/goal resume` ou `/goal clear` para pausar, retomar ou remover.
+
 ## [0.14.0] - 2026-12-14
 
 Codex CLI e Kimi Code como provedores de conversa, estado "Em segundo plano" e avisos de conversa parada, e sessões encerradas que agora fecham os processos e limpam os temporários.

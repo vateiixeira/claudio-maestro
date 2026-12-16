@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from claude_agent_sdk import Message, PermissionResultAllow, ToolPermissionContext
 
@@ -293,11 +294,37 @@ class CodexAgentClient:
         if self._messages.model != self._model:
             self._messages.model = self._model
             self._messages.init(self._mode)
-        if len(prompt) == 1 and string_of(prompt[0].get("text")).strip() == "/compact":
+        text = next((string_of(block.get("text")).strip() for block in prompt
+                     if block.get("type") == "text"), "")
+        parts = text.split(maxsplit=1)
+        command = parts[0] if parts else ""
+        argument = parts[1] if len(parts) > 1 else ""
+        if command in {"/goal", "/compact", "/review", "/plan"} and len(prompt) > 1:
+            self._queue.put_nowait(self._messages.result({}, f"Use {command} sem anexos."))
+            return
+        if command == "/goal":
+            await self._goal(argument)
+            return
+        if command == "/plan" and not argument:
+            self._command_reply("Use `/plan <tarefa>` para planejar esta tarefa em modo de leitura.")
+            return
+        if text == "/compact":
             await self._transport.call("thread/compact/start", {"threadId": thread_id})
         else:
-            params = self._turn_params(prompt, message_id)
-            response = await self._transport.call("turn/start", params)
+            if command == "/review":
+                await self._transport.call("thread/settings/update", self._turn_settings(self._mode))
+                target = ({"type": "custom", "instructions": argument} if argument
+                          else {"type": "uncommittedChanges"})
+                response = await self._transport.call("review/start", {
+                    "threadId": thread_id, "target": target, "delivery": "inline",
+                })
+            else:
+                plan = command == "/plan"
+                params = self._turn_settings("plan" if plan else self._mode)
+                params["input"] = native_input(argument) if plan else prompt
+                if message_id is not None:
+                    params["clientUserMessageId"] = message_id
+                response = await self._transport.call("turn/start", params)
             turn = object_of(response.get("turn"))
             if self._turn_id is None:
                 self._turn_id = string_of(turn.get("id")) or None
@@ -309,10 +336,52 @@ class CodexAgentClient:
         assert self._turn_done is not None
         await self._turn_done
 
-    def _turn_params(
-        self, prompt: list[dict[str, Any]], message_id: str | None
-    ) -> dict[str, Any]:
-        sandbox, approval, reviewer = _PERMISSION_MODES[self._mode]
+    async def _goal(self, argument: str) -> None:
+        params: dict[str, Any] = {"threadId": self.provider_session_id}
+        if argument in {"", "status"}:
+            response = await self._transport.call("thread/goal/get", params)
+            goal = object_of(response.get("goal"))
+            statuses = {
+                "active": "ativa", "paused": "pausada", "blocked": "bloqueada",
+                "complete": "concluída", "usageLimited": "limite de uso atingido",
+                "budgetLimited": "orçamento esgotado",
+            }
+            status = statuses.get(string_of(goal.get("status")), "estado desconhecido")
+            reply = (f"Meta ({status}): {goal['objective']}" if goal.get("objective")
+                     else "Sem meta definida. Use `/goal <objetivo>` para começar.")
+        elif argument == "clear":
+            response = await self._transport.call("thread/goal/clear", {**params, "origin": "user"})
+            reply = "Meta removida." if response.get("cleared") else "Sem meta definida."
+        else:
+            params.update(origin="user", status="paused" if argument == "pause" else "active")
+            if argument not in {"pause", "resume"}:
+                params["objective"] = argument
+            # Activating a goal starts a native turn without a turn/start request.
+            if argument != "pause":
+                await self._transport.call("thread/settings/update", self._turn_settings(self._mode))
+            await self._transport.call("thread/goal/set", params)
+            if argument == "pause":
+                reply = "Meta pausada."
+            else:
+                try:
+                    async with asyncio.timeout(RPC_TIMEOUT):
+                        await self._turn_started.wait()
+                except TimeoutError:
+                    reply = "Meta definida. O Codex não confirmou o início do turno."
+                else:
+                    assert self._turn_done is not None
+                    await self._turn_done
+                    return
+
+        self._command_reply(reply)
+
+    def _command_reply(self, reply: str) -> None:
+        self._complete_turn({"items": [
+            {"type": "agentMessage", "id": str(uuid4()), "text": reply},
+        ]})
+
+    def _turn_settings(self, mode: str) -> dict[str, Any]:
+        sandbox, approval, reviewer = _PERMISSION_MODES[mode]
         if sandbox == "workspace-write":
             sandbox_policy: dict[str, Any] = {
                 "type": "workspaceWrite",
@@ -327,25 +396,22 @@ class CodexAgentClient:
             sandbox_policy = {"type": "dangerFullAccess"}
         params: dict[str, Any] = {
             "threadId": self.provider_session_id,
-            "input": prompt,
             "approvalPolicy": approval,
             "approvalsReviewer": reviewer,
             "sandboxPolicy": sandbox_policy,
         }
-        if message_id is not None:
-            params["clientUserMessageId"] = message_id
         effort = self._effort or self._inherited_effort
         if effort is not None:
             params["effort"] = effort
         if self._model:
             params["model"] = self._model
             params["collaborationMode"] = {
-                "mode": "plan" if self._mode == "plan" else "default",
+                "mode": "plan" if mode == "plan" else "default",
                 "settings": {
                     "model": self._model,
                     "reasoning_effort": effort,
                     "developer_instructions": (
-                        self.options.system_prompt_append if self._mode != "plan" else None
+                        self.options.system_prompt_append if mode != "plan" else None
                     ),
                 },
             }

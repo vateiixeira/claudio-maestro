@@ -185,6 +185,10 @@ for line in sys.stdin:
             continue
         if prompt == "Sair":
             sys.exit(1)
+        assert not prompt.startswith("/plan ")
+        if prompt == "Planeje":
+            assert params["collaborationMode"]["mode"] == "plan"
+            assert params["sandboxPolicy"]["type"] == "readOnly"
         if prompt == "Plano":
             assert params["collaborationMode"]["mode"] == "plan"
             assert params["sandboxPolicy"]["type"] == "readOnly"
@@ -230,6 +234,31 @@ for line in sys.stdin:
         event("item/agentMessage/delta", itemId=answer_id, delta="posta")
         event("item/completed", item={"id": answer_id, "type": "agentMessage", "text": "Resposta"})
         finish()
+    elif method == "thread/settings/update":
+        assert params["threadId"] == thread and params["sandboxPolicy"]["type"] == "readOnly"
+        output(id=req_id, result={})
+        settings_updated = True
+    elif method == "review/start":
+        assert settings_updated and params["target"] == {"type": "uncommittedChanges"}
+        turn = "review"
+        output(id=req_id, result={"turn": {"id": turn, "status": "inProgress"}})
+        event("turn/started", turn={"id": turn})
+        event("item/completed", item={"id": "r", "type": "exitedReviewMode", "review": "Revisado"})
+        finish()
+    elif method == "thread/goal/set":
+        assert settings_updated and params["origin"] == "user" and params["threadId"] == thread
+        goal = {"objective": params.get("objective", "Testar login"), "status": params["status"]}
+        output(id=req_id, result={"goal": goal})
+        if goal["status"] == "active":
+            turn = "goal-" + str(req_id)
+            event("turn/started", turn={"id": turn, "status": "inProgress"})
+            finish()
+    elif method == "thread/goal/get":
+        output(id=req_id, result={"goal": goal})
+    elif method == "thread/goal/clear":
+        assert params == {"threadId": thread, "origin": "user"}
+        goal = None
+        output(id=req_id, result={"cleared": True})
     elif method == "thread/compact/start":
         assert set(params) == {"threadId"} and params["threadId"] == thread
         turn = "compact-" + str(req_id)
@@ -646,6 +675,51 @@ async def test_bypass_cannot_be_selected_when_disabled(tmp_path, command):
         with pytest.raises(AgentError) as error:
             await client.set_permission_mode("bypassPermissions")
         assert error.value.refused
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_codex_slash_commands(tmp_path, command):
+    client = create_client(tmp_path, command)
+    try:
+        await client.connect()
+        await client.send("/review")
+        messages = await completed_turn(client.messages())
+        assert any(isinstance(m, AssistantMessage) and m.content == [TextBlock("Revisado")]
+                   for m in messages)
+        await client.set_permission_mode("dontAsk")
+        for text in ["/plan Planeje", "Padrão"]:
+            await client.send(text)
+            assert not (await completed_turn(client.messages()))[-1].is_error
+        await client.send([
+            {"type": "text", "text": "/goal tarefa"},
+            {"type": "image", "source": {"media_type": "image/png", "data": "AA=="}},
+        ])
+        assert "anexos" in (await completed_turn(client.messages()))[-1].result
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_native_goal_commands(tmp_path, command):
+    client = create_client(tmp_path, command)
+    try:
+        await client.connect()
+        for prompt, expected in [
+            ("/goal Testar login", None), ("/goal", "Testar login"),
+            ("/goal pause", "pausada"), ("/goal resume", None),
+            ("/goal clear", "removida"), ("/goal", "/goal <objetivo>"),
+        ]:
+            await client.send(prompt)
+            messages = await completed_turn(client.messages())
+            assert not messages[-1].is_error
+            texts = [block.text for msg in messages if isinstance(msg, AssistantMessage)
+                     for block in msg.content if isinstance(block, TextBlock)]
+            if expected:
+                assert any(expected in text for text in texts)
+            else:
+                assert not texts
     finally:
         await client.close()
 

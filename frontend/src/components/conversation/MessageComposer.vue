@@ -91,7 +91,7 @@ const suggestions = useComposerSuggestions({
   textarea,
   text,
   scope: () => ({ sessionId: props.sessionId }),
-  commandsEnabled: () => sessions.find(props.sessionId)?.provider !== 'codex',
+  isCodex: () => sessions.find(props.sessionId)?.provider === 'codex',
   onApplied: resize,
 })
 

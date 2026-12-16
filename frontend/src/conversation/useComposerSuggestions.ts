@@ -26,10 +26,17 @@ export interface ComposerSuggestionsOptions {
   textarea: Ref<HTMLTextAreaElement | null>
   text: Ref<string>
   scope: () => SuggestionScope | null
-  commandsEnabled?: () => boolean
+  isCodex?: () => boolean
   /** After the text changed by a choice (e.g. `resize`). */
   onApplied?: () => void
 }
+
+const CODEX_COMMANDS: CommandInfo[] = [
+  { name: 'goal', description: 'Consultar ou definir a meta da conversa', argument_hint: '<objetivo> | pause | resume | clear' },
+  { name: 'plan', description: 'Planejar esta tarefa em modo de leitura', argument_hint: '<tarefa>' },
+  { name: 'review', description: 'Revisar mudanças locais ou seguir instruções', argument_hint: '[instruções]' },
+  { name: 'compact', description: 'Compactar o contexto da conversa', argument_hint: '' },
+]
 
 let nextMenu = 0
 const SEARCH_DELAY_MS = 200
@@ -71,8 +78,8 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
   let searchTimer: ReturnType<typeof setTimeout> | null = null
   let searchAbort: AbortController | null = null
   let lastSeq = 0
-  const commandsEnabled = () => options.commandsEnabled?.() ?? true
-  const scopeKey = () => JSON.stringify([options.scope(), commandsEnabled()])
+  const isCodex = () => options.isCodex?.() ?? false
+  const scopeKey = () => JSON.stringify([options.scope(), isCodex()])
 
   const kind = computed<TriggerKind | null>(() => trigger.value?.kind ?? null)
   const isOpen = computed(() => trigger.value !== null && !suppressed.value)
@@ -146,14 +153,14 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
   async function loadCommands(quiet = false) {
     const scope = options.scope()
     const key = scopeKey()
-    if (!scope || !commandsEnabled() || loadingKey === key) return
+    if (!scope || loadingKey === key) return
     loadingKey = key
     if (!quiet) {
       status.value = 'loading'
       error.value = null
     }
     try {
-      const list = await listCommands(scope)
+      const list = isCodex() ? CODEX_COMMANDS : await listCommands(scope)
       if (key === scopeKey()) {
         // An equal list keeps the selection (a new list moves it back to the top).
         if (JSON.stringify(list) !== JSON.stringify(commands.value)) commands.value = list
@@ -218,7 +225,7 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
     const el = options.textarea.value
     // Without a source (new-conversation modal with no project) there is nothing to list.
     const found = el && options.scope() ? findTrigger(options.text.value, el.selectionStart ?? options.text.value.length) : null
-    if (!found || (found.kind === 'command' && !commandsEnabled())) {
+    if (!found) {
       cancelSearch()
       trigger.value = null
       suppressed.value = false
@@ -288,6 +295,7 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
   function onKeydown(event: KeyboardEvent): boolean {
     if (!isOpen.value) return false
     const count = items.value.length
+    if (event.key === 'Enter' && !count && isCodex() && kind.value === 'command' && status.value === 'ready') return false
     switch (event.key) {
       case 'ArrowDown':
       case 'ArrowUp': {

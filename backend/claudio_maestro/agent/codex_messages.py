@@ -271,6 +271,9 @@ class CodexMessages:
         elif kind in {"agentMessage", "plan", "reasoning"}:
             if completed:
                 self._complete_text(item_id, kind, item)
+        elif kind == "exitedReviewMode":
+            if completed:
+                self._complete_text(item_id, kind, {"text": item.get("review")})
         elif kind == "contextCompaction":
             if completed:
                 self.emit(UserMessage(
