@@ -34,6 +34,7 @@ const LITERALS: Record<string, string> = {
   DETAIL_NEXT_RUN: 'Próximo run',
   DETAIL_RECENT_RUNS: 'Runs recentes',
   DETAIL_ALL_RUNS: 'Todos os {count} runs',
+  DETAIL_ONE_RUN: 'Ver o run',
   DETAIL_PROMPT: 'Prompt',
   DETAIL_SHOW_MORE: 'Mostrar mais',
   DETAIL_SHOW_LESS: 'Mostrar menos',

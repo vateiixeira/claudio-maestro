@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { listRuns } from '../../../api/automations'
 import { automationRunRoute, automationRunsRoute } from '../../../automations/routes'
 import { RUN_STATUS, TRIGGER_LABEL } from '../../../automations/texts'
-import { DETAIL_ALL_RUNS, DETAIL_RECENT_RUNS } from '../../../automations/textsPage'
+import { DETAIL_ALL_RUNS, DETAIL_ONE_RUN, DETAIL_RECENT_RUNS } from '../../../automations/textsPage'
 import { fill } from '../../../bots/texts'
 import { formatActivity } from '../../../format'
 import { useAutomationsStore } from '../../../stores/automations'
@@ -45,7 +45,7 @@ const when = (run: AutomationRun) => formatActivity((run.startedAt ?? run.create
   <section v-if="runs.length" data-test="recent-runs" class="flex flex-col gap-1">
     <div class="flex items-baseline justify-between gap-3">
       <h2 data-test="recent-runs-title" class="m-0 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">{{ DETAIL_RECENT_RUNS }}</h2>
-      <RouterLink :to="automationRunsRoute(automationId)" data-test="automation-all-runs" class="text-xs text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ fill(DETAIL_ALL_RUNS, { count: hasMore ? `${runs.length}+` : runs.length }) }}</RouterLink>
+      <RouterLink :to="automationRunsRoute(automationId)" data-test="automation-all-runs" class="text-xs text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ runs.length === 1 && !hasMore ? DETAIL_ONE_RUN : fill(DETAIL_ALL_RUNS, { count: hasMore ? `${runs.length}+` : runs.length }) }}</RouterLink>
     </div>
     <ul class="m-0 flex list-none flex-col p-0">
       <li v-for="run in runs" :key="run.id">

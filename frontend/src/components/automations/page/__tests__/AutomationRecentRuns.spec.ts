@@ -55,6 +55,11 @@ describe('AutomationRecentRuns', () => {
     expect(link.attributes('href')).toBe('/automacoes/a1/runs')
   })
 
+  it('com um run só, o link fica no singular', async () => {
+    const wrapper = await mountRuns([makeAutomationRun({ id: 'r1' })])
+    expect(wrapper.get('[data-test="automation-all-runs"]').text()).toBe('Ver o run')
+  })
+
   it('com mais runs do que cabem, a contagem leva um mais', async () => {
     const runs = Array.from({ length: 8 }, (_, i) => makeAutomationRun({ id: `r${i}` }))
     const wrapper = await mountRuns(runs, 'next')
