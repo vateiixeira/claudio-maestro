@@ -3,6 +3,7 @@ import type { AgentProvider } from '../types/api'
 import type { WsEvent } from '../types/events'
 import { useAutomationsStore } from './automations'
 import { useBotsStore } from './bots'
+import { useBotRoutinesStore } from './botRoutines'
 import { useBotItemsStore } from './botItems'
 import { notifyAutomation, notifyItemAsked } from '../notifications'
 import { useClaudeCliStore } from './claudeCli'
@@ -69,7 +70,11 @@ export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {})
     socket.on('session.title', (event) => sessions.applyEvent(event)),
     socket.on('session.updated', (event) => { sessions.applyEvent(event); touchBot(event) }),
     // A bot was created, changed, paused or removed, or the section's switches changed (global events).
-    socket.on('bots.changed', () => void useBotsStore().reload()),
+    socket.on('bots.changed', () => {
+      void useBotsStore().reload()
+      // The Suggestions, the tidy-up and the counts of new ones follow the bots.
+      void useBotRoutinesStore().reload()
+    }),
     // An item of a bot changed: its summary (Needs you, pending) changes with it, and so do the groups already on screen and the Inbox.
     socket.on('bots.items_changed', (event) => {
       const botId = (event.data as { botId?: unknown } | null)?.botId
@@ -134,6 +139,7 @@ export function bindRealtime(socket: EventSocket, options: RealtimeOptions = {})
       if (!layout.loadedFromServer) void layout.restore()
       // The chats the bots' pages already show are reread too (`load` reads the list, the summary and the switches only).
       void useBotsStore().reload()
+      void useBotRoutinesStore().reload()
       // Runs may have started or ended while the socket was down.
       void useAutomationsStore().reload()
       // The items that wait for you may have changed while the socket was down (the Inbox lists them).

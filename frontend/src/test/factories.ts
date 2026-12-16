@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import type { Automation, AutomationRun } from '../types/automations'
+import type { Suggestion, TidySummary, TidyUpView, UpNext, UpNextState } from '../types/botRoutines'
 import type { Bot, BotChat, BotItem, BotItemGroupId, BotItemGroups, BotOverview, Delivery, Label, Project, Session, SessionGroup } from '../types/api'
 
 export function makeProject(overrides: Partial<Project> = {}): Project {
@@ -53,6 +54,8 @@ export function makeBot(overrides: Partial<Bot> = {}): Bot {
     first_run: false,
     items_stale: '7',
     items_seen: 0,
+    look_around: { on: true, every: 'every-4h', weekdaysOnly: true, focus: '' },
+    tidy_up: { on: true, every: 'night' },
     project_id: 90,
     folder: 'ana-1a2b',
     home: '/home/vi/.local/share/claudio-maestro/bots/ana-1a2b',
@@ -61,6 +64,22 @@ export function makeBot(overrides: Partial<Bot> = {}): Bot {
     updated_at: 1_790_000_000,
     ...overrides,
   }
+}
+
+export function makeSuggestion(overrides: Partial<Suggestion> = {}): Suggestion {
+  return { id: 'sg1', title: 'Responder o PR 12', why: 'Está parado há 3 dias.', ask: 'Responda o PR 12.', createdAt: 1_790_000_000_000, ...overrides }
+}
+
+export function makeUpNext(state: Partial<UpNextState> = {}, items: Suggestion[] = []): UpNext {
+  return { state: { running: false, dueNow: false, seenAt: 0, ...state }, items }
+}
+
+export function makeTidySummary(overrides: Partial<TidySummary> = {}): TidySummary {
+  return { at: 1_790_000_000_000, tookMs: 120_000, chats: 3, rowId: 7, learned: [], replaced: [], filed: [], moved: 0, merged: 0, undone: false, ...overrides }
+}
+
+export function makeTidyUpView(overrides: Partial<TidyUpView> = {}): TidyUpView {
+  return { setting: { on: true, every: 'night' }, last: null, running: false, turnedOff: null, error: null, ...overrides }
 }
 
 export function makeBotOverview(overrides: Partial<BotOverview> = {}): BotOverview {

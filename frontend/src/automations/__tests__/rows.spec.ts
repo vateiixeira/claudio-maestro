@@ -187,3 +187,41 @@ describe('headerLine (RA U 2.12)', () => {
     expect(headerLine(list, now)).toEqual({ kind: 'idleNext', name: 'Ok', when: '18h' })
   })
 })
+
+describe('headerLine com o Look around (RA U 2.12)', () => {
+  it('o look rodando é "Rodando Look around", mesmo sem automações', () => {
+    expect(headerLine([], now, { on: true, running: true })).toEqual({ kind: 'running', name: 'Look around' })
+  })
+
+  it('uma automação rodando vem antes do look rodando', () => {
+    expect(headerLine([running('r', { name: 'Resumo' })], now, { on: true, running: true })).toEqual({ kind: 'running', name: 'Resumo' })
+  })
+
+  it('o próximo look antes do próximo run de automação é o próximo', () => {
+    const list = [scheduled('a', at(4, 18), { name: 'Resumo' })]
+    expect(headerLine(list, now, { on: true, running: false, nextAt: at(4, 12) })).toEqual({ kind: 'idleNext', name: 'Look around', when: '12h' })
+  })
+
+  it('o próximo look depois do próximo run de automação: continua a automação', () => {
+    const list = [scheduled('a', at(4, 18), { name: 'Resumo' })]
+    expect(headerLine(list, now, { on: true, running: false, nextAt: at(5, 8) })).toEqual({ kind: 'idleNext', name: 'Resumo', when: '18h' })
+  })
+
+  it('sem automações, o próximo look sozinho; amanhã vem com "amanhã"', () => {
+    expect(headerLine([], now, { on: true, running: false, nextAt: at(5, 8) })).toEqual({ kind: 'idleNext', name: 'Look around', when: 'amanhã 08h' })
+  })
+
+  it('um próximo look que já passou não conta', () => {
+    expect(headerLine([], now, { on: true, running: false, nextAt: at(4, 9) })).toEqual({ kind: 'idle' })
+  })
+
+  it('com o Look around desligado, nada dele conta', () => {
+    const list = [scheduled('a', at(4, 18), { name: 'Resumo' })]
+    expect(headerLine(list, now, { on: false, running: true, nextAt: at(4, 12) })).toEqual({ kind: 'idleNext', name: 'Resumo', when: '18h' })
+    expect(headerLine([], now, { on: false, running: false })).toEqual({ kind: 'idle' })
+  })
+
+  it('a automação que falhou não impede o look de ser o próximo', () => {
+    expect(headerLine([failed('f')], now, { on: true, running: false, nextAt: at(4, 12) })).toEqual({ kind: 'idleNext', name: 'Look around', when: '12h' })
+  })
+})

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { ApiError, errorMessage } from '../../api/http'
@@ -17,6 +17,7 @@ import {
 } from '../../bots/textsPage'
 import { useMinuteClock } from '../../minuteClock'
 import { useAutomationsStore } from '../../stores/automations'
+import { useBotRoutinesStore } from '../../stores/botRoutines'
 import { useBotsStore } from '../../stores/bots'
 import type { Bot, BotPending } from '../../types/api'
 import BotAutomationsGroup from '../automations/BotAutomationsGroup.vue'
@@ -33,6 +34,7 @@ const props = defineProps<{ bot: Bot }>()
 const route = useRoute()
 const store = useBotsStore()
 const automations = useAutomationsStore()
+const routines = useBotRoutinesStore()
 const clock = useMinuteClock()
 
 // What the screen knows of the bot now: a change the backend just confirmed shows before the next reading.
@@ -57,13 +59,27 @@ function say(text: string) {
 // --- State line ----------------------------------------------------------------------------------------
 
 // The line of the panel is the state only: with nothing happening it says the bot is available, not its description. A bot with
-// automations says what they are doing instead (RA U 2.12): "Rodando nome", or "Ocioso" with the next one that will start. Paused and
-// "needs you" still come first; the rest gives way to an automation that is running.
+// automations says what they are doing instead (RA U 2.12): "Rodando nome", or "Ocioso" with the next one that will start. Its Look
+// around counts as one more of them. Paused and "needs you" still come first; the rest gives way to something that is running.
+
+// The Suggestions are read once for the header; `bots.changed` keeps them up to date (`bindRealtime`).
+watch(() => props.bot.id, (id) => { if (!(id in routines.upNext)) void routines.loadBot(id) }, { immediate: true })
+
+// The Look around as the header sees it: only when it has something to say (it is running, or it has a next time).
+const lookForHeader = computed(() => {
+  const look = current.value.look_around
+  const state = routines.upNext[props.bot.id]?.state
+  const running = state?.running === true || routines.looking.has(props.bot.id)
+  if (!look.on || (!running && state?.nextAt === undefined)) return undefined
+  return { on: true, running, nextAt: state?.nextAt }
+})
+
 const stateLine = computed(() => {
   const line = secondLine({ paused: current.value.paused, description: null }, overview.value)
   const mine = automations.forBot(props.bot.id)
-  if (mine.length === 0 || line.kind === 'paused' || line.kind === 'needs_you') return line.kind ? line : { kind: 'idle' as const, text: ROW_IDLE }
-  const head = headerLine(mine, clock.value)
+  const look = lookForHeader.value
+  if ((mine.length === 0 && !look) || line.kind === 'paused' || line.kind === 'needs_you') return line.kind ? line : { kind: 'idle' as const, text: ROW_IDLE }
+  const head = headerLine(mine, clock.value, look)
   if (head.kind === 'running') return { kind: 'automation' as const, text: fill(HEADER_RUNNING, { name: head.name }) }
   if (line.kind) return line
   if (head.kind === 'idleNext') return { kind: 'idle' as const, text: fill(HEADER_IDLE_NEXT, { name: head.name, when: head.when }) }

@@ -1,6 +1,7 @@
 import type { Automation } from '../types/automations'
 import { clockText, dayDistance, formatWaitTime } from './when'
 import { fill } from '../bots/texts'
+import { LOOK_AROUND } from '../bots/textsRoutines'
 import { WHEN_TOMORROW_SHORT } from './texts'
 
 // The rows of the "Automações" group of a bot's panel and the quiet line of its header (RA U 2.2, 2.12). The functions only read:
@@ -105,15 +106,30 @@ function headerWhen(ms: number, now: number): string {
   return formatWaitTime(ms, now)
 }
 
+/** What the header knows of the Look around of the bot; the tidy-up never counts (RA U 2.12). */
+export interface HeaderLook {
+  on: boolean
+  running: boolean
+  /** The next look on the schedule, in ms. */
+  nextAt?: number
+}
+
 /**
  * The quiet line of the header: something running, nothing to do, or the next one that will start (on, not failed, not running,
- * on a schedule). The waits count as running when their run is; they never are "the next".
+ * on a schedule). The waits count as running when their run is; they never are "the next". The Look around, when `look` says it is
+ * on, is one more routine: it counts as running (after the automations) and as the next when its time comes before theirs.
  */
-export function headerLine(list: Automation[], now: number): HeaderLine {
+export function headerLine(list: Automation[], now: number, look?: HeaderLook): HeaderLine {
   const ranked = rankAutomations(list, now)
   const active = ranked.find((automation) => rowState(automation) === 'running')
   if (active) return { kind: 'running', name: active.name }
+  if (look?.on && look.running) return { kind: 'running', name: LOOK_AROUND }
   const next = ranked.find((automation) => !isWait(automation) && rowState(automation) === null && nextAt(automation, now) !== null)
+  const nextRun = next ? nextAt(next, now)! : null
+  const nextLook = look?.on && look.nextAt !== undefined && look.nextAt > now ? look.nextAt : null
+  if (nextLook !== null && (nextRun === null || nextLook < nextRun)) {
+    return { kind: 'idleNext', name: LOOK_AROUND, when: headerWhen(nextLook, now) }
+  }
   if (!next) return { kind: 'idle' }
-  return { kind: 'idleNext', name: next.name, when: headerWhen(nextAt(next, now)!, now) }
+  return { kind: 'idleNext', name: next.name, when: headerWhen(nextRun!, now) }
 }

@@ -32,7 +32,8 @@ export function clockText(ms: number): string {
 /** A moment cut to its minute: the seconds are for a deadline (`formatWaitTime`), not for a line that says when something happened. */
 export const toMinute = (ms: number): number => ms - (ms % MINUTE_MS)
 
-const dayAndMonth = (date: Date) => `${date.getDate()} ${MONTHS[date.getMonth()]}`
+/** `24 nov`. */
+export const dayAndMonth = (date: Date) => `${date.getDate()} ${MONTHS[date.getMonth()]}`
 
 /** The short time of the end of a row: `em 12 min`, `18:30`, `qui 03h`, `sex`, `24 nov`. */
 export function upcomingShort(ms: number, now: number): string {

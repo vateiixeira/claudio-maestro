@@ -4,3 +4,8 @@ import type { RouteLocationRaw } from 'vue-router'
 export function botRoute(botId: string, chatId?: string | null): RouteLocationRaw {
   return { name: 'bot', params: { id: botId }, query: chatId ? { chat: chatId } : {} }
 }
+
+/** The settings of a bot, optionally on one of its routines (`?panel=settings&section=look-around`). */
+export function botSettingsRoute(botId: string, section?: 'look-around' | 'tidy-up'): RouteLocationRaw {
+  return { name: 'bot', params: { id: botId }, query: { panel: 'settings', ...(section ? { section } : {}) } }
+}

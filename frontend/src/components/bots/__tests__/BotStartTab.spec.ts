@@ -6,9 +6,10 @@ import BotStartTab from '../BotStartTab.vue'
 import { createAppRouter } from '../../../router'
 import { clockNow, useMinuteClock } from '../../../minuteClock'
 import { useAutomationsStore } from '../../../stores/automations'
+import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
 import {
-  jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, routeFetch,
+  jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, makeUpNext, routeFetch,
 } from '../../../test/factories'
 import type { BotPending } from '../../../types/api'
 
@@ -245,6 +246,26 @@ describe('painel Início: cabeçalho', () => {
 
     it('ocioso sem horário à vista', async () => {
       expect(await lineWith([makeAutomation({ enabled: false })])).toBe('Ocioso')
+    })
+
+    describe('com o Look around', () => {
+      async function lineWithLook(state: Parameters<typeof makeUpNext>[0], automations: ReturnType<typeof makeAutomation>[] = []) {
+        useBotRoutinesStore(pinia).upNext = { b1: makeUpNext(state) }
+        return lineWith(automations)
+      }
+
+      it('rodando diz "Rodando Look around", sem nenhuma automação', async () => {
+        expect(await lineWithLook({ running: true })).toBe('Rodando Look around')
+      })
+
+      it('ocioso com o próximo look, quando vem antes da próxima automação', async () => {
+        const next = makeAutomation({ name: 'Resumo', nextRunAt: new Date(2026, 11, 16, 18, 30, 0).getTime() })
+        expect(await lineWithLook({ nextAt: new Date(2026, 11, 16, 12, 0, 0).getTime() }, [next])).toBe('Ocioso · próximo 12h · Look around')
+      })
+
+      it('sem horário nem rodando, a linha continua a de antes', async () => {
+        expect(await lineWithLook({})).toBe('Disponível')
+      })
     })
 
     it('sem automações a linha continua a de antes', async () => {

@@ -1,5 +1,7 @@
 // Mirrors the backend contract (backend/claudio_maestro/api). Timestamps are Unix seconds.
 
+import type { LookAround, LookAroundPatch, TidyUpPatch, TidyUpSetting } from './botRoutines'
+
 export interface Project {
   id: number
   name: string
@@ -929,6 +931,10 @@ export interface Bot {
   items_stale: BotItemsStale
   /** Id of the newest item event the person has seen (`bots.items_seen`); what is newer reads as new. */
   items_seen: number
+  /** The Look around of the bot: its saved fields over the defaults. */
+  look_around: LookAround
+  /** The memory tidy-up of the bot: its saved fields over the defaults. */
+  tidy_up: TidyUpSetting
   project_id: number
   folder: string
   /** Absolute path of the bot's folder. */
@@ -1143,6 +1149,9 @@ export interface BotUpdate {
   notifications?: BotNotifications
   items_stale?: BotItemsStale
   sidebar_order?: number | null
+  /** Only the fields that change. */
+  look_around?: LookAroundPatch
+  tidy_up?: TidyUpPatch
 }
 
 /** The SOUL.md and the version to send back when saving it. */
