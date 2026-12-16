@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect } from './fixtures'
 import { headers, type Bot } from './bots-items-support'
+import { e2eDatabase } from './e2e-database'
 
 // Apoio dos specs das automações (`automations-*.e2e.ts`): criar automações de bot pela API e ligar um item a uma delas.
 
@@ -42,10 +42,11 @@ export async function setEnabled(page: Page, baseURL: string | undefined, id: st
 /**
  * Liga o item à automação (`automation:<id>`). Não há rota HTTP nem semente do E2E que faça isso (o `maestro automations
  * create --item` só roda dentro de uma sessão do bot), então a linha vai direto para a tabela `bot_item_links` do banco
- * descartável, que fica em `<data>/maestro.db` (a pasta do bot é `<data>/bots/<pasta>`).
+ * descartável, que fica em `<data>/maestro.db` (a pasta do bot é `<data>/bots/<pasta>`). `e2eDatabase` recusa um banco que não seja
+ * o do servidor do E2E.
  */
 export function linkItemToAutomation(bot: Bot & { home: string }, itemUid: string, automationId: string) {
-  const db = path.join(path.dirname(path.dirname(bot.home)), 'maestro.db')
+  const db = e2eDatabase(bot.home)
   const script = [
     'import sqlite3, sys',
     'db, uid, ref = sys.argv[1:4]',
@@ -73,7 +74,7 @@ export function saveNotStarted(
   bot: Bot & { home: string },
   row: { runId: string; automationId: string; name: string; text: string; error: string; at: number },
 ) {
-  const db = path.join(path.dirname(path.dirname(bot.home)), 'maestro.db')
+  const db = e2eDatabase(bot.home)
   const script = [
     'import sqlite3, sys',
     'db, run, automation, name, bot, text, error, at = sys.argv[1:9]',
