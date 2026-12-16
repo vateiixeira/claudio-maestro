@@ -5,6 +5,8 @@ history."""
 
 import asyncio
 import hashlib
+import sqlite3
+import threading
 from contextlib import closing, suppress
 from pathlib import Path
 from typing import Any
@@ -246,6 +248,35 @@ async def test_a_note_cleared_while_it_was_being_saved_is_shown_as_cleared(bot_e
 
     [item] = [i for i in env.sessions.get(home).builder.items if i.id == f"automation-result:{run['id']}"]
     assert item.automation_result["cleared"] is True
+
+
+async def test_a_note_is_shown_when_it_cannot_be_read_again_before_showing(bot_env, monkeypatch):
+    """The second read is only for a /clear that came in meanwhile: if it fails, the note saved is shown all the same."""
+    from claudio_maestro.bots import automation_notes
+
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    automation = make(env, bot, name="Revisão diária", target={"runsIn": "new"})
+    run = run_of(env, automation)
+    real_get = automation_notes.get
+    loop_thread = threading.get_ident()
+    failed = []
+
+    def get(conn, run_id):
+        if threading.get_ident() == loop_thread:  # the writes run in a thread; this read is the one of the loop
+            failed.append(run_id)
+            raise sqlite3.OperationalError("database is locked")
+        return real_get(conn, run_id)
+
+    monkeypatch.setattr(automation_notes, "get", get)
+    await BotRunner(env.service)._add_note(bot, automation, run, "finished", "tudo certo")
+
+    assert failed == [run["id"]]
+    [item] = [i for i in env.sessions.get(home).builder.items if i.id == f"automation-result:{run['id']}"]
+    assert item.automation_result["result"] == "tudo certo"
+    with closing(env.conn()) as conn:
+        assert [row["id"] for row in chat_rows.for_session(conn, home)] == [item.id]
 
 
 # --- The origin of the message of a run --------------------------------------------------------------------

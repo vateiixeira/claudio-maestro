@@ -572,9 +572,13 @@ class BotRunner:
         saved, kept_line = await asyncio.to_thread(write)
         try:
             # Read again with nothing awaited before the note is shown: a /clear that was saved after the write above
-            # is told here, and one that is saved from now on finds the line in the chat and rewrites it.
-            with closing(db.connect(service.db_path)) as conn:
-                saved = automation_notes.get(conn, run["id"]) or saved
+            # is told here, and one that is saved from now on finds the line in the chat and rewrites it. A read that
+            # fails leaves the note as saved: it is shown all the same.
+            try:
+                with closing(db.connect(service.db_path)) as conn:
+                    saved = automation_notes.get(conn, run["id"]) or saved
+            except sqlite3.Error:
+                logger.exception("Falha ao reler a nota do run %s antes de mostrá-la", run["id"])
             service.sessions.add_automation_note(
                 home, saved, automation_notes.old_client_text(saved), saved=kept_line
             )
