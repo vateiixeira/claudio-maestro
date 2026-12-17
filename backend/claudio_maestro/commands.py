@@ -1,7 +1,7 @@
 """Slash commands available in a folder: user, project and plugin commands and
 skills, read from the CLI with a throwaway client that runs no hooks.
 
-Built-in CLI commands are left out: the app has its own controls for them.
+Only expose built-ins supported in the conversation and advertised by the CLI.
 
 Starting the CLI takes seconds, so a list once read answers at once from memory. It
 is read again in the background when it gets old or when a folder of skills,
@@ -51,6 +51,7 @@ class CommandInfo:
     name: str
     description: str
     argument_hint: str
+    provider: str | None = None
 
 
 # `CommandCatalog.list` shadows the builtin inside the class body, so annotations
@@ -63,14 +64,20 @@ async def _deny_all(tool_name: str, tool_input: dict[str, Any], context: Any) ->
 
 
 def parse_commands(raw: Any) -> list[CommandInfo]:
-    """`get_server_info()["commands"]` without built-ins, internal names and nameless
+    """`get_server_info()["commands"]` without unsupported built-ins, internal names and nameless
     entries, with the " (project)" suffix removed, sorted by name."""
     found: list[CommandInfo] = []
     for entry in raw if isinstance(raw, list) else []:
-        if not isinstance(entry, dict) or entry.get("builtin") is True:
+        if not isinstance(entry, dict):
             continue
         name = entry.get("name")
         if not isinstance(name, str) or not name or name.startswith("__"):
+            continue
+        if entry.get("builtin") is True:
+            if name == "goal":
+                found.append(CommandInfo(
+                    name, "Definir ou consultar a meta da conversa", "<condição>", provider="claude",
+                ))
             continue
         description = entry.get("description")
         description = description if isinstance(description, str) else ""

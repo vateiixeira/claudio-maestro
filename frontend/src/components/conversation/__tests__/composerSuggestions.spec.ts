@@ -36,6 +36,27 @@ function setup() {
 }
 
 describe('MessageComposer com sugestões', () => {
+  it('sugere /goal nativo no Claude e não no Kimi', async () => {
+    const sessions = useSessionsStore()
+    sessions.setForProject(1, [makeSession({ session_id: 's1', provider: 'claude' })])
+    const { w, type, ta, el, sent } = setup()
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/sessions/s1/commands': () => jsonResponse([
+        { name: 'goal', description: 'Meta', argument_hint: '<condição>', provider: 'claude' },
+        { name: 'owner-goals', description: 'Outra skill', argument_hint: '' },
+      ]),
+    }))
+    await type('/goa')
+    expect(w.get('[role="option"]').text()).toContain('/goal')
+    await ta.trigger('keydown', { key: 'Tab' })
+    expect(el.value).toBe('/goal ')
+    expect(sent()).toHaveLength(0)
+    sessions.setForProject(1, [makeSession({ session_id: 's1', provider: 'kimi' })])
+    await flushPromises()
+    await type('/goa')
+    expect(w.get('[role="option"]').text()).toContain('/owner-goals')
+  })
+
   it('preserva o comando e o trecho anexado sem enviá-los ao modelo', async () => {
     useSessionsStore().setForProject(1, [makeSession({ session_id: 's1', provider: 'codex' })])
     useTerminalStore().attach('s1', 'saída local')

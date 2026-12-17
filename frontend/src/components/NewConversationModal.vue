@@ -291,7 +291,7 @@ const suggestions = useComposerSuggestions({
   textarea: promptEl,
   text: promptText,
   scope: () => (draft.value.projectId != null ? { projectId: draft.value.projectId } : null),
-  isCodex: () => provider.value === 'codex',
+  provider: () => provider.value,
 })
 // The highlight layer behind the prompt follows its scroll.
 const promptScrollTop = ref(0)

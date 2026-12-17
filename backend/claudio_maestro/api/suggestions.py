@@ -51,7 +51,10 @@ async def _commands(request: Request, folder: Path) -> list[dict[str, str]]:
     except CommandCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     return [
-        {"name": c.name, "description": c.description, "argument_hint": c.argument_hint}
+        {
+            "name": c.name, "description": c.description, "argument_hint": c.argument_hint,
+            **({"provider": c.provider} if c.provider else {}),
+        }
         for c in found
     ]
 

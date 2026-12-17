@@ -4,7 +4,7 @@
 // program) never opens it.
 import { computed, nextTick, onBeforeUnmount, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { errorMessage, listCommands, searchFiles } from '../api/http'
-import type { CommandInfo, FileMatch, SuggestionScope } from '../types/api'
+import type { AgentProvider, CommandInfo, FileMatch, SuggestionScope } from '../types/api'
 import { applySuggestion, findTrigger, mentionRanges, mentionText, rankCommands, type Trigger, type TriggerKind } from './suggestions'
 
 export interface SuggestionItem {
@@ -26,7 +26,7 @@ export interface ComposerSuggestionsOptions {
   textarea: Ref<HTMLTextAreaElement | null>
   text: Ref<string>
   scope: () => SuggestionScope | null
-  isCodex?: () => boolean
+  provider?: () => AgentProvider | undefined
   controls?: Ref<HTMLElement | null>
   revealControls?: () => void
   newConversation?: () => void
@@ -95,8 +95,9 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
   let searchTimer: ReturnType<typeof setTimeout> | null = null
   let searchAbort: AbortController | null = null
   let lastSeq = 0
-  const isCodex = () => options.isCodex?.() ?? false
-  const scopeKey = () => JSON.stringify([options.scope(), isCodex()])
+  const provider = () => options.provider?.() ?? 'claude'
+  const isCodex = () => provider() === 'codex'
+  const scopeKey = () => JSON.stringify([options.scope(), provider()])
 
   const kind = computed<TriggerKind | null>(() => trigger.value?.kind ?? null)
   const isOpen = computed(() => trigger.value !== null && !suppressed.value)
@@ -177,7 +178,9 @@ export function useComposerSuggestions(options: ComposerSuggestionsOptions): {
       error.value = null
     }
     try {
-      const list = isCodex() ? codexCommands : await listCommands(scope)
+      const list = isCodex()
+        ? codexCommands
+        : (await listCommands(scope)).filter((item) => !item.provider || item.provider === provider())
       if (key === scopeKey()) {
         // An equal list keeps the selection (a new list moves it back to the top).
         if (JSON.stringify(list) !== JSON.stringify(commands.value)) commands.value = list

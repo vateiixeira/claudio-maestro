@@ -16,6 +16,7 @@ BACKEND_URL = "http://127.0.0.1:6660"
 MISSING = "00000000-0000-0000-0000-000000000000"
 RAW = [
     {"name": "hello", "description": "Diz olá (project)", "argumentHint": "<nome>"},
+    {"name": "goal", "description": "Set a goal", "builtin": True},
     {"name": "clear", "description": "Limpa", "builtin": True},
 ]
 
@@ -50,7 +51,11 @@ def new_session(api: TestClient, project: dict[str, Any]) -> dict[str, Any]:
     return response.json()
 
 
-EXPECTED = [{"name": "hello", "description": "Diz olá", "argument_hint": "<nome>"}]
+EXPECTED = [
+    {"name": "goal", "description": "Definir ou consultar a meta da conversa",
+     "argument_hint": "<condição>", "provider": "claude"},
+    {"name": "hello", "description": "Diz olá", "argument_hint": "<nome>"},
+]
 
 
 def test_project_commands(api, home, factory):

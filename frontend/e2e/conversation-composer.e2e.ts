@@ -208,3 +208,17 @@ test('com o painel Detalhes aberto em 1440 px e um turno rodando, Ditado, Interr
     expect(box!.x).toBeGreaterThanOrEqual(options.x + options.width - 1)
   }
 })
+
+test('Claude completa /goal antes de skills com nomes parecidos', async ({ page }) => {
+  await page.route('**/api/sessions/*/commands', (route) => route.fulfill({ json: [
+    { name: 'claude-mem:owner-goals', description: 'Outra skill', argument_hint: '' },
+    { name: 'goal', description: 'Definir ou consultar a meta da conversa', argument_hint: '<condição>', provider: 'claude' },
+  ] }))
+  await openSeededSession(page)
+  const field = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+  await field.fill('/goa')
+  await expect(page.getByRole('listbox').getByRole('option').first()).toContainText('/goal')
+  await field.press('Enter')
+  await expect(field).toHaveValue('/goal ')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+})
