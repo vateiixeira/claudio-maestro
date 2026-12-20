@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 
@@ -246,3 +247,16 @@ def fresh_fetch_registry() -> None:
     from claudio_maestro import gitfetch
 
     gitfetch.registry.reset()
+
+
+@pytest.fixture(autouse=True)
+def no_real_gh(monkeypatch):
+    """Even a test that creates an event rule must never touch the developer's gh."""
+    spawn = asyncio.create_subprocess_exec
+
+    async def isolated(program, *args, **kwargs):
+        if program == "gh":
+            raise FileNotFoundError("gh")
+        return await spawn(program, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", isolated)
