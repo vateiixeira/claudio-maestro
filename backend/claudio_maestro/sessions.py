@@ -5663,13 +5663,15 @@ class SessionManager:
         session.replace_automation_note(note, text)
         return True
 
-    def add_automation_card(self, session_id: str, card_id: str, card: dict[str, Any], text: str) -> bool:
-        """A card of an automation, in the conversation if it is in memory (whether it was shown). Saved first, in
-        any case, to come back when the conversation is read again."""
-        self._keep_automation_row(
-            lambda conn: chat_rows.save_card(conn, session_id, card_id, card, text, int(self._clock())),
-            f"{chat_rows.CARD_ID_PREFIX}{card_id} ({session_id})",
-        )
+    def add_automation_card(
+        self, session_id: str, card_id: str, card: dict[str, Any], text: str, *, saved: bool = False,
+    ) -> bool:
+        """Show a persisted card in the live conversation. Save it first unless the caller already did."""
+        if not saved:
+            self._keep_automation_row(
+                lambda conn: chat_rows.save_card(conn, session_id, card_id, card, text, int(self._clock())),
+                f"{chat_rows.card_item_id(card_id)} ({session_id})",
+            )
         session = self._sessions.get(session_id)
         if session is None:
             return False

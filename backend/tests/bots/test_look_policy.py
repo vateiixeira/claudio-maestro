@@ -146,7 +146,11 @@ BASH: list[tuple[str, str]] = [
     # What the Maestro adds or drops against the Orca list (decision D4).
     ("maestro worktree ps --since 7d", ALLOW),
     ("maestro worktree list", '"maestro worktree list" não é uma leitura'),
-    ("maestro bot connectors", '"maestro bot connectors" não é uma leitura'),
+    ("maestro bot connectors", ALLOW),
+    ("maestro bot connectors --json", ALLOW),
+    ("maestro bot connectors --offer github", '"--offer" faz de "maestro bot connectors" mais do que uma leitura'),
+    ("maestro bot connectors --offer=github", '"--offer=github" faz de "maestro bot connectors" mais do que uma leitura'),
+    ("maestro bot reply --text oi", '"maestro bot reply" não é uma leitura'),
     ("maestro bot suggest --title 'a' --why 'b' --ask 'c'", ALLOW),
     ("maestro bot suggest --title 'Ship it!' --why 'x' --ask 'x'", ALLOW),
     ("maestro bot list 'x&echo.pwned>file'", ALLOW),
@@ -263,7 +267,7 @@ def test_the_read_commands_are_the_list_of_the_maestro() -> None:
     commands = look_policy.READ_COMMANDS
     assert set(commands) == {"maestro", "gh", "git"}
     assert set(commands["maestro"]) == {
-        ("bot", "list"), ("bot", "chats"), ("bot", "item", "list"), ("bot", "item", "show"),
+        ("bot", "list"), ("bot", "chats"), ("bot", "connectors"), ("bot", "item", "list"), ("bot", "item", "show"),
         ("bot", "work", "list"), ("bot", "suggest"), ("automations", "list"),
         ("automations", "show"), ("repo", "list"), ("worktree", "ps"),
     }
@@ -286,6 +290,7 @@ def test_the_rpc_methods_a_look_may_call() -> None:
     # Nothing that writes, opens, starts or answers.
     writes = {
         "bots.chats.open", "bots.chat.reset", "bots.memory.forget", "bots.work.forget",
+        "bots.connectors.offer", "bots.reply",
         "bots.items.add", "bots.items.set", "bots.items.done", "bots.items.cancel",
         "bots.items.comment", "bots.items.link", "bots.items.files.begin",
         "bots.items.files.chunk", "bots.items.files.end", "automation.create",
@@ -297,7 +302,7 @@ def test_the_rpc_methods_a_look_may_call() -> None:
     }
     assert not methods & writes
     for name in (
-        "bots.list", "bots.chats", "bots.items.list", "bots.items.show", "bots.work.list",
+        "bots.list", "bots.chats", "bots.connectors", "bots.items.list", "bots.items.show", "bots.work.list",
         "repo.list", "worktree.ps", "automation.list", "automation.show",
         "orchestration.runList", "orchestration.runShow", "orchestration.runCurrent",
         "orchestration.taskList", "orchestration.workerList", "orchestration.workerShow",

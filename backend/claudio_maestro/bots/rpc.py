@@ -19,13 +19,16 @@ import json
 import re
 import sqlite3
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 from claudio_maestro import db, history, projects
+from claudio_maestro.automations import chat_rows
 from claudio_maestro.bots import (
+    background,
     chats,
     items_texts,
     look_config,
@@ -39,6 +42,7 @@ from claudio_maestro.bots import (
 from claudio_maestro.bots import home as bot_home
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.store import Bot
+from claudio_maestro.github import reply, signin
 from claudio_maestro.orchestration.store.dispatches import (
     creator_line,
     latest_worker_dispatch,
@@ -563,3 +567,102 @@ async def worktree_ps(context: Any, params: dict[str, Any]) -> dict[str, Any]:
             }
 
     return await asyncio.to_thread(read)
+
+
+_CONNECTOR_GAPS = {
+    "signed-in": "Signed in.",
+    "signed-out": "gh is signed out on this computer. Ask your owner to run `gh auth login` here.",
+    "missing": "Not signed in. Install the GitHub CLI (gh) on this computer, then run `gh auth login`.",
+    "unread": "Maestro couldn't read gh's sign-in on this computer; `gh auth status` shows it.",
+}
+
+
+def _require_connector_bot(conn: sqlite3.Connection, session_id: str | None, *, writable: bool) -> Bot:
+    bot = store.bot_of_session(conn, session_id) if session_id else None
+    if bot is None:
+        raise RpcError("forbidden", "Run this from a bot's chat.")
+    if writable:
+        if bot.paused or not store.bots_enabled(conn):
+            raise RpcError("forbidden", "The bot is paused or disabled.")
+        kind = background.is_background(conn, session_id)
+        if kind == "look":
+            raise RpcError("look_around_reads_only", look_texts.LOOK_AROUND_REFUSAL)
+        records = chats.chat_records(conn, bot, session_id)
+        if not records or records[0]["finished"] or records[0]["mark"] == "discarded" or records[0]["closed_at"] is not None:
+            raise RpcError("forbidden", "Run this from a bot's chat.")
+    return bot
+
+
+def _connector_bot(db_path: Path, session_id: str | None, *, writable: bool) -> Bot:
+    with closing(db.connect(db_path)) as conn:
+        return _require_connector_bot(conn, session_id, writable=writable)
+
+
+def _save_connector_offer(
+    db_path: Path, session_id: str, bot_id: str, card_id: str, card: dict[str, Any], text: str,
+) -> None:
+    with closing(db.connect(db_path)) as conn, db.transaction(conn):
+        current = _require_connector_bot(conn, session_id, writable=True)
+        if current.id != bot_id:
+            raise RpcError("forbidden", "This chat changed. Run the same command again.")
+        chat_rows.save_card(conn, session_id, card_id, card, text, int(time.time()))
+
+
+@method("bots.connectors")
+async def bots_connectors(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    from claudio_maestro.github import watch
+
+    _service(context)
+    if params:
+        raise RpcError("invalid_argument", "bot connectors takes no options except --offer github.")
+    bot = await asyncio.to_thread(_connector_bot, context.db_path, _session_id(context), writable=False)
+    status = await signin.status()
+    repos = await asyncio.to_thread(watch.repositories, context.db_path, bot.id)
+    wake = (
+        f"  Connected: Maestro wakes {bot.name} on watched pull requests, issues and workflow runs here."
+        if status == "signed-in"
+        else "  Not connected for wakes: `maestro bot connectors --offer github` to watch."
+    )
+    short = "\n".join([
+        f"GitHub: `gh`, as your owner. {_CONNECTOR_GAPS[status]}",
+        wake,
+        "",
+        f"Where {bot.name} is (refs for automations):",
+        *(repos or ["Nowhere yet."]),
+    ])
+    return {"github": {"status": status, "repositories": repos}, "short": short}
+
+
+@method("bots.connectors.offer")
+async def bots_connectors_offer(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    service = _service(context)
+    session_id = _session_id(context)
+    if params != {"offer": "github"}:
+        raise RpcError("invalid_argument", "Use --offer github. --workspace does not exist in Maestro.")
+    bot = await asyncio.to_thread(_connector_bot, context.db_path, session_id, writable=True)
+    assert session_id is not None
+    status = await signin.status()
+    card_id = f"connector-offer:{uuid.uuid4()}"
+    card = {"presentation": "connector-offer", "connectedAtOffer": status == "signed-in"}
+    text = f"{bot.name} pediu para conectar o GitHub neste computador."
+    await asyncio.to_thread(_save_connector_offer, context.db_path, session_id, bot.id, card_id, card, text)
+    service.sessions.add_automation_card(session_id, card_id, card, text, saved=True)
+    short = (
+        "GitHub is already connected through gh on this computer. Your owner now sees a card "
+        "showing GitHub is connected in this chat. Before using it, check with `maestro bot connectors`."
+        if status == "signed-in"
+        else "Your owner now sees a card for GitHub in this chat; it turns to Connected once gh is "
+        "signed in on this computer. Don't tell them where to click. Before using it, check with "
+        "`maestro bot connectors`."
+    )
+    return {"id": card_id, "offered": True, "short": short}
+
+
+@method("bots.reply")
+async def bots_reply(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    service = _service(context)
+    session_id = _session_id(context)
+    bot = await asyncio.to_thread(_connector_bot, context.db_path, session_id, writable=True)
+    assert session_id is not None
+    await service._wait_settled(session_id)
+    return await reply.post(context.db_path, session_id, bot.id, bot.name, params)

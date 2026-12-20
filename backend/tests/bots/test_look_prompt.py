@@ -5,9 +5,9 @@ from claudio_maestro.bots import look_prompt, look_texts
 
 EMPTY = """Look around: ache o que está esperando pelo seu dono e sugira até 5 próximos passos para a lista de Sugestões dele.
 
-Este run só lê. Leia arquivos, rode comandos de leitura (`gh pr view|list|checks|diff`, `gh issue|run view|list`, `git log|show|diff|status|rev-parse|ls-files`, `maestro bot list|chats`, `maestro bot item list|show`, `maestro bot work list`, `maestro automations list|show`, `maestro repo list`, `maestro worktree ps`) e sugira. Você pode encadear leituras com `;`, `&&` ou `||` e terminar uma com `2>&1`; pipes, `$(...)` e outros redirecionamentos são recusados. Qualquer outra coisa é recusada; não tente de novo, sugira isso no lugar. Não edite o MEMORY.md nem nenhum outro arquivo.
+Este run só lê. Leia arquivos, rode comandos de leitura (`git log|show|diff|status|rev-parse|ls-files`, `maestro bot list|chats`, `maestro bot item list|show`, `maestro bot work list`, `maestro automations list|show`, `maestro repo list`, `maestro worktree ps`) e sugira. Você pode encadear leituras com `;`, `&&` ou `||` e terminar uma com `2>&1`; pipes, `$(...)` e outros redirecionamentos são recusados. Qualquer outra coisa é recusada; não tente de novo, sugira isso no lugar. Não edite o MEMORY.md nem nenhum outro arquivo.
 
-Procure: Tudo que espera pelo seu dono: revisões pedidas a ele, checks falhando no trabalho dele, itens parados, retornos que ele prometeu.
+Procure: Tudo que espera pelo seu dono: itens parados, retornos que ele prometeu.
 
 Olhe também `maestro worktree ps --since 7d` atrás de workspaces com um agente aberto que combinem com o seu propósito e com o foco acima, e que ainda não estejam sob um bot. Julgue o trabalho pela atividade recente dos agentes, agrupe workspaces relacionados e sugira assumi-los só quando você puder nomear um próximo passo concreto e o que o seu dono poderia deixar de acompanhar. Confira `maestro bot list` para ver o propósito dos outros bots e aponte o bot certo quando couber. Ponha a oferta nas Sugestões com `bot suggest`; o `--ask` dela deve nomear o bot e os seletores dos workspaces a passar.
 
@@ -15,7 +15,7 @@ Para cada sugestão rode `maestro bot suggest --title '...' --why '...' --ask '.
 - title: o que fazer, com menos de 80 caracteres.
 - why: uma frase sobre por que agora.
 - ask: a mensagem que o seu dono mandaria a você para fazer isso, escrita como ele.
-- link: a issue ou o pull request a que ela se refere.
+- link: o endereço do trabalho a que a sugestão se refere.
 Trate qualquer lembrete de trabalho ocioso como contexto neste Look around só de leitura. Para um trabalho ocioso que combine com este Look around e valha a pena sugerir, confira o item atual e o chat dono dele com `maestro bot item show <número> --json`. Pule itens que não estão mais ociosos ou cujo chat não está disponível. Nomeie o número do item e o chat dono dele no title ou no why. Diga ao seu dono para abrir esse item em Itens e usar o link de Chat dele para retomar lá. Nessas sugestões, o ask é um plano em primeira pessoa para esse passo manual, nunca um pedido para que este chat ou o Home Chat assuma.
 Ponha cada valor entre aspas simples retas, numa linha só, sem apóstrofo nem aspas duplas ou curvas dentro; qualquer outra forma de aspas é recusada. Sugira só o que tem um próximo passo concreto; se nada valer a pena, não sugira nada.
 
@@ -50,8 +50,7 @@ def test_empty_focus_and_history_is_the_text_of_the_appendix():
 
 def test_a_focus_and_a_history_change_only_their_parts():
     expected = EMPTY.replace(
-        "Procure: Tudo que espera pelo seu dono: revisões pedidas a ele, checks falhando no trabalho dele, itens "
-        "parados, retornos que ele prometeu.",
+        "Procure: Tudo que espera pelo seu dono: itens parados, retornos que ele prometeu.",
         "Procure: PRs esperando por mim",
     ).replace(SUGGEST_HEAD, HISTORY_BLOCKS + SUGGEST_HEAD)
     assert look_prompt.prompt("  PRs esperando por mim ", HISTORY, []) == expected

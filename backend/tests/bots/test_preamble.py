@@ -81,7 +81,7 @@ def test_memory_fence_grows_with_the_omitted_line_present():
 def test_no_cut_commands():
     text = preamble.build_preamble(name="Ada", soul="", memory="").lower()
     for word in (
-        "slack", "linear", "connectors", "bot reply", "webhook",
+        "slack", "linear", "webhook",
         "composio", "google", "bot tools", "bot create", "orca",
     ):
         assert word not in text, word
@@ -154,7 +154,8 @@ LITERALS = {
         'continua sendo uma nota discreta. Quando uma ferramenta já deu a quem espera a resposta inteira '
         '(o comentário no item que responde ao correio de item), fique em silêncio como acima. Um pedido '
         'de chat ainda recebe resposta: uma nota de item ou um worker que você iniciou não responde a '
-        'ele, então diga numa linha o que você fez.'
+        'ele, então diga numa linha o que você fez. Quando já tiver respondido à issue ou PR com '
+        '`maestro bot reply`, siga a mesma regra de silêncio.'
     ),
     'RULES_WAITING': (
         '- Quando o trabalho de um item só espera algo fora de você, dos seus workers e do seu dono (a '
@@ -180,8 +181,8 @@ LITERALS = {
         '`maestro automations watch-pr <owner/repo#n> --bot <seu nome> --prompt "..."`. Ela acorda uma '
         'vez, no que vier primeiro: o CI terminar (passando ou não), um conflito de merge, um merge ou '
         'fechamento, uma revisão ou comentário, ou o prazo dela (2 horas; `--for 30m` ou `--by <horário '
-        'ISO>` quando deram um). Num repositório sem GitHub conectado, diga ao dono que o GitHub ainda '
-        'não está conectado ao Maestro e nunca prometa vigiá-lo.'
+        'ISO>` quando deram um). Num repositório sem GitHub conectado, rode `maestro bot connectors --offer github` '
+        'e nunca prometa vigiá-lo.'
     ),
     'RULES_L33': (
         '- O prompt dessa wait: "Pull request <owner/repo#n>, worker dispatch:<id>, tentativa de correção'
@@ -238,7 +239,7 @@ def test_the_tools_line_for_automations_sits_between_l11_and_l19():
     tools = texts.TOOLS
     assert tools.index(texts.TOOLS_L13) == tools.index("- Texto longo vai na sua mensagem final. Nunca dê só um caminho local.") + 1
     assert tools[tools.index(texts.TOOLS_L13) + 1].startswith("- Projetos: `maestro repo list`.")
-    assert len(tools) == 12
+    assert len(tools) == 14
 
 
 def test_rules_order_with_the_automation_lines():
@@ -247,12 +248,12 @@ def test_rules_order_with_the_automation_lines():
         "- Em qualquer outro lugar", "- Quando o `gh` recusar", texts.RULES_L6, texts.RULES_L7, texts.RULES_L8,
         texts.RULES_L9, texts.RULES_L10, "- Só quando seu dono pedir para você recomeçar",
     ]
-    assert [next(i for i, line in enumerate(rules) if line.startswith(start[:40])) for start in starts] == list(range(8))
+    assert [next(i for i, line in enumerate(rules) if line.startswith(start[:40])) for start in starts] == list(range(2, 10))
     assert rules[rules.index(texts.RULES_L31) :][:5] == [
         texts.RULES_L31, texts.RULES_L32, texts.RULES_L33, texts.RULES_L34, texts.RULES_L35,
     ]
     assert rules[rules.index(texts.RULES_L35) + 1].startswith("- Responda você mesmo às perguntas")
-    assert texts.RULES_WAITING in rules and len(rules) == 36
+    assert texts.RULES_WAITING in rules and len(rules) == 38
 
 
 def test_automation_commands_are_cited():
@@ -287,11 +288,11 @@ def test_tools_keep_the_short_forms():
     assert "(on a paired server" not in text and "servidor pareado" not in text
 
 
-def test_final_message_rule_has_the_claude_variant_and_no_thread_places():
+def test_final_message_rule_keeps_chat_and_github_replies_separate():
     rule = next(line for line in texts.RULES if line.startswith("- Sua mensagem final é postada"))
     assert "um turno posterior iniciado por trabalho em segundo plano concluído" in rule
     assert "thread" not in rule.lower()
-    assert "bot reply" not in rule
+    assert "issue ou PR com `maestro bot reply`" in rule
     assert "um run agendado que não achou nada" in rule
     assert "um run de Look around, ou um correio)" in rule
 
@@ -332,7 +333,7 @@ def test_rules_block_and_key():
     full = preamble.build_preamble(name="Ada", soul="s", memory="m")
     tools, rules = block.split("\n\n## Tools\n\n", 1)[1].split("\n\n## Rules\n\n", 1)
     assert "## Tools\n\n" + tools in full and "## Rules\n\n" + rules in full
-    assert preamble.rules_key("Ada") == hashlib.sha256(("v3\n" + block).encode("utf-8")).hexdigest()
+    assert preamble.rules_key("Ada") == hashlib.sha256(("v4\n" + block).encode("utf-8")).hexdigest()
 
 
 def test_rules_key_changes_with_name():

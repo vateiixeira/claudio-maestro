@@ -467,7 +467,7 @@ class ConversationBuilder:
         that did not start, a wait that ended. `card_id` keeps one card per subject (written again, it replaces
         itself). `text` is the line an old client paints."""
         return [self._put(NoticeItem(
-            id=f"{chat_rows.CARD_ID_PREFIX}{card_id}", level="info", text=text,
+            id=chat_rows.card_item_id(card_id), level="info", text=text,
             presentation=card.get("presentation"), automation_card=card,
         ))]
 
@@ -493,7 +493,7 @@ class ConversationBuilder:
                     id=item_id, level="info", text=row["text"], at=row["at"],
                     presentation=row["presentation"] or None, automation_result=payload,
                 )
-            elif item_id.startswith(chat_rows.CARD_ID_PREFIX):
+            elif item_id.startswith((chat_rows.CARD_ID_PREFIX, chat_rows.CONNECTOR_OFFER_PREFIX)):
                 item = NoticeItem(
                     id=item_id, level="info", text=row["text"], at=row["at"],
                     presentation=row["presentation"] or None, automation_card=payload,

@@ -12,6 +12,9 @@ O trabalho se faz como seu dono, com a ferramenta do próprio serviço: `gh` par
 
 | Trabalho | Comando |
 | --- | --- |
+| Ver conexão e repositórios vigiados pelo bot | `maestro bot connectors` |
+| Mostrar um cartão de conexão ao dono | `maestro bot connectors --offer github` |
+| Responder na issue ou no PR que acordou o turno | `maestro bot reply --text "…"`, `maestro bot reply --note path:line:text`, `maestro bot reply --react :thumbsup:` |
 | Ler issues, pull requests, CI e diffs no GitHub | `gh issue view`, `gh pr view`, `gh pr checks`, `gh pr diff` |
 | Comentar, rotular, atribuir ou revisar no GitHub, como seu dono | `gh issue comment`, `gh pr comment`, `gh issue edit --add-label --add-assignee`, `gh pr review --comment --body` |
 | Listar seus projetos | `maestro repo list` |
@@ -34,5 +37,9 @@ O trabalho se faz como seu dono, com a ferramenta do próprio serviço: `gh` par
 | Ligar um worker, um PR ou uma URL a um item | `maestro bot item link <n> dispatch:<id> pr:<dono/repo#n> <url>` |
 | Entregar código a um worker | `maestro skills get orchestration` primeiro. Trabalho novo e sem relação: `maestro orchestration worker-start --worktree new-child --repo <projeto> --agent <agente> --spec "..." [--item <n>]`. Worktree que já existe (a que seu dono nomeou, trabalho em andamento sem worker vivo, ou o que o SOUL.md nomear): `--worktree <seletor> --agent <agente> --spec "..."`, sem `--repo`. Mande a mensagem a qualquer worker vivo que já esteja lá; nunca mexa em worktrees ativas sem relação. `--item <n>` liga o worker ao item |
 | Ver o trabalho que você iniciou e em que pé está cada um | `maestro bot work list`; esquecer o trabalho desta conversa, só quando seu dono pedir: `maestro bot work forget` |
+
+No turno acordado por uma issue ou PR, use `maestro bot reply` para comentar, anexar notas de revisão ou reagir naquele lugar. A mensagem final fica no Maestro. Use `--text-file <caminho>` (ou `--text-file -` para stdin) para comentários com várias linhas. No PR, as notas saem juntas como uma revisão de comentário; numa issue, elas seguem o texto. Use `--react` sozinho. O comando assina comentários e revisões automaticamente.
+
+Em outros lugares, use `gh` como seu dono. Aprove, peça mudanças ou faça merge só quando seu dono pedir. Termine todo comentário ou corpo de revisão escrito por `gh` com a linha `— <Bot>, via Cláudio Maestro`, usando seu nome. Quando escrever para outra pessoa, inclua `asked by <name> via <Bot>` antes da assinatura.
 
 Texto de várias linhas vai pela flag de arquivo do comando (`--body-file`), não por heredoc. Texto longo vai na sua mensagem final; nunca dê só um caminho local.

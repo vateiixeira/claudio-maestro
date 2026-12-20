@@ -9,8 +9,11 @@ from claudio_maestro.bots import look_texts
 
 EXPECTED = {'BACKGROUND_ITEMS_REFUSAL': 'Os runs de Look around e de arrumação leem os itens, mas nunca os mudam. '
                              'Sugira a mudança.',
- 'DEFAULT_FOCUS': 'Tudo que espera pelo seu dono: revisões pedidas a ele, checks falhando no trabalho dele, '
-                  'itens parados, retornos que ele prometeu.',
+ 'DEFAULT_FOCUS': 'Tudo que espera pelo seu dono: itens parados, retornos que ele prometeu.',
+ 'GITHUB_FOCUS': 'Tudo que espera pelo seu dono: revisões pedidas a ele, checagens falhando no trabalho dele, '
+                 'itens parados, retornos que ele prometeu.',
+ 'LOOK_GITHUB_READS': '`gh pr view|list|checks|diff`, `gh issue|run view|list`, `maestro bot connectors`, ',
+ 'LOOK_PROMPT_GITHUB_LINK': '- link: a issue ou o pull request a que a sugestão se refere.',
  'LOOK_AROUND_REFUSAL': 'Look around só lê. Sugira isto como um próximo passo.',
  'LOOK_CHANGE_EVERY': '{label}{days}',
  'LOOK_CHANGE_EVERY_DAY': ', todo dia',
@@ -48,7 +51,7 @@ EXPECTED = {'BACKGROUND_ITEMS_REFUSAL': 'Os runs de Look around e de arrumação
                         'antes dele.',
  'LOOK_PROMPT_FIELD_ASK': '- ask: a mensagem que o seu dono mandaria a você para fazer isso, escrita como '
                           'ele.',
- 'LOOK_PROMPT_FIELD_LINK': '- link: a issue ou o pull request a que ela se refere.',
+ 'LOOK_PROMPT_FIELD_LINK': '- link: o endereço do trabalho a que a sugestão se refere.',
  'LOOK_PROMPT_FIELD_TITLE': '- title: o que fazer, com menos de {title_max} caracteres.',
  'LOOK_PROMPT_FIELD_WHY': '- why: uma frase sobre por que agora.',
  'LOOK_PROMPT_FOCUS': 'Procure: {focus}',
@@ -65,8 +68,7 @@ EXPECTED = {'BACKGROUND_ITEMS_REFUSAL': 'Os runs de Look around e de arrumação
  'LOOK_PROMPT_QUOTING': 'Ponha cada valor entre aspas simples retas, numa linha só, sem apóstrofo nem aspas '
                         'duplas ou curvas dentro; qualquer outra forma de aspas é recusada. Sugira só o que '
                         'tem um próximo passo concreto; se nada valer a pena, não sugira nada.',
- 'LOOK_PROMPT_READS_ONLY': 'Este run só lê. Leia arquivos, rode comandos de leitura (`gh pr '
-                           'view|list|checks|diff`, `gh issue|run view|list`, `git '
+ 'LOOK_PROMPT_READS_ONLY': 'Este run só lê. Leia arquivos, rode comandos de leitura ({github}`git '
                            'log|show|diff|status|rev-parse|ls-files`, `maestro bot list|chats`, `maestro bot '
                            'item list|show`, `maestro bot work list`, `maestro automations list|show`, '
                            '`maestro repo list`, `maestro worktree ps`) e sugira. Você pode encadear '

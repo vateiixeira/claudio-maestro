@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 from claudio_maestro.bots import look_texts, texts
-from claudio_maestro.maestro_cli import bot_items
+from claudio_maestro.maestro_cli import bot_github, bot_items
 from claudio_maestro.maestro_cli.orchestration import Spec, UsageError, _compact
 
 # What `maestro bot chats` shows of a chat's title and last words: one line, cut.
@@ -279,14 +279,20 @@ def register(commands: Any, flags: argparse.ArgumentParser) -> None:
     bot = commands.add_parser("bot", parents=[flags], help="os bots: quem são, seus chats e sua memória")
     sub = bot.add_subparsers(dest="bot_command", required=True, metavar="comando")
 
-    def add(name: str, spec: Spec) -> argparse.ArgumentParser:
+    def add(name: str, spec: Spec, *, parents: list[argparse.ArgumentParser] | None = None) -> argparse.ArgumentParser:
         # With no `help`, argparse leaves the command out of the list and still runs it.
         extra = {} if spec.hidden else {"help": spec.help}
-        parser = sub.add_parser(name, parents=[flags], **extra)
+        parser = sub.add_parser(name, parents=[flags] if parents is None else parents, **extra)
         spec.flags(parser)
         parser.set_defaults(command_spec=spec)
         return parser
 
+    add("connectors", bot_github.CONNECTORS).allow_abbrev = False
+    github_reply = add("reply", bot_github.REPLY, parents=[])
+    github_reply.allow_abbrev = False
+    github_reply.add_argument(
+        "--json", action="store_true", default=argparse.SUPPRESS, help="imprime a resposta numa linha de JSON",
+    )
     add("list", LIST)
     chats = add("chats", CHATS)
     chats_sub = chats.add_subparsers(dest="chats_command", metavar="comando")

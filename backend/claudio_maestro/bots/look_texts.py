@@ -18,31 +18,22 @@ LOOK_PROMPT_OPENING = (
 )  # 'Look around: find what is waiting on your owner and suggest up to 5 next steps for their Suggestions list.'
 
 LOOK_PROMPT_READS_ONLY = (
-    "Este run só lê. Leia arquivos, rode comandos de leitura (`gh pr view|list|checks|diff`, "
-    "`gh issue|run view|list`, `git log|show|diff|status|rev-parse|ls-files`, `maestro bot list|chats`, "
+    "Este run só lê. Leia arquivos, rode comandos de leitura ({github}`git log|show|diff|status|rev-parse|ls-files`, `maestro bot list|chats`, "
     "`maestro bot item list|show`, `maestro bot work list`, `maestro automations list|show`, "
     "`maestro repo list`, `maestro worktree ps`) e sugira. Você pode encadear leituras com `;`, `&&` ou "
     "`||` e terminar uma com `2>&1`; pipes, `$(...)` e outros redirecionamentos são recusados. Qualquer "
     "outra coisa é recusada; não tente de novo, sugira isso no lugar. Não edite o MEMORY.md nem nenhum "
     "outro arquivo."
 )
-# 'This run only reads. Read files, run read-only commands (`gh pr view|list|checks|diff`, ... `ORCA bot
-# connectors|list|chats`, ... `ORCA slack find|read|check`, `ORCA linear issue|search|list-issues`, ...
-# `ORCA worktree ps`), and suggest. You may chain reads with `;`, `&&` or `||` and end one with `2>&1`;
-# pipes, `$(...)` and other redirects are refused. Anything else is refused; do not retry it, suggest it
-# instead. Do not edit MEMORY.md or any other file.'
-# adaptado: `ORCA` -> `maestro`; saem `bot connectors`, `slack find|read|check` e `linear issue|search|
-# list-issues` (conectores); `gh` e `git` ficam (o look lê com o `gh` local); a lista é a da decisão D4.
-
-LOOK_PROMPT_FOCUS = "Procure: {focus}"   # 'Look for: {focus}'
-
-DEFAULT_FOCUS = (
-    "Tudo que espera pelo seu dono: revisões pedidas a ele, checks falhando no trabalho dele, itens "
-    "parados, retornos que ele prometeu."
+LOOK_GITHUB_READS = (
+    "`gh pr view|list|checks|diff`, `gh issue|run view|list`, `maestro bot connectors`, "
 )
-# spec 3, decisão 22 (literal da spec). Original: 'Anything waiting on your owner: reviews asked of them,
-# failing checks on their work, questions put to them, follow-ups they promised.'
-# (`bot-look-around-prompt.ts:9-10`; sem "questions put to them", que é de Slack e Linear; "itens parados" é novo)
+LOOK_PROMPT_FOCUS = "Procure: {focus}"
+DEFAULT_FOCUS = "Tudo que espera pelo seu dono: itens parados, retornos que ele prometeu."
+GITHUB_FOCUS = (
+    "Tudo que espera pelo seu dono: revisões pedidas a ele, checagens falhando no trabalho dele, "
+    "itens parados, retornos que ele prometeu."
+)
 
 LOOK_PROMPT_WORKTREES = (
     "Olhe também `maestro worktree ps --since 7d` atrás de workspaces com um agente aberto que combinem "
@@ -78,7 +69,8 @@ LOOK_PROMPT_FIELD_WHY = "- why: uma frase sobre por que agora."   # '- why: one 
 LOOK_PROMPT_FIELD_ASK = (
     "- ask: a mensagem que o seu dono mandaria a você para fazer isso, escrita como ele."
 )  # '- ask: the message your owner would send you to do it, written as them.'
-LOOK_PROMPT_FIELD_LINK = "- link: a issue ou o pull request a que ela se refere."
+LOOK_PROMPT_FIELD_LINK = "- link: o endereço do trabalho a que a sugestão se refere."
+LOOK_PROMPT_GITHUB_LINK = "- link: a issue ou o pull request a que a sugestão se refere."
 # '- link: the thread, issue or pull request it is about.'  adaptado: sem "thread" (Slack; D13)
 
 LOOK_PROMPT_IDLE = (

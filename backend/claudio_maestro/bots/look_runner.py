@@ -52,6 +52,7 @@ from claudio_maestro.bots import (
 )
 from claudio_maestro.bots import routines_store as routines
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.github import signin
 from claudio_maestro.sessions import SessionNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -275,7 +276,10 @@ class LookRunner:
 
     async def _launch(self, bot_id: str, scheduled: bool, arm: bool) -> None:
         try:
-            begun = await asyncio.to_thread(self._begin, bot_id, scheduled, arm, self._now())
+            github_signed_in = await signin.status() == "signed-in"
+            begun = await asyncio.to_thread(
+                self._begin, bot_id, scheduled, arm, self._now(), github_signed_in=github_signed_in,
+            )
         except BaseException as error:
             self._running.discard(bot_id)
             if not isinstance(error, asyncio.CancelledError):
@@ -306,7 +310,9 @@ class LookRunner:
         if not look.took:  # the agent failed or the conversation was closing: `send` does not raise for that
             await self._finish(look, CODE_COULD_NOT_START)
 
-    def _begin(self, bot_id: str, scheduled: bool, arm: bool, now: int) -> _Begun | None:
+    def _begin(
+        self, bot_id: str, scheduled: bool, arm: bool, now: int, *, github_signed_in: bool = False,
+    ) -> _Begun | None:
         """Blocking. The conversation and its run, in one transaction (the policy of the look reads the mark from
         the row), with the prompt it will be sent. `None` when the bot is no longer to look (a slot that was due
         when the tick looked)."""
@@ -319,7 +325,10 @@ class LookRunner:
                 return None
             if arm:
                 routines.arm_look(conn, bot_id, now)
-            prompt = look_prompt.prompt(config["focus"], suggestions.history(conn, bot_id, now), self._idle(conn, bot, now))
+            prompt = look_prompt.prompt(
+                config["focus"], suggestions.history(conn, bot_id, now), self._idle(conn, bot, now),
+                github_signed_in=github_signed_in,
+            )
             record = chats.create_background_session(
                 self._service, conn, bot, "look", look_texts.LOOK_SESSION_TITLE
             )

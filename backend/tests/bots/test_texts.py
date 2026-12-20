@@ -32,8 +32,8 @@ def test_tools_and_rules_are_lists_of_lines():
     assert texts.TOOLS[0].startswith("Qual comando para qual trabalho.")
     assert texts.TOOLS[-1] == "- Mais sobre cada um: `maestro skills get bots`."
     assert all(line.startswith("- ") for line in texts.RULES)
-    assert len(texts.RULES) == 36  # L3 to L39 of the reference (37), minus L3
-    assert len(texts.TOOLS) == 12  # L3, L4, L9, L11, L13, L19, L20, L22, L23, L25, L26, L27
+    assert len(texts.RULES) == 38
+    assert len(texts.TOOLS) == 14
 
 
 def test_turn_note_headers_are_bracketed_and_in_portuguese():
@@ -106,7 +106,8 @@ LOOK_EXPECTED = {'CLI_LOOK_SET_FLAG_HELP': {'bot': 'o bot a mudar (nome ou id); 
                           'a quem espera a resposta inteira (o comentário no item que responde ao correio de '
                           'item), fique em silêncio como acima. Um pedido de chat ainda recebe resposta: uma '
                           'nota de item ou um worker que você iniciou não responde a ele, então diga numa '
-                          'linha o que você fez.'}
+                          'linha o que você fez. Quando já tiver respondido à issue ou PR com '
+                          '`maestro bot reply`, siga a mesma regra de silêncio.'}
 
 
 @pytest.mark.parametrize("name", sorted(LOOK_EXPECTED))

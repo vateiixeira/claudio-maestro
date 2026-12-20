@@ -11,7 +11,7 @@ import hashlib
 from claudio_maestro.bots import texts
 from claudio_maestro.bots.memory import loaded_lines
 
-_RULES_KEY_VERSION = "v3"
+_RULES_KEY_VERSION = "v4"
 
 def _omitted_line(omitted: int) -> str:
     if omitted == 1:

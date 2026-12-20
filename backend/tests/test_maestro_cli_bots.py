@@ -414,10 +414,11 @@ async def test_skills_get_bots_prints_the_core_guide(capsys):
     for command in (
         "maestro repo list", "maestro worktree ps", "maestro bot list", "maestro bot chats",
         "maestro orchestration send --to bot:", "--chat new", "gh pr view",
+        "maestro bot connectors", "maestro bot reply",
     ):
         assert command in guide
     lowered = guide.lower()
-    for left_out in ("slack", "linear", "automations", "composio", "connectors", "bot reply", "--on "):
+    for left_out in ("slack", "linear", "automations", "composio", "--on "):
         assert left_out not in lowered
     assert "orca" not in lowered
     # The items and the work the bot started, the worker flags, and `--item` on a send.

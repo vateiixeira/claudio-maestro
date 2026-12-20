@@ -68,16 +68,19 @@ def _history(history: dict[str, list[str]]) -> list[str]:
     return lines
 
 
-def prompt(focus: str, history: dict[str, list[str]], idle_items: list[dict[str, Any]]) -> str:
+def prompt(
+    focus: str, history: dict[str, list[str]], idle_items: list[dict[str, Any]],
+    *, github_signed_in: bool = False,
+) -> str:
     """The text of the opening turn. `focus` is the one the bot saved (blank: `DEFAULT_FOCUS`); `history` has the
     titles of the Suggestions in `open` (listed, made in the last 3 days), `started` (the last 14 days) and
     `dismissed` (the last 30 days)."""
     lines = [
         look_texts.LOOK_PROMPT_OPENING.format(max=SUGGESTIONS_PER_RUN),
         "",
-        look_texts.LOOK_PROMPT_READS_ONLY,
+        look_texts.LOOK_PROMPT_READS_ONLY.format(github=look_texts.LOOK_GITHUB_READS if github_signed_in else ""),
         "",
-        look_texts.LOOK_PROMPT_FOCUS.format(focus=focus.strip() or look_texts.DEFAULT_FOCUS),
+        look_texts.LOOK_PROMPT_FOCUS.format(focus=focus.strip() or (look_texts.GITHUB_FOCUS if github_signed_in else look_texts.DEFAULT_FOCUS)),
         "",
         look_texts.LOOK_PROMPT_WORKTREES,
         *_history(history),
@@ -86,7 +89,7 @@ def prompt(focus: str, history: dict[str, list[str]], idle_items: list[dict[str,
         look_texts.LOOK_PROMPT_FIELD_TITLE.format(title_max=TITLE_MAX),
         look_texts.LOOK_PROMPT_FIELD_WHY,
         look_texts.LOOK_PROMPT_FIELD_ASK,
-        look_texts.LOOK_PROMPT_FIELD_LINK,
+        look_texts.LOOK_PROMPT_GITHUB_LINK if github_signed_in else look_texts.LOOK_PROMPT_FIELD_LINK,
         look_texts.LOOK_PROMPT_IDLE,
         look_texts.LOOK_PROMPT_QUOTING,
         "",

@@ -22,11 +22,12 @@ LOOK_AROUND_REFUSAL = texts.LOOK_AROUND_REFUSAL
 # --- What a look may run -----------------------------------------------------------------------------------
 
 # Read-only commands, by program then subcommand words; the subcommand must come first (so
-# `git -C x log` is not `git log`). `maestro worktree list` and `maestro bot connectors` do not exist (D4).
+# `git -C x log` is not `git log`).
 READ_COMMANDS: dict[str, tuple[tuple[str, ...], ...]] = {
     "maestro": (
         ("bot", "list"),
         ("bot", "chats"),
+        ("bot", "connectors"),
         ("bot", "item", "list"),
         ("bot", "item", "show"),
         ("bot", "work", "list"),
@@ -91,6 +92,7 @@ LOOK_READ_RPC_METHODS = frozenset({
     "orchestration.check",
     # Bots: `maestro bot list|chats|work list` (not `chats.open`, which changes the open chats).
     "bots.list",
+    "bots.connectors",
     "bots.chats",
     "bots.work.list",
     # Items: `maestro bot item list|show` (every other `bots.items.*` writes).
@@ -351,6 +353,10 @@ def _part_refusal(part: str) -> str | None:
     refused = next((word for word in args if is_refused(word)), None)
     if refused is not None:
         return _not_a_read(texts.LOOK_WHAT_MORE_THAN_READ.format(argument=refused, command=name))
+    if name == "maestro bot connectors":
+        invalid = next((word for word in args if word not in ("--json", "--full", "--help", "-h")), None)
+        if invalid is not None:
+            return _not_a_read(texts.LOOK_WHAT_MORE_THAN_READ.format(argument=invalid, command=name))
     if name == "maestro bot chats" and "open" in _cli_positional_words(args):
         return _not_a_read(texts.LOOK_WHAT_CHATS_OPEN)
     if program == "gh" and not _gh_stays_on_github(args):

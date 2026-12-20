@@ -11,7 +11,7 @@ from typing import NoReturn
 
 from claudio_maestro.bots.items_texts import ASK_FLAG_MULTI
 from claudio_maestro.maestro_cli import automations as automations_cli
-from claudio_maestro.maestro_cli import bot_items, client, output, skills
+from claudio_maestro.maestro_cli import bot_github, bot_items, client, output, skills
 from claudio_maestro.maestro_cli import bots as bots_cli
 from claudio_maestro.maestro_cli import orchestration as orchestration_cli
 from claudio_maestro.maestro_cli import workspace as workspace_cli
@@ -130,7 +130,16 @@ def _skills_get(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args, extra = parser.parse_known_args(argv)
+    if extra:
+        if getattr(args, "command_spec", None) in (bot_github.CONNECTORS, bot_github.REPLY):
+            unknown_flags = [value.split("=", 1)[0] for value in extra if value.startswith("--")]
+            if unknown_flags:
+                parser.error(f"estas opções não existem no Maestro: {', '.join(unknown_flags)}")
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
+    if getattr(args, "command_spec", None) is bot_github.REPLY and getattr(args, "full", False):
+        parser.error("estas opções não existem no Maestro: --full")
     as_json = getattr(args, "json", False)
     full = getattr(args, "full", False)
     socket_path = client.default_socket_path()
@@ -144,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
             # `--ask` and the flags that belong to it are read in the order they were typed.
             args.raw_argv = list(sys.argv[1:] if argv is None else argv)
             return bot_items.run(args, socket_path=socket_path, token=token)
+        if args.command_spec is bot_github.CONNECTORS and args.offer is not None:
+            args.command_spec = bot_github.OFFER
         return orchestration_cli.run(args, socket_path=socket_path, token=token)
     try:
         envelope = client.call("status", {}, socket_path=socket_path, token=token)
