@@ -105,8 +105,12 @@ async def test_run_send_never_joins_turn(bot_env):
     # One message per turn: the run goes first, the person's waits for the end of the run's turn.
     gate.steps[0].release.set()
     await gate.reached(2)
+    # The agent reached the gate, but the queue removes the run row after its send returns.
+    async with asyncio.timeout(5):
+        await env.service.settled()
     assert [row["text"] for row in pending_rows(env, chat)] == ["da pessoa"]
-    assert len(await env.sent(chat, 3)) == 3
+    sent = await env.sent(chat, 3)
+    assert len(sent) == 3 and sent[2].endswith("do run")
     gate.steps[1].release.set()
     await gate.reached(3)
     assert (await env.sent(chat, 4))[3].endswith("da pessoa")
