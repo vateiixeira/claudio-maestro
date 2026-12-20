@@ -1321,3 +1321,19 @@ def test_e2e_database_guard_wants_a_maestro_e2e_root_straight_inside_the_tempora
     (tmp / "maestro-e2e-link").symlink_to(outside)
     env = e2e.isolated_env({}, tmp / "maestro-e2e-link", 6620)
     _refused(tmp / "maestro-e2e-link" / "data" / "maestro.db", env, tmp)
+
+
+def test_github_fixture_is_only_on_a_disposable_server(seeded_app, monkeypatch):
+    client = seeded_app
+    bot = client.bot["id"]
+    url = f"/api/bots/{bot}/github?refresh=true"
+    assert client.get(url).json()["status"] == "signed-out"
+    assert client.post("/api/e2e/github", json={"status": "signed-in"}).is_success
+    assert client.get(url).json()["login"] == "ana-demo"
+    assert client.post("/api/e2e/github", json={"status": "other"}).status_code == 400
+    monkeypatch.setenv("MAESTRO_DATA_DIR", "/wrong")
+    assert client.post("/api/e2e/github", json={"status": "missing"}).status_code == 403
+
+
+def test_github_fixture_absent_in_real_app(client):
+    assert client.post("/api/e2e/github", json={"status": "signed-in"}).status_code == 404

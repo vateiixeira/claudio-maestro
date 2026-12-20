@@ -1153,6 +1153,59 @@ def mount_bot_routines_seed(app: FastAPI) -> None:
         return {"rowId": row_id}
 
 
+def mount_github_fixture(app: FastAPI) -> None:
+    """Keep every call, including a read by a background task, inside this test process."""
+    from contextlib import asynccontextmanager
+    from unittest.mock import patch
+
+    from fastapi import HTTPException, Request
+
+    from claudio_maestro.github import gh, signin
+
+    state = "signed-out"
+    lifespan = app.router.lifespan_context
+
+    async def fake(args, stdin=None, *, before_spawn=None):
+        if before_spawn is not None:
+            before_spawn()
+        if args == ["auth", "token"]:
+            return {
+                "signed-out": gh.GhResult(1, stderr="not logged in"),
+                "missing": gh.GhResult(missing=True),
+                "unread": gh.GhResult(timed_out=True),
+                "signed-in": gh.GhResult(0, stdout="present"),
+            }[state]
+        if args == ["api", "user", "--jq", ".login"] and state == "signed-in":
+            return gh.GhResult(0, stdout="ana-demo")
+        return gh.GhResult(1)
+
+    @asynccontextmanager
+    async def isolated(application):
+        with (
+            patch.object(gh, "_run_once", fake),
+            patch.object(gh, "_budget", None),
+            patch.object(signin, "_status_cache", None),
+            patch.object(signin, "_login_cache", None),
+        ):
+            async with lifespan(application) as resources:
+                yield resources
+
+    app.router.lifespan_context = isolated
+
+    @app.post("/api/e2e/github")
+    async def seed_github(request: Request) -> dict:
+        nonlocal state
+        require_e2e_database(request.app.state.settings.db_path)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or body.get("status") not in ("signed-in", "signed-out", "missing", "unread"):
+            raise HTTPException(status_code=400, detail="Estado do GitHub inválido.")
+        state = body["status"]
+        return {"status": await signin.status(refresh=True)}
+
+
 def build_app(port: int) -> FastAPI:
     """The app on top of the real frontend build, with every way out switched off.
 
@@ -1222,6 +1275,7 @@ def build_app(port: int) -> FastAPI:
     mount_bot_item_seed(app)
     mount_automation_chat_seed(app)
     mount_bot_routines_seed(app)
+    mount_github_fixture(app)
     return app
 
 
