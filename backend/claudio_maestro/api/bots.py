@@ -278,3 +278,20 @@ async def new_bot_home_chat(bot_id: str, request: Request) -> dict:
     except BotError as error:
         raise refusal(error) from None
     return {"id": f"{chats.CHAT_ID_PREFIX}{session_id}", "session_id": session_id}
+
+
+@router.get("/{bot_id}/github")
+async def github_state(bot_id: str, request: Request, refresh: bool = False) -> dict:
+    """Connection belongs to this machine. Only counts are scoped to a bot."""
+    from claudio_maestro.github import signin, watch
+
+    try:
+        await asyncio.to_thread(get_service(request).get, bot_id)
+    except BotError as error:
+        raise refusal(error) from None
+    state = await signin.status(refresh=refresh)
+    return {
+        "status": state,
+        "login": await signin.login() if state == "signed-in" else None,
+        "watching": await asyncio.to_thread(watch.counts, request.app.state.settings.db_path, bot_id),
+    }

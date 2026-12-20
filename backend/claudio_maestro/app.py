@@ -41,6 +41,7 @@ from claudio_maestro.envpath import release_maestro_venv
 from claudio_maestro.events import EventHub
 from claudio_maestro.filesearch import FileIndex
 from claudio_maestro.frontend_static import mount_frontend
+from claudio_maestro.github.service import Watcher as GitHubWatcher
 from claudio_maestro.gitmonitor import GitMonitor
 from claudio_maestro.orchestration import OrchestrationService
 from claudio_maestro.orchestration import load_settings as load_orchestration_settings
@@ -530,6 +531,8 @@ def create_app(
             # After `reattach_all`, `settle_ended_turns` and `bots.start` above: its start-up settles the runs the last
             # process left, and needs the sessions and the bots as they are now.
             tasks.append(asyncio.create_task(app.state.automation_engine.run()))
+            watcher = GitHubWatcher(app.state.settings.db_path, app.state.automation_engine)
+            tasks.append(asyncio.create_task(watcher.run()))
         claude_projects = (
             app.state.settings.claude_projects_dir or claude_projects_dir()
         )
