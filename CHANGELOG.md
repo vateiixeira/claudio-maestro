@@ -19,6 +19,8 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Bots olham por conta própria o que espera por você e deixam Sugestões, e arrumam a memória toda noite, com desfazer.
 - Automações ganham telas: grupo no painel do bot, linhas e cartão de revisão no chat, e a página Automações com detalhe, histórico e editor. Bots e Automações ganham atalhos no trilho do menu lateral.
 - Bots ganham as telas das rotinas: Sugestões com contador na barra lateral, Look around e manutenção da memória nas configurações, revisão da arrumação com desfazer.
+- Bots acompanham PRs, issues e execuções do GitHub Actions pelo `gh` deste computador. Nas configurações do bot, veja a conta conectada e o que ele acompanha. O chat mostra o link de origem. O comando `maestro bot reply` publica comentários e revisões com a assinatura do bot ou envia uma reação pela conta conectada.
+- Em janelas estreitas, o menu lateral de Bots e Automações fica recolhido. Use “Abrir navegação” para acessar o menu e Esc para voltar à página.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 
 ### Removido

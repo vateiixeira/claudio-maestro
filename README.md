@@ -188,6 +188,23 @@ maestro status --full    # o resultado completo, indentado
 
 Dentro de uma sessão, o `status` diz de qual sessão e projeto vem a chamada. Fora delas, o comando fica na pasta de dados e funciona pelo caminho completo: `~/.local/share/claudio-maestro/bin/maestro status` (ou `$MAESTRO_DATA_DIR/bin/maestro`). Com o Maestro desligado, ele avisa e sai com código 3.
 
+### Bots e GitHub
+
+Para acompanhar um pull request, abra o chat de um bot e peça, por exemplo, “Acompanhe o PR equipe/projeto#42 e me avise quando o CI terminar”. O Maestro usa a conta do GitHub CLI (`gh`) deste computador. Confira a conta nas configurações do bot, em **GitHub**. Para conectar, instale o GitHub CLI, rode `gh auth login` no terminal e clique em **Verificar de novo**.
+
+O bot pode acompanhar um PR, uma issue ou uma execução específica do GitHub Actions. O Maestro consulta o GitHub enquanto está ligado e retoma a leitura ao iniciar. Em geral, verifica PRs abertos a cada dois minutos. Muitos alvos, limites da API e períodos de pausa podem atrasar a leitura. A tolerância de cada automação decide se um evento antigo ainda deve abrir uma conversa.
+
+Dentro do chat, o bot pode usar estes comandos.
+
+```bash
+maestro bot connectors
+maestro bot connectors --offer github
+maestro automations trigger-options --bot Ana
+maestro automations watch-pr equipe/projeto#42 --bot Ana --for 2h
+```
+
+A resposta final fica no chat. Quando um evento de PR ou issue inicia o turno, o bot pode publicar ali com `maestro bot reply`. Comentários e revisões saem pela sua conta com a assinatura do bot. O comando também aceita reações. Para consultar os filtros e prazos, use `maestro skills get automations`.
+
 ### Orquestração
 
 Com `maestro orchestration`, uma sessão coordena outras: cria um Run, divide o trabalho em Tasks, abre workers (cada um numa conversa nova, na pasta do projeto ou numa worktree em `<repo>/.claude/worktrees/`), troca mensagens com eles e recebe o relato quando terminam ou param. O correio chega às conversas como mensagem nova, sem nunca entrar num turno em andamento, e as conversas dos workers aparecem no app como qualquer outra.
