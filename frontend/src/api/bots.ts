@@ -1,6 +1,7 @@
 import type {
   Bot, BotChat, BotCreate, BotMemory, BotMemoryChange, BotOverview, BotSkill, BotSoul, BotsSettings, BotUpdate,
 } from '../types/api'
+import type { BotGitHubState } from '../types/api'
 import { request } from './http'
 
 const base = '/api/bots'
@@ -14,6 +15,10 @@ export function listBots(): Promise<Bot[]> {
 
 export function createBot(input: BotCreate = {}): Promise<Bot> {
   return request('POST', base, input)
+}
+
+export function getBotGitHub(botId: string, refresh = false): Promise<BotGitHubState> {
+  return request('GET', `${at(botId)}/github${refresh ? '?refresh=true' : ''}`)
 }
 
 export function getBot(botId: string): Promise<Bot> {

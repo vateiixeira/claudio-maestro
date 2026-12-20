@@ -5,6 +5,7 @@ import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { adoptBot, deleteBotAndForget } from '../../bots/botActions'
 import { confirmLeave } from '../../bots/leaveGuard'
+import { GITHUB } from '../../bots/textsGitHub'
 import { fill } from '../../bots/texts'
 import { NEW_CHAT_DEFAULT, NEW_MODEL_LABEL, NEW_REASONING_LABEL } from '../../bots/textsNew'
 import { SETTINGS_EDIT_PICTURE } from '../../bots/textsPage'
@@ -26,6 +27,7 @@ import type { BotItemsStale, BotNotifications, BotUpdate, Effort, PermissionMode
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
 import BypassConfirmDialog from '../session/BypassConfirmDialog.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import BotGitHub from './BotGitHub.vue'
 import BotAvatar from './BotAvatar.vue'
 import BotDeleteDialog from './BotDeleteDialog.vue'
 import BotMemoryPanel from './BotMemoryPanel.vue'
@@ -336,6 +338,11 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       <h2 :id="`${NAME_ID}-schedule`" :class="group">{{ SCHEDULE_GROUP }}</h2>
       <BotLookAroundSettings :bot-id="botId" />
       <BotTidyUpSettings :bot-id="botId" />
+    </section>
+
+    <section class="flex flex-col" :aria-labelledby="`${NAME_ID}-github`">
+      <h2 :id="`${NAME_ID}-github`" :class="group">{{ GITHUB }}</h2>
+      <BotGitHub :key="botId" :bot-id="botId" />
     </section>
 
     <section class="flex flex-col" :aria-labelledby="`${NAME_ID}-items`">

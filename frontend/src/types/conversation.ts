@@ -1,5 +1,5 @@
 import type { NoteCode } from '../conversation/terminalText'
-import type { RunTrigger } from './automations'
+import type { GitHubRunPlace, RunTrigger } from './automations'
 import type { ContextUsage, DisplayState, Effort, PermissionMode, RemoteControlState, SessionState } from './api'
 
 // Conversation items as the backend sends them (snapshot `items` and `item.upsert`).
@@ -103,6 +103,7 @@ export interface AutomationRunOrigin {
   scheduledFor: number | null
   /** When the run was sent (ms). */
   dispatchedAt: number | null
+  place?: GitHubRunPlace | null
   messages?: never
   pointer?: never
 }
@@ -175,15 +176,15 @@ export interface NoticeItem {
   memory?: { added: string[]; removed: string[]; files: string[] } | null
   /** The note of a change on a bot's items; `text` is the written line. */
   item_note?: ItemNote | null
-  /** How the screen paints a line of an automation; a notice with none stays plain text (`text` is also the line an old client paints). */
+  /** How the screen paints a notice. A notice with no presentation stays plain text. */
   presentation?: NoticePresentation | null
   /** The note of the result of a run (`automation-result`). */
   automation_result?: AutomationResultNote | null
-  /** The card of an automation (`automation-saved`, `automation-run-not-started`, `wait-ended`, `tidy-up`, `bot-status`); its `presentation` says which. */
+  /** Data of a rich notice. A connector offer also records the connection at creation. */
   automation_card?: AutomationCard | null
 }
 
-export type NoticePresentation = 'automation-saved' | 'automation-run-not-started' | 'wait-ended' | 'automation-result' | 'tidy-up' | 'bot-status'
+export type NoticePresentation = 'automation-saved' | 'automation-run-not-started' | 'wait-ended' | 'automation-result' | 'tidy-up' | 'bot-status' | 'connector-offer'
 
 /** What a card remembers of the automation as it was (`automation_facts`). */
 export interface AutomationFacts {
@@ -214,6 +215,7 @@ export interface AutomationNotStartedCard {
     trigger: RunTrigger
     instructionsLength: number
     scheduledFor?: number
+    place?: GitHubRunPlace | null
   }
   error: string
   /** The exact words that were to be sent. */
@@ -239,7 +241,9 @@ export interface BotStatusCard {
   presentation: 'bot-status'
 }
 
-export type AutomationCard = AutomationSavedCard | AutomationNotStartedCard | WaitEndedCard | TidyUpCard | BotStatusCard
+export type AutomationCard =
+  | AutomationSavedCard | AutomationNotStartedCard | WaitEndedCard | TidyUpCard | BotStatusCard
+  | { presentation: 'connector-offer'; connectedAtOffer?: boolean }
 
 /** The note a run of an automation leaves in a bot's Home Chat (`BotRunner._add_note`). */
 export interface AutomationResultNote {

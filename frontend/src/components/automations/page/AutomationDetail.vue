@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GitHubWontFire from '../GitHubWontFire.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { automationsRoute } from '../../../automations/routes'
@@ -155,6 +156,7 @@ const SECTION_TITLE = 'm-0 mb-1 font-mono text-[0.65625rem] font-semibold tracki
           </span>
         </div>
         <p data-test="automation-detail-line" class="m-0 text-sm text-fg-muted">{{ scheduleLine(shown, now) }} · {{ targetLabel(shown, names) }}</p>
+        <GitHubWontFire :automation="shown" />
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         <button type="button" data-test="automation-toggle" :class="BTN" :disabled="toggling" @click="toggle(shown)">{{ shown.enabled ? PAUSE : RESUME }}</button>

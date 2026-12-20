@@ -10,6 +10,7 @@ import { nextAtAria, ranText, upcomingAt, upcomingShort } from '../../automation
 import { useAutomationsStore } from '../../stores/automations'
 import type { Automation } from '../../types/automations'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
+import GitHubWontFire from './GitHubWontFire.vue'
 import MoreMenu from '../ui/MoreMenu.vue'
 
 // One automation in the "Automações" group of a bot's panel (RA U 2.3, 2.4, 2.7). The icon is the state when there is one and the
@@ -107,7 +108,7 @@ function onMenu(id: string): void {
     :data-id="automation.id"
     :data-state="deleting ? 'deleting' : (state ?? undefined)"
     :title="description || undefined"
-    class="group relative flex h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-card focus-within:bg-card"
+    class="group relative flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-card focus-within:bg-card"
     :class="paused ? 'opacity-60' : ''"
   >
     <span
@@ -124,13 +125,16 @@ function onMenu(id: string): void {
       <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
     </span>
 
-    <RouterLink
-      :to="target"
-      data-test="automation-name"
-      :aria-label="ariaName"
-      :aria-describedby="description ? descriptionId : undefined"
-      class="min-w-0 grow truncate rounded-sm text-fg no-underline hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-    >{{ automation.name }}</RouterLink>
+    <div class="min-w-0 grow py-1">
+      <RouterLink
+        :to="target"
+        data-test="automation-name"
+        :aria-label="ariaName"
+        :aria-describedby="description ? descriptionId : undefined"
+        class="block truncate rounded-sm text-fg no-underline hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+      >{{ automation.name }}</RouterLink>
+      <GitHubWontFire :automation="automation" />
+    </div>
     <span v-if="description" :id="descriptionId" data-test="automation-description" class="sr-only">{{ description }}</span>
 
     <span v-if="deleting" data-test="automation-deleting" class="shrink-0 text-xs text-fg-subtle">{{ ROW_DELETING }}</span>
@@ -142,7 +146,7 @@ function onMenu(id: string): void {
 
     <span
       data-test="automation-actions"
-      class="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-card opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-has-[[aria-expanded=true]]:opacity-100"
+      class="absolute top-0.5 right-1 flex items-center gap-0.5 rounded-md bg-card opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-has-[[aria-expanded=true]]:opacity-100"
     >
       <button
         type="button"

@@ -14,7 +14,7 @@ import {
 import { LATE_MS } from '../runs/display'
 import { useAutomationsStore } from '../../../stores/automations'
 import { useNoticeStore } from '../../../stores/notice'
-import type { RunTrigger } from '../../../types/automations'
+import type { GitHubRunPlace, RunTrigger } from '../../../types/automations'
 import type { AutomationNotStartedCard, AutomationRunOrigin, NoticeItem, UserItem } from '../../../types/conversation'
 import AutomationRowFrame, { type AutomationMark } from './AutomationRowFrame.vue'
 import { automationRoutes } from './links'
@@ -42,6 +42,7 @@ interface RunFacts {
   automationId: string
   name: string
   trigger: RunTrigger
+  place?: GitHubRunPlace | null
   scheduledFor: number | null
   dispatchedAt: number | null
   /** The words the run sent, or was to send. */
@@ -60,14 +61,31 @@ const run = computed<RunFacts>(() => {
   if (card) {
     return {
       runId: card.run.runId, automationId: card.run.automation.id, name: card.run.automation.name, trigger: card.run.trigger,
-      scheduledFor: card.run.scheduledFor ?? null, dispatchedAt: null, text: card.text, error: card.error, wait: card.run.automation.once != null,
+      place: card.run.place, scheduledFor: card.run.scheduledFor ?? null, dispatchedAt: null, text: card.text, error: card.error, wait: card.run.automation.once != null,
     }
   }
   const user = props.item as UserItem
   const origin = user.origin as AutomationRunOrigin
   return {
     runId: origin.runId, automationId: origin.automationId, name: origin.name, trigger: origin.trigger, scheduledFor: origin.scheduledFor,
-    dispatchedAt: origin.dispatchedAt, text: user.text, error: null, wait: false,
+    place: origin.place, dispatchedAt: origin.dispatchedAt, text: user.text, error: null, wait: false,
+  }
+})
+
+const place = computed(() => run.value.trigger === 'event' ? run.value.place : null)
+const placeLabel = computed(() => {
+  const value = place.value
+  if (!value) return ''
+  const names = { pr: 'PR', issue: 'Issue', run: 'Run' }
+  return `${names[value.kind]} ${value.repo}#${value.number}`
+})
+const placeHref = computed(() => {
+  if (!place.value?.url) return null
+  try {
+    const url = new URL(place.value.url)
+    return url.origin === 'https://github.com' && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
   }
 })
 
@@ -194,6 +212,17 @@ async function sendAgain(): Promise<void> {
         @click="sendAgain"
       >{{ RUN_SEND_AGAIN }}</button>
       <span v-else-if="notStarted && sentAgain" data-test="run-sent-again" class="shrink-0 text-xs text-fg-subtle">{{ RUN_SENT_AGAIN }}</span>
+    </template>
+    <template v-if="placeLabel" #note>
+      <a
+        v-if="placeHref"
+        data-test="run-place"
+        :href="placeHref"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="rounded text-info-soft underline focus-visible:outline-2 focus-visible:outline-primary"
+      >{{ placeLabel }}</a>
+      <span v-else data-test="run-place">{{ placeLabel }}</span>
     </template>
     <div v-if="run.error" class="flex flex-col">
       <h4 data-test="run-error-title" class="cap m-0 text-fg-subtle">{{ RUN_ERROR }}</h4>

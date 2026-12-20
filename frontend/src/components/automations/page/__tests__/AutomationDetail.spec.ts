@@ -304,3 +304,14 @@ describe('AutomationDetail', () => {
     expect(wrapper.find('[data-test="automation-run-now"]').exists()).toBe(false)
   })
 })
+
+it.each([
+  ['signed-out', true], ['missing', true], ['unread', true], ['signed-in', false],
+])('avisa no detalhe de evento GitHub quando o estado é %s', async (status, warns) => {
+  handlers['GET /api/bots/b1/github'] = () => jsonResponse({ status, login: 'ana', watching: { prs: 0, issues: 0, runs: 0, unknown: 0 } })
+  const { wrapper } = await mountDetail(makeAutomation({ on: [{ source: 'github', event: 'ci_finished' }] }))
+  const note = wrapper.find('[data-test="github-wont-fire"]')
+  expect(note.exists()).toBe(warns)
+  if (status === 'unread') expect(note.text()).toBe('Não foi possível verificar a conexão com o GitHub neste computador.')
+  else if (warns) expect(note.text()).toBe('Não vai disparar: o GitHub não está conectado neste computador')
+})

@@ -212,3 +212,14 @@ describe('AutomationRunRow: não começou', () => {
     expect(w.find('[data-test="run-sent-again"]').exists()).toBe(true)
   })
 })
+
+it('vincula o lugar do evento ao GitHub e deixa URL inválida como texto', async () => {
+  const place = { kind: 'pr' as const, repo: 'acme/loja', number: 12, url: 'https://github.com/acme/loja/pull/12' }
+  const w = await row(runItem({ trigger: 'event', place }))
+  const link = w.get('a[data-test="run-place"]')
+  expect(link.text()).toBe('PR acme/loja#12')
+  expect(link.attributes()).toMatchObject({ href: place.url, target: '_blank', rel: 'noopener noreferrer' })
+  await w.setProps({ item: runItem({ trigger: 'event', place: { ...place, url: 'https://github.com@evil.test/acme/loja/pull/12' } }) })
+  expect(w.find('a[data-test="run-place"]').exists()).toBe(false)
+  expect(w.get('[data-test="run-place"]').text()).toBe('PR acme/loja#12')
+})

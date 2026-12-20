@@ -1,14 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach } from 'vitest'
 import AutomationList from '../AutomationList.vue'
 import { useBotsStore } from '../../../../stores/bots'
 import { useProjectsStore } from '../../../../stores/projects'
-import { makeAutomation, makeAutomationRun, makeBot, makeProject } from '../../../../test/factories'
+import { jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeProject, routeFetch } from '../../../../test/factories'
 import type { Automation } from '../../../../types/automations'
 
 enableAutoUnmount(afterEach)
+afterEach(() => vi.unstubAllGlobals())
 
 const NOW = new Date(2026, 11, 16, 10, 0, 0).getTime()
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute, 0).getTime()
@@ -207,4 +207,18 @@ describe('AutomationList', () => {
       expect(wrapper.get('[data-test="automations-empty"]').text()).toBe('Nenhuma automação bate com os filtros')
     })
   })
+})
+
+
+it('marca só as linhas do GitHub e compartilha a consulta de regras do mesmo bot', async () => {
+  const fetch = routeFetch({
+    'GET /api/bots/b1/github': () => jsonResponse({ status: 'signed-out', login: null, watching: { prs: 0, issues: 0, runs: 0, unknown: 0 } }),
+  })
+  vi.stubGlobal('fetch', fetch)
+  const on = [{ source: 'github', event: 'ci_finished' }]
+  const wrapper = mountList([makeAutomation({ id: 'a1', on }), makeAutomation({ id: 'a2', on }), makeAutomation({ id: 'a3' })])
+  await flushPromises()
+  expect(wrapper.findAll('[data-test="github-wont-fire"]')).toHaveLength(2)
+  expect(wrapper.get('[data-id="a3"]').find('[data-test="github-wont-fire"]').exists()).toBe(false)
+  expect(fetch).toHaveBeenCalledTimes(1)
 })

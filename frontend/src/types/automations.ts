@@ -13,6 +13,13 @@ export type RunStatus =
 
 export type RunTrigger = 'scheduled' | 'manual' | 'event'
 
+export interface GitHubRunPlace {
+  kind: 'pr' | 'issue' | 'run'
+  repo: string
+  number: number
+  url: string
+}
+
 /** One run of an automation (`run_view`). */
 export interface AutomationRun {
   id: string
@@ -31,6 +38,7 @@ export interface AutomationRun {
   errorCode: string | null
   errorParams: Record<string, unknown> | null
   event: unknown
+  place?: GitHubRunPlace | null
   occurrenceCount: number
   lastOccurrenceAt: number | null
   sentAgain: boolean

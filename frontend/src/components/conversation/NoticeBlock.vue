@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
+import { useBotsStore } from '../../stores/bots'
+import { useSessionsStore } from '../../stores/sessions'
+import BotGitHub from '../bots/BotGitHub.vue'
 import { useConversationStore } from '../../stores/conversation'
 import { SESSION_ID_KEY } from '../../stores/changesPanel'
 import type { NoticeItem } from '../../types/conversation'
@@ -15,6 +18,18 @@ import MemoryCard from './MemoryCard.vue'
 const props = defineProps<{ item: NoticeItem }>()
 
 const sessionId = inject(SESSION_ID_KEY, null)
+const offeredBot = computed(() => {
+  const id = sessionId?.value
+  if (props.item.presentation !== 'connector-offer' || !id) return null
+  const bots = useBotsStore()
+  if (!bots.settings.enabled) return null
+  const listed = useSessionsStore().find(id)?.bot
+  const bot = bots.bySession(id)
+  const botId = listed?.id ?? bot?.id
+  if (!botId) return null
+  const closed = listed?.closed ?? bots.chats[botId]?.some((chat) => chat.sessionId === id && chat.closed)
+  return { id: botId, cannotSend: closed || (bot?.paused ?? listed?.paused) }
+})
 
 /**
  * Which line of an automation this notice is (null: a plain notice). The order is the one of the Orca: a wait that was made, a run
@@ -41,6 +56,15 @@ const covered = computed(() => {
 
 <template>
   <MemoryCard v-if="item.memory" :memory="item.memory" />
+  <BotGitHub
+    v-else-if="offeredBot && sessionId"
+    :key="`${sessionId}:${item.id}`"
+    :bot-id="offeredBot.id"
+    :session-id="sessionId"
+    :offer-id="item.id"
+    :connected-at-offer="item.automation_card?.presentation === 'connector-offer' ? item.automation_card.connectedAtOffer : undefined"
+    :cannot-send="offeredBot.cannotSend"
+  />
   <ItemNoteLine v-else-if="item.item_note" :item="item" />
   <AutomationResultRow v-else-if="automationLine === 'result'" :item="item" />
   <AutomationRunRow v-else-if="automationLine === 'not-started'" :item="item" />

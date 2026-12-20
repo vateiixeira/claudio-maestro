@@ -1198,3 +1198,9 @@ export interface BotSkill {
   description: string
   path: string
 }
+
+export interface BotGitHubState {
+  status: 'signed-in' | 'signed-out' | 'missing' | 'unread'
+  login: string | null
+  watching: { prs: number; issues: number; runs: number; unknown: number }
+}

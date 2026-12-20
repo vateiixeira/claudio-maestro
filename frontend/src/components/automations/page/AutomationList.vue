@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GitHubWontFire from '../GitHubWontFire.vue'
 import { computed, ref } from 'vue'
 import { fill } from '../../../bots/texts'
 import { filterAutomations, groupAutomations, queryTooLong, type LastRunFilter, type StateFilter } from '../../../automations/listing'
@@ -139,6 +140,7 @@ const COLUMNS = 'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_m
           <span class="flex min-w-0 flex-col">
             <span data-test="automation-name" class="truncate font-medium" :class="automation.enabled ? '' : 'text-fg-muted'">{{ automation.name }}</span>
             <span data-test="automation-schedule" class="truncate text-xs text-fg-muted">{{ scheduleLine(automation, now) }}</span>
+            <GitHubWontFire :automation="automation" />
           </span>
           <span data-test="automation-target" class="truncate text-fg-muted">{{ targetLabel(automation, names) }}</span>
           <span data-test="automation-next" class="truncate text-fg-muted">{{ nextRunText(automation, now) }}</span>
