@@ -148,6 +148,12 @@ Os scripts de `scripts/` são ferramentas de quem mantém o projeto e chamam o `
 
 O [CLAUDE.md](CLAUDE.md) tem as regras do projeto, e `.claude/agents/` traz três agentes prontos: `implementer` (implementa com testes antes), `reviewer` (revisa uma tarefa) e `milestone-reviewer` (revisão profunda de um conjunto de mudanças). A seção "Agentes" do CLAUDE.md lista as áreas críticas, em que a revisão de cada tarefa roda em Opus.
 
+## Subagentes do Codex
+
+O [AGENTS.md](AGENTS.md) da raiz define quando o Codex usa cada um dos [perfis](.codex/agents/). O coordenador conserva o modelo da sessão e distribui até três tarefas independentes por vez. Para trabalhar sem subagentes, peça trabalho individual. Para aprovar o desenho antes da implementação e conferir a entrega com evidências, peça a tarefa [para a equipe](.agents/skills/equipe/SKILL.md).
+
+Abra uma nova sessão do Codex na raiz da worktree depois de mudar os perfis. Rode `python3 .codex/verificar.py` com o Codex CLI instalado para conferir a configuração, o contexto carregado e os modelos e esforços de cada perfil. O diagnóstico não envia tarefas ao modelo. Os testes do diagnóstico rodam com `python3 .codex/test_verificar.py`, sem precisar do CLI.
+
 ## Falhas de segurança
 
 Não abra issue pública. Veja o [SECURITY.md](SECURITY.md).

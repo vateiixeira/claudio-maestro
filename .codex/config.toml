@@ -1,0 +1,6 @@
+# A sessão principal conserva o modelo escolhido pelo usuário.
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 3
+default_subagent_model = "gpt-6.2-sol"
+default_subagent_reasoning_effort = "medium"
