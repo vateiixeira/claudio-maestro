@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
+import { AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE } from './automations/routes'
 import { MOBILE_NAVIGATION_KEY } from './mobileNavigation'
 import AppSidebar from './components/sidebar/AppSidebar.vue'
 import { loadEverything } from './stores/realtime'
@@ -28,7 +29,8 @@ const route = useRoute()
 const router = useRouter()
 const compactViewport = ref(window.innerWidth < 1024)
 const navMenuOpen = ref(false)
-const compactNavigation = computed(() => ['start', 'projects', 'project'].includes(String(route.name)) && compactViewport.value)
+const compactRoutes = ['start', 'projects', 'project', 'bot', AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE]
+const compactNavigation = computed(() => compactViewport.value && compactRoutes.includes(String(route.name)))
 let navMenuTrigger: HTMLElement | null = null
 function closeNavMenu(restoreFocus = true) {
   navMenuOpen.value = false
@@ -80,6 +82,7 @@ function currentSessionId(): string | null {
 }
 function onKey(event: KeyboardEvent) {
   if (compactNavigation.value && navMenuOpen.value) {
+    if (event.defaultPrevented || newConversation.isOpen || newBot.isOpen || updates.modalOpen) return
     if (event.key === 'Escape') { event.preventDefault(); closeNavMenu() }
     else if (event.key === 'Tab') {
       const focusable = [...document.querySelectorAll<HTMLElement>('.mobile-sidebar :is(a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex="0"])')].filter((element) => element.getClientRects().length > 0)
@@ -124,7 +127,7 @@ onMounted(async () => {
   <div v-else-if="ready" class="flex h-full overflow-hidden bg-bg text-sm leading-[1.45] text-fg">
     <button v-if="compactNavigation && navMenuOpen" type="button" class="mobile-nav-backdrop" aria-label="Fechar navegação" @click="closeNavMenu()" />
     <AppSidebar :class="{ 'mobile-sidebar': compactNavigation, 'is-open': compactNavigation && navMenuOpen }" :role="compactNavigation && navMenuOpen ? 'dialog' : undefined" :aria-modal="compactNavigation && navMenuOpen ? true : undefined" />
-    <main :inert="compactNavigation && navMenuOpen" class="relative min-w-0 flex-1 overflow-y-auto bg-surface">
+    <main :inert="compactNavigation && navMenuOpen ? true : undefined" class="relative min-w-0 flex-1 overflow-y-auto bg-surface">
       <RouterView />
     </main>
     <NewConversationModal v-if="newConversation.isOpen" />

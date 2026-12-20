@@ -10,11 +10,12 @@ vi.mock('../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resol
 import App from '../App.vue'
 import AppSidebar from '../components/sidebar/AppSidebar.vue'
 import { createAppRouter } from '../router'
+import { useBotsStore } from '../stores/bots'
 import { useNewBotStore } from '../stores/newBot'
 import { useNewConversationStore } from '../stores/newConversation'
 import { useSessionsStore } from '../stores/sessions'
 import { useProjectsStore } from '../stores/projects'
-import { jsonResponse, makeProject, makeSession, routeFetch } from '../test/factories'
+import { jsonResponse, makeAutomation, makeBot, makeProject, makeSession, routeFetch } from '../test/factories'
 import { loadEverything } from '../stores/realtime'
 
 enableAutoUnmount(afterEach)
@@ -278,6 +279,137 @@ it('no projeto a 360 px mantém navegação recolhida e abre/fecha pelo menu e b
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(toggle.element)
     expect(wrapper.get('[data-test="project-pane"]').classes()).toEqual(expect.arrayContaining(['px-4', 'sm:px-8']))
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  }
+})
+
+
+it.each([
+  '/bots/b1',
+  '/automacoes?bot=b1&automation=a1',
+  '/automacoes/a1/runs',
+  '/automacoes/runs/r1',
+])('recolhe a navegação em %s a 390 px e a restaura no desktop', async (path) => {
+  const width = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  try {
+    const bot = makeBot({ id: 'b1', chat_session_id: 's1' })
+    useBotsStore(pinia).bots = [bot]
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/layout': () => jsonResponse({}),
+      'GET /api/bots': () => jsonResponse([bot]),
+      'GET /api/bots/overview': () => jsonResponse([]),
+      'GET /api/bots/b1/chats': () => jsonResponse([]),
+      'GET /api/automations': () => jsonResponse({ automations: [makeAutomation()], firedWaits: [] }),
+      'GET /api/automations/a1/runs?limit=8': () => jsonResponse({ runs: [], nextCursor: null }),
+      'GET /api/automations/a1/runs?limit=25': () => jsonResponse({ runs: [], nextCursor: null }),
+    }))
+    const router = createAppRouter(createMemoryHistory())
+    await router.push(path)
+    const wrapper = mount(App, {
+      global: { plugins: [pinia, router], stubs: { ConversationThread: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    const sidebar = wrapper.getComponent(AppSidebar)
+    expect(sidebar.classes()).toContain('mobile-sidebar')
+    expect(sidebar.classes()).not.toContain('is-open')
+    const toggle = wrapper.get('[aria-label="Abrir navegação"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(sidebar.attributes('role')).toBe('dialog')
+    expect(wrapper.get('main').attributes('inert')).toBeDefined()
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(toggle.element)
+    expect(wrapper.get('main').attributes('inert')).toBeUndefined()
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(sidebar.classes()).not.toContain('mobile-sidebar')
+    expect(wrapper.find('[aria-label="Abrir navegação"]').exists()).toBe(false)
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  }
+})
+
+it('abre a navegação durante a leitura inicial do bot e preserva o retorno do foco', async () => {
+  const width = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  try {
+    let resolveBots!: (response: Response) => void
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/layout': () => jsonResponse({}),
+      'GET /api/bots/settings': () => jsonResponse({ enabled: true }),
+      'GET /api/bots': () => new Promise((resolve) => { resolveBots = resolve }),
+      'GET /api/bots/overview': () => jsonResponse([]),
+      'GET /api/bots/b1/chats': () => jsonResponse([]),
+    }))
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/bots/b1')
+    const wrapper = mount(App, {
+      global: { plugins: [pinia, router], stubs: { ConversationThread: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-test="bot-header"]').exists()).toBe(false)
+    const toggle = wrapper.get('[aria-label="Abrir navegação"]')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.mobile-sidebar').attributes('role')).toBe('dialog')
+
+    resolveBots(jsonResponse([makeBot({ id: 'b1', chat_session_id: 's1' })]))
+    await flushPromises()
+    expect(wrapper.find('[data-test="bot-header"]').exists()).toBe(true)
+    expect(wrapper.get('[aria-label="Abrir navegação"]').element).toBe(toggle.element)
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(toggle.element)
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  }
+})
+
+it('fecha Nova conversa com Escape sem fechar a navegação compacta do bot', async () => {
+  const width = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  try {
+    const bot = makeBot({ id: 'b1', chat_session_id: 's1' })
+    useBotsStore(pinia).bots = [bot]
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/layout': () => jsonResponse({}),
+      'GET /api/bots/settings': () => jsonResponse({ enabled: true }),
+      'GET /api/bots': () => jsonResponse([bot]),
+      'GET /api/bots/overview': () => jsonResponse([]),
+      'GET /api/bots/b1/chats': () => jsonResponse([]),
+    }))
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/bots/b1')
+    const wrapper = mount(App, {
+      global: { plugins: [pinia, router], stubs: { ConversationThread: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const toggle = wrapper.get('[aria-label="Abrir navegação"]')
+    await toggle.trigger('click')
+    useNewConversationStore(pinia).open()
+    await flushPromises()
+
+    wrapper.get('[data-test="new-conversation-modal"]').element.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await flushPromises()
+    expect(wrapper.find('[data-test="new-conversation-modal"]').exists()).toBe(false)
+    expect(toggle.attributes('aria-expanded')).toBe('true')
   } finally {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
   }

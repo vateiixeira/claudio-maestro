@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { MOBILE_NAVIGATION_KEY } from '../mobileNavigation'
+import MobileNavigationButton from '../components/ui/MobileNavigationButton.vue'
 import { deliveryTitle, formatTime, localDay } from '../deliveries'
 import { useDeliveriesStore } from '../stores/deliveries'
 import { useProjectsStore } from '../stores/projects'
@@ -20,7 +20,6 @@ const DELIVERED_ROWS = 4
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const deliveries = useDeliveriesStore()
-const navigation = inject(MOBILE_NAVIGATION_KEY, undefined)
 
 // "Com você": the conversations waiting for the user (the ones that ask first).
 const waiting = computed(() =>
@@ -62,17 +61,7 @@ const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed te
   <div class="h-full min-w-0 overflow-y-auto bg-surface">
     <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 lg:px-10 lg:py-9">
       <header class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <button
-          v-if="navigation?.enabled.value"
-          type="button"
-          data-test="start-mobile-menu"
-          class="flex h-9 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
-          aria-label="Abrir navegação"
-          :aria-expanded="navigation.open.value"
-          @click="navigation.toggle($event.currentTarget as HTMLElement)"
-        >
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
-        </button>
+        <MobileNavigationButton data-test="start-mobile-menu" />
         <h1 class="m-0 min-w-0 grow text-2xl font-semibold tracking-tight">Início</h1>
         <ClaudeAuthStatus />
       </header>

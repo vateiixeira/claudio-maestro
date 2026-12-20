@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getBot } from '../api/bots'
 import { adoptBot, isBotGone } from '../bots/botActions'
@@ -12,9 +12,11 @@ import BotHeader from '../components/bots/BotHeader.vue'
 import BotSettings from '../components/bots/BotSettings.vue'
 import BotSidePanel from '../components/bots/BotSidePanel.vue'
 import ConversationThread from '../components/conversation/ConversationThread.vue'
+import MobileNavigationButton from '../components/ui/MobileNavigationButton.vue'
 import { useBotsStore } from '../stores/bots'
 import { useNoticeStore } from '../stores/notice'
 import { useSessionsStore } from '../stores/sessions'
+import { MOBILE_NAVIGATION_KEY } from '../mobileNavigation'
 import { useMediaQuery } from '../useMediaQuery'
 
 // The page of a bot: the conversation of the chat chosen (`?chat=<session id>`, the Home Chat by default) under the header with
@@ -27,6 +29,7 @@ const router = useRouter()
 const store = useBotsStore()
 const notice = useNoticeStore()
 const sessions = useSessionsStore()
+const compactNavigation = inject(MOBILE_NAVIGATION_KEY, null)?.enabled
 
 const bot = computed(() => store.byId(props.id))
 // With the bots switched off nothing of the page is drawn (it is on its way out).
@@ -249,6 +252,7 @@ function onMissing() {
 
 <template>
   <div ref="page" data-test="bot-page" class="relative flex h-full min-w-0 overflow-hidden">
+    <MobileNavigationButton data-test="bot-mobile-menu" class="absolute top-1.5 left-3 z-10" />
     <div v-if="bot && enabled" class="flex min-w-0 grow flex-col">
       <BotHeader
         :key="bot.id"
@@ -257,13 +261,14 @@ function onMissing() {
         :chats="chats"
         :active-chat="chatId"
         :panel-open="panelOpen"
+        :reserve-navigation-space="compactNavigation"
         @open-panel="openStart"
         @toggle-panel="setPanel(!panelOpen)"
       />
       <p v-if="!chatId || chatMissing" data-test="bot-home-missing" role="alert" class="m-0 px-6 py-8 text-sm text-fg-muted">{{ ERR_HOME_DID_NOT_LOAD }}</p>
       <ConversationThread v-else :key="chatId" :id="chatId" @missing="onMissing" />
     </div>
-    <div v-else-if="loadFailed" data-test="bot-load-failed" role="alert" class="flex grow flex-col items-start gap-3 px-6 py-8">
+    <div v-else-if="loadFailed" data-test="bot-load-failed" role="alert" class="flex grow flex-col items-start gap-3 px-6 pb-8" :class="compactNavigation ? 'pt-14' : 'pt-8'">
       <p class="m-0 text-sm text-fg-muted">{{ ERR_GENERIC }}</p>
       <button
         type="button"

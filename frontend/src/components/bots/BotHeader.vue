@@ -28,6 +28,7 @@ const props = defineProps<{
   /** Session id of the chat on the page. */
   activeChat: string | null
   panelOpen: boolean
+  reserveNavigationSpace?: boolean
 }>()
 const emit = defineEmits<{ 'open-panel': []; 'toggle-panel': [] }>()
 
@@ -163,7 +164,10 @@ async function resume() {
 
 <template>
   <header data-test="bot-header" class="flex shrink-0 flex-col border-b border-line">
-    <div class="flex min-h-12 items-center gap-1.5 px-3">
+    <div
+      class="flex min-h-12 items-center gap-1.5 max-lg:relative"
+      :class="reserveNavigationSpace ? 'pr-3 pl-[3.125rem]' : 'px-3'"
+    >
       <!-- The heading of the page: the pill that follows is a button, so the name is said once here and stays out of sight. -->
       <h1 data-test="bot-heading" class="sr-only">{{ bot.name }}</h1>
       <button
@@ -171,7 +175,7 @@ async function resume() {
         data-test="bot-pill"
         :aria-label="fill(PILL_ARIA, { name: bot.name })"
         :title="fill(PILL_ARIA, { name: bot.name })"
-        class="flex h-9 max-w-[220px] shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-card py-0 pr-3 pl-1.5 text-sm font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+        class="flex h-9 max-w-[220px] shrink-0 max-lg:max-w-[45%] cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-card py-0 pr-3 pl-1.5 text-sm font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
         @click="emit('open-panel')"
       >
         <BotAvatar :bot="bot" :size="24" :badge="badge" />
@@ -202,7 +206,7 @@ async function resume() {
         </RouterLink>
       </nav>
 
-      <div ref="plusRoot" class="relative shrink-0">
+      <div ref="plusRoot" class="shrink-0 lg:relative">
         <button
           ref="plusButton"
           type="button"
@@ -223,7 +227,7 @@ async function resume() {
           ref="menu"
           role="menu"
           :aria-label="fill(PLUS_SIDE_CHATS_WITH, { name: bot.name })"
-          class="absolute left-0 top-full z-40 mt-1 flex w-64 flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg"
+          class="absolute left-0 top-full z-40 mt-1 flex w-64 flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg max-lg:left-3 max-lg:max-w-[calc(100%_-_1.5rem)]"
           @keydown="onMenuKey"
         >
           <button
