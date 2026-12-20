@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { nextTick, ref } from 'vue'
 import { createMemoryHistory } from 'vue-router'
 import WorkerDock from '../WorkerDock.vue'
+import * as minuteClock from '../../../minuteClock'
 import { createAppRouter } from '../../../router'
 import { useSessionsStore } from '../../../stores/sessions'
 import { jsonResponse, makeDockRow, makeSession, routeFetch } from '../../../test/factories'
@@ -136,14 +138,22 @@ describe('lista dos workers', () => {
 
   it('rodando mostra a nota de progresso com a idade', async () => {
     workers({ session_id: 'w0', state: 'running' })
-    const note = makeDockRow({ sessionId: 'w0', progressNote: 'Rodando a suíte', progressUpdatedAt: Math.floor(Date.now() / 1000) - 3 * 60 })
+    const updatedAt = 1_800_000_000
+    const threeMinutesLater = (updatedAt + 3 * 60) * 1000
+    const now = ref(threeMinutesLater - 1)
+    vi.spyOn(minuteClock, 'useMinuteClock').mockReturnValue(now)
+    const note = makeDockRow({ sessionId: 'w0', progressNote: 'Rodando a suíte', progressUpdatedAt: updatedAt })
     vi.stubGlobal('fetch', routeFetch({ [DOCK]: () => jsonResponse(dock([note])) }))
     const w = mountDock()
     await flushPromises()
     await w.get('[data-test="worker-dock-pill"]').trigger('click')
-    const text = w.get('[data-test="worker-dock-row"]').text()
-    expect(text).toContain('Rodando a suíte')
-    expect(text).toContain('há 3 min')
+    const row = w.get('[data-test="worker-dock-row"]')
+    expect(row.text()).toContain('há 2 min')
+
+    now.value = threeMinutesLater
+    await nextTick()
+    expect(row.text()).toContain('Rodando a suíte')
+    expect(row.text()).toContain('há 3 min')
   })
 
   it('Parar chama a rota, mostra "Parando…" e relê o dock', async () => {
