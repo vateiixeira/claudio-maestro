@@ -1,13 +1,8 @@
-"""The model of `--on`: the event triggers an automation of a bot may have, their syntax and the refusal that ends
-them for now.
+"""The syntax, validation and matching of GitHub automation triggers.
 
 Ported from the Orca's `automation-event-trigger-spec.ts`, `automation-own-trigger-spec.ts`,
 `automation-workflow-run-spec.ts`, `automation-trigger-options.ts` and `bot-event-sources.ts` (reference E 2, 7, 8.1).
 
-No event source exists in this part (SPEC 3, decision 1): GitHub arrives in part 5. A rule is parsed and checked as
-the Orca does, then `check_rules` refuses it with the text of a bot that has no GitHub connector, so nothing with an
-event is ever saved. `trigger_options` and `watch_pr_refusal` tell the same thing. When GitHub is connected, only
-`check_rules` changes.
 """
 
 import hashlib
@@ -18,8 +13,18 @@ from typing import Any
 
 from claudio_maestro.automations import texts
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.github.gh import validate_repo
 
 SOURCE = "github"
+CONVERSATION_EVENTS = frozenset({"comment", "review", "review_comment"})
+SCAN_ONLY_EVENTS = frozenset({
+    "mentioned", "issue_opened", "pr_opened", "review_requested", "assigned", "deploy_finished", "security_alert",
+})
+GH_STATUS_TEXT = {
+    "missing": "Install the GitHub CLI (gh) on this computer, then run `gh auth login`.",
+    "signed-out": "gh is signed out on this computer. Ask your owner to run `gh auth login` here.",
+    "unread": "Maestro couldn't read gh's sign-in on this computer; `gh auth status` shows it.",
+}
 # `AUTOMATION_EVENT_KINDS.github` (reference E 3.1).
 GITHUB_EVENTS = (
     "issue_opened", "pr_opened", "pr_pushed", "pr_merged", "comment", "review_comment", "review", "mentioned",
@@ -48,7 +53,7 @@ _RUN_LINK = re.compile(
     r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/actions/runs/(\d{1,20})(/attempts/\d+|/job/\d+)?/?(?:[?#].*)?$",
     re.IGNORECASE,
 )
-_RUN_ID = re.compile(r"^\d{1,20}$")
+_RUN_ID = re.compile(r"^[0-9]{1,20}$")
 
 
 class BotNoSource(BotError):
@@ -137,7 +142,7 @@ def _run_filter(spec: str, event: str, raw: str | None, places: list[str] | None
     if _RUN_ID.match(value):
         if places is None or len(places) != 1:
             raise _invalid(texts.ON_RUN_ID_NEEDS_IN.format(spec=spec))
-        return value, None
+        return str(int(value)), None
     link = _RUN_LINK.match(value)
     if link is None:
         raise _invalid(texts.ON_RUN_LINK.format(spec=spec))
@@ -147,7 +152,7 @@ def _run_filter(spec: str, event: str, raw: str | None, places: list[str] | None
     named = f"{owner}/{repo}".lower()
     if places and (len(places) != 1 or places[0].lower() != named):
         raise _invalid(texts.ON_RUN_OTHER_REPO.format(spec=spec, named=named))
-    return run, list(places) if places else [named]
+    return str(int(run)), list(places) if places else [named]
 
 
 def _rule_id(rule: dict) -> str:
@@ -209,7 +214,12 @@ def parse_rule(text: str) -> dict:
     if run:
         rule["run"] = run
     if subject:
-        rule["subject"] = subject.lower() if _SUBJECT.match(subject) else subject
+        match = _SUBJECT.fullmatch(subject)
+        if match:
+            repo, _, number = subject.partition("#")
+            if _RUN_ID.fullmatch(number):
+                subject = f"{repo.lower()}#{int(number)}"
+        rule["subject"] = subject
     if others:
         rule["from"] = sorted(set(others))
     if excepted is not None:
@@ -231,6 +241,15 @@ def _assert_rule(rule: dict) -> None:
         raise _invalid(texts.ON_UNKNOWN.format(source=source, event=event))
     if not isinstance(rule.get("id"), str) or not rule["id"]:
         raise _invalid(texts.ON_NEEDS_ID)
+    for key in ("in", "from", "exceptFrom"):
+        if key in rule and (
+            not isinstance(rule[key], list)
+            or any(not isinstance(item, str) or not item.strip() for item in rule[key])
+        ):
+            raise _invalid(texts.ON_NEEDS_EVENT)
+    for key in ("textContains", "subject", "label", "run"):
+        if key in rule and not isinstance(rule[key], str):
+            raise _invalid(texts.ON_NEEDS_EVENT)
     lists = [rule.get(key) for key in ("in", "from", "exceptFrom")]
     singles = [rule.get(key) for key in ("textContains", "subject", "label")]
     if (
@@ -269,38 +288,116 @@ def _names(rules: Iterable[dict]) -> str:
     return ", ".join(dict.fromkeys(f"{rule['source']}.{rule['event']}" for rule in rules))
 
 
-def check_rules(rules: Iterable[dict], *, bot: str) -> None:
-    """Refuse rules a bot cannot hear. No bot has GitHub in this part, so any rule is refused with the text of the
-    Orca for a bot with no connectors (reference E 8.1), naming each event once.
-    """
-    refused = list(rules)
-    if refused:
-        raise BotNoSource(texts.NO_GITHUB_REFUSAL.format(bot=bot, events=_names(refused)))
+_SQLITE_MAX_INTEGER = (1 << 63) - 1
 
 
-def watch_pr_refusal(bot: str) -> str:
-    """Why `watch-pr` cannot save its wait: the wait is made of `--on` rules for the pull request, and the bot hears
-    none of them."""
-    return texts.NO_GITHUB_REFUSAL.format(
-        bot=bot, events=", ".join(f"{SOURCE}.{event}" for event in WATCH_PR_EVENTS),
-    )
+def _has_target(rule: dict) -> bool:
+    if rule["event"] in SCAN_ONLY_EVENTS:
+        return False
+    if rule["event"] in {"ci_passed", "ci_failed", "ci_finished", "pr_conflicted", "workflow_finished"} and (
+        rule.get("from") or rule.get("exceptFrom")
+    ):
+        return False
+    if rule.get("label") and rule["event"] != "labeled":
+        return False
+    if rule["event"] == "workflow_finished":
+        if rule.get("subject"):
+            return False
+        places = rule.get("in") or []
+        run = rule.get("run")
+        if not isinstance(places, list) or len(places) != 1:
+            return False
+        repo, number = places[0], run
+    else:
+        subject = rule.get("subject")
+        if not isinstance(subject, str):
+            return False
+        repo, _, number = subject.partition("#")
+        if rule.get("run") or rule.get("in") and repo.casefold() not in {p.casefold() for p in rule["in"]}:
+            return False
+    if not isinstance(repo, str) or not isinstance(number, str) or not _RUN_ID.fullmatch(number):
+        return False
+    if number.startswith("0") or (rule["event"] != "workflow_finished" and int(number) > _SQLITE_MAX_INTEGER):
+        return False
+    try:
+        validate_repo(repo)
+    except ValueError:
+        return False
+    return True
 
 
-# --- trigger-options ------------------------------------------------------------------------------------------
+def check_rules(rules: Iterable[dict], *, bot: str, status: str = "signed-out") -> None:
+    """Only named targets can be watched on this computer."""
+    rules = list(rules)
+    unsupported = [rule for rule in rules if not _has_target(rule)]
+    if unsupported:
+        raise _invalid(texts.ON_NEEDS_TARGET.format(events=_names(unsupported)))
+    if rules and status in {"missing", "signed-out"}:
+        raise BotNoSource(f"{texts.NO_GITHUB_REFUSAL.format(bot=bot, events=_names(rules))} {GH_STATUS_TEXT[status]}")
 
 
-def trigger_options(bot: str | None, source: str | None) -> dict:
-    """`{events: {source: [events]}, guide}` (reference E 7): the events each source has and what the bot hears of
-    them, which is nothing. The guide is the text the CLI prints: the owner word, the GitHub line, the time and what
-    a run gets, joined by blank lines. `source` limits the answer to one source; `github` is the only one."""
+def _person(value: str) -> str:
+    return value.removeprefix("@").casefold()
+
+
+def grouping_key(event: dict) -> str:
+    subject = event["subject"].casefold()
+    if event["event"] == "workflow_finished":
+        return f"{subject}/actions/runs/{event['runId']}"
+    return subject
+
+
+def event_text(event: dict) -> str:
+    text = event.get("text") or ""
+    if event["event"] == "workflow_finished" and event.get("result"):
+        token = f"[conclusion={event['result']}]"
+        if token not in text:
+            text = f"{token} {text}".strip()
+    return text
+
+
+def matches(rule: dict, event: dict) -> bool:
+    """Match a normalized event after the watcher has excluded the owner's own messages and signed bot posts."""
+    if event["source"] != rule["source"] or event["event"] != rule["event"] or not _has_target(rule):
+        return False
+    subject = event["subject"].casefold()
+    if rule.get("subject") and rule["subject"].casefold() != subject:
+        return False
+    repo = subject.partition("#")[0]
+    if rule.get("in") and repo not in {place.casefold() for place in rule["in"]}:
+        return False
+    if rule.get("run") and str(event.get("runId")) != rule["run"]:
+        return False
+    if rule.get("label") and (event.get("label") or "").casefold() != rule["label"].casefold():
+        return False
+    identities = {_person(str(event[key])) for key in ("actor", "actorId") if event.get(key)}
+    if identities.intersection(_person(who) for who in rule.get("exceptFrom", [])):
+        return False
+    allowed = rule.get("from", [])
+    own = rule.get("fromOwner") and event.get("fromOwner")
+    if (allowed or rule.get("fromOwner")) and not own and not identities.intersection(_person(who) for who in allowed):
+        return False
+    contains = rule.get("textContains")
+    return not contains or contains.casefold() in event_text(event).casefold()
+
+
+def trigger_options(bot: str | None, source: str | None, *, status: str = "signed-out") -> dict:
+    """Available events by source and the CLI guide to using them."""
     if source is not None and source != SOURCE:
         raise _invalid(texts.SOURCE_VALUES)
-    listed = ", ".join(f"{SOURCE}.{event}" for event in GITHUB_EVENTS)
+    supported = [event for event in GITHUB_EVENTS if event not in SCAN_ONLY_EVENTS]
+    connected = status == "signed-in"
+    available = supported if connected else []
+    unavailable = [event for event in GITHUB_EVENTS if event not in available]
+    pending = ", ".join(f"{SOURCE}.{event}" for event in GITHUB_EVENTS if event in SCAN_ONLY_EVENTS)
+    listed = ", ".join(f"{SOURCE}.{event}" for event in supported)
     github = (
-        texts.TRIGGER_OPTIONS_GITHUB_BOT.format(bot=bot, events=listed) if bot is not None
-        else texts.TRIGGER_OPTIONS_GITHUB_NO_BOT.format(events=listed)
+        f"github: {bot or 'o bot'} pode ouvir {listed}. Use subject=owner/repo#n ou run= para nomear o alvo."
+        if connected else f"github: indisponível. {GH_STATUS_TEXT.get(status, '')}"
     )
     guide = "\n\n".join([
-        texts.TRIGGER_OPTIONS_HEAD, github, texts.TRIGGER_OPTIONS_TIME, texts.TRIGGER_OPTIONS_RUN_GETS,
+        texts.TRIGGER_OPTIONS_HEAD, github, f"Eventos indisponíveis no Maestro por exigirem varredura ampla: {pending}.",
+        texts.TRIGGER_OPTIONS_TIME, texts.TRIGGER_OPTIONS_RUN_GETS,
+        *([texts.WORKFLOW_WAIT_RECIPE] if connected else []),
     ])
-    return {"events": {SOURCE: list(GITHUB_EVENTS)}, "guide": guide}
+    return {"events": {SOURCE: available}, "unavailable": {SOURCE: unavailable}, "guide": guide}

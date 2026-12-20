@@ -59,11 +59,11 @@ Uma automação `--once` roda uma única vez e depois é apagada. `--by` é um h
 
 ## Eventos
 
-Antes de usar `--on`, rode `maestro automations trigger-options --bot <nome>`: ele imprime os eventos que valem e a forma de cada regra. `maestro automations edit <id> --on none` tira todos.
+Antes de usar `--on`, rode `maestro automations trigger-options --bot <nome>`: ele imprime os eventos disponíveis neste computador. O Maestro vigia um PR ou uma issue nomeada por `subject=owner/repo#n`, ou um run do Actions nomeado por `run=` em `github.workflow_finished`. Menções e eventos do repositório inteiro ficam indisponíveis. `maestro automations edit <id> --on none` tira todos.
 
 ## watch-pr
 
-`maestro automations watch-pr <owner/repo#n> --bot <nome>` faz uma wait para o pull request: acorda uma vez, no que vier primeiro (CI terminar, conflito de merge, merge ou fechamento, revisão ou comentário) ou no prazo (2 horas; `--for 30m` ou `--by <horário ISO>`). Num repositório sem GitHub conectado, diga ao dono que o GitHub ainda não está conectado ao Maestro e nunca prometa vigiá-lo.
+`maestro automations watch-pr <owner/repo#n> --bot <nome>` faz uma wait para o pull request: acorda uma vez, no que vier primeiro (CI terminar, conflito de merge, merge ou fechamento, revisão ou comentário) ou no prazo (2 horas; `--for 30m` ou `--by <horário ISO>`). Num repositório sem GitHub conectado, rode `maestro bot connectors --offer github` e nunca prometa vigiá-lo.
 
 ## Ligar a um item
 

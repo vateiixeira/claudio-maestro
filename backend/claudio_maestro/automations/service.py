@@ -43,6 +43,7 @@ from claudio_maestro.bots import texts as bot_texts
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.bots.items_texts import BOT_REPO_UNKNOWN
 from claudio_maestro.bots.service import EFFORT_INVALID, MODEL_INVALID
+from claudio_maestro.github import signin
 from claudio_maestro.sessions import EFFORTS, MODEL_PATTERN
 from claudio_maestro.sessions import _session_folder as session_folder
 
@@ -324,13 +325,14 @@ class AutomationService:
     async def create(self, fields: dict, *, caller: Caller | None = None) -> dict:
         caller = caller or Caller()
         self._allow(caller, writes=True)
-        row, created = await asyncio.to_thread(self._create, fields, caller)
+        status = await signin.status() if fields.get("on") and fields.get("bot") is not None else None
+        row, created = await asyncio.to_thread(self._create, fields, caller, status)
         if created:
             self._saved_card(caller, "created", row)
             self._changed()
         return row
 
-    def _create(self, fields: dict, caller: Caller) -> tuple[dict, bool]:
+    def _create(self, fields: dict, caller: Caller, status: str | None) -> tuple[dict, bool]:
         now = int(self._clock())
         with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
             key = _text(fields.get("creationKey"))
@@ -340,7 +342,7 @@ class AutomationService:
                     existing = store.get_automation(conn, found["id"])
                     self._own(caller, existing["bot_id"])  # type: ignore[index]
                     return existing, False  # type: ignore[return-value]
-            built = self._build(conn, fields, caller, now)
+            built = self._build(conn, fields, caller, now, status)
             if built.get("bot_id") and self._bots.is_deleting(built["bot_id"]):
                 # The delete of the bot started after the look in `_bot_of`: whatever this transaction writes would be
                 # missed by the delete's own (it holds the lock after us), so nothing is written.
@@ -349,7 +351,7 @@ class AutomationService:
                 built["creation_key"] = key
             return store.insert_automation(conn, built, now=now), True
 
-    def _build(self, conn: Any, fields: dict, caller: Caller, now: int) -> dict:
+    def _build(self, conn: Any, fields: dict, caller: Caller, now: int, status: str | None) -> dict:
         row: dict[str, Any] = {"name": _name(fields.get("name")), "prompt": _prompt(fields.get("prompt"))}
         spec = fields.get("bot")
         is_bot = spec is not None
@@ -366,7 +368,7 @@ class AutomationService:
             self._own(caller, None)
             row.update(self._project_columns(conn, fields))
         # --- when it starts
-        row.update(self._new_trigger(fields, bot=bot, is_bot=is_bot, wait=wait, now=now))
+        row.update(self._new_trigger(fields, bot=bot, is_bot=is_bot, wait=wait, now=now, status=status))
         row["precheck"] = _precheck(fields.get("precheck"))
         grace = fields.get("missedRunGraceMinutes")
         row["missed_run_grace_minutes"] = DEFAULT_GRACE_MINUTES if grace is None else _non_negative(
@@ -484,8 +486,10 @@ class AutomationService:
 
     # --- the trigger: a schedule, events, or a wait
 
-    def _new_trigger(self, fields: dict, *, bot: Any, is_bot: bool, wait: bool, now: int) -> dict:
-        rules = self._rules(fields.get("on"), bot=bot, is_bot=is_bot)
+    def _new_trigger(
+        self, fields: dict, *, bot: Any, is_bot: bool, wait: bool, now: int, status: str | None,
+    ) -> dict:
+        rules = self._rules(fields.get("on"), bot=bot, is_bot=is_bot, status=status, now=now)
         once: dict | None = None
         if wait:
             if not is_bot:
@@ -525,7 +529,7 @@ class AutomationService:
             raise _invalid(error.message) from error
 
     @staticmethod
-    def _rules(value: Any, *, bot: Any, is_bot: bool) -> builtins.list[dict]:
+    def _rules(value: Any, *, bot: Any, is_bot: bool, status: str | None, now: int) -> builtins.list[dict]:
         """The `--on` rules of the request, parsed, and refused for a project or for a bot that cannot hear them."""
         if value is None:
             return []
@@ -534,7 +538,11 @@ class AutomationService:
             return []
         if not is_bot:
             raise _invalid(texts.ON_ONLY_BOTS)
-        events.check_rules(rules, bot=bot.name)
+        events.check_rules(rules, bot=bot.name, status=status or "signed-out")
+        for rule in rules:
+            rule.pop("savedAt", None)
+            if rule["event"] == "workflow_finished":
+                rule["savedAt"] = now
         return rules
 
     @staticmethod
@@ -556,22 +564,25 @@ class AutomationService:
         """A partial change: what `changes` names is replaced (a key set to None clears what can be cleared)."""
         caller = caller or Caller()
         self._allow(caller, writes=True)
-        row = await asyncio.to_thread(self._update, automation_id, changes, caller)
+        status = await signin.status() if changes.get("on") else None
+        row = await asyncio.to_thread(self._update, automation_id, changes, caller, status)
         self._saved_card(caller, "updated", row)
         self._changed()
         return row
 
-    def _update(self, automation_id: str, changes: dict, caller: Caller) -> dict:
+    def _update(self, automation_id: str, changes: dict, caller: Caller, status: str | None) -> dict:
         now = int(self._clock())
         with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
             current = store.get_automation(conn, automation_id)
             if current is None:
                 raise _not_found()
             self._own(caller, current["bot_id"])
-            values = self._changed_fields(conn, current, changes, caller, now)
+            values = self._changed_fields(conn, current, changes, caller, now, status)
             return store.update_automation(conn, automation_id, values, now=now)
 
-    def _changed_fields(self, conn: Any, current: dict, changes: dict, caller: Caller, now: int) -> dict:
+    def _changed_fields(
+        self, conn: Any, current: dict, changes: dict, caller: Caller, now: int, status: str | None,
+    ) -> dict:
         is_bot = current["bot_id"] is not None
         values: dict[str, Any] = {}
         if "name" in changes:
@@ -591,7 +602,7 @@ class AutomationService:
             if changes.get("bot") is not None:
                 raise _invalid(texts.NO_MOVE_BOT_PROJECT)
             values.update(self._edited_project(conn, current, changes))
-        values.update(self._edited_trigger(current, changes, bot=bot, is_bot=is_bot, now=now))
+        values.update(self._edited_trigger(current, changes, bot=bot, is_bot=is_bot, now=now, status=status))
         if "precheck" in changes:
             values["precheck"] = _precheck(changes["precheck"])
         if "missedRunGraceMinutes" in changes and changes["missedRunGraceMinutes"] is not None:
@@ -666,11 +677,17 @@ class AutomationService:
             raise _invalid(texts.MODEL_NEEDS_NEW)
         return target
 
-    def _edited_trigger(self, current: dict, changes: dict, *, bot: Any, is_bot: bool, now: int) -> dict:
+    def _edited_trigger(
+        self, current: dict, changes: dict, *, bot: Any, is_bot: bool, now: int, status: str | None,
+    ) -> dict:
         values: dict[str, Any] = {}
         rules = current["on_rules"] or []
         if "on" in changes:
-            rules = self._rules(changes["on"], bot=bot, is_bot=is_bot)
+            prior = {rule["id"]: rule.get("savedAt", current["created_at"]) for rule in rules}
+            rules = self._rules(changes["on"], bot=bot, is_bot=is_bot, status=status, now=now)
+            for rule in rules:
+                if rule["event"] == "workflow_finished" and rule["id"] in prior:
+                    rule["savedAt"] = prior[rule["id"]]
             values["on_rules"] = rules or None
         wait = current["once"] is not None
         if "once" in changes and changes["once"] is not None:

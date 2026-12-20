@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from claudio_maestro import db
-from claudio_maestro.automations import texts
+from claudio_maestro.automations import events, texts
 
 RUN_STATUSES = (
     "pending",
@@ -55,7 +55,7 @@ _AUTOMATION_COLUMNS = frozenset({
     "timezone_explicit", "rrule", "dtstart", "enabled", "next_run_at", "last_run_at",
     "missed_run_grace_minutes", "cancelled_wait_at", "created_at", "updated_at",
 })
-_RUN_JSON = ("precheck_result", "error_params", "event")
+_RUN_JSON = ("precheck_result", "error_params", "event", "place")
 _RUN_BOOLS = ("sent_again",)
 # What `update_run` may write: the identity (`id`, `automation_id`, `run_number`, `created_at`) is fixed.
 _RUN_UPDATABLE = frozenset({
@@ -251,7 +251,7 @@ def _existing_occurrence(conn: sqlite3.Connection, automation_id: str, scheduled
 
 def create_run(
     conn: sqlite3.Connection, automation: dict, *, trigger: str, scheduled_for: int,
-    event: dict | None = None, now: int,
+    event: dict | None = None, place: dict | None = None, now: int,
 ) -> tuple[dict, bool]:
     """A pending run, and True. When the occurrence already has a scheduled run: that row and False.
 
@@ -265,7 +265,62 @@ def create_run(
                 return existing, False
         return _insert_run(
             conn, automation, trigger=trigger, scheduled_for=scheduled_for, event=event, now=now,
+            extra={"place": place} if place is not None else None,
         ), True
+
+
+def event_active_runs(conn: sqlite3.Connection, automation_id: str) -> dict[str, dict]:
+    rows = conn.execute(
+        "SELECT * FROM automation_runs WHERE automation_id = ? AND trigger = 'event'"
+        " AND status IN ('pending', 'dispatching', 'dispatched') ORDER BY run_number", (automation_id,),
+    )
+    active = {}
+    for row in rows:
+        run = _decode(row, _RUN_JSON, _RUN_BOOLS)
+        subject = (run["event"] or {}).get("subject")
+        if subject:
+            active[events.grouping_key(run["event"])] = run
+    return active
+
+
+def wait_claimed(conn: sqlite3.Connection, automation_id: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM automation_runs WHERE automation_id = ? AND trigger != 'manual'"
+        " AND status NOT GLOB 'skipped_*' LIMIT 1", (automation_id,),
+    ).fetchone() is not None
+
+
+def requeue_event(conn: sqlite3.Connection, run: dict) -> None:
+    """Restore a wake refused because the bot paused. Keep the receipt so the
+    next read of the same event cannot enqueue a second copy."""
+    event = run.get("event") or {}
+    for item in event.get("batch") or [event]:
+        if item.get("source") == "github" and item.get("triggerId") and item.get("deliveryId"):
+            conn.execute(
+                "INSERT OR IGNORE INTO github_pending(automation_id,rule_id,delivery_id,event,occurred_at)"
+                " VALUES(?,?,?,?,?)",
+                (run["automation_id"], item["triggerId"], item["deliveryId"], json.dumps(item), item["occurredAt"]),
+            )
+
+
+def fold_event(conn: sqlite3.Connection, run: dict, event: dict, rule_id: str, *, now: int) -> dict:
+    """Fold a state change into its subject's active run, keeping the original destination."""
+    current = run["event"]
+    latest = max(current["occurredAt"], event["occurredAt"])
+    incoming = {**event, "key": event["deliveryId"], "triggerId": rule_id}
+    # Keep conversation messages verbatim. Only state transitions supersede
+    # each other, and only the newest state needs to appear in the prompt.
+    items = current.get("batch") or [current]
+    conversation = [item for item in items if item["event"] in events.CONVERSATION_EVENTS]
+    states = [item for item in items if item["event"] not in events.CONVERSATION_EVENTS]
+    state = max([*states, incoming], key=lambda item: item["occurredAt"])
+    batch = sorted([*conversation, state], key=lambda item: item["occurredAt"])
+    snapshot = {**batch[-1], "key": batch[-1]["deliveryId"]}
+    if len(batch) > 1:
+        snapshot["batch"] = batch
+    return update_run(conn, run["id"], {
+        "event": snapshot, "occurrence_count": run["occurrence_count"] + 1, "last_occurrence_at": latest,
+    }, now=now)
 
 
 def repeat_skip(

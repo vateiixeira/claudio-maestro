@@ -495,7 +495,8 @@ async def test_a_rule_is_refused_for_a_bot_without_github_and_nothing_is_saved(s
     fields = reminder(setup, bot, on=["github.ci_failed subject=o/r#1"])
     error = await refused(setup.service.create, fields, caller=PERSON)
     assert isinstance(error, BotNoSource)
-    assert error.message == texts.NO_GITHUB_REFUSAL.format(bot="ranger", events="github.ci_failed")
+    assert error.message.startswith(texts.NO_GITHUB_REFUSAL.format(bot="ranger", events="github.ci_failed"))
+    assert "`gh auth login`" in error.message
     assert setup.count() == 0
     setup.project("alfa")
     only_bots = await refused(setup.service.create, setup.of_project(on=["github.ci_failed"]), caller=PERSON)
@@ -642,7 +643,7 @@ async def test_a_wait_edit_checks_its_deadline(setup):
 async def test_on_none_removes_the_rules_and_a_new_rule_is_refused(setup):
     bot = await ready_bot(setup.env)
     row = await setup.service.create(setup.of_bot(bot), caller=PERSON)
-    error = await refused(setup.service.update, row["id"], {"on": ["github.comment"]}, caller=PERSON)
+    error = await refused(setup.service.update, row["id"], {"on": ["github.comment subject=o/r#1"]}, caller=PERSON)
     assert isinstance(error, BotNoSource)
     assert (await setup.service.update(row["id"], {"on": []}, caller=PERSON))["on_rules"] is None
 

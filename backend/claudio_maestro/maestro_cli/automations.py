@@ -38,6 +38,7 @@ from claudio_maestro.automations.waits import WAIT_MAX_DEADLINE_MS
 from claudio_maestro.bots import items_texts
 from claudio_maestro.bots.items_store import CLOSED_STATUSES
 from claudio_maestro.bots.items_views import local_time
+from claudio_maestro.github.gh import validate_repo
 from claudio_maestro.maestro_cli import client, output
 from claudio_maestro.maestro_cli.orchestration import UsageError, _compact
 
@@ -478,9 +479,9 @@ def _create(args: argparse.Namespace, api: _Api) -> tuple[dict[str, Any], str]:
 # --- watch-pr ---------------------------------------------------------------------------------------------------
 
 
-_PR_SHORT = re.compile(r"^([\w.-]+)/([\w.-]+)#([1-9]\d*)$")
+_PR_SHORT = re.compile(r"^([\w.-]+)/([\w.-]+)#([1-9][0-9]{0,18})$")
 _PR_LINK = re.compile(
-    r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/pull/([1-9]\d*)(?:/(?:files|checks|commits))?/?(?:[?#].*)?$",
+    r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+)/pull/([1-9][0-9]{0,18})(?:/(?:files|checks|commits))?/?(?:[?#].*)?$",
     re.IGNORECASE,
 )
 _DURATION = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?$", re.IGNORECASE)
@@ -488,9 +489,14 @@ _DURATION = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?$", re.IGNORECASE)
 
 def _watched_pr(raw: str) -> str:
     match = _PR_SHORT.match(raw.strip()) or _PR_LINK.match(raw.strip())
-    if match is None:
+    if match is None or int(match.group(3)) > (1 << 63) - 1:
         raise UsageError(texts.WATCH_PR_INVALID)
-    return f"{match.group(1)}/{match.group(2)}#{match.group(3)}"
+    repo = f"{match.group(1)}/{match.group(2)}"
+    try:
+        validate_repo(repo)
+    except ValueError as error:
+        raise UsageError(texts.WATCH_PR_INVALID) from error
+    return f"{repo}#{match.group(3)}"
 
 
 def _watch_length(raw: str) -> int:

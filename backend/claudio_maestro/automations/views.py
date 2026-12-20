@@ -7,7 +7,7 @@ enabled, nextRunAt, lastRunAt, missedRunGraceMinutes, cancelledWaitAt, createdAt
 sentence of the schedule (`schedule.describe`) and None for an automation that only events or a wait start.
 
 A run: `{id, automationId, runNumber, title, scheduledFor, status, trigger, sessionId, messageId, outputSnapshot,
-outputTruncated, precheckResult, error, errorCode, errorParams, event, occurrenceCount, lastOccurrenceAt, sentAgain,
+outputTruncated, precheckResult, error, errorCode, errorParams, event, place, occurrenceCount, lastOccurrenceAt, sentAgain,
 startedAt, dispatchedAt, createdAt}`. The output of the agent is cut at `OUTPUT_LIMIT` characters (`outputTruncated`).
 """
 
@@ -49,7 +49,8 @@ def run_view(row: dict) -> dict[str, Any]:
         "sessionId": row["session_id"], "messageId": row["message_id"],
         "outputSnapshot": output[:OUTPUT_LIMIT] if truncated else output, "outputTruncated": truncated,
         "precheckResult": row["precheck_result"], "error": row["error"], "errorCode": row["error_code"],
-        "errorParams": row["error_params"], "event": row["event"], "occurrenceCount": row["occurrence_count"],
+        "errorParams": row["error_params"], "event": row["event"], "place": row.get("place"),
+        "occurrenceCount": row["occurrence_count"],
         "lastOccurrenceAt": row["last_occurrence_at"], "sentAgain": row["sent_again"],
         "startedAt": row["started_at"], "dispatchedAt": row["dispatched_at"], "createdAt": row["created_at"],
     }

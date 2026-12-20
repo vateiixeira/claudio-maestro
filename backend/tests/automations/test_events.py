@@ -99,16 +99,15 @@ def test_any_rule_is_refused_for_a_bot_without_github():
     with pytest.raises(events.BotNoSource) as refused:
         events.check_rules([rule], bot="ranger")
     assert refused.value.message == (
-        "ranger não tem conector do GitHub, então github.ci_failed nunca o iniciaria. Ele não tem conectores, "
-        "então só pode começar numa agenda ou uma vez num horário (`--once --by`)."
+        texts.NO_GITHUB_REFUSAL.format(bot="ranger", events="github.ci_failed")
+        + " " + events.GH_STATUS_TEXT["signed-out"]
     )
-    assert refused.value.message == texts.NO_GITHUB_REFUSAL.format(bot="ranger", events="github.ci_failed")
     assert refused.value.code == "bot_no_source"
 
 
 def test_the_refusal_names_each_event_once_in_order():
     rules = [events.parse_rule(spec) for spec in (
-        "github.pr_merged in=a/b", "github.ci_failed", "github.pr_merged in=c/d",
+        "github.pr_merged subject=a/b#1", "github.ci_failed subject=a/b#2", "github.pr_merged subject=c/d#3",
     )]
     with pytest.raises(events.BotNoSource) as refused:
         events.check_rules(rules, bot="Ana")
@@ -169,27 +168,11 @@ def test_the_github_events_are_the_twenty_one_of_the_reference():
     assert list(events.GITHUB_EVENTS) == ALL_EVENTS
 
 
-def test_trigger_options_for_a_bot_equals_the_literal():
-    listed = ", ".join(f"github.{event}" for event in ALL_EVENTS)
-    guide = (
-        '"Você", abaixo, é o dono do bot.\n\n'
-        f"github: nenhum destes inicia ranger, que não tem conector do GitHub: {listed}\n\n"
-        "Além destes, só um horário inicia uma automação: `--trigger` para uma agenda, ou `--once --by "
-        '<horário ISO>` sozinho para um lembrete único ("daqui a 10 minutos"). Para um evento que não está '
-        "listado, diga ao seu dono em vez de consultá-lo numa agenda. Esta lista cresce conforme o Maestro é "
-        "atualizado: rode isto de novo antes de dizer que um evento não pode iniciar uma automação.\n\n"
-        "Um run recebe o seu prompt e depois o evento: a fonte, o tipo e a hora dele; depois, citados, "
-        "quem o fez, onde, um link e o texto."
-    )
-    options = events.trigger_options("ranger", None)
-    assert options == {"events": {"github": ALL_EVENTS}, "guide": guide}
-
-
-def test_trigger_options_without_a_bot_names_no_bot():
-    options = events.trigger_options(None, "github")
-    listed = ", ".join(f"github.{event}" for event in ALL_EVENTS)
-    assert f"github: nenhum destes inicia um bot, porque nenhum bot tem conector do GitHub: {listed}" in options["guide"]
-    assert options["events"] == {"github": ALL_EVENTS}
+def test_trigger_options_offline_explains_local_signin():
+    options = events.trigger_options("ranger", None, status="missing")
+    assert events.GH_STATUS_TEXT["missing"] in options["guide"]
+    assert options["events"] == {"github": []}
+    assert options["unavailable"] == {"github": ALL_EVENTS}
 
 
 def test_trigger_options_refuses_another_source():
@@ -198,13 +181,35 @@ def test_trigger_options_refuses_another_source():
     assert (refused.value.code, refused.value.message) == ("invalid_argument", texts.SOURCE_VALUES)
 
 
-# --- watch-pr -------------------------------------------------------------------------------------------------
+def test_connected_github_accepts_named_events_and_rejects_repository_wide_rules():
+    events.check_rules([events.parse_rule("github.comment subject=org/repo#1")], bot="Ana", status="signed-in")
+    for spec in (
+        "github.comment in=org/repo", "github.mentioned subject=org/repo#1",
+        "github.comment subject=-org/repo#1", "github.comment subject=org/repo#9223372036854775808",
+    ):
+        with pytest.raises(BotError, match="Maestro only watches"):
+            events.check_rules([events.parse_rule(spec)], bot="Ana", status="signed-in")
 
 
-def test_watch_pr_is_refused_like_any_rule():
-    message = events.watch_pr_refusal("ranger")
-    assert message == texts.NO_GITHUB_REFUSAL.format(
-        bot="ranger",
-        events="github.ci_finished, github.pr_conflicted, github.pr_merged, github.pr_closed, github.review, "
-               "github.review_comment, github.comment",
-    )
+def test_connected_trigger_options_only_mark_named_target_events_available():
+    options = events.trigger_options("Ana", "github", status="signed-in")
+    assert "workflow_finished" in options["events"]["github"]
+    assert "mentioned" in options["unavailable"]["github"]
+    assert "mentioned" not in options["events"]["github"]
+
+
+def test_trigger_options_includes_the_actions_recipe_when_available():
+    assert texts.WORKFLOW_WAIT_RECIPE in events.trigger_options(None, None, status="signed-in")["guide"]
+    assert texts.WORKFLOW_WAIT_RECIPE not in events.trigger_options(None, None, status="missing")["guide"]
+
+
+@pytest.mark.parametrize("spec", [
+    "github.ci_finished subject=o/r#1 from=joe",
+    "github.pr_conflicted subject=o/r#1 except=joe",
+    "github.workflow_finished run=13 in=o/r from=joe",
+    "github.workflow_finished run=13 in=o/r subject=o/r#1",
+    "github.comment subject=o/r#1 in=unrelated/repo",
+])
+def test_reject_impossible_filter_combinations(spec):
+    with pytest.raises(BotError):
+        events.check_rules([events.parse_rule(spec)], bot="Ana", status="signed-in")

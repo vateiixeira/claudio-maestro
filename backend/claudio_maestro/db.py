@@ -2186,6 +2186,66 @@ MIGRATIONS.append([
     "ALTER TABLE sessions ADD COLUMN automation_run_id TEXT",
 ])
 
+# GitHub polling, part 5. An event can wake several rules and bots. Each recipient
+# acknowledges separately before the shared snapshot advances. All dates are epoch ms.
+MIGRATIONS.append([
+    "ALTER TABLE automation_runs ADD COLUMN place TEXT",
+    "ALTER TABLE automation_run_messages ADD COLUMN place TEXT",
+    """
+    CREATE TABLE github_targets (
+      key TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      repo TEXT NOT NULL,
+      number INTEGER,
+      run_id TEXT,
+      snapshot TEXT,
+      first_read_at INTEGER,
+      last_read_at INTEGER,
+      next_read_at INTEGER,
+      gone_since INTEGER
+    )
+    """,
+    """
+    CREATE TABLE github_subscriptions (
+      target TEXT NOT NULL REFERENCES github_targets(key) ON DELETE CASCADE,
+      automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+      rule_id TEXT NOT NULL,
+      paused_snapshot TEXT,
+      finished INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(target, automation_id, rule_id)
+    )
+    """,
+    """
+    CREATE TABLE github_deliveries (
+      delivery_id TEXT NOT NULL,
+      automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+      rule_id TEXT NOT NULL,
+      delivered_at INTEGER NOT NULL,
+      PRIMARY KEY(automation_id, delivery_id)
+    )
+    """,
+    """
+    CREATE TABLE github_pending (
+      automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+      rule_id TEXT NOT NULL,
+      delivery_id TEXT NOT NULL,
+      event TEXT NOT NULL,
+      occurred_at INTEGER NOT NULL,
+      PRIMARY KEY(automation_id, delivery_id)
+    )
+    """,
+    """
+    CREATE TABLE github_replies (
+      reply_id TEXT PRIMARY KEY,
+      summary TEXT,
+      url TEXT NOT NULL,
+      posted_at INTEGER NOT NULL,
+      bot_id TEXT NOT NULL,
+      turn_id TEXT NOT NULL
+    )
+    """,
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 # The one predicate every list of conversations shares: a Look around or a tidy-up (`sessions.background`)

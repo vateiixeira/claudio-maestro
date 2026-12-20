@@ -274,3 +274,137 @@ async def test_the_engine_closes_the_routines(bot_env, engine, monkeypatch):
     monkeypatch.setattr(engine.routines, "aclose", aclose)
     await engine.aclose()
     assert closed == ["routines"]
+
+
+async def test_deliver_github_event_opens_the_bot_chat_once(bot_env, engine):
+    from claudio_maestro.automations import chat_rows, events, views
+
+    bot = await ready_bot(bot_env)
+    now = int(engine.service._clock())
+    rule = events.parse_rule("github.comment subject=org/repo#5 from=@Dana contains=review")
+    with closing(bot_env.conn()) as conn, db.transaction(conn):
+        automation = store.insert_automation(conn, {
+            "name": "Review", "prompt": "Read the comment", "rrule": "", "dtstart": 0,
+            "timezone": "UTC", "bot_id": bot.id, "on_rules": [rule], "bot_target": {"runsIn": "new"},
+        }, now=now)
+    place = {"kind": "pr", "repo": "org/repo", "number": 5, "url": "https://github.com/org/repo/pull/5",
+             "commentId": 11, "commentKind": "comment"}
+    event = {"source": "github", "event": "comment", "deliveryId": "comment:11", "subject": "org/repo#5",
+             "occurredAt": now, "actor": "dana", "text": "Please REVIEW this >>>", "url": place["url"], "place": place}
+    await engine.deliver_event(automation["id"], rule["id"], {**event, "actor": "somebody"})
+    await engine.deliver_event(automation["id"], rule["id"], event)
+    await engine.deliver_event(automation["id"], rule["id"], event)
+    with closing(bot_env.conn()) as conn:
+        [run] = store.runs_page(conn, automation_id=automation["id"])[0]
+    await until(lambda: run_row(bot_env, run["id"])["status"] in ("dispatched", "completed"))
+    run = run_row(bot_env, run["id"])
+    assert views.run_view(run)["place"] == place
+    [prompt] = await bot_env.sent(run["session_id"])
+    assert "[Maestro event: GitHub · comment" in prompt
+    assert ">>>>" in prompt
+    await until(lambda: bool(bot_env.rows("SELECT place FROM automation_run_messages WHERE run_id = ?", run["id"])))
+    with closing(bot_env.conn()) as conn:
+        assert chat_rows.run_origins(conn, run["session_id"])(prompt, run["message_id"])["place"] == place
+        store.delete_automation(conn, automation["id"])
+        assert chat_rows.run_origins(conn, run["session_id"])(prompt, run["message_id"])["place"] == place
+
+
+async def test_github_comments_wait_persist_and_batch_after_the_active_run(bot_env, engine, monkeypatch):
+    from claudio_maestro.automations import events
+
+    bot = await ready_bot(bot_env)
+    rule = events.parse_rule("github.comment subject=org/repo#5")
+    now = int(engine.service._clock())
+    with closing(bot_env.conn()) as conn, db.transaction(conn):
+        automation = store.insert_automation(conn, {
+            "name": "Review", "prompt": "Read comments", "rrule": "", "dtstart": 0,
+            "timezone": "UTC", "bot_id": bot.id, "on_rules": [rule],
+        }, now=now)
+    launched = []
+    monkeypatch.setattr(engine._event_runs, "_launch", launched.append)
+    place = {"kind": "pr", "repo": "org/repo", "number": 5, "url": "https://github.com/org/repo/pull/5"}
+
+    async def deliver(number):
+        await engine.deliver_event(automation["id"], rule["id"], {
+            "source": "github", "event": "comment", "deliveryId": f"comment:{number}", "subject": "org/repo#5",
+            "occurredAt": now + number, "actor": "dana", "text": f"comment {number}",
+            "place": {**place, "commentId": number, "commentKind": "comment"},
+        })
+
+    await deliver(1)
+    [first] = launched
+    await deliver(3)
+    await deliver(2)
+    await deliver(3)
+    assert launched == [first]
+    assert len(bot_env.rows("SELECT * FROM github_pending")) == 2
+    with closing(bot_env.conn()) as conn, db.transaction(conn):
+        store.update_run(conn, first, {"status": "completed"}, now=now)
+    await engine.flush_events()
+    assert len(launched) == 2
+    second = run_row(bot_env, launched[-1])
+    assert second["place"]["commentId"] == 3
+    assert second["occurrence_count"] == 2
+    assert [event["deliveryId"] for event in second["event"]["batch"]] == ["comment:2", "comment:3"]
+    assert bot_env.rows("SELECT * FROM github_pending") == []
+
+
+async def test_paused_bot_keeps_wait_until_first_accepted_event(bot_env, engine, monkeypatch):
+    from claudio_maestro.automations import events, waits
+
+    bot = await ready_bot(bot_env)
+    await bot_env.service.set_paused(bot.id, True)
+    rule = events.parse_rule("github.ci_passed subject=org/repo#5")
+    now = int(engine.service._clock())
+    with closing(bot_env.conn()) as conn, db.transaction(conn):
+        automation = store.insert_automation(conn, {
+            "name": "Review", "prompt": "Read CI", "rrule": "", "dtstart": 0,
+            "timezone": "UTC", "bot_id": bot.id, "on_rules": [rule], "once": {},
+        }, now=now)
+    launched = []
+    monkeypatch.setattr(engine._event_runs, "_launch", launched.append)
+    event = {"source": "github", "event": "ci_passed", "deliveryId": "ci:1", "subject": "org/repo#5",
+             "occurredAt": now, "actor": None}
+    await engine.deliver_event(automation["id"], rule["id"], event)
+    assert launched == []
+    assert len(bot_env.rows("SELECT * FROM github_pending")) == 1
+    await bot_env.service.set_paused(bot.id, False)
+    await engine.flush_events()
+    [run_id] = launched
+    assert waits.claims(run_row(bot_env, run_id))
+    await engine.deliver_event(automation["id"], rule["id"], {**event, "deliveryId": "ci:2"})
+    assert launched == [run_id]
+    assert bot_env.rows("SELECT * FROM github_pending") == []
+
+
+
+async def test_github_events_respect_grace_and_the_workflow_rule_save_time(bot_env, engine, monkeypatch):
+    from claudio_maestro.automations import events
+
+    bot = await ready_bot(bot_env)
+    now = int(engine.service._clock())
+    rule = events.parse_rule('github.workflow_finished in=org/repo run=11 contains="[conclusion=FAILURE]"')
+    rule["savedAt"] = now - 60_000
+    ci = events.parse_rule("github.ci_passed subject=org/repo#5")
+    with closing(bot_env.conn()) as conn, db.transaction(conn):
+        automation = store.insert_automation(conn, {
+            "name": "Review", "prompt": "Read CI", "rrule": "", "dtstart": 0,
+            "timezone": "UTC", "bot_id": bot.id, "on_rules": [rule, ci], "missed_run_grace_minutes": 0,
+        }, now=now - 240_000)
+    launched = []
+    monkeypatch.setattr(engine._event_runs, "_launch", launched.append)
+    event = {"source": "github", "event": "workflow_finished", "deliveryId": "run:11", "subject": "org/repo",
+             "runId": "11", "occurredAt": now, "result": "failure"}
+    await engine.deliver_event(automation["id"], rule["id"], {**event, "occurredAt": now - 90_000})
+    await engine.deliver_event(automation["id"], rule["id"], {**event, "result": "success"})
+    assert launched == []
+    stale = {"source": "github", "event": "ci_passed", "deliveryId": "ci:1", "subject": "org/repo#5",
+             "occurredAt": now - 180_000}
+    await engine.deliver_event(automation["id"], ci["id"], stale)
+    with closing(bot_env.conn()) as conn:
+        [row] = store.runs_page(conn, automation_id=automation["id"])[0]
+    assert row["status"] == "skipped_missed"
+    assert launched == []
+    await engine.deliver_event(automation["id"], rule["id"], event)
+    [run_id] = launched
+    assert run_row(bot_env, run_id)["event"]["result"] == "failure"

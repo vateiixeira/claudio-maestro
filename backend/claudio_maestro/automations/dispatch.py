@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from claudio_maestro import db
-from claudio_maestro.automations import precheck, store, texts
+from claudio_maestro.automations import events, precheck, store, texts
 from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.scheduler import Launcher
 
@@ -42,6 +42,9 @@ logger = logging.getLogger(__name__)
 # How long a chat has to take the prompt (reference L 1.3, `STRUCTURED_AGENT_SESSION_START_WAIT_MS`).
 SEND_LIMIT_S = 120
 
+CODE_BOTS_OFF = "botsOff"
+CODE_BOT_PAUSED = "botPaused"
+PAUSED_CODES = {CODE_BOTS_OFF, CODE_BOT_PAUSED}
 CODE_AUTOMATION_CHANGED = "automationChanged"
 CODE_DESTINATION_CHANGED = "destinationChanged"
 # The codes of the failures this module writes (`automationRunFailure` of the Orca); the `seconds` ride in `error_params`.
@@ -281,6 +284,17 @@ class Dispatcher(Launcher):
         automation, run = seen
         if run["status"] != "pending":
             return
+        event = run.get("event") or {}
+        if run["trigger"] == "event" and event.get("source") == "github":
+            # The run may have waited behind another launch, or survived a
+            # restart, before the first read of the automation in this lane.
+            rules = {rule["id"]: rule for rule in automation["on_rules"] or ()}
+            if not automation["enabled"] or automation["cancelled_wait_at"] is not None or any(
+                item.get("triggerId") not in rules or not events.matches(rules[item["triggerId"]], item)
+                for item in event.get("batch") or [event]
+            ):
+                self._skip(run_id, automation, Refusal(CODE_AUTOMATION_CHANGED, texts.AUTOMATION_CHANGED))
+                return
         flight = _Flight(run_id, automation)
         try:
             await self._steps(flight, run)
@@ -388,6 +402,9 @@ class Dispatcher(Launcher):
                 refused = not gate.accepted and not isinstance(error, LaunchWithdrawn)
                 gate.withdraw()
                 code = CODE_LAUNCH_WITHDRAWN if isinstance(error, LaunchWithdrawn) else getattr(error, "code", None)
+                if refused and run["trigger"] == "event" and isinstance(error, Refusal) and code in PAUSED_CODES:
+                    self._skip(run_id, automation, error)
+                    return
                 self._fail(flight, _describe(error), code=code, notify=refused, card=refused)
                 return
         elif gate.accepted:
@@ -490,6 +507,10 @@ class Dispatcher(Launcher):
             run = store.get_run(conn, run_id)
             if run is None or run["status"] in store.FINAL_STATUSES:
                 return
+            if run["trigger"] == "event" and (refusal.code in PAUSED_CODES or refusal.code == CODE_AUTOMATION_CHANGED):
+                # A pause or edit can race the launch. Readmit every item under
+                # the same lock so the engine can filter out only removed rules.
+                store.requeue_event(conn, run)
             if run["trigger"] == "scheduled" and automation["once"] is not None:
                 # The deadline of a wait: a refusal frees its occurrence and the wait keeps waiting.
                 _, folded = store.skip_run_freeing_occurrence(conn, run_id, automation, **fields)

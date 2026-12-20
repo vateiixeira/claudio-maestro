@@ -1421,6 +1421,7 @@ def test_fresh_db_has_no_org_tables(tmp_path: Path):
         assert table_names(conn) == {
             "app_state", "automation_chat_rows", "automation_not_started", "automation_run_messages", "automation_runs", "automations", "bot_automation_notes", "bot_background_runs", "bot_item_events", "bot_item_links", "bot_items", "bot_memory_history",
             "bot_pending_sends", "bot_requests", "bot_session_context", "bot_suggestion_dismissals", "bot_suggestions", "bot_turns", "bot_work", "bots", "deliveries", "digest_runs", "labels", "orch_approvals", "orch_chat_sends",
+            "github_targets", "github_replies", "github_subscriptions", "github_deliveries", "github_pending",
             "orch_deliveries", "orch_dispatches", "orch_gates", "orch_messages", "orch_questions",
             "orch_runs", "orch_tasks", "orch_workers", "projects", "session_closure",
             "session_digests", "session_groups", "session_labels", "session_tokens", "sessions",
@@ -1767,7 +1768,7 @@ def test_migration_45_creates_automation_tables(tmp_path: Path):
             "id", "automation_id", "run_number", "title", "scheduled_for", "status", "trigger",
             "session_id", "message_id", "output_snapshot", "precheck_result", "error", "error_code",
             "error_params", "event", "occurrence_count", "last_occurrence_at", "sent_again",
-            "started_at", "dispatched_at", "turn_ended_at", "created_at",
+            "started_at", "dispatched_at", "turn_ended_at", "created_at", "place",
         }
         assert columns("automation_runs")["occurrence_count"]["dflt_value"] == "1"
         assert "automation_run_id" in columns("bot_turns")
@@ -2009,7 +2010,7 @@ def test_migration_47_creates_the_automation_chat_tables(tmp_path: Path):
         assert list(_columns(conn, "automation_chat_rows")) == ["id", "session_id", "presentation", "text", "payload", "at"]
         assert list(_columns(conn, "automation_run_messages")) == [
             "id", "session_id", "run_id", "message_id", "text_sha256", "at", "automation_id", "name", "trigger",
-            "scheduled_for", "dispatched_at",
+            "scheduled_for", "dispatched_at", "place",
         ]
         # The origin outlives the run and its automation: no foreign key but the session's.
         assert [row["table"] for row in conn.execute("PRAGMA foreign_key_list(automation_run_messages)")] == ["sessions"]

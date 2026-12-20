@@ -21,6 +21,7 @@ Closing: the scheduler first (it stops launching), then the dispatcher, then the
 the app closes the bot service and the sessions after this.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -31,6 +32,7 @@ from claudio_maestro.automations import schedule
 from claudio_maestro.automations.bot_runs import BotNotices, BotRunner, BotWaitEnds
 from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.dispatch import Dispatcher, Refusal
+from claudio_maestro.automations.event_runs import EventRuns
 from claudio_maestro.automations.project_runs import ProjectRunner
 from claudio_maestro.automations.recovery import Recovery
 from claudio_maestro.automations.scheduler import Scheduler
@@ -88,8 +90,22 @@ class AutomationEngine:
             canceller=self.dispatcher, wait_ends=self.wait_ends, on_changed=on_changed,
             running=lambda: scheduler_on,
         )
+        self._event_runs = EventRuns(
+            db_path, clock=clock, launch=self.scheduler.launch_detached, refusal=self.refusal, changes=self.changes,
+        )
+        self.ready = asyncio.Event()
+        self._events_on = scheduler_on
         # A bot that is deleted takes its automations along, before anything of it goes.
         bots.before_delete = self.service.delete_for_bot
+
+    async def deliver_event(self, automation_id: str, rule_id: str, event: dict) -> bool:
+        if self._events_on:
+            return await self._event_runs.deliver(automation_id, rule_id, event)
+        return False
+
+    async def flush_events(self) -> None:
+        if self._events_on:
+            await self._event_runs.flush()
 
     def refusal(self, automation: dict) -> tuple[str, str] | None:
         """`(code, text)` when the automation cannot start a run now (its bot is paused or gone, its project is not
@@ -122,9 +138,12 @@ class AutomationEngine:
 
     async def run(self) -> None:
         """The loop of the scheduler, for the app to keep as a task."""
+        await self.scheduler.start()
+        self.ready.set()
         await self.scheduler.run()
 
     async def aclose(self) -> None:
+        self._events_on = False
         await self.scheduler.aclose()
         await self.dispatcher.aclose()
         await self.project_runner.aclose()

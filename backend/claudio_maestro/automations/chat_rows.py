@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 # The ids of the items, which are also the ids of the rows.
 NOTE_ID_PREFIX = "automation-result:"
 CARD_ID_PREFIX = "automation-card:"
+CONNECTOR_OFFER_PREFIX = "connector-offer:"
 # `UserItem.origin["kind"]` of the message a run sent.
 RUN_KIND = "automation_run"
 
@@ -47,11 +48,17 @@ def save_note(conn: sqlite3.Connection, session_id: str, note: dict[str, Any], t
     save(conn, session_id, f"{NOTE_ID_PREFIX}{note['runId']}", "automation-result", text, note, at)
 
 
+def card_item_id(card_id: str) -> str:
+    if card_id.startswith(CONNECTOR_OFFER_PREFIX):
+        return card_id
+    return f"{CARD_ID_PREFIX}{card_id}"
+
+
 def save_card(
     conn: sqlite3.Connection, session_id: str, card_id: str, card: dict[str, Any], text: str, at: int
 ) -> None:
     """Keep a card of an automation (`automation-card:<card id>`). Inside the caller's transaction."""
-    save(conn, session_id, f"{CARD_ID_PREFIX}{card_id}", card.get("presentation") or "", text, card, at)
+    save(conn, session_id, card_item_id(card_id), card.get("presentation") or "", text, card, at)
 
 
 def for_session(conn: sqlite3.Connection, session_id: str, since: int | None = None) -> list[dict[str, Any]]:
@@ -90,19 +97,19 @@ def run_facts(conn: sqlite3.Connection, run_id: str) -> dict[str, Any] | None:
     automation (a wait is deleted with its runs; nothing but the card says what the run was, and it is a
     manual send)."""
     run = conn.execute(
-        "SELECT r.automation_id, COALESCE(a.name, r.title) AS name, r.trigger, r.scheduled_for, r.dispatched_at"
+        "SELECT r.automation_id, COALESCE(a.name, r.title) AS name, r.trigger, r.scheduled_for, r.dispatched_at, r.place"
         " FROM automation_runs r LEFT JOIN automations a ON a.id = r.automation_id WHERE r.id = ?",
         (run_id,),
     ).fetchone()
     if run is not None:
-        return dict(run)
+        return {**dict(run), "place": json.loads(run["place"]) if run["place"] else None}
     kept = conn.execute(
-        "SELECT automation_id, name, trigger, scheduled_for FROM automation_run_messages WHERE run_id = ?"
+        "SELECT automation_id, name, trigger, scheduled_for, place FROM automation_run_messages WHERE run_id = ?"
         " ORDER BY id DESC LIMIT 1",
         (run_id,),
     ).fetchone()
     if kept is not None:
-        return {**dict(kept), "dispatched_at": None}
+        return {**dict(kept), "dispatched_at": None, "place": json.loads(kept["place"]) if kept["place"] else None}
     card = conn.execute(
         "SELECT payload FROM automation_chat_rows WHERE id = ?", (f"{CARD_ID_PREFIX}not-started:{run_id}",)
     ).fetchone()
@@ -112,7 +119,7 @@ def run_facts(conn: sqlite3.Connection, run_id: str) -> dict[str, Any] | None:
             automation = facts["automation"]
             return {
                 "automation_id": automation["id"], "name": automation["name"], "trigger": facts["trigger"],
-                "scheduled_for": facts.get("scheduledFor"), "dispatched_at": None,
+                "scheduled_for": facts.get("scheduledFor"), "dispatched_at": None, "place": facts.get("place"),
             }
         except (ValueError, KeyError, TypeError, AttributeError):
             logger.warning("O cartão do run %s tem um conteúdo ilegível", run_id)
@@ -133,6 +140,7 @@ def origin_of(run_id: str, facts: dict[str, Any], at: int) -> dict[str, Any]:
     return {
         "kind": RUN_KIND, "runId": run_id, "automationId": facts["automation_id"], "name": facts["name"],
         "trigger": facts["trigger"], "scheduledFor": facts["scheduled_for"], "dispatchedAt": dispatched,
+        **({"place": facts["place"]} if facts.get("place") else {}),
     }
 
 
@@ -149,6 +157,7 @@ def note_run_message(
         session_id, run_id, message_id, text_sha(text), at, facts["automation_id"], facts["name"],
         facts["trigger"], facts["scheduled_for"],
         facts["dispatched_at"] if facts["dispatched_at"] is not None else at * 1000,
+        json.dumps(facts["place"], ensure_ascii=False) if facts.get("place") else None,
     )
     if message_id is None:
         conn.execute(
@@ -157,11 +166,11 @@ def note_run_message(
         )
     conn.execute(
         "INSERT INTO automation_run_messages (session_id, run_id, message_id, text_sha256, at, automation_id, name,"
-        " trigger, scheduled_for, dispatched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " trigger, scheduled_for, dispatched_at, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(session_id, message_id) WHERE message_id IS NOT NULL DO UPDATE SET run_id = excluded.run_id,"
         " text_sha256 = excluded.text_sha256, at = excluded.at, automation_id = excluded.automation_id,"
         " name = excluded.name, trigger = excluded.trigger, scheduled_for = excluded.scheduled_for,"
-        " dispatched_at = excluded.dispatched_at",
+        " dispatched_at = excluded.dispatched_at, place = excluded.place",
         values,
     )
 
@@ -180,7 +189,7 @@ def run_origins(conn: sqlite3.Connection, session_id: str) -> Callable[[str, str
     # A run that is gone is placed by the moment its message was sent.
     cursor = conn.execute(
         "SELECT m.message_id, m.text_sha256, m.run_id, m.automation_id, COALESCE(a.name, m.name) AS name, m.trigger,"
-        " m.scheduled_for, COALESCE(r.dispatched_at, m.dispatched_at) AS dispatched_at"
+        " m.scheduled_for, COALESCE(r.dispatched_at, m.dispatched_at) AS dispatched_at, COALESCE(r.place, m.place) AS place"
         " FROM automation_run_messages m LEFT JOIN automation_runs r ON r.id = m.run_id"
         " LEFT JOIN automations a ON a.id = m.automation_id WHERE m.session_id = ?"
         " ORDER BY COALESCE(r.created_at, m.at * 1000), m.id",
@@ -190,6 +199,7 @@ def run_origins(conn: sqlite3.Connection, session_id: str) -> Callable[[str, str
         origin = {
             "kind": RUN_KIND, "runId": row["run_id"], "automationId": row["automation_id"], "name": row["name"],
             "trigger": row["trigger"], "scheduledFor": row["scheduled_for"], "dispatchedAt": row["dispatched_at"],
+            **({"place": json.loads(row["place"])} if row["place"] else {}),
         }
         if row["message_id"] is not None:
             by_id[row["message_id"]] = origin

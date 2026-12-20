@@ -402,8 +402,8 @@ async def test_on_github_refused(server, bot_env, capsys):  # noqa: F811
     code, message = await runtime_refused(
         capsys, "create", "--bot", "Ana", "--name", "x", "--prompt", "x", "--on", "github.ci_failed in=owner/repo",
     )
-    assert code == "bot_no_source"
-    assert message == T.NO_GITHUB_REFUSAL.format(bot="Ana", events="github.ci_failed")
+    assert code == "invalid_argument"
+    assert message == T.ON_NEEDS_TARGET.format(events="github.ci_failed")
     # Several `--on` are named once each, and a wait refuses just the same.
     code, message = await runtime_refused(
         capsys, "create", "--bot", "Ana", "--name", "x", "--prompt", "x", "--once", "--by", future(),
@@ -424,9 +424,11 @@ async def test_watch_pr_refused(server, bot_env, capsys):  # noqa: F811
     code, message = await runtime_refused(
         capsys, "watch-pr", "owner/repo#482", "--bot", "Ana", "--prompt", "Corrija o que falhar",
     )
-    assert (code, message) == ("bot_no_source", events.watch_pr_refusal("Ana"))
+    names = ", ".join(f"github.{event}" for event in events.WATCH_PR_EVENTS)
+    refusal = T.NO_GITHUB_REFUSAL.format(bot="Ana", events=names) + " " + events.GH_STATUS_TEXT["missing"]
+    assert (code, message) == ("bot_no_source", refusal)
     link = await runtime_refused(capsys, "watch-pr", "https://github.com/owner/repo/pull/482/files", "--bot", "Ana", "--for", "45m")
-    assert link == ("bot_no_source", events.watch_pr_refusal("Ana"))
+    assert link == ("bot_no_source", refusal)
     by = await runtime_refused(capsys, "watch-pr", "owner/repo#482", "--bot", "Ana", "--by", future(30))
     assert by[0] == "bot_no_source"
     assert await usage_refused(capsys, "watch-pr", "owner/repo#482", "--prompt", "x") == T.WATCH_PR_NEEDS_BOT
@@ -438,6 +440,21 @@ async def test_watch_pr_refused(server, bot_env, capsys):  # noqa: F811
         capsys, "watch-pr", "o/r#1", "--bot", "Ana", "--for", "5m", "--by", future(),
     ) == T.WATCH_PR_BY_AND_FOR
     assert stored(server) == []
+
+
+async def test_watch_pr_saves_when_gh_is_signed_in(server, bot_env, capsys, monkeypatch):  # noqa: F811
+    from claudio_maestro.github import signin
+
+    async def connected():
+        return "signed-in"
+
+    monkeypatch.setattr(signin, "status", connected)
+    await ready_bot(bot_env, "Ana")
+    result = await made(capsys, "automations", "watch-pr", "owner/repo#482", "--bot", "Ana")
+    automation = result["automation"]
+    assert automation["once"]["by"] > 0
+    assert [rule["event"] for rule in automation["on"]] == list(events.WATCH_PR_EVENTS)
+    assert {rule["subject"] for rule in automation["on"]} == {"owner/repo#482"}
 
 
 def test_watch_pr_builds_the_wait_of_its_events():
@@ -457,12 +474,12 @@ async def test_trigger_options_output(server, bot_env, capsys):  # noqa: F811
     await ready_bot(bot_env, "Ana")
     assert await cli("automations", "trigger-options") == 0
     plain = capsys.readouterr().out
-    assert plain.rstrip("\n") == events.trigger_options(None, None)["guide"]
-    assert T.TRIGGER_OPTIONS_GITHUB_NO_BOT.format(events=", ".join(f"github.{e}" for e in events.GITHUB_EVENTS)) in plain
+    assert plain.rstrip("\n") == events.trigger_options(None, None, status="missing")["guide"]
+    assert events.GH_STATUS_TEXT["missing"] in plain
     assert await cli("automations", "trigger-options", "--bot", "Ana", "--source", "github") == 0
-    assert capsys.readouterr().out.rstrip("\n") == events.trigger_options("Ana", "github")["guide"]
+    assert capsys.readouterr().out.rstrip("\n") == events.trigger_options("Ana", "github", status="missing")["guide"]
     result = await made(capsys, "automations", "trigger-options", "--bot", "Ana")
-    assert result["events"]["github"] == list(events.GITHUB_EVENTS) and "Ana" in result["guide"]
+    assert result["events"]["github"] == [] and result["unavailable"]["github"] == list(events.GITHUB_EVENTS)
     assert await runtime_refused(capsys, "trigger-options", "--source", "slack") == ("invalid_argument", T.SOURCE_VALUES)
     assert (await runtime_refused(capsys, "trigger-options", "--bot", "Zé"))[0] == "bot_not_found"
 
@@ -831,7 +848,7 @@ async def test_edit_bot_automation(server, bot_env, capsys):  # noqa: F811
     # `--trigger none` leaves a wait or an automation with no event nothing to start it.
     refused = await runtime_refused(capsys, "edit", automation["id"], "--trigger", "none")
     assert refused == ("invalid_argument", T.NEEDS_SCHEDULE_OR_EVENT)
-    assert (await runtime_refused(capsys, "edit", automation["id"], "--on", "github.ci_failed"))[0] == "bot_no_source"
+    assert (await runtime_refused(capsys, "edit", automation["id"], "--on", "github.ci_failed subject=o/r#1"))[0] == "bot_no_source"
     # `--on none` clears the events and leaves the schedule alone.
     cleared = (await made(capsys, *edit, "--on", "none"))["automation"]
     assert cleared["on"] is None and cleared["rrule"] == "FREQ=DAILY;BYHOUR=9;BYMINUTE=0"

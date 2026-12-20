@@ -217,7 +217,8 @@ async def test_a_refusal_of_the_service_leaves_with_its_code(setup):
         setup, PersonCaller(), "automation.create", **reminder(setup, ana, on=["github.ci_failed subject=o/r#1"])
     )
     assert error.code == "bot_no_source"
-    assert error.message == texts.NO_GITHUB_REFUSAL.format(bot="ranger", events="github.ci_failed")
+    assert error.message.startswith(texts.NO_GITHUB_REFUSAL.format(bot="ranger", events="github.ci_failed"))
+    assert "`gh auth login`" in error.message
 
 
 # --- trigger options ----------------------------------------------------------------------------------------
@@ -227,9 +228,9 @@ async def test_trigger_options(setup):
     ana = await ready_bot(setup.env, "Ana")
     person = PersonCaller()
     anyone = await call(setup, person, "automation.triggerOptions")
-    assert anyone == events.trigger_options(None, None)
+    assert anyone == events.trigger_options(None, None, status="missing")
     for_bot = await call(setup, person, "automation.triggerOptions", bot="ana")
-    assert for_bot == events.trigger_options("Ana", None)
+    assert for_bot == events.trigger_options("Ana", None, status="missing")
     assert (await call(setup, person, "automation.triggerOptions", bot=ana.id)) == for_bot
     unknown = await refused(setup, person, "automation.triggerOptions", bot="zé")
     assert unknown.code == "bot_not_found"

@@ -410,8 +410,16 @@ class Scheduler:
             if repeated is not None:
                 self._changes.notify()
                 return
+        # Claim the deadline under the same write lock as a GitHub event might claim the wait.
         # The deadline run has no grace: it runs when the backend is back, however late.
-        run, _created = store.create_run(conn, automation, trigger="scheduled", scheduled_for=by, now=now)
+        with db.transaction(conn):
+            current = store.get_automation(conn, automation["id"])
+            if (
+                current is None or not current["enabled"] or current["once"] != automation["once"]
+                or store.wait_claimed(conn, automation["id"])
+            ):
+                return
+            run, _created = store.create_run(conn, current, trigger="scheduled", scheduled_for=by, now=now)
         self._changes.notify()
         if run["status"] == "pending":
             self._spawn_launch(run["id"])
@@ -511,7 +519,9 @@ class Scheduler:
                 if run["id"] in self._launching:
                     continue  # this process is launching it (a Run now clicked while the recovery waited): not the last one's
                 automation = automations.get(run["automation_id"])
-                if _is_deadline_run(automation, run):
+                if run["trigger"] == "event" and automation and automation["enabled"]:
+                    relaunch.append(run["id"])
+                elif _is_deadline_run(automation, run):
                     relaunch.append(run["id"])  # a wait's deadline run is relaunched whatever the delay (spec 4.4)
                 else:
                     self._strand(conn, run, now)

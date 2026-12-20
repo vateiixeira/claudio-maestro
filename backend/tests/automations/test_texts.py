@@ -221,6 +221,8 @@ EXPECTED = {'SCHEDULE_HOURLY': 'De hora em hora, aos :{minute:02d}',
  'ON_NEEDS_ID': 'Cada gatilho de evento precisa do próprio id.',
  'ON_OWN_ONLY_PR_OPENED': 'Seus próprios eventos só podem iniciar github.pr_opened, não {source}.{event}.',
  'ON_FILTERS_TOO_LONG': 'Os filtros do gatilho {source}.{event} são longos demais.',
+ 'ON_NEEDS_TARGET': 'Maestro only watches a named GitHub pull request, issue or workflow run. '
+                    'Use subject=owner/repo#number or run= for a supported event: {events}.',
  'NO_GITHUB_REFUSAL': '{bot} não tem conector do GitHub, então {events} nunca o iniciaria. Ele não tem '
                       'conectores, então só pode começar numa agenda ou uma vez num horário (`--once --by`).',
  'TRIGGER_OPTIONS_HEAD': '"Você", abaixo, é o dono do bot.',

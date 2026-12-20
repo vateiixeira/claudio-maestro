@@ -30,6 +30,7 @@ from claudio_maestro.bots import rpc as bots_rpc
 from claudio_maestro.bots import store as bot_store
 from claudio_maestro.bots import texts as bot_texts
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.github import signin
 from claudio_maestro.runtime_rpc.protocol import SessionCaller
 
 Handler = Callable[[Any, dict[str, Any]], Awaitable[Any]]
@@ -166,4 +167,4 @@ async def automation_trigger_options(context: Any, params: dict[str, Any]) -> di
         name = await asyncio.to_thread(read)
         if name is None:
             raise BotError("bot_not_found", bot_texts.REQUEST_BOT_NOT_FOUND.format(ref=ref.strip()))
-    return events.trigger_options(name, params.get("source"))
+    return events.trigger_options(name, params.get("source"), status=await signin.status())
