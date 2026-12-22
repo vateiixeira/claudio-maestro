@@ -12,11 +12,14 @@ from claudio_maestro.maestro_cli.orchestration import Spec, _compact
 def _repo_short(result: dict[str, Any], args: argparse.Namespace) -> str:
     if not result["repos"]:
         return texts.CLI_REPO_NONE
-    return "\n".join(
-        texts.CLI_REPO_LINE.format(id=repo["id"], name=repo["name"], path=repo["path"])
-        + ("" if repo["available"] else texts.CLI_REPO_MISSING)
-        for repo in result["repos"]
-    )
+    lines: list[str] = []
+    for repo in result["repos"]:
+        lines.append(
+            texts.CLI_REPO_LINE.format(id=repo["id"], name=repo["name"], path=repo["path"])
+            + ("" if repo["available"] else texts.CLI_REPO_MISSING)
+        )
+        lines += [texts.CLI_REPO_REPOSITORY.format(path=path) for path in repo["repositories"]]
+    return "\n".join(lines)
 
 
 def _ps_line(row: dict[str, Any]) -> str:

@@ -23,6 +23,7 @@ from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.preamble import BaseDrift
 from claudio_maestro.security import PathNotAllowedError, is_within, resolve_within
+from claudio_maestro.textsafety import is_control
 from claudio_maestro.worktree import linked_worktree
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
@@ -30,6 +31,8 @@ NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 BASE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
 SLUG_LENGTH = 40
 GENERATE_TRIES = 8
+# The most repositories `repo_roots` names for a folder that is not one.
+MAX_SUBFOLDER_REPOS = 20
 
 Mode = Literal["new-child", "new-top-level"]
 
@@ -93,6 +96,30 @@ def _is_repo_root(path: Path) -> bool:
         return marker.is_dir() and not marker.is_symlink()
     except OSError:
         return False
+
+
+def repo_roots(project_path: str | os.PathLike[str]) -> list[Path]:
+    """The repositories of a project folder, with no git process: the folder itself when it is one,
+    else its direct subfolders that are, by name. Links are not followed, a name with a control
+    character or a line break is left out, and the list stops at `MAX_SUBFOLDER_REPOS`. A folder
+    that is missing or cannot be read has none."""
+    root = Path(project_path)
+    if _is_repo_root(root):
+        return [root]
+    try:
+        with os.scandir(root) as entries:
+            names = sorted(entry.name for entry in entries if entry.is_dir(follow_symlinks=False))
+    except OSError:
+        return []
+    found: list[Path] = []
+    for name in names:
+        if any(is_control(char) for char in name):
+            continue
+        if _is_repo_root(root / name):
+            found.append(root / name)
+            if len(found) == MAX_SUBFOLDER_REPOS:
+                break
+    return found
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -234,6 +261,7 @@ __all__ = [
     "base_drift",
     "create_worktree",
     "generated_name",
+    "repo_roots",
     "resolve_target",
     "slug",
     "valid_base",

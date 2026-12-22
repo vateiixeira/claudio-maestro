@@ -166,6 +166,13 @@ ITEM_ORIGIN_ONLY_BOT = "Só o chat de um bot inicia um worker para um item."   #
 ITEM_LINKED = 'Ligado ao item {n} "{title}" (do chat "{chat}")'
 BOT_NEEDS_REPO = "Um worker iniciado da pasta de um bot precisa de --repo para criar uma worktree."   # SPEC 4.10
 BOT_REPO_UNKNOWN = "{repo}: não é um projeto registrado. `maestro repo list` lista os projetos."  # decisão do Claude
+# `--repo` naming a project whose folder is not there or is no repository (the Maestro's own).
+BOT_REPO_UNAVAILABLE = "{name}: a pasta do projeto não está disponível agora ({path}). Avise seu dono."
+BOT_REPO_NOT_ROOT = "{name}: a pasta do projeto não é um repositório git. Passe em --repo um destes: {paths}."
+BOT_REPO_NONE_INSIDE = (
+    "{name}: a pasta do projeto não é um repositório git nem tem um nas subpastas. Inicie o worker nela "
+    "com --worktree {path}."
+)
 BOT_SELECTOR_UNKNOWN = ("{selector}: não é uma conversa nem uma pasta de um projeto registrado. `maestro worktree ps` "
                         "imprime os seletores.")  # decisão do Claude
 REPORT_HINT = ('Este worker foi iniciado para o item {n}, "{title}" ({Status}).{done_means} Se este resultado muda o '

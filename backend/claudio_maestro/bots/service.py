@@ -18,7 +18,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import closing, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from claudio_maestro.bots import (
     home_edit,
     items_mail,
     items_notes,
+    linked_project,
     look_config,
     memory,
     preamble,
@@ -131,7 +132,7 @@ ITEMS_STALE_VALUES = ("3", "5", "7", "14", "never")
 # What `update_settings` may change; `name` goes through `update` (and `rename`).
 SETTINGS = (
     "mascot", "color", "model", "effort", "permission_mode", "notifications", "items_stale",
-    "sidebar_order",
+    "sidebar_order", "linked_project_id",
 )
 # The routines of a bot (milestone 51) the person changes with `PATCH /api/bots/{id}`: each takes a partial
 # object, checked by `look_config` and saved by `routines_store`.
@@ -1376,6 +1377,7 @@ class BotService:
             "look_around": routines_store.look_config(bot),
             "tidy_up": routines_store.tidy_config(bot),
             "project_id": bot.project_id,
+            "linked_project_id": bot.linked_project_id,
             "folder": bot.folder,
             "home": str(home),
             "description": bot_home.soul_description(bot_home.read_soul(home)),
@@ -1575,20 +1577,24 @@ class BotService:
             except Exception:
                 logger.exception("Falha ao conferir a pasta do bot %s", bot.id)
             soul, memory_text = bot_home.read_soul(home), bot_home.read_memory(home)
+            # Read once, so that the preamble and the record of it tell the same project.
+            project = linked_project.load(conn, bot)
             if background.is_background(conn, session_id):
                 # No notes follow its turns, so there is nothing to compare with what it was told.
-                return preamble.build_preamble(name=bot.name, soul=soul, memory=memory_text)
+                return preamble.build_preamble(
+                    name=bot.name, soul=soul, memory=memory_text, project=project
+                )
             # What this process is told is what the conversation has been given: the notes of its
             # turns bring what changes from here on.
             try:
                 with db.transaction(conn):
                     turn_context.record_spawn(
                         conn, bot, session_id, soul=soul, memory_text=memory_text, home=home,
-                        now=self.clock(),
+                        now=self.clock(), project=project,
                     )
             except Exception:
                 logger.exception("Falha ao gravar o que a sessão %s do bot recebeu", session_id)
-        return preamble.build_preamble(name=bot.name, soul=soul, memory=memory_text)
+        return preamble.build_preamble(name=bot.name, soul=soul, memory=memory_text, project=project)
 
     def turn_notes(
         self, session_id: str, carried: bool, automation_run_id: str | None = None,
@@ -2427,6 +2433,7 @@ class BotService:
         color: str | None,
         model: str | None,
         effort: str | None,
+        linked_project_id: int | None = None,
     ) -> Bot:
         """A new bot: its folder, its hidden project, its Home Chat, and the kickoff sent to that
         chat without waiting for the turn."""
@@ -2443,7 +2450,7 @@ class BotService:
         if color is not None:
             store.validate_color(color)
         bot = await asyncio.to_thread(
-            self._create, name, identity or None, mascot, color, model, effort
+            self._create, name, identity or None, mascot, color, model, effort, linked_project_id
         )
         self._remember(bot)
         self.changed()
@@ -2459,6 +2466,7 @@ class BotService:
         color: str | None,
         model: str | None,
         effort: str | None,
+        linked_project_id: int | None,
     ) -> Bot:
         with closing(db.connect(self.db_path)) as conn:
             if name is None or not name.strip():
@@ -2468,6 +2476,8 @@ class BotService:
             # the transaction, where a concurrent create has either committed or waits.
             if self._name_taken(conn, name):
                 raise BotError("invalid_argument", store.NAME_TAKEN)
+            # The same for the project: the check that counts is the insert's.
+            store.validate_linked_project(conn, linked_project_id)
             mascot = mascot or random.choice(store.PICKABLE_MASCOTS)
             color = color or store.DEFAULT_COLOR
             folder = bot_home.folder_name(name)
@@ -2484,7 +2494,7 @@ class BotService:
                     bot = store.insert_bot(
                         conn, name=name, folder=folder, project_id=project_id, mascot=mascot,
                         color=color, model=model, effort=effort, permission_mode=None,
-                        clock=self.clock,
+                        linked_project_id=linked_project_id, clock=self.clock,
                     )
                     self._write_home(bot, home)
                     # Born with the bot's model, effort and mode (`launch_policy`).
@@ -2982,6 +2992,15 @@ class BotService:
                     "Diário do bot %s: não deu para registrar o item %s", close.bot.id, close.number,
                     exc_info=True,
                 )
+
+    def linked_project_removed(self, project_id: int) -> None:
+        """A project of the person left the Maestro: the database already cleared it from the bots
+        that had it (ON DELETE SET NULL); forget it in memory too and tell the screens."""
+        had = [bot for bot in self._by_project.values() if bot.linked_project_id == project_id]
+        for bot in had:
+            self._by_project[bot.project_id] = replace(bot, linked_project_id=None)
+        if had:
+            self.changed()
 
     def changed(self) -> None:
         """Tell the screens the bots changed (they read them again)."""

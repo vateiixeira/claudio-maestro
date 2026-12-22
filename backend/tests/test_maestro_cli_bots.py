@@ -342,7 +342,15 @@ async def test_repo_list(server, bot_env, capsys):  # noqa: F811
     app = project(env, "app")
     assert await cli("repo", "list") == 0
     assert capsys.readouterr().out.splitlines() == [f"{app}  app  {env.data_dir / 'p-app'}"]
-    (env.data_dir / "p-app").rmdir()
+    for name in ("web", "mobile"):
+        (env.data_dir / "p-app" / name / ".git").mkdir(parents=True)
+    assert await cli("repo", "list") == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{app}  app  {env.data_dir / 'p-app'}",
+        f"      repositório: {env.data_dir / 'p-app' / 'mobile'}",
+        f"      repositório: {env.data_dir / 'p-app' / 'web'}",
+    ]
+    shutil.rmtree(env.data_dir / "p-app")
     assert await cli("repo", "list") == 0
     assert capsys.readouterr().out.strip().endswith("(pasta ausente)")
     assert await cli("--json", "repo", "list") == 0

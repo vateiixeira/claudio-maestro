@@ -23,7 +23,7 @@ from claudio_maestro.sessions import SessionNotFoundError
 router = APIRouter(prefix="/api/bots")
 
 MAX_BODY_BYTES = 64 * 1024
-CREATE_FIELDS = ("name", "identity", "mascot", "color", "model", "effort")
+CREATE_FIELDS = ("name", "identity", "mascot", "color", "model", "effort", "linked_project_id")
 CHAT_FIELDS = ("title", "first_message")
 INCLUDE_CLOSED_INVALID = "include_closed precisa ser true ou false."
 CHAT_FIELD_NOT_TEXT = "{name} precisa ser um texto."
@@ -157,7 +157,8 @@ async def get_bot(bot_id: str, request: Request) -> dict:
 @router.patch("/{bot_id}")
 async def update_bot(bot_id: str, request: Request) -> dict:
     """The name and the settings (mascot, color, model, effort, permission_mode, notifications,
-    items_stale, sidebar_order), all or none; a key set to null clears the choice."""
+    items_stale, sidebar_order, linked_project_id), all or none; a key set to null clears the
+    choice."""
     changes = await json_object(request)
     service = get_service(request)
     try:

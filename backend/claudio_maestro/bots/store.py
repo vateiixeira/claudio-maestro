@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from claudio_maestro import db
+from claudio_maestro import db, projects
 from claudio_maestro.bots.errors import BotError
 
 Clock = Callable[[], float]
@@ -58,13 +58,14 @@ NOTIFICATIONS_INVALID = (
 )
 FOLDER_TAKEN = "Esta pasta já pertence a outro bot."
 PROJECT_MISSING = "Projeto inexistente."
+LINKED_PROJECT_INVALID = "Escolha um projeto da lista."
 
 _COLOR_RE = re.compile(r"#[0-9a-f]{6}")
 
 _EDITABLE = {
     "name", "mascot", "color", "paused", "model", "effort", "permission_mode", "notifications",
     "sidebar_order", "chat_session_id", "first_run", "kickoff_retried", "items_stale",
-    "items_seen", "memory_snapshot",
+    "items_seen", "memory_snapshot", "linked_project_id",
 }
 _BOOLEANS = {"paused", "first_run", "kickoff_retried"}
 
@@ -107,6 +108,8 @@ class Bot:
     tidy_first_from: int | None = None
     tidy_checked_at: int | None = None
     tidy_last: str | None = None
+    # The project of the person the bot works on; None for a generic bot.
+    linked_project_id: int | None = None
 
 
 def _notifications(raw: str) -> dict:
@@ -153,6 +156,7 @@ def _from_row(row: sqlite3.Row) -> Bot:
         tidy_first_from=row["tidy_first_from"],
         tidy_checked_at=row["tidy_checked_at"],
         tidy_last=row["tidy_last"],
+        linked_project_id=row["linked_project_id"],
     )
 
 
@@ -191,6 +195,19 @@ def validate_notifications(notifications: Any) -> dict:
     ):
         raise BotError("invalid_argument", NOTIFICATIONS_INVALID)
     return notifications
+
+
+def validate_linked_project(conn: sqlite3.Connection, project_id: Any) -> int | None:
+    """None, or the id of an ordinary registered project: not "Sem projeto", not the folder of a
+    bot. To be called in the transaction that writes it."""
+    if project_id is None:
+        return None
+    # SQLite's integers are 64 bits: a larger one would fail to bind instead of matching nothing.
+    if type(project_id) is int and 0 < project_id < 2**63:
+        row = conn.execute("SELECT kind FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if row is not None and row["kind"] == projects.REGULAR_KIND:
+            return project_id
+    raise BotError("invalid_argument", LINKED_PROJECT_INVALID)
 
 
 def name_key(name: str) -> str:
@@ -238,6 +255,7 @@ def insert_bot(
     model: str | None,
     effort: str | None,
     permission_mode: str | None,
+    linked_project_id: int | None = None,
     clock: Clock = time.time,
 ) -> Bot:
     name = validate_name(name)
@@ -246,15 +264,16 @@ def insert_bot(
     key = name_key(name)
     if _name_in_use(conn, key):
         raise BotError("invalid_argument", NAME_TAKEN)
+    validate_linked_project(conn, linked_project_id)
     bot_id = f"bot_{secrets.token_hex(6)}"
     now = int(clock())
     try:
         conn.execute(
             "INSERT INTO bots (id, name, name_key, folder, project_id, mascot, color, model,"
-            " effort, permission_mode, notifications, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " effort, permission_mode, notifications, linked_project_id, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (bot_id, name, key, folder, project_id, mascot, color, model, effort,
-             permission_mode, json.dumps(DEFAULT_NOTIFICATIONS), now, now),
+             permission_mode, json.dumps(DEFAULT_NOTIFICATIONS), linked_project_id, now, now),
         )
     except sqlite3.IntegrityError as exc:
         raise _integrity_error(exc) from exc
@@ -315,6 +334,8 @@ def update_bot(
             validate_mascot(value, keeping=current.mascot)
         elif column == "color":
             validate_color(value)
+        elif column == "linked_project_id":
+            value = validate_linked_project(conn, value)
         elif column == "name":
             value = validate_name(value)
             if _name_in_use(conn, name_key(value), except_id=bot_id):

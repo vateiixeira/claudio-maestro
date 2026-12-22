@@ -1636,7 +1636,7 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
         assert {"id", "name", "name_key", "folder", "project_id", "mascot", "color", "paused", "model",
                 "effort", "permission_mode", "notifications", "sidebar_order", "chat_session_id",
                 "first_run", "kickoff_retried", "items_stale", "items_seen", "memory_snapshot",
-                "created_at", "updated_at"} == columns - ROUTINE_BOT_COLUMNS
+                "created_at", "updated_at"} == columns - ROUTINE_BOT_COLUMNS - {"linked_project_id"}
         indexes = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
         assert {"bot_requests_session", "bot_memory_history_bot", "bot_pending_sends_session",
                 "bot_turns_session", "bot_turns_bot"} <= indexes
@@ -2052,3 +2052,29 @@ def test_a_version_46_database_migrates_to_47_without_losing_sessions(tmp_path: 
         conn.execute("DELETE FROM sessions WHERE session_id = 'old'")
         assert conn.execute("SELECT COUNT(*) FROM automation_chat_rows").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM automation_run_messages").fetchone()[0] == 0
+
+
+def test_migration_49_keeps_the_bots_with_no_linked_project(tmp_path: Path):
+    with open_db(tmp_path / "old.db") as conn:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:48])
+            patch.setattr(db, "SCHEMA_VERSION", 48)
+            db.migrate(conn)
+        conn.execute(
+            "INSERT INTO projects (id, name, path, color, position, created_at, kind)"
+            " VALUES (1, 'Ana', '/bots/ana', '#fff', 0, 0, 'bot'),"
+            " (2, 'site', '/site', '#fff', 0, 0, 'regular')"
+        )
+        conn.execute(
+            "INSERT INTO bots (id, name, name_key, folder, project_id, mascot, color, notifications,"
+            " created_at, updated_at) VALUES ('bot_1', 'Ana', 'ana', 'ana', 1, 'A1', '#b3dbf4', '{}', 0, 0)"
+        )
+
+        db.migrate(conn)
+
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION >= 49
+        assert conn.execute("SELECT linked_project_id FROM bots").fetchone()[0] is None
+        conn.execute("UPDATE bots SET linked_project_id = 2")
+        conn.execute("DELETE FROM projects WHERE id = 2")
+        assert conn.execute("SELECT linked_project_id FROM bots").fetchone()[0] is None
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

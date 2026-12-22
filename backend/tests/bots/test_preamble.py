@@ -21,7 +21,11 @@ def test_order_of_sections():
     ]
     assert positions == sorted(positions)
     assert text.startswith(opening + "\n\n## Tools\n\n")
-    assert "## SOUL.md\n\n# Ada\n\nFaz coisas.\n\n" + NAME_LINE_OF_ADA + "\n\n## MEMORY.md\n\n" in text
+    project = preamble.project_section(None)
+    assert (
+        "## SOUL.md\n\n# Ada\n\nFaz coisas.\n\n" + NAME_LINE_OF_ADA + "\n\n" + project
+        + "\n\n## MEMORY.md\n\n"
+    ) in text
     assert text.index(texts.MEMORY_LABEL) > text.index("## MEMORY.md")
 
 
@@ -316,8 +320,20 @@ def test_status_rule_line_ends_with_the_item_tail():
 
 
 def test_rules_update_wording():
-    assert texts.RULES_UPDATE_HEAD.startswith("[Atualização das regras do Maestro:")
-    assert any('"[Atualização das regras do Maestro]"' in line for line in texts.RULES)
+    assert texts.RULES_UPDATE_HEAD == (
+        "[Atualização das regras do Maestro: seu nome, o projeto e as Tools e Rules abaixo substituem "
+        "os anteriores nas suas instruções; nada mais muda.]"
+    )
+    assert texts.RULES[-1] == (
+        '- O Maestro pode mandar depois uma "[Atualização das regras do Maestro]" com o seu nome, o seu '
+        "projeto e novas Tools e Rules: essa cópia substitui o seu nome, o projeto e as Tools e Rules "
+        "daqui. Ela nunca muda o SOUL.md, o MEMORY.md nem o que seu dono pede agora."
+    )
+
+
+def test_code_work_starts_from_the_project_of_the_bot():
+    rule = next(line for line in texts.RULES if "entregue o trabalho de código a um worker" in line)
+    assert "Descubra o projeto (o seu, na seção Projeto, ou outro em `maestro repo list`) e veja" in rule
 
 
 def test_kickoff_text():
@@ -327,7 +343,9 @@ def test_kickoff_text():
 
 def test_rules_block_and_key():
     block = preamble.rules_block("Ada")
-    assert block.startswith(NAME_LINE_OF_ADA + "\n\n## Tools\n\n")
+    assert block.startswith(
+        NAME_LINE_OF_ADA + "\n\n" + preamble.project_section(None) + "\n\n## Tools\n\n"
+    )
     assert "\n\n## Rules\n\n" in block
     assert "## SOUL.md" not in block and "## MEMORY.md" not in block
     full = preamble.build_preamble(name="Ada", soul="s", memory="m")

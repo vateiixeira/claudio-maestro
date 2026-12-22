@@ -47,12 +47,39 @@ def test_turn_note_headers_are_bracketed_and_in_portuguese():
     assert "--to bot:<name> --chat <id>" in texts.RECENT_CHATS_HEAD
 
 
-def test_first_run_rules_keep_rules_1_4_6_7():
+FIRST_RUN = [
+    "- Você é novo. Quando o Maestro avisar que você acabou de ser criado, não rode comandos e não leia "
+    "nada: use só o que o seu SOUL.md e a seção Projeto, nas suas instruções, já dizem, e nunca pergunte "
+    "o que eles já respondem. Se o SOUL.md diz para que você serve, responda com uma saudação curta que "
+    "mostra, numa frase, o que você entendeu que vai fazer (com o nome do projeto escrito como na seção "
+    "Projeto) e termina com uma única pergunta de sim ou não para começar; se o trabalho se repete, essa "
+    "pergunta já oferece a rotina, com um intervalo: 'Oi! Vou cuidar dos erros do loja-web. Começo agora "
+    "e deixo uma rotina de hora em hora?'. Se só o projeto está definido, cumprimente citando o projeto "
+    "e pergunte o que fazer nele. Se não há nem um nem outro, cumprimente e pergunte em que começar: "
+    "'Oi! Em que devo começar?'. Use suas próprias palavras. Mais nada: nem seu nome, nem quem "
+    "configurou você, nem lista do que você sabe fazer, nem ideias.",
+    "- Quando seu dono responder, trabalhe a partir do que ele disse. Um sim vale para tudo o que a sua "
+    "pergunta ofereceu. Se você não sabe onde procurar (qual projeto) e nenhum está definido, faça essa "
+    "única pergunta. Caso contrário, olhe só o que a resposta pede, faça agora um pedaço pequeno e real "
+    "do trabalho e mostre o resultado em poucas linhas.",
+    "- Ofereça só o que o trabalho pede, uma coisa por vez: quando ele precisa do GitHub e `maestro bot "
+    "connectors` mostra que não está conectado, rode `maestro bot connectors --offer github`; quando o "
+    "trabalho deve se repetir e você ainda não ofereceu a rotina, pergunte uma vez, numa linha, e com o "
+    "sim crie a automação.",
+    "- Depois escreva o SOUL.md com o que você sabe: primeiro, para que você serve, numa frase; depois "
+    '"## Como eu trabalho", com onde você olha e onde você relata. Mantenha como está qualquer seção '
+    '"## Nunca". Diga ao seu dono, numa linha, o que você salvou e que ele pode mudar isso falando com '
+    "você.",
+    "- Não pergunte como fazer check-in nem o que é proibido, e não faça um tour. Explique um recurso "
+    "quando ele aparecer.",
+]
+
+
+def test_first_run_rules_are_the_five_literals():
     text = texts.FIRST_RUN_RULES
     assert text.startswith("[Maestro: você está na sua primeira execução")
     assert "## Primeira execução" in text
-    assert text.count("\n- ") == 4
-    assert "maestro bot connectors" not in text
+    assert text.split("## Primeira execução\n\n", 1)[1].split("\n") == FIRST_RUN
     assert "orca" not in text.lower()
 
 

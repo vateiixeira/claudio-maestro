@@ -2246,6 +2246,12 @@ MIGRATIONS.append([
     """,
 ])
 
+# The project the person chose for a bot (`bots.project_id` is the hidden one it lives in). Removing
+# the project from the Maestro leaves the bot with none.
+MIGRATIONS.append([
+    "ALTER TABLE bots ADD COLUMN linked_project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL",
+])
+
 SCHEMA_VERSION = len(MIGRATIONS)
 
 # The one predicate every list of conversations shares: a Look around or a tidy-up (`sessions.background`)

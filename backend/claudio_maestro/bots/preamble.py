@@ -1,14 +1,15 @@
 """The preamble in the system prompt of every bot session (Orca `bot-preamble.ts`, RB A.1).
 
 Sections, joined by a blank line: the opening, `## Tools`, `## SOUL.md` with the SOUL.md, the line
-with the bot's name, `## MEMORY.md` with the quoted memory, `## Rules`. Tools come before SOUL.md and
-MEMORY.md so that a remembered listing never outranks them; the name comes after SOUL.md so that the
-current name outranks the one SOUL.md states.
+with the bot's name, `## Projeto`, `## MEMORY.md` with the quoted memory, `## Rules`. Tools come before
+SOUL.md and MEMORY.md so that a remembered listing never outranks them; the name and the project come
+after SOUL.md so that the current ones outrank what SOUL.md states.
 """
 
 import hashlib
 
 from claudio_maestro.bots import texts
+from claudio_maestro.bots.linked_project import LinkedProject
 from claudio_maestro.bots.memory import loaded_lines
 
 _RULES_KEY_VERSION = "v4"
@@ -41,24 +42,47 @@ def name_line(name: str) -> str:
     return texts.NAME_LINE.format(name=name)
 
 
-def build_preamble(*, name: str, soul: str, memory: str) -> str:
+def project_section(project: LinkedProject | None) -> str:
+    """`## Projeto`: where the bot works when its owner says nothing else, and how a new worker
+    reaches the repositories there."""
+    if project is None:
+        return "## Projeto\n\n" + texts.PROJECT_NONE
+    lines = [texts.PROJECT_LINE.format(name=project.name, path=project.path)]
+    if not project.available:
+        lines.append(texts.PROJECT_UNAVAILABLE)
+    elif project.repos == (project.path,):
+        lines.append(texts.PROJECT_IS_REPO.format(path=project.path))
+    elif project.repos:
+        lines.append(texts.PROJECT_SUBFOLDER_REPOS.format(paths=", ".join(project.repos)))
+    else:
+        lines.append(texts.PROJECT_NO_REPO.format(path=project.path))
+    return "## Projeto\n\n" + "\n".join(lines)
+
+
+def build_preamble(
+    *, name: str, soul: str, memory: str, project: LinkedProject | None = None
+) -> str:
     return "\n\n".join(
         [
             texts.OPENING.format(name=name),
             _tools(),
             "## SOUL.md\n\n" + (soul.strip() or texts.EMPTY),
             name_line(name),
+            project_section(project),
             "## MEMORY.md\n\n" + quoted_memory(memory),
             _rules(),
         ]
     )
 
 
-def rules_block(name: str) -> str:
-    """The name line, Tools and Rules: what a rules update sends to a chat that is already open."""
-    return "\n\n".join([name_line(name), _tools(), _rules()])
+def rules_block(name: str, project: LinkedProject | None = None) -> str:
+    """The name line, the project, Tools and Rules: what a rules update sends to a chat that is
+    already open."""
+    return "\n\n".join([name_line(name), project_section(project), _tools(), _rules()])
 
 
-def rules_key(name: str) -> str:
-    """The fingerprint of `rules_block(name)`; it changes when the build, the rules or the name change."""
-    return hashlib.sha256(f"{_RULES_KEY_VERSION}\n{rules_block(name)}".encode()).hexdigest()
+def rules_key(name: str, project: LinkedProject | None = None) -> str:
+    """The fingerprint of `rules_block`; it changes when the build, the rules, the name or the
+    project change."""
+    block = rules_block(name, project)
+    return hashlib.sha256(f"{_RULES_KEY_VERSION}\n{block}".encode()).hexdigest()

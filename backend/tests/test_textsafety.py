@@ -3,7 +3,13 @@
 import pytest
 
 from claudio_maestro import gitops
-from claudio_maestro.textsafety import redact_tokens, safe_display, strip_invisible
+from claudio_maestro.textsafety import (
+    is_control,
+    one_line,
+    redact_tokens,
+    safe_display,
+    strip_invisible,
+)
 
 
 def test_strip_invisible_removes_ansi_sequences():
@@ -69,3 +75,19 @@ def test_git_output_shown_on_screen_is_clean():
     out = gitops.clean_output(text)
     assert "ghp_" not in out and "\x1b" not in out and "senha" not in out
     assert out.startswith("remote: ok [token removido]")
+
+
+def test_the_emoji_joiner_is_no_control_character():
+    text = "Loja \U0001F468\u200d\U0001F4BB"
+    assert not is_control("\u200d")
+    assert one_line(text) == text
+    # Next to a line break, the break goes and the composed emoji stays whole.
+    assert one_line(f"{text}\nnova") == f"{text} nova"
+
+
+@pytest.mark.parametrize(
+    "char", ["\n", "\r", "\t", "\x00", "\x1b", "\x85", "\u2028", "\u2029", "\u202e", "\u200e", "\u2066"]
+)
+def test_controls_line_breaks_and_bidi_marks_stay_blocked(char):
+    assert is_control(char)
+    assert char not in one_line(f"a{char}b")

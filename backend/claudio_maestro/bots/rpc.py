@@ -47,6 +47,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     creator_line,
     latest_worker_dispatch,
 )
+from claudio_maestro.orchestration.worktrees import repo_roots
 from claudio_maestro.runtime_rpc.protocol import RpcError, SessionCaller
 
 Handler = Callable[[Any, dict[str, Any]], Awaitable[Any]]
@@ -442,17 +443,24 @@ async def bots_suggest(context: Any, params: dict[str, Any]) -> dict[str, Any]:
 # --- repo.list ----------------------------------------------------------------------------------
 
 
+def _subfolder_repos(path: str) -> list[str]:
+    root = Path(path)
+    return [str(found) for found in repo_roots(root) if found != root]
+
+
 @method("repo.list")
 async def repo_list(context: Any, params: dict[str, Any]) -> dict[str, Any]:
     """The projects of the person, in the order of the sidebar: `{repos: [{id, name, path,
-    available}]}`. The hidden folders of the bots and the folder of the conversations without a
-    project are not projects."""
+    available, repositories}]}`, `repositories` being the ones in the subfolders of a project whose
+    folder is not itself a repository. The hidden folders of the bots and the folder of the
+    conversations without a project are not projects."""
 
     def read() -> list[dict[str, Any]]:
         with closing(db.connect(context.db_path)) as conn:
             return [
                 {"id": project.id, "name": project.name, "path": project.path,
-                 "available": project.available}
+                 "available": project.available,
+                 "repositories": _subfolder_repos(project.path)}
                 for project in projects.list_projects(conn)
                 if project.kind == projects.REGULAR_KIND
             ]

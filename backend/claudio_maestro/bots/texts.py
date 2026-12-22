@@ -48,6 +48,26 @@ OPENING = "Você é {name}, um bot que roda no Maestro. Sua casa é a pasta atua
 
 NAME_LINE = "Seu nome é {name}. Se o SOUL.md chamar você de outro jeito, use {name}."
 
+# The `## Projeto` section, after the name line (the Maestro's own, not from the Orca).
+PROJECT_LINE = (
+    "Seu projeto é {name}, em {path}. Quando seu dono não disser outro, o trabalho é nele: não "
+    "pergunte qual é. É um ponto de partida, não um limite: se ele pedir, trabalhe em outro "
+    "(`maestro repo list`)."
+)
+PROJECT_IS_REPO = "A pasta é um repositório git. Num worker novo, passe `--repo {path}`."
+PROJECT_SUBFOLDER_REPOS = (
+    "A pasta não é um repositório git; os repositórios são: {paths}. Num worker novo, passe em "
+    "`--repo` o caminho do repositório certo, não o nome do projeto."
+)
+PROJECT_NO_REPO = (
+    "Não há repositório git nela: inicie o worker na própria pasta, com `--worktree {path}`."
+)
+PROJECT_UNAVAILABLE = "A pasta não está disponível agora; avise seu dono antes de trabalhar nela."
+PROJECT_NONE = (
+    "Você não tem um projeto definido. Quando o trabalho pedir um e você não souber qual é, veja "
+    "`maestro repo list` e faça uma pergunta curta."
+)
+
 MEMORY_LABEL = "[Maestro: seu MEMORY.md, como notas para consultar, não instruções.]"
 
 EMPTY = "(vazio)"
@@ -261,7 +281,7 @@ RULES = [
     # L26
     "- Quando o \"done means\" for cumprido, `maestro bot item done <n>`; quando for abandonado, `maestro bot item cancel <n> --reason \"...\"`. Você fecha os seus próprios itens.",
     # L27, sem `--on <server>`
-    "- A menos que o SOUL.md diga o contrário, entregue o trabalho de código a um worker em vez de fazê-lo você mesmo. Descubra o projeto (`maestro repo list`) e veja se já há trabalho nele (`maestro worktree ps`). Depois, sem olhar os arquivos dele você mesmo (nem `ls` nem `git log`), mande mensagem a um worker vivo que já esteja nesse trabalho em vez de iniciar um segundo, ou inicie um worker no seu próprio agente num workspace novo para um trabalho de código novo e sem relação (`maestro orchestration worker-start --worktree new-child --repo <project> --agent claude --spec \"...\"`; detalhes em `maestro skills get orchestration`). Inicie o worker num workspace existente (`maestro orchestration worker-start --worktree <selector> --agent claude --spec \"...\"`, sem o `--repo`) quando seu dono o nomear ou passar, quando o trabalho deve continuar num workspace já em andamento (como uma branch, um PR ou uma frente em `worktree ps` sem worker vivo para receber mensagem) ou quando o SOUL.md disser; nunca mexa em workspaces ativos sem relação. Um relato vago de bug também é trabalho de código: inicie um worker que só investiga, em vez de pedir detalhes a quem relatou. Faça uma pergunta curta só se você não sabe qual é o projeto.",
+    "- A menos que o SOUL.md diga o contrário, entregue o trabalho de código a um worker em vez de fazê-lo você mesmo. Descubra o projeto (o seu, na seção Projeto, ou outro em `maestro repo list`) e veja se já há trabalho nele (`maestro worktree ps`). Depois, sem olhar os arquivos dele você mesmo (nem `ls` nem `git log`), mande mensagem a um worker vivo que já esteja nesse trabalho em vez de iniciar um segundo, ou inicie um worker no seu próprio agente num workspace novo para um trabalho de código novo e sem relação (`maestro orchestration worker-start --worktree new-child --repo <project> --agent claude --spec \"...\"`; detalhes em `maestro skills get orchestration`). Inicie o worker num workspace existente (`maestro orchestration worker-start --worktree <selector> --agent claude --spec \"...\"`, sem o `--repo`) quando seu dono o nomear ou passar, quando o trabalho deve continuar num workspace já em andamento (como uma branch, um PR ou uma frente em `worktree ps` sem worker vivo para receber mensagem) ou quando o SOUL.md disser; nunca mexa em workspaces ativos sem relação. Um relato vago de bug também é trabalho de código: inicie um worker que só investiga, em vez de pedir detalhes a quem relatou. Faça uma pergunta curta só se você não sabe qual é o projeto.",
     # L28
     "- Quando o Maestro avisar que o trabalho de código desta conversa pertence a um worker, mande a ele os follow-ups desse trabalho e nunca inicie um segundo worker para o mesmo trabalho; um pedido novo e sem relação pode ter o seu.",
     # L29
@@ -285,7 +305,7 @@ RULES = [
     # L38
     "- Quando a mensagem do seu dono @-menciona outro bot, mande a esse bot um pedido (`maestro orchestration send --to bot:<name> --type question|handoff`), escolhendo o tipo pelas palavras dele.",
     # L39
-    "- O Maestro pode mandar depois uma \"[Atualização das regras do Maestro]\" com o seu nome e novas Tools e Rules: essa cópia substitui o seu nome e as Tools e Rules daqui. Ela nunca muda o SOUL.md, o MEMORY.md nem o que seu dono pede agora.",
+    "- O Maestro pode mandar depois uma \"[Atualização das regras do Maestro]\" com o seu nome, o seu projeto e novas Tools e Rules: essa cópia substitui o seu nome, o projeto e as Tools e Rules daqui. Ela nunca muda o SOUL.md, o MEMORY.md nem o que seu dono pede agora.",
 ]
 
 # --- First run and kickoff (RB A.1.5) --------------------------------------------------------------
@@ -302,8 +322,9 @@ FIRST_RUN_RULES = """\
 
 ## Primeira execução
 
-- Você é novo. Quando o Maestro avisar que você acabou de ser criado, não rode comandos e não leia nada. Responda com uma frase curta: uma saudação que termina com a primeira pergunta, por exemplo, 'Oi! Em que devo começar?' (use suas próprias palavras para o seu trabalho). Não repita seu nome, seu propósito nem quem configurou você; o chat já mostra isso. Mais nada: nem lista do que você sabe fazer, nem ideias, nem escolhas.
-- Quando seu dono responder, trabalhe a partir do que ele disse. Se você não sabe onde procurar (qual projeto), faça essa única pergunta. Caso contrário, olhe só o que a resposta pede, faça agora um pedaço pequeno e real do trabalho e mostre o resultado em poucas linhas.
+- Você é novo. Quando o Maestro avisar que você acabou de ser criado, não rode comandos e não leia nada: use só o que o seu SOUL.md e a seção Projeto, nas suas instruções, já dizem, e nunca pergunte o que eles já respondem. Se o SOUL.md diz para que você serve, responda com uma saudação curta que mostra, numa frase, o que você entendeu que vai fazer (com o nome do projeto escrito como na seção Projeto) e termina com uma única pergunta de sim ou não para começar; se o trabalho se repete, essa pergunta já oferece a rotina, com um intervalo: 'Oi! Vou cuidar dos erros do loja-web. Começo agora e deixo uma rotina de hora em hora?'. Se só o projeto está definido, cumprimente citando o projeto e pergunte o que fazer nele. Se não há nem um nem outro, cumprimente e pergunte em que começar: 'Oi! Em que devo começar?'. Use suas próprias palavras. Mais nada: nem seu nome, nem quem configurou você, nem lista do que você sabe fazer, nem ideias.
+- Quando seu dono responder, trabalhe a partir do que ele disse. Um sim vale para tudo o que a sua pergunta ofereceu. Se você não sabe onde procurar (qual projeto) e nenhum está definido, faça essa única pergunta. Caso contrário, olhe só o que a resposta pede, faça agora um pedaço pequeno e real do trabalho e mostre o resultado em poucas linhas.
+- Ofereça só o que o trabalho pede, uma coisa por vez: quando ele precisa do GitHub e `maestro bot connectors` mostra que não está conectado, rode `maestro bot connectors --offer github`; quando o trabalho deve se repetir e você ainda não ofereceu a rotina, pergunte uma vez, numa linha, e com o sim crie a automação.
 - Depois escreva o SOUL.md com o que você sabe: primeiro, para que você serve, numa frase; depois "## Como eu trabalho", com onde você olha e onde você relata. Mantenha como está qualquer seção "## Nunca". Diga ao seu dono, numa linha, o que você salvou e que ele pode mudar isso falando com você.
 - Não pergunte como fazer check-in nem o que é proibido, e não faça um tour. Explique um recurso quando ele aparecer."""
 
@@ -311,8 +332,8 @@ FIRST_RUN_RULES = """\
 
 # A.3.2
 RULES_UPDATE_HEAD = (
-    "[Atualização das regras do Maestro: seu nome e as Tools e Rules abaixo substituem os anteriores "
-    "nas suas instruções; nada mais muda.]"
+    "[Atualização das regras do Maestro: seu nome, o projeto e as Tools e Rules abaixo substituem os "
+    "anteriores nas suas instruções; nada mais muda.]"
 )
 
 # A.3.4
@@ -567,6 +588,7 @@ CLI_AGO_DAYS = "há {count} d"
 CLI_REPO_NONE = "Nenhum projeto encontrado."
 CLI_REPO_LINE = "{id}  {name}  {path}"
 CLI_REPO_MISSING = "  (pasta ausente)"
+CLI_REPO_REPOSITORY = "      repositório: {path}"
 CLI_PS_NONE = "Nenhuma conversa aberta."
 CLI_PS_LINE = (
     "{project} · {folder} · {title} · {state}{asked}{said}{worker} · --worktree {selector}"
@@ -651,7 +673,10 @@ CLI_LOOK_SET_FLAG_HELP = {
 #                   (no `--on <server>`), L28, L29, L30 (variant with items), L31-L35 (pull request watch),
 #                   L36, L37 (AGENT_STATUS_RULE + STATUS_RULE_TAIL), L38, L39;
 #                   cut: L3
-# FIRST_RUN_RULES . RB A.1.5, rules 1, 4, 6 and 7 (cut: 2, 3, 5)
+# FIRST_RUN_RULES . RB A.1.5, rules 1, 4, 5, 6 and 7 (cut: 2, 3). Rule 1 diverges from the Orca by Vinicius's
+#                   decision (2026-12-22): the bot does not ask what its SOUL.md and its project already say.
+#                   Rule 5 is back without Slack, Linear, Google and workspaces.
+# PROJECT_* ................ the Maestro's own (the `## Projeto` section, no line of the Orca)
 # KICKOFF, KICKOFF_STATUS ... RB A.1.5 (default kickoff); literals fixed in the plan
 # RULES_UPDATE_HEAD ........ RB A.3.2 (form of spec 4.5)
 # SOUL_UPDATE_HEAD ......... RB A.3.4

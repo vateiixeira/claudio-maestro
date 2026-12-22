@@ -66,12 +66,14 @@ from claudio_maestro.orchestration.store.workers import (
 from claudio_maestro.orchestration.worktrees import (
     _is_repo_root,
     create_worktree,
+    repo_roots,
     resolve_target,
     valid_base,
     valid_name,
 )
 from claudio_maestro.security import PathNotAllowedError, resolve_within
 from claudio_maestro.sessions import SessionError, SessionNotFoundError
+from claudio_maestro.textsafety import one_line
 
 if TYPE_CHECKING:
     import sqlite3
@@ -330,6 +332,28 @@ def _bot_repo(conn: "sqlite3.Connection", repo: str) -> tuple[projects.Project, 
     if project is None or _inside_hidden(conn, folder) or not _is_repo_root(folder):
         raise unknown
     return project, str(folder)
+
+
+def _require_repository(project: projects.Project) -> None:
+    """`--repo` naming a project works in its folder, which has to be there and be a repository;
+    the refusal names the ones that serve. What it quotes adds no line to what the bot reads."""
+    from claudio_maestro.bots.items_texts import (  # as above
+        BOT_REPO_NONE_INSIDE,
+        BOT_REPO_NOT_ROOT,
+        BOT_REPO_UNAVAILABLE,
+    )
+
+    name, path = one_line(project.name), one_line(project.path)
+    if not project.available:
+        raise _refuse(BOT_REPO_UNAVAILABLE.format(name=name, path=path))
+    root = Path(project.path)
+    found = repo_roots(root)
+    if found == [root]:
+        return
+    if found:
+        paths = ", ".join(one_line(str(repo)) for repo in found)
+        raise _refuse(BOT_REPO_NOT_ROOT.format(name=name, paths=paths))
+    raise _refuse(BOT_REPO_NONE_INSIDE.format(name=name, path=path))
 
 
 def _bot_selector(
@@ -670,6 +694,8 @@ class WorkerService:
 
                 raise _refuse(BOT_NEEDS_REPO)
             project, repository = _bot_repo(unit.conn, request.repo)
+            if repository is None:
+                _require_repository(project)
             return project, project.path, None, replace(request, repo=repository)
         if request.worktree == "current":
             return home, caller_cwd, caller_cwd, request

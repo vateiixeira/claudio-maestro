@@ -145,6 +145,8 @@ async def delete_project(project_id: int, conn: DbDep, request: Request) -> Resp
         raise _http_error(exc) from exc
     # The cascade took the project's sessions, and their labels, out of the database.
     manager.reconcile_label_ids()
+    # A bot that worked on it is a generic bot now.
+    request.app.state.bots.linked_project_removed(project_id)
     if released:
         manager.announce_group_released(released)
         request.app.state.hub.publish(

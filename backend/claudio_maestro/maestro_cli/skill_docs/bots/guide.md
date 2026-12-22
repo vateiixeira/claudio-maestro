@@ -17,7 +17,7 @@ O trabalho se faz como seu dono, com a ferramenta do próprio serviço: `gh` par
 | Responder na issue ou no PR que acordou o turno | `maestro bot reply --text "…"`, `maestro bot reply --note path:line:text`, `maestro bot reply --react :thumbsup:` |
 | Ler issues, pull requests, CI e diffs no GitHub | `gh issue view`, `gh pr view`, `gh pr checks`, `gh pr diff` |
 | Comentar, rotular, atribuir ou revisar no GitHub, como seu dono | `gh issue comment`, `gh pr comment`, `gh issue edit --add-label --add-assignee`, `gh pr review --comment --body` |
-| Listar seus projetos | `maestro repo list` |
+| Listar seus projetos (e, quando a pasta de um não é um repositório git, os repositórios das subpastas, para o `--repo`) | `maestro repo list` |
 | Ver as conversas abertas dos projetos do seu dono, o que cada uma recebeu como último pedido e o que respondeu, e de qual bot é worker | `maestro worktree ps [--since 7d]`; `--since` aceita `7d`, `24h` e `30m` |
 | Ver os outros bots e para que serve cada um | `maestro bot list` |
 | Passar um trabalho a outro bot, ou pedir input a ele | `maestro orchestration send --to bot:<nome> --type handoff\|question ...`; `bot list` imprime os dois por inteiro |

@@ -34,6 +34,7 @@ from claudio_maestro.bots import (
     automation_notes,
     chats,
     items_views,
+    linked_project,
     memory,
     preamble,
     texts,
@@ -113,13 +114,14 @@ def _save_given(conn: sqlite3.Connection, bot_id: str, session_id: str, given: d
 
 def record_spawn(
     conn: sqlite3.Connection, bot: Bot, session_id: str, *, soul: str, memory_text: str,
-    home: Path, now: float,
+    home: Path, now: float, project: linked_project.LinkedProject | None,
 ) -> None:
-    """A new process opened with a preamble that carried the rules, `soul` and `memory_text`: that is
-    what the conversation has been given now, and nothing is pending. The preamble does not list the
-    topic files, so it gives none of them: a conversation that was told of some keeps what it was
-    told (a file made, changed or deleted while its process was closed is told at its next turn),
-    and one with no record yet takes the files that exist as the starting point of their notes."""
+    """A new process opened with a preamble that carried the rules (with `project`), `soul` and
+    `memory_text`: that is what the conversation has been given now, and nothing is pending. The
+    preamble does not list the topic files, so it gives none of them: a conversation that was told
+    of some keeps what it was told (a file made, changed or deleted while its process was closed is
+    told at its next turn), and one with no record yet takes the files that exist as the starting
+    point of their notes."""
     earlier = load_given(conn, session_id)
     topics = earlier.get("topics")
     if not isinstance(topics, dict):
@@ -129,7 +131,7 @@ def record_spawn(
             logger.exception("Falha ao ler os tópicos do bot %s", bot.id)
             topics = {}
     given = {
-        "rules": preamble.rules_key(bot.name),
+        "rules": preamble.rules_key(bot.name, project),
         "soul": _fingerprint(soul),
         "memory": _memory_state(memory_text),
         "topics": topics,
@@ -490,11 +492,12 @@ def plan(
     last_texts: LastTexts | None = None,
 ) -> Plan | None:
     """The notes for the message about to go to the conversation `session_id` of `bot`, in the order
-    of RB A.3.1: the rules, the first run, the SOUL.md, the MEMORY.md, the topic files, the other
-    chats, the worker of the conversation, the live work and the items nothing runs for, the
-    unanswered questions (every fifth turn) and the Needs you items of the chat. `carried` is whether
-    the message carries the person's words; one that does not (mail, the first message of a new bot)
-    takes only the rules, the first run and the unanswered questions. None when there is nothing.
+    of RB A.3.1: the rules (with the bot's project), the first run, the SOUL.md, the MEMORY.md, the
+    topic files, the other chats, the worker of the conversation, the live work and the items
+    nothing runs for, the unanswered questions (every fifth turn) and the Needs you items of the
+    chat. `carried` is whether the message carries the person's words; one that does not (mail, the
+    first message of a new bot) takes only the rules, the first run and the unanswered questions.
+    None when there is nothing.
 
     `deadline` (a `time.monotonic()` value) is when to stop reading: what is not read by then is not
     in the plan nor in its receipt, so the next turn brings it."""
@@ -514,9 +517,13 @@ def plan(
     now_ms = int(now * 1000)
     read: tuple[items_views.TurnItems, str, str] | None = None
 
-    rules = preamble.rules_key(bot.name)
+    project = linked_project.load(conn, bot)
+    rules = preamble.rules_key(bot.name, project)
     if given.get("rules") != rules:
-        add("rules", texts.RULES_UPDATE_HEAD + "\n\n" + preamble.rules_block(bot.name), rules=rules)
+        add(
+            "rules", texts.RULES_UPDATE_HEAD + "\n\n" + preamble.rules_block(bot.name, project),
+            rules=rules,
+        )
     if bot.first_run and bot.chat_session_id == session_id:
         add("first_run", texts.FIRST_RUN_RULES)
     if carried:

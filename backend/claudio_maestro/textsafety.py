@@ -1,6 +1,7 @@
 """Text from commands and tools made safe to show: no invisible characters, no tokens."""
 
 import re
+import unicodedata
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 # C0 controls but tab and newline, DEL, C1 controls, and the marks that reorder text (bidi).
@@ -18,6 +19,26 @@ _TOKENS = re.compile(
     r")"
 )
 _BEARER = re.compile(r"\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}")
+
+
+# The joiner that composes emojis (a "Cf" that reorders nothing and breaks no line).
+_ZERO_WIDTH_JOINER = "\u200d"
+
+
+def is_control(char: str) -> bool:
+    """A control or format character (but the emoji joiner), or a line or paragraph separator."""
+    if char == _ZERO_WIDTH_JOINER:
+        return False
+    category = unicodedata.category(char)
+    return category.startswith("C") or category in ("Zl", "Zp")
+
+
+def one_line(text: str) -> str:
+    """`text` with no line break or control character, for a value written into instructions, where
+    a new line would read as one of them. A text that has none is returned as it is."""
+    if not any(is_control(char) for char in text):
+        return text
+    return " ".join("".join(" " if is_control(char) else char for char in text).split())
 
 
 def strip_invisible(text: str) -> str:

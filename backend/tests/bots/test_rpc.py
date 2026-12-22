@@ -478,6 +478,23 @@ async def test_repo_list_hides_bots_and_scratch(bot_env):
     assert await call(env, as_session(env.regular_session()), "repo.list") is not None
 
 
+async def test_repo_list_names_the_repositories_of_a_folder_that_is_not_one(bot_env):
+    env = bot_env
+    multi = project(env, "multi")
+    project(env, "app")
+    project(env, "gone")
+    for folder in ("p-multi/web", "p-multi/mobile", "p-app", "p-app/vendor"):
+        (env.data_dir / folder / ".git").mkdir(parents=True)
+    (env.data_dir / "p-gone").rmdir()
+    listed = {repo["name"]: repo for repo in (await call(env, PersonCaller(), "repo.list"))["repos"]}
+    assert listed["multi"]["id"] == multi
+    assert listed["multi"]["repositories"] == [
+        str(env.data_dir / "p-multi" / "mobile"), str(env.data_dir / "p-multi" / "web"),
+    ]
+    assert listed["app"]["repositories"] == []  # the folder is the repository
+    assert listed["gone"]["repositories"] == [] and listed["gone"]["available"] is False
+
+
 # --- worktree.ps -------------------------------------------------------------------------------
 
 
