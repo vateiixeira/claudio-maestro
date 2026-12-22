@@ -6,7 +6,8 @@ import { defineComponent, h } from 'vue'
 import NewBotDialog from '../NewBotDialog.vue'
 import { COLORS, PICKABLE_MASCOTS } from '../../../bots/mascots'
 import { useNewBotStore } from '../../../stores/newBot'
-import { jsonResponse, makeBot, routeFetch } from '../../../test/factories'
+import { useProjectsStore } from '../../../stores/projects'
+import { jsonResponse, makeBot, makeProject, routeFetch } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 
@@ -15,6 +16,12 @@ const MODELS = [
   { value: 'default', displayName: 'Padrão', description: '' },
   { value: 'sonnet', displayName: 'Sonnet 5', description: 'Rápido' },
   { value: 'opus', displayName: 'Opus 5', description: 'Capaz' },
+]
+
+const PROJECTS = [
+  makeProject({ id: 1, name: 'loja-online', path: '/home/vi/dev/loja-online' }),
+  makeProject({ id: 2, name: 'paebiruGroov', path: '/home/vi/dev/paebiruGroov' }),
+  makeProject({ id: 3, name: 'Sem projeto', path: '/data/scratch', kind: 'scratch' }),
 ]
 
 function makeRouter() {
@@ -34,6 +41,7 @@ function stubFetch(create: () => Response = () => jsonResponse(makeBot({ id: 'no
   posted = []
   vi.stubGlobal('fetch', routeFetch({
     'GET /api/models': () => jsonResponse(MODELS),
+    'GET /api/projects': () => jsonResponse(PROJECTS),
     'POST /api/bots': (init) => {
       posted.push(JSON.parse(String(init?.body)))
       return create()
@@ -192,6 +200,113 @@ describe('NewBotDialog: modelo e raciocínio', () => {
   })
 })
 
+const projectButton = (w: Wrapper) => w.get('button[aria-label="Projeto"]')
+const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+const textOf = (item: HTMLElement, part: 'label' | 'description') => item.querySelector(`[data-test="option-${part}"]`)?.textContent?.trim()
+
+async function pickProject(w: Wrapper, label: string) {
+  await projectButton(w).trigger('click')
+  await flushPromises()
+  const option = menuItems().find((item) => textOf(item, 'label') === label)
+  if (!option) throw new Error(`Sem a opção "${label}"`)
+  option.click()
+  await flushPromises()
+}
+
+const projectReads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === '/api/projects').length
+
+describe('NewBotDialog: projeto', () => {
+  it('o campo Projeto vem depois do nome e antes da identidade, com a dica', async () => {
+    const { wrapper } = await open()
+    const button = projectButton(wrapper).element
+    expect(name(wrapper).element.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(button.compareDocumentPosition(identity(wrapper).element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const field = wrapper.get('[data-test="new-bot-project"]')
+    expect(field.text()).toContain('Projeto')
+    expect(field.text()).toContain('O bot começa sabendo onde trabalhar. Você pode trocar depois.')
+  })
+
+  it('o padrão é "Nenhum (bot genérico)" e envia linked_project_id nulo', async () => {
+    const { wrapper } = await open()
+    expect(projectButton(wrapper).text()).toContain('Nenhum (bot genérico)')
+    await create(wrapper).trigger('click')
+    await flushPromises()
+    expect(posted[0]).toHaveProperty('linked_project_id', null)
+  })
+
+  it('oferece Nenhum e os projetos comuns, com o caminho, sem o "Sem projeto"', async () => {
+    const { wrapper } = await open()
+    await projectButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(menuItems().map((item) => textOf(item, 'label'))).toEqual(['Nenhum (bot genérico)', 'loja-online', 'paebiruGroov'])
+    expect(menuItems().map((item) => textOf(item, 'description'))).toEqual([undefined, '/home/vi/dev/loja-online', '/home/vi/dev/paebiruGroov'])
+    expect(menuItems()[0]!.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('escolher um projeto envia o id', async () => {
+    const { wrapper } = await open()
+    await pickProject(wrapper, 'paebiruGroov')
+    expect(projectButton(wrapper).text()).toContain('paebiruGroov')
+    await create(wrapper).trigger('click')
+    await flushPromises()
+    expect(posted[0]).toHaveProperty('linked_project_id', 2)
+  })
+
+  it('voltar a Nenhum depois de escolher envia null', async () => {
+    const { wrapper } = await open()
+    await pickProject(wrapper, 'paebiruGroov')
+    await pickProject(wrapper, 'Nenhum (bot genérico)')
+    await create(wrapper).trigger('click')
+    await flushPromises()
+    expect(posted[0]).toHaveProperty('linked_project_id', null)
+  })
+
+  it('a recusa mantém nome, identidade e projeto, mesmo se o projeto saiu da lista', async () => {
+    stubFetch(() => jsonResponse({ detail: { code: 'invalid_argument', message: 'Projeto não encontrado.' } }, 400))
+    const { wrapper } = await open()
+    await name(wrapper).setValue('Ana')
+    await identity(wrapper).setValue('Cuida do Groov')
+    await pickProject(wrapper, 'paebiruGroov')
+    useProjectsStore().projects = PROJECTS.filter((project) => project.id !== 2)
+    await create(wrapper).trigger('click')
+    await flushPromises()
+    expect(posted[0]).toHaveProperty('linked_project_id', 2)
+    expect(wrapper.get('[data-test="new-bot-error"]').text()).toBe('Projeto não encontrado.')
+    expect((name(wrapper).element as HTMLInputElement).value).toBe('Ana')
+    expect((identity(wrapper).element as HTMLTextAreaElement).value).toBe('Cuida do Groov')
+    expect(projectButton(wrapper).text()).toContain('paebiruGroov')
+    // And the person can still give up the project that is gone.
+    await pickProject(wrapper, 'Nenhum (bot genérico)')
+    await create(wrapper).trigger('click')
+    await flushPromises()
+    expect(posted[1]).toHaveProperty('linked_project_id', null)
+  })
+
+  it('escolher um projeto limpa o erro', async () => {
+    stubFetch(() => new Response('', { status: 500 }))
+    const { wrapper } = await open()
+    await create(wrapper).trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="new-bot-error"]').exists()).toBe(true)
+    await pickProject(wrapper, 'loja-online')
+    expect(wrapper.find('[data-test="new-bot-error"]').exists()).toBe(false)
+  })
+
+  it('pede os projetos à store quando ainda não vieram', async () => {
+    await open()
+    expect(projectReads()).toBe(1)
+    expect(useProjectsStore().loaded).toBe(true)
+  })
+
+  it('não pede de novo os projetos já carregados', async () => {
+    const projects = useProjectsStore()
+    projects.projects = PROJECTS
+    projects.loaded = true
+    await open()
+    expect(projectReads()).toBe(0)
+  })
+})
+
 describe('NewBotDialog: criar e navegar', () => {
   it('cria com os campos e abre a página do bot criado', async () => {
     const { wrapper, router } = await open()
@@ -230,6 +345,7 @@ describe('NewBotDialog: criar e navegar', () => {
     posted = []
     vi.stubGlobal('fetch', routeFetch({
       'GET /api/models': () => jsonResponse(MODELS),
+      'GET /api/projects': () => jsonResponse(PROJECTS),
       'POST /api/bots': (init) => { posted.push(JSON.parse(String(init?.body))); return pending },
       'GET /api/bots': () => jsonResponse([]),
       'GET /api/bots/overview': () => jsonResponse([]),

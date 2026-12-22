@@ -5,9 +5,10 @@ import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { adoptBot, deleteBotAndForget } from '../../bots/botActions'
 import { confirmLeave } from '../../bots/leaveGuard'
+import { NO_PROJECT, projectMenuOptions } from '../../bots/projectOptions'
 import { GITHUB } from '../../bots/textsGitHub'
 import { fill } from '../../bots/texts'
-import { NEW_CHAT_DEFAULT, NEW_MODEL_LABEL, NEW_REASONING_LABEL } from '../../bots/textsNew'
+import { NEW_CHAT_DEFAULT, NEW_MODEL_LABEL, NEW_PROJECT_NONE, NEW_REASONING_LABEL } from '../../bots/textsNew'
 import { SETTINGS_EDIT_PICTURE } from '../../bots/textsPage'
 import { SCHEDULE_GROUP } from '../../bots/textsRoutineSettings'
 import {
@@ -16,6 +17,7 @@ import {
   SETTINGS_NOTIFY_COULD_NOT_FINISH, SETTINGS_NOTIFY_COULD_NOT_FINISH_DESCRIPTION, SETTINGS_NOTIFY_NEEDS_PERMISSION,
   SETTINGS_NOTIFY_NEEDS_PERMISSION_DESCRIPTION, SETTINGS_NOTIFY_TASK_COMPLETE, SETTINGS_NOTIFY_TASK_COMPLETE_DESCRIPTION,
   SETTINGS_PERMISSION_SAME, SETTINGS_PERMISSION_SAME_DESCRIPTION, SETTINGS_PERMISSIONS, SETTINGS_PERMISSIONS_DESCRIPTION,
+  SETTINGS_PROJECT, SETTINGS_PROJECT_DESCRIPTION,
   SETTINGS_SKILLS, SETTINGS_SOUL, SETTINGS_SOUL_AND_MEMORY, SETTINGS_STALE_DAYS, SETTINGS_STALE_NEVER, SETTINGS_STALE_SHORT,
   SETTINGS_STALE_TITLE,
 } from '../../bots/textsSettings'
@@ -23,6 +25,7 @@ import { ALL_EFFORTS, ALL_MODES, EFFORT_LABELS, MODE_LABELS } from '../../sessio
 import { useBotRoutinesStore } from '../../stores/botRoutines'
 import { useBotsStore } from '../../stores/bots'
 import { useModelsStore } from '../../stores/models'
+import { useProjectsStore } from '../../stores/projects'
 import type { BotItemsStale, BotNotifications, BotUpdate, Effort, PermissionMode } from '../../types/api'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
 import BypassConfirmDialog from '../session/BypassConfirmDialog.vue'
@@ -54,6 +57,8 @@ const MODES = ALL_MODES.filter((mode) => mode !== 'plan')
 const store = useBotsStore()
 const models = useModelsStore()
 void models.ensureFor('claude')
+const projects = useProjectsStore()
+if (!projects.loaded) projects.load().catch(() => {})
 
 const bot = computed(() => store.byId(props.botId))
 
@@ -161,6 +166,20 @@ function cancelName() {
 }
 
 // --- Agent ---------------------------------------------------------------------------------------------
+
+const projectOptions = computed(() => projectMenuOptions(projects.regular))
+// An id the store does not know (not read yet, or a project that is gone) reads as no project.
+const linkedProjectId = computed(() => (shown('linked_project_id') as number | null) ?? null)
+const linkedProject = computed(() => projects.regular.find((entry) => entry.id === linkedProjectId.value))
+// A project the store does not know marks nothing in the menu, so choosing "Nenhum" still clears it.
+const selectedProject = computed(() => {
+  if (linkedProjectId.value === null) return NO_PROJECT
+  return linkedProject.value ? String(linkedProject.value.id) : null
+})
+
+function chooseProject(value: string) {
+  void save({ linked_project_id: value === NO_PROJECT ? null : Number(value) })
+}
 
 const modelOptions = computed<MenuOption[]>(() => [
   { value: DEFAULT, label: NEW_CHAT_DEFAULT },
@@ -291,6 +310,19 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
 
     <section class="flex flex-col" :aria-labelledby="`${NAME_ID}-agent`">
       <h2 :id="`${NAME_ID}-agent`" :class="group">{{ SETTINGS_AGENT_GROUP }}</h2>
+      <div :class="[row, 'flex-wrap']">
+        <div class="min-w-48 flex-1">
+          <div class="text-sm font-medium text-fg">{{ SETTINGS_PROJECT }}</div>
+          <p class="m-0 text-xs text-fg-muted">{{ SETTINGS_PROJECT_DESCRIPTION }}</p>
+        </div>
+        <OptionMenu
+          :name="SETTINGS_PROJECT"
+          :text="linkedProject?.name ?? NEW_PROJECT_NONE"
+          :options="projectOptions"
+          :selected="selectedProject"
+          @select="chooseProject"
+        />
+      </div>
       <div :class="[row, 'flex-wrap']">
         <div class="min-w-48 flex-1">
           <div class="text-sm font-medium text-fg">{{ SETTINGS_MODEL }}</div>

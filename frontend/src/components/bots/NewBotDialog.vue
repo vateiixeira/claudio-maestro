@@ -3,24 +3,27 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { isNavigationFailure, useRouter } from 'vue-router'
 import { createBot } from '../../api/bots'
 import { COLORS, PICKABLE_MASCOTS } from '../../bots/mascots'
+import { NO_PROJECT, projectMenuOptions } from '../../bots/projectOptions'
 import { botRoute } from '../../bots/routes'
 import {
   ERR_GENERIC, NEW_CANCEL, NEW_CHAT_DEFAULT, NEW_CREATE, NEW_IDENTITY_COUNTER, NEW_IDENTITY_LABEL,
   NEW_IDENTITY_PLACEHOLDER, NEW_IDENTITY_TOO_LONG, NEW_MODEL_LABEL, NEW_NAME_LABEL, NEW_NAME_PLACEHOLDER, NEW_OPEN_FAILED,
-  NEW_REASONING_LABEL, NEW_SUBMIT_HINT, NEW_TITLE, NEW_USE_DEFAULTS, NEW_USING_CHAT_DEFAULT,
+  NEW_PROJECT_HINT, NEW_PROJECT_LABEL, NEW_PROJECT_NONE, NEW_REASONING_LABEL, NEW_SUBMIT_HINT, NEW_TITLE, NEW_USE_DEFAULTS,
+  NEW_USING_CHAT_DEFAULT,
 } from '../../bots/textsNew'
 import { fill } from '../../bots/texts'
 import { ALL_EFFORTS, EFFORT_LABELS } from '../../sessionOptions'
 import { useBotsStore } from '../../stores/bots'
 import { useModelsStore } from '../../stores/models'
 import { useNewBotStore } from '../../stores/newBot'
-import type { Effort } from '../../types/api'
+import { useProjectsStore } from '../../stores/projects'
+import type { Effort, Project } from '../../types/api'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
 import BotAvatar from './BotAvatar.vue'
 import MascotPicker from './MascotPicker.vue'
 
-// "Novo bot": the picture is drawn when the dialog opens, then the name, the identity and, if the person wants, the model and the
-// reasoning. An empty name is fine (the backend gives "Novo bot"). A refusal shows in the dialog and keeps every field.
+// "Novo bot": the picture is drawn when the dialog opens, then the name, the project (or none), the identity and, if the person
+// wants, the model and the reasoning. An empty name is fine (the backend gives "Novo bot"). A refusal shows in the dialog and keeps every field.
 
 const IDENTITY_MAX = 1000
 // The limit of the name in the backend (`NAME_MAX_LENGTH`).
@@ -32,6 +35,7 @@ const DEFAULT = 'chat-default'
 const store = useNewBotStore()
 const bots = useBotsStore()
 const models = useModelsStore()
+const projects = useProjectsStore()
 const router = useRouter()
 
 const titleId = useId()
@@ -49,6 +53,9 @@ const focusedOpener = document.activeElement instanceof HTMLElement ? document.a
 const pick = <T,>(list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(Math.random() * list.length))] as T
 const picture = ref({ mascot: pick(PICKABLE_MASCOTS), color: pick(COLORS) })
 const name = ref('')
+// The project as it was when chosen, not only its id: if it is removed while the dialog is open, the field still says which one
+// was asked for, the backend refuses it and the person can pick another or none.
+const project = ref<Project | null>(null)
 const identity = ref('')
 const useDefaults = ref(true)
 const model = ref<string | null>(null)
@@ -65,6 +72,14 @@ const tooLong = computed(() => identityLength.value > IDENTITY_MAX)
 const showCounter = computed(() => identityLength.value >= COUNTER_FROM)
 const counterText = computed(() => fill(tooLong.value ? NEW_IDENTITY_TOO_LONG : NEW_IDENTITY_COUNTER, { count: identityLength.value, max: IDENTITY_MAX }))
 const canSubmit = computed(() => !submitting.value && !created.value && !tooLong.value)
+
+if (!projects.loaded) projects.load().catch(() => {})
+const projectOptions = computed(() => projectMenuOptions(projects.regular))
+
+function chooseProject(value: string): void {
+  project.value = projects.regular.find((entry) => String(entry.id) === value) ?? null
+  error.value = null
+}
 
 void models.ensureFor('claude')
 const modelOptions = computed<MenuOption[]>(() => [
@@ -103,6 +118,7 @@ async function submit(): Promise<void> {
       color: picture.value.color,
       model: useDefaults.value ? null : model.value,
       effort: useDefaults.value ? null : effort.value,
+      linked_project_id: project.value?.id ?? null,
     })
     id = bot.id
     botName = bot.name
@@ -224,6 +240,19 @@ onBeforeUnmount(() => {
               @input="error = null"
             />
           </div>
+        </div>
+
+        <div class="flex flex-col gap-1" data-test="new-bot-project">
+          <span class="text-sm text-fg-muted">{{ NEW_PROJECT_LABEL }}</span>
+          <OptionMenu
+            class="w-fit max-w-full"
+            :name="NEW_PROJECT_LABEL"
+            :text="project?.name ?? NEW_PROJECT_NONE"
+            :options="projectOptions"
+            :selected="project ? String(project.id) : NO_PROJECT"
+            @select="chooseProject"
+          />
+          <p class="m-0 text-xs text-fg-subtle">{{ NEW_PROJECT_HINT }}</p>
         </div>
 
         <MascotPicker :mascot="picture.mascot" :color="picture.color" @update="picture = $event" />

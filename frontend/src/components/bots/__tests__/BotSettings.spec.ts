@@ -6,7 +6,8 @@ import { routeLocationKey } from 'vue-router'
 import BotSettings from '../BotSettings.vue'
 import { COLORS } from '../../../bots/mascots'
 import { useBotsStore } from '../../../stores/bots'
-import { jsonResponse, makeBot, routeFetch } from '../../../test/factories'
+import { useProjectsStore } from '../../../stores/projects'
+import { jsonResponse, makeBot, makeProject, routeFetch } from '../../../test/factories'
 import type { Bot } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -24,6 +25,12 @@ const MODELS = [
   { value: 'opus', displayName: 'Opus 5', description: 'Capaz' },
 ]
 
+const PROJECTS = [
+  makeProject({ id: 1, name: 'loja-online', path: '/home/vi/dev/loja-online' }),
+  makeProject({ id: 2, name: 'paebiruGroov', path: '/home/vi/dev/paebiruGroov' }),
+  makeProject({ id: 3, name: 'Sem projeto', path: '/data/scratch', kind: 'scratch' }),
+]
+
 let pinia: Pinia
 let bot: Bot
 let patches: Array<Record<string, unknown>>
@@ -33,6 +40,7 @@ let calls: string[]
 function stubBackend() {
   vi.stubGlobal('fetch', routeFetch({
     'GET /api/models': () => jsonResponse(MODELS),
+    'GET /api/projects': () => jsonResponse(PROJECTS),
     'PATCH /api/bots/b1': (init) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>
       patches.push(body)
@@ -190,6 +198,66 @@ describe('BotSettings: agente', () => {
   })
 })
 
+describe('BotSettings: projeto', () => {
+  const projectButton = (wrapper: Wrapper) => wrapper.get('button[aria-label="Projeto"]')
+  const projectReads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === '/api/projects').length
+
+  it('é a primeira linha do grupo Agente, com o título, a descrição e o projeto atual', async () => {
+    const { wrapper } = await mountSettings({ linked_project_id: 2 })
+    const agent = wrapper.findAll('section').find((section) => section.find('h2').exists() && section.get('h2').text() === 'Agente')!
+    const first = agent.element.children[1]!
+    expect(first.textContent).toContain('Projeto')
+    expect(first.textContent).toContain('Onde o bot trabalha quando você não diz outro projeto.')
+    expect(first.querySelector('button[aria-label="Projeto"]')).not.toBeNull()
+    expect(projectButton(wrapper).text()).toContain('paebiruGroov')
+  })
+
+  it('oferece Nenhum e os projetos comuns, sem o "Sem projeto"', async () => {
+    const { wrapper } = await mountSettings()
+    await projectButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(optionLabels()).toEqual(['Nenhum (bot genérico)', 'loja-online', 'paebiruGroov'])
+  })
+
+  it('trocar grava só linked_project_id; "Nenhum" grava null', async () => {
+    const { wrapper, store } = await mountSettings({ linked_project_id: 1 })
+    await pickFromMenu(wrapper, 'Projeto', 'paebiruGroov')
+    expect(patches).toEqual([{ linked_project_id: 2 }])
+    expect(store.byId('b1')!.linked_project_id).toBe(2)
+    expect(projectButton(wrapper).text()).toContain('paebiruGroov')
+    await pickFromMenu(wrapper, 'Projeto', 'Nenhum (bot genérico)')
+    expect(patches[1]).toEqual({ linked_project_id: null })
+    expect(projectButton(wrapper).text()).toContain('Nenhum (bot genérico)')
+  })
+
+  it('a troca recusada volta ao projeto anterior e mostra o motivo', async () => {
+    patchAnswer = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Projeto não encontrado.' } }, 400)
+    const { wrapper } = await mountSettings({ linked_project_id: 1 })
+    await pickFromMenu(wrapper, 'Projeto', 'paebiruGroov')
+    expect(projectButton(wrapper).text()).toContain('loja-online')
+    expect(wrapper.get('[data-test="settings-error"]').text()).toBe('Projeto não encontrado.')
+  })
+
+  it('um id que a store não conhece aparece como "Nenhum (bot genérico)"', async () => {
+    const { wrapper } = await mountSettings({ linked_project_id: 99 })
+    expect(projectButton(wrapper).text()).toContain('Nenhum (bot genérico)')
+  })
+
+  it('com um id que a store não conhece, escolher Nenhum ainda limpa o projeto', async () => {
+    const { wrapper } = await mountSettings({ linked_project_id: 99 })
+    await pickFromMenu(wrapper, 'Projeto', 'Nenhum (bot genérico)')
+    expect(patches).toEqual([{ linked_project_id: null }])
+  })
+
+  it('pede os projetos à store quando ainda não vieram, e só então', async () => {
+    await mountSettings()
+    expect(projectReads()).toBe(1)
+    await mountSettings()
+    expect(projectReads()).toBe(1)
+    expect(useProjectsStore().loaded).toBe(true)
+  })
+})
+
 describe('BotSettings: permissões', () => {
   it('oferece "Igual às conversas" e os modos, sem o planejamento', async () => {
     const { wrapper } = await mountSettings()
@@ -247,6 +315,7 @@ describe('BotSettings: escolhas seguidas', () => {
     const releases: Array<() => void> = []
     vi.stubGlobal('fetch', routeFetch({
       'GET /api/models': () => jsonResponse(MODELS),
+      'GET /api/projects': () => jsonResponse(PROJECTS),
       'PATCH /api/bots/b1': (init) => {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>
         patches.push(body)

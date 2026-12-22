@@ -935,7 +935,10 @@ export interface Bot {
   look_around: LookAround
   /** The memory tidy-up of the bot: its saved fields over the defaults. */
   tidy_up: TidyUpSetting
+  /** The hidden project of the bot itself, where its conversations live. */
   project_id: number
+  /** The project of the person the bot works on; null for a generic bot. */
+  linked_project_id: number | null
   folder: string
   /** Absolute path of the bot's folder. */
   home: string
@@ -1136,6 +1139,7 @@ export interface BotCreate {
   color?: string | null
   model?: string | null
   effort?: Effort | null
+  linked_project_id?: number | null
 }
 
 /** Fields of `PATCH /api/bots/{id}`; a key set to null clears the choice. */
@@ -1146,6 +1150,7 @@ export interface BotUpdate {
   model?: string | null
   effort?: Effort | null
   permission_mode?: PermissionMode | null
+  linked_project_id?: number | null
   notifications?: BotNotifications
   items_stale?: BotItemsStale
   sidebar_order?: number | null

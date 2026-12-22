@@ -57,6 +57,7 @@ export function makeBot(overrides: Partial<Bot> = {}): Bot {
     look_around: { on: true, every: 'every-4h', weekdaysOnly: true, focus: '' },
     tidy_up: { on: true, every: 'night' },
     project_id: 90,
+    linked_project_id: null,
     folder: 'ana-1a2b',
     home: '/home/vi/.local/share/claudio-maestro/bots/ana-1a2b',
     description: null,
