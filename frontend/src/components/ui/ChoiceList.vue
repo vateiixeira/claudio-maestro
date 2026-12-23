@@ -67,7 +67,7 @@ const tabStop = (index: number) => {
       >
         <span v-if="option.emoji" class="emoji shrink-0" :data-emoji="option.emoji" aria-hidden="true" />
         <span class="flex min-w-0 flex-col">
-          <span :class="{ 'font-medium': option.value === modelValue }">{{ option.label }}</span>
+          <span class="first-letter:uppercase" :class="{ 'font-medium': option.value === modelValue }">{{ option.label }}</span>
           <span v-if="option.hint" class="text-xs text-fg-muted">{{ option.hint }}</span>
         </span>
       </button>

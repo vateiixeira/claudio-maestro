@@ -15,6 +15,8 @@ export const RUN_SCHEDULED_AT = 'Prevista para {time}' // Scheduled {{time}}
 export const RUN_STARTED_AT = 'Começou {time}' // Started {{time}}
 export const RUN_FAILED = 'A execução falhou.' // Run failed.
 export const RUN_OUTPUT = 'Resposta' // Output
+/** The bot answers `NO_REPLY` when a run found nothing worth telling. */
+export const RUN_NOTHING_TO_TELL = 'Rodou e não achou nada para contar.'
 export const RUN_NO_OUTPUT = 'Sem resposta guardada.' // No output.
 export const RUN_OUTPUT_TRUNCATED = 'Resposta cortada em 8.000 caracteres.' // OUTPUT_LIMIT of the backend
 export const RUN_PRECHECK = 'Comando de checagem'

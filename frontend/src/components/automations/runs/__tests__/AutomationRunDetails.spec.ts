@@ -85,6 +85,12 @@ describe('AutomationRunDetails', () => {
     expect(wrapper.get('[data-test="run-status"]').attributes('data-status')).toBe('dispatch_failed')
   })
 
+  it('a execução que não achou nada diz isso com palavras, e não com o código do agente', async () => {
+    const { wrapper } = await mountRun(makeAutomationRun({ status: 'completed', outputSnapshot: 'NO_REPLY\n' }))
+    expect(text(wrapper, 'run-no-output')).toBe('Rodou e não achou nada para contar.')
+    expect(wrapper.text()).not.toContain('NO_REPLY')
+  })
+
   it('run que falhou sem erro usa o texto de reserva', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ status: 'dispatch_failed', error: null }))
     expect(text(wrapper, 'run-failed')).toBe('A execução falhou.')

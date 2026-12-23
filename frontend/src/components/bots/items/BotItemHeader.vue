@@ -2,10 +2,10 @@
 import { computed, ref } from 'vue'
 import { fill } from '../../../bots/texts'
 import {
-  ITEM_CHAT_FALLBACK, ITEM_ROW_DONE, ITEM_STATUS_CANCELED, ITEM_STATUS_DONE, ITEM_STATUS_NEEDS_YOU, ITEM_STATUS_PLANNED, ITEM_STATUS_WAITING, ITEM_STATUS_WORKING,
-  ITEM_VIEW_NAVIGATION, ITEM_VIEW_NEXT, ITEM_VIEW_PLACE_OF, ITEM_VIEW_PREVIOUS, ITEM_VIEW_SINCE, ITEM_VIEW_SUB_WHERE,
+  ITEM_ROW_DONE, ITEM_STATUS_CANCELED, ITEM_STATUS_DONE, ITEM_STATUS_NEEDS_YOU, ITEM_STATUS_PLANNED, ITEM_STATUS_WAITING, ITEM_STATUS_WORKING,
+  ITEM_VIEW_NAVIGATION, ITEM_VIEW_NEXT, ITEM_VIEW_PLACE_OF, ITEM_VIEW_PREVIOUS, ITEM_VIEW_SINCE,
 } from '../../../bots/textsItems'
-import { CHATS_HOME, PANEL_TAB_HOME } from '../../../bots/textsPage'
+import { PANEL_TAB_HOME } from '../../../bots/textsPage'
 import { formatElapsedShort } from '../../../format'
 import type { BotItem, BotItemStatus } from '../../../types/api'
 import IconChevron from '../../icons/IconChevron.vue'
@@ -41,7 +41,6 @@ const STATUS_NAMES: Record<BotItemStatus, string> = {
   canceled: ITEM_STATUS_CANCELED,
 }
 
-const chatName = computed(() => (props.item.chat.kind === 'home' ? CHATS_HOME : (props.item.chat.title ?? ITEM_CHAT_FALLBACK)))
 const open = computed(() => props.item.status !== 'done' && props.item.status !== 'canceled')
 const age = computed(() => {
   const text = formatElapsedShort(props.since / 1000)
@@ -114,7 +113,6 @@ const BUTTON = 'flex size-9 pointer-coarse:size-11 cursor-pointer items-center j
         </template>
       </BotItemStatusMenu>
       <span data-test="item-since" :title="sinceFull">{{ age }}</span>
-      <span data-test="item-where" class="min-w-0 truncate text-fg-subtle">{{ fill(ITEM_VIEW_SUB_WHERE, { number: item.number, chat: chatName }) }}</span>
       <button v-if="open" type="button" data-test="item-finish" :class="[BTN, 'ml-auto']" @click="actions.move([item], 'done')">{{ ITEM_ROW_DONE }}</button>
     </div>
     <BotItemWaitDialog

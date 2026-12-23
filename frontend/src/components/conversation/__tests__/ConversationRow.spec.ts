@@ -244,7 +244,7 @@ describe('linha de conversa', () => {
     const session = makeSession({ display_state: 'waiting', closure_verdict: 'incomplete' })
     const full = mountRow(session)
     expect(full.get('[data-test="closure-badge"]').text()).toBe('Entrega incompleta')
-    expect(full.find('[data-test="closure-dot"]').exists()).toBe(false)
+    expect(full.find('[data-test="closure-mark"]').exists()).toBe(false)
     expect(mountRow(makeSession({ closure_verdict: null })).find('[data-test="closure-badge"]').exists()).toBe(false)
   })
 

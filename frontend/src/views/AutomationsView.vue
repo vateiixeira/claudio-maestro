@@ -93,7 +93,7 @@ const lead = computed(() => {
 </script>
 
 <template>
-  <PageFrame :title="PAGE_TITLE" :lead="lead" data-test="automations-page">
+  <PageFrame :title="PAGE_TITLE" :lead="automationId === null ? lead : undefined" data-test="automations-page">
     <template #actions>
       <button type="button" data-test="automation-new" :class="automationId === null ? BTN_PRIMARY : `${BTN} @max-4xl:hidden`" @click="editor = { mode: 'create' }">{{ PAGE_NEW }}</button>
     </template>

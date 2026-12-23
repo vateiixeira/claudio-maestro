@@ -816,7 +816,7 @@ describe('layout da nova conversa', () => {
 
   it('a dica do atalho diz o que o teclado faz', async () => {
     const { wrapper } = await openModal(2)
-    expect(wrapper.find('[data-test="nc-hint"]').text()).toBe('Enter envia, Ctrl+Enter quebra linha')
+    expect(wrapper.find('[data-test="nc-hint"]').text()).toBe('Enter envia')
   })
 
   it('o foco abre no pedido', async () => {

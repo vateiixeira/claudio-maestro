@@ -18,6 +18,7 @@ const LITERALS: Record<string, string> = {
   RUN_STARTED_AT: 'Começou {time}',
   RUN_FAILED: 'A execução falhou.',
   RUN_OUTPUT: 'Resposta',
+  RUN_NOTHING_TO_TELL: 'Rodou e não achou nada para contar.',
   RUN_NO_OUTPUT: 'Sem resposta guardada.',
   RUN_OUTPUT_TRUNCATED: 'Resposta cortada em 8.000 caracteres.',
   RUN_PRECHECK: 'Comando de checagem',

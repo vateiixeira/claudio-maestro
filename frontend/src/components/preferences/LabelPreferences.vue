@@ -335,7 +335,7 @@ const ICON_BUTTON =
               <span class="relative flex min-w-0 items-center max-sm:col-span-full">
                 <span
                   aria-hidden="true"
-                  class="pointer-events-none absolute left-2.5 size-2 rounded-full border border-fg-subtle"
+                  class="pointer-events-none absolute left-2.5 h-3 w-1 rounded-sm"
                   :style="{ background: labelStyle(chosen[label.id] ?? label.color)['--label-dot'] }"
                 />
                 <input

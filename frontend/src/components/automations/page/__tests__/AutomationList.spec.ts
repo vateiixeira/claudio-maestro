@@ -143,7 +143,7 @@ describe('AutomationList', () => {
     it('buscar filtra pelo nome, pelo prompt e pelo nome do projeto', async () => {
       const wrapper = mountList(list())
       const search = wrapper.get('[data-test="automation-search"]')
-      expect(search.attributes('placeholder')).toBe('Buscar automação')
+      expect(search.attributes('placeholder')).toBe('Nome ou instruções')
       await search.setValue('faxina')
       expect(ids(wrapper)).toEqual(['b'])
       await search.setValue('prs')

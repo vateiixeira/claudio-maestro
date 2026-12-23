@@ -522,6 +522,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+const PICK = 'flex h-10 min-w-0 items-center gap-2 rounded-lg border border-line-strong pl-2.5 focus-within:outline-2 focus-within:outline-primary hover:bg-card pointer-coarse:h-11'
 const SELECT = 'h-full min-w-0 flex-1 cursor-pointer truncate rounded-r-lg border-0 bg-transparent pr-2 text-sm text-fg outline-none [&>option]:bg-panel disabled:cursor-default disabled:opacity-60 pointer-coarse:text-base'
 </script>
 
@@ -647,21 +648,30 @@ const SELECT = 'h-full min-w-0 flex-1 cursor-pointer truncate rounded-r-lg borde
             </li>
           </ul>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong pl-2.5 focus-within:outline-2 focus-within:outline-primary hover:bg-card max-sm:flex-1 max-sm:basis-full pointer-coarse:h-11">
-              <ProjectMark :project-id="draft.projectId" :size="20" />
-              <select v-model.number="draft.projectId" data-test="nc-project" aria-label="Projeto" :disabled="createdId !== null" :title="createdId !== null ? 'A conversa já foi criada neste projeto.' : undefined" :class="SELECT" @change="draft.groupId = null">
-                <option v-for="p in available" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select>
-            </label>
-            <label v-if="providerOptions.length > 1" class="flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong pl-2.5 focus-within:outline-2 focus-within:outline-primary hover:bg-card max-sm:flex-1 max-sm:basis-full pointer-coarse:h-11">
-              <KindMark :identity="agentIdentity(provider)" :size="20" />
-              <select :value="provider" data-test="nc-provider" aria-label="Agente" :disabled="createdId !== null || submitting" :class="SELECT" @change="selectProvider(($event.target as HTMLSelectElement).value as AgentProvider)">
-                <option v-for="id in providerOptions" :key="id" :value="id">{{ PROVIDER_NAMES[id] }}</option>
-              </select>
-            </label>
+          <div class="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
+            <div class="flex min-w-0 flex-col gap-1">
+              <label for="nc-project" class="text-[0.8125rem] text-fg-muted">Projeto</label>
+              <span :class="PICK">
+                <ProjectMark :project-id="draft.projectId" :size="20" />
+                <select id="nc-project" v-model.number="draft.projectId" data-test="nc-project" :disabled="createdId !== null" :title="createdId !== null ? 'A conversa já foi criada neste projeto.' : undefined" :class="SELECT" @change="draft.groupId = null">
+                  <option v-for="p in available" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+              </span>
+            </div>
+            <div v-if="providerOptions.length > 1" class="flex min-w-0 flex-col gap-1">
+              <label for="nc-provider" class="text-[0.8125rem] text-fg-muted">Agente</label>
+              <span :class="PICK">
+                <KindMark :identity="agentIdentity(provider)" :size="20" />
+                <select id="nc-provider" :value="provider" data-test="nc-provider" :disabled="createdId !== null || submitting" :class="SELECT" @change="selectProvider(($event.target as HTMLSelectElement).value as AgentProvider)">
+                  <option v-for="id in providerOptions" :key="id" :value="id">{{ PROVIDER_NAMES[id] }}</option>
+                </select>
+              </span>
+            </div>
             <span v-else data-test="nc-agent" class="flex h-10 items-center gap-2 px-1 text-sm text-fg"><KindMark :identity="agentIdentity(provider)" :size="20" />{{ agentIdentity(provider).name }}</span>
-            <span v-if="branch" data-test="nc-branch" :title="`Branch: ${branch}`" class="max-w-48 truncate px-1 font-mono text-xs text-fg-muted">{{ branch }}</span>
+            <span v-if="branch" class="flex min-w-0 flex-col gap-1 max-sm:col-span-2 max-sm:flex-row max-sm:items-center max-sm:gap-2">
+              <span class="text-[0.8125rem] text-fg-muted">Branch</span>
+              <span data-test="nc-branch" :title="`Branch: ${branch}`" class="max-w-48 truncate font-mono text-xs text-fg sm:flex sm:h-10 sm:items-center">{{ branch }}</span>
+            </span>
           </div>
 
           <div class="flex flex-col gap-3">
@@ -683,10 +693,10 @@ const SELECT = 'h-full min-w-0 flex-1 cursor-pointer truncate rounded-r-lg borde
           <p v-if="error" data-test="nc-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
         </div>
         <footer class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-t border-line px-4 py-3 sm:px-5">
-          <span class="text-[0.8125rem] text-fg-muted max-sm:grow">O rascunho fica guardado ao fechar.</span>
+          <span class="text-[0.8125rem] text-fg-muted max-sm:grow">Ao fechar, o rascunho fica guardado.</span>
           <button type="button" data-test="nc-discard" aria-label="Descartar rascunho" :disabled="submitting" :class="BTN_QUIET" @click="discard">Descartar</button>
           <span class="grow max-sm:hidden" />
-          <span data-test="nc-hint" class="text-[0.8125rem] text-fg-subtle max-sm:hidden pointer-coarse:hidden">Enter envia, Ctrl+Enter quebra linha</span>
+          <span data-test="nc-hint" title="Ctrl+Enter quebra a linha" class="pr-1 text-[0.8125rem] text-fg-subtle max-sm:hidden pointer-coarse:hidden">Enter envia</span>
           <button type="button" data-test="nc-submit" :class="BTN_PRIMARY" class="max-sm:h-11 max-sm:w-full" :disabled="!canSubmit" @click="submit">{{ submitting ? 'Iniciando…' : 'Iniciar conversa' }}</button>
         </footer>
       </template>

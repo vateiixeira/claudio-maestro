@@ -193,7 +193,7 @@ async function resume() {
         </span>
       </button>
 
-      <nav :aria-label="PANEL_TAB_CHATS" class="flex min-w-0 items-center gap-0.5 overflow-x-auto px-1 max-md:order-last max-md:w-full max-md:pb-1.5" :class="sideChats.length ? '' : 'max-md:hidden'">
+      <nav :aria-label="PANEL_TAB_CHATS" class="flex min-w-0 items-center gap-0.5 overflow-x-auto px-1" :class="sideChats.length ? 'order-last w-full pb-1.5' : 'max-md:hidden'">
         <RouterLink
           :to="botRoute(bot.id)"
           data-test="chat-tab"
@@ -217,6 +217,8 @@ async function resume() {
         </RouterLink>
       </nav>
 
+      <span class="grow" />
+
       <div ref="plusRoot" class="shrink-0 lg:relative">
         <button
           ref="plusButton"
@@ -239,7 +241,7 @@ async function resume() {
           ref="menu"
           role="menu"
           :aria-label="fill(PLUS_SIDE_CHATS_WITH, { name: bot.name })"
-          class="menu-panel absolute top-full left-0 z-[60] mt-1 flex w-64 flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg max-lg:right-3 max-lg:left-auto max-sm:fixed max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full"
+          class="menu-panel absolute top-full right-0 z-[60] mt-1 flex w-64 flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg max-lg:right-3 max-sm:fixed max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full"
           @keydown="onMenuKey"
         >
           <button
@@ -261,8 +263,6 @@ async function resume() {
           </button>
         </div>
       </div>
-
-      <span class="grow" />
 
       <button
         type="button"

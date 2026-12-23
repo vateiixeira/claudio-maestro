@@ -7,7 +7,7 @@ import { automationsRoute } from '../../../automations/routes'
 import { OPEN_AUTOMATION, RUN_FAILURE_FALLBACK, RUN_STATUS, TRIGGER_LABEL } from '../../../automations/texts'
 import { DETAIL_GO_BACK } from '../../../automations/textsPage'
 import {
-  RUN_ANSWERED_IN_CHAT, RUN_FAILED, RUN_LATEST_OUTPUT, RUN_NO_OUTPUT, RUN_NOT_FOUND, RUN_OUTPUT, RUN_OUTPUT_TRUNCATED, RUN_PRECHECK,
+  RUN_ANSWERED_IN_CHAT, RUN_FAILED, RUN_LATEST_OUTPUT, RUN_NO_OUTPUT, RUN_NOTHING_TO_TELL, RUN_NOT_FOUND, RUN_OUTPUT, RUN_OUTPUT_TRUNCATED, RUN_PRECHECK,
   RUN_PRECHECK_EXIT, RUN_PRECHECK_HELP, RUN_RERUN, RUN_SCHEDULED_AT, RUN_STARTED_AT, RUN_VIEW_CONVERSATION,
 } from '../../../automations/textsRuns'
 import { fill } from '../../../bots/texts'
@@ -75,7 +75,8 @@ const metaLine = computed(() => {
 const precheck = computed(() => precheckFacts(run.value?.precheckResult))
 const going = computed(() => run.value?.status === 'dispatching' || run.value?.status === 'dispatched')
 // Safe: markdown-it runs with `html: false`, so raw HTML in the output is escaped.
-const outputHtml = computed(() => (run.value?.outputSnapshot ? renderMarkdown(run.value.outputSnapshot) : ''))
+const quiet = computed(() => run.value?.outputSnapshot?.trim() === 'NO_REPLY')
+const outputHtml = computed(() => (run.value?.outputSnapshot && !quiet.value ? renderMarkdown(run.value.outputSnapshot) : ''))
 const conversation = computed(() => (run.value ? conversationRoute(run.value, automation.value) : null))
 const answeredInChat = computed(() => conversation.value !== null && automation.value?.bot?.runsIn === 'chat')
 
@@ -132,7 +133,7 @@ const statusTone = (status: AutomationRun['status']) => (status === 'dispatch_fa
     <section data-test="run-output" class="flex flex-col gap-3">
       <GroupHeader data-test="run-output-title" :title="going ? RUN_LATEST_OUTPUT : RUN_OUTPUT" />
       <div v-if="outputHtml" data-test="run-output-body" class="markdown max-w-[72ch] text-[0.9375rem] leading-[1.6]" @click="onCodeCopyClick" v-html="outputHtml" />
-      <p v-else data-test="run-no-output" class="m-0 text-sm text-fg-muted">{{ RUN_NO_OUTPUT }}</p>
+      <p v-else data-test="run-no-output" class="m-0 text-sm text-fg-muted">{{ quiet ? RUN_NOTHING_TO_TELL : RUN_NO_OUTPUT }}</p>
       <p v-if="run.outputTruncated" data-test="run-output-truncated" class="m-0 text-[0.8125rem] text-fg-muted">{{ RUN_OUTPUT_TRUNCATED }}</p>
     </section>
   </article>

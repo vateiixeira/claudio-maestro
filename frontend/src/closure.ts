@@ -15,10 +15,10 @@ export const CLOSURE_BADGE_CLASS: Record<ShownVerdict, string> = {
   incomplete: 'border-diff-del-fg/40 text-diff-del-fg',
 }
 
-export const CLOSURE_DOT_CLASS: Record<ShownVerdict, string> = {
-  can_close: 'bg-ok',
-  user_action: 'bg-secondary',
-  incomplete: 'bg-diff-del-fg',
+export const CLOSURE_MARK_CLASS: Record<ShownVerdict, string> = {
+  can_close: 'text-ok',
+  user_action: 'text-secondary',
+  incomplete: 'text-diff-del-fg',
 }
 
 /** Verdict worth a badge: none for finished or running sessions, open work or a stale check. */

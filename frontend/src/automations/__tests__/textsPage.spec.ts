@@ -6,7 +6,6 @@ const LITERALS: Record<string, string> = {
   NAV_AUTOMATIONS: 'Automações',
   PAGE_TITLE: 'Automações',
   PAGE_NEW: 'Nova automação',
-  PAGE_SEARCH: 'Buscar automação',
   PAGE_SEARCH_TOO_LONG: 'Busca longa demais: a lista está sem filtro',
   FILTER_STATE: 'Estado',
   FILTER_ENABLED: 'Ativas',

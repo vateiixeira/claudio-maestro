@@ -7,7 +7,7 @@ import { DELETED_BOT, PAUSE_NAMED, RESUME_NAMED } from '../../../automations/tex
 import {
   COL_LAST_RUN, COL_NAME, COL_NEXT_RUN, COL_PROJECT, EMPTY_FILTERS, EMPTY_NONE, EMPTY_SEARCH, FILTER_BOT, FILTER_CLEAR, FILTER_ENABLED,
   FILTER_LAST_FAILED, FILTER_LAST_SUCCEEDED, FILTER_NEVER_RAN, FILTER_PAUSED, FILTER_STATE, GROUP_ACTIVE, GROUP_NEEDS_ATTENTION, GROUP_PAUSED,
-  PAGE_SEARCH, PAGE_SEARCH_TOO_LONG,
+  PAGE_SEARCH_TOO_LONG,
 } from '../../../automations/textsPage'
 import { useAutomationToggle } from '../../../automations/useAutomationToggle'
 import { useBotsStore } from '../../../stores/bots'
@@ -97,13 +97,17 @@ function clear(): void {
 
 /** Columns only where the list is wide; beside an open automation, and on a phone, each row stacks what it says. */
 const COLUMNS = '@3xl:grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_auto]'
+const SEARCH_HINT = 'Nome ou instruções'
 const failed = (automation: Automation) => automation.lastRun?.status === 'dispatch_failed'
 </script>
 
 <template>
   <div class="@container flex min-w-0 flex-col gap-4" data-test="automation-list">
     <div class="flex flex-col gap-3">
-      <input v-model="query" type="search" data-test="automation-search" :placeholder="PAGE_SEARCH" :aria-label="PAGE_SEARCH" :class="`${FILTER_FIELD} w-full max-w-md`" />
+      <div class="flex max-w-md flex-col gap-1">
+        <label for="automation-search" class="text-[0.8125rem] text-fg-muted">Buscar</label>
+        <input id="automation-search" v-model="query" name="automation-search" type="search" data-test="automation-search" :placeholder="SEARCH_HINT" :class="`${FILTER_FIELD} w-full`" />
+      </div>
       <p v-if="tooLong" data-test="search-too-long" role="status" class="m-0 text-[0.8125rem] text-fg-muted">{{ PAGE_SEARCH_TOO_LONG }}</p>
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2" data-test="automation-filters">
         <span v-if="bot !== null" class="inline-flex h-8 items-center gap-1 rounded-lg border border-primary bg-card pr-1 pl-3 text-[0.8125rem] text-fg pointer-coarse:h-11" data-test="filter-bot">
@@ -140,7 +144,7 @@ const failed = (automation: Automation) => automation.lastRun?.status === 'dispa
             data-test="automation-row"
             :data-id="automation.id"
             :data-selected="automation.id === selected ? 'true' : undefined"
-            :class="[`relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-b border-line px-2 py-3 text-sm text-fg ${COLUMNS}`, automation.id === selected ? 'bg-card' : 'hover:bg-panel']"
+            :class="[`relative grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line px-2 py-3 text-sm text-fg ${COLUMNS}`, automation.id === selected ? 'bg-card' : 'hover:bg-panel']"
             @click="emit('open', automation.id)"
           >
             <span class="flex min-w-0 flex-col gap-0.5">
@@ -148,17 +152,17 @@ const failed = (automation: Automation) => automation.lastRun?.status === 'dispa
               <span data-test="automation-schedule" class="truncate text-[0.8125rem] text-fg-muted">{{ scheduleLine(automation, now) }}</span>
               <GitHubWontFire :automation="automation" />
             </span>
-            <AutomationOwner data-test="automation-target" :automation="automation" class="text-fg-muted max-@3xl:col-start-1 max-@3xl:text-[0.8125rem]" />
-            <span class="flex min-w-0 items-baseline gap-1.5 text-fg max-@3xl:col-start-1 max-@3xl:text-[0.8125rem]">
+            <AutomationOwner data-test="automation-target" :automation="automation" class="text-fg-muted @max-3xl:col-start-1 @max-3xl:text-[0.8125rem]" />
+            <span class="flex min-w-0 items-baseline gap-1.5 text-fg @max-3xl:col-start-1 @max-3xl:text-[0.8125rem]">
               <span v-if="automation.enabled && automation.nextRunAt !== null" class="text-fg-muted @3xl:hidden">Próxima</span>
               <span data-test="automation-next" class="truncate tabular-nums" :class="automation.enabled ? '' : 'text-fg-muted'">{{ nextRunText(automation, now) }}</span>
             </span>
-            <span class="flex min-w-0 items-center gap-1.5 max-@3xl:col-start-1 max-@3xl:text-[0.8125rem]" :class="failed(automation) ? 'text-diff-del-fg' : 'text-fg-muted'">
+            <span class="flex min-w-0 items-center gap-1.5 @max-3xl:col-start-1 @max-3xl:text-[0.8125rem]" :class="failed(automation) ? 'text-diff-del-fg' : 'text-fg-muted'">
               <RunResultIcon v-if="automation.lastRun" :status="automation.lastRun.status" />
               <span data-test="automation-last" class="truncate">{{ lastRunText(automation, now) }}</span>
             </span>
             <!-- The switch keeps the place at the right of the name when the rest goes below it. -->
-            <span class="flex items-center justify-end max-@3xl:col-start-2 max-@3xl:row-start-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11" @click.stop>
+            <span class="flex items-center justify-end @max-3xl:col-start-2 @max-3xl:row-start-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11" @click.stop>
               <ToggleSwitch data-test="automation-row-switch" :model-value="automation.enabled" :label="fill(automation.enabled ? PAUSE_NAMED : RESUME_NAMED, { name: automation.name })" :disabled="busy.has(automation.id)" @update:model-value="toggle(automation)" />
             </span>
           </li>

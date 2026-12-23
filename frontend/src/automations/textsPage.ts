@@ -2,7 +2,6 @@
 export const NAV_AUTOMATIONS = 'Automações'
 export const PAGE_TITLE = 'Automações'
 export const PAGE_NEW = 'Nova automação'
-export const PAGE_SEARCH = 'Buscar automação'
 export const PAGE_SEARCH_TOO_LONG = 'Busca longa demais: a lista está sem filtro'
 export const FILTER_STATE = 'Estado'
 export const FILTER_ENABLED = 'Ativas'

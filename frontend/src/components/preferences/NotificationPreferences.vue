@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
-import { BTN } from '../ui/buttonStyles'
+import { BTN, BTN_PRIMARY } from '../ui/buttonStyles'
 import IconCheck from '../icons/IconCheck.vue'
 import IconFermata from '../icons/IconFermata.vue'
 import PreferencePage from './PreferencePage.vue'
@@ -72,7 +72,8 @@ function ask() {
       <button
         type="button"
         data-test="notif-enable"
-        class="h-9 cursor-pointer rounded-lg border-0 bg-secondary px-3.5 text-sm font-semibold whitespace-nowrap text-secondary-fg hover:bg-secondary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary pointer-coarse:h-11 max-sm:w-full"
+        :class="BTN_PRIMARY"
+        class="max-sm:w-full"
         @click="ask"
       >Ativar notificações</button>
     </div>

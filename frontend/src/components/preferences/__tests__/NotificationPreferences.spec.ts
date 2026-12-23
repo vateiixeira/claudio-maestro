@@ -32,7 +32,7 @@ describe('preferências de notificações', () => {
     const w = mountWith('default')
     const button = w.find('[data-test="notif-enable"]')
     expect(button.text()).toBe('Ativar notificações')
-    expect(button.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'h-9']))
+    expect(button.classes()).toEqual(expect.arrayContaining(['bg-primary', 'h-9']))
     const notice = button.element.closest('[data-test="notif-notice"]')!
     expect(notice).not.toBeNull()
     expect(notice.textContent).toContain('Ainda não ativadas neste navegador.')

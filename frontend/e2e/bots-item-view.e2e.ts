@@ -29,7 +29,6 @@ test.describe('página do item', () => {
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
       await expect(page.getByTestId('item-title')).toContainText('Item completo')
       await expect(page.getByTestId('item-title')).toContainText(`#${item.number}`)
-      await expect(page.getByTestId('item-where')).toHaveText(`Item ${item.number}, Conversa principal`)
       await expect(page.getByTestId('item-description').locator('strong')).toHaveText('em destaque')
       await expect(page.getByTestId('item-done-means')).toHaveText('tudo verde')
       await expect(page.getByTestId('item-chat')).toHaveText('Conversa principal')

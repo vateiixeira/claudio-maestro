@@ -4,7 +4,7 @@ const focus = 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offs
 const box = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm whitespace-nowrap no-underline'
 
 export const BTN = `${box} border border-line-strong bg-transparent font-medium text-fg hover:bg-card ${focus}`
-export const BTN_PRIMARY = `${box} border border-primary bg-primary font-semibold text-primary-fg hover:bg-primary-soft ${focus}`
+export const BTN_PRIMARY = `${box} border border-primary bg-primary font-semibold text-primary-fg hover:bg-primary-soft disabled:border-line disabled:bg-elevated disabled:text-fg-muted disabled:opacity-100 ${focus}`
 export const BTN_QUIET = `${box} border-0 bg-transparent px-2.5 font-medium text-fg-muted hover:bg-card hover:text-fg ${focus}`
 export const BTN_DANGER = `${box} border border-diff-del-fg/50 bg-transparent font-medium text-diff-del-fg hover:bg-diff-del-bg ${focus}`
 /** A link inside a line of text. */

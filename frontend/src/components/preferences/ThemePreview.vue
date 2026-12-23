@@ -53,11 +53,8 @@ const DIFF: DiffLine[] = [
       </span>
     </div>
 
-    <div class="flex w-full justify-end pl-10">
-      <div class="max-w-[72ch] rounded-2xl rounded-br-md border border-primary/25 bg-primary-tint px-3.5 py-2.5 text-sm leading-[1.55] text-fg">
-        Depois do login o app sempre volta para a Caixa. Corrige para voltar à tela que eu abri.
-      </div>
-    </div>
+    <!-- The request opens the turn as its title, as in a real conversation. -->
+    <p class="m-0 border-b border-line pb-3 text-[0.9375rem] leading-[1.5] font-semibold text-fg">Depois do login o app sempre volta para a Caixa. Corrige para voltar à tela que eu abri.</p>
 
     <div class="markdown"><div v-html="html" /></div>
 
@@ -78,8 +75,8 @@ const DIFF: DiffLine[] = [
       </div>
       <pre class="m-0 rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-xs leading-relaxed text-fg">pnpm --dir frontend test</pre>
       <div class="flex gap-2">
-        <span class="flex h-11 grow items-center justify-center rounded-lg bg-secondary text-sm font-semibold text-secondary-fg">Permitir uma vez</span>
-        <span class="flex h-11 grow items-center justify-center rounded-lg border border-secondary/50 text-sm font-medium text-secondary-soft">Negar</span>
+        <span class="flex h-11 grow items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-fg">Permitir uma vez</span>
+        <span class="flex h-11 grow items-center justify-center rounded-lg border border-line-strong text-sm font-medium text-fg">Negar</span>
       </div>
     </div>
 

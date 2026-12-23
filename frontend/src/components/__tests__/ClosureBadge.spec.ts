@@ -9,11 +9,11 @@ describe('ClosureBadge', () => {
     const w = mount(ClosureBadge, { props: { session: s('user_action') } })
     expect(w.get('[data-test="closure-badge"]').text()).toBe('Falta ação sua')
   })
-  it('compact shows only a dot with an accessible name', () => {
+  it('compact shows only a mark with an accessible name', () => {
     const w = mount(ClosureBadge, { props: { session: s('can_close'), compact: true } })
-    const dot = w.get('[data-test="closure-dot"]')
-    expect(dot.attributes('aria-label')).toBe('Pode fechar')
-    expect(dot.attributes('title')).toBe('Pode fechar')
+    const mark = w.get('[data-test="closure-mark"]')
+    expect(mark.attributes('aria-label')).toBe('Pode fechar')
+    expect(mark.attributes('title')).toBe('Pode fechar')
     expect(w.find('[data-test="closure-badge"]').exists()).toBe(false)
   })
   it.each([[null], ['in_progress']])('renders nothing for %s', (v) => {

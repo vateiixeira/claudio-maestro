@@ -41,9 +41,9 @@ describe('linha de conversa do menu', () => {
 
   it('mostra a bolinha de fechamento', async () => {
     const row = await mountRow({ display_state: 'waiting', closure_verdict: 'incomplete' })
-    expect(row.get('[data-test="closure-dot"]').attributes('aria-label')).toBe('Entrega incompleta')
+    expect(row.get('[data-test="closure-mark"]').attributes('aria-label')).toBe('Entrega incompleta')
     const none = await mountRow({ display_state: 'waiting', closure_verdict: null })
-    expect(none.find('[data-test="closure-dot"]').exists()).toBe(false)
+    expect(none.find('[data-test="closure-mark"]').exists()).toBe(false)
   })
 
   it('em execução exibe Rodando e mantém a última interação na dica', async () => {
