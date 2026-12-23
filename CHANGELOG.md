@@ -52,6 +52,10 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
+- Uma mensagem enviada a um worker ocupado não some mais em silêncio quando ele relata antes de lê-la: ela vira a próxima Task dele, e o relato avisa o coordenador em qual Dispatch ele continua. A Task só conta como começada quando o próprio briefing entra na conversa, e o que for escrito para ela espera por isso. Se ela não puder começar (o worker foi parado, abandonado ou finalizado, a worktree falhou, ou o app reiniciou antes da entrega), o coordenador recebe um aviso com as mensagens que ficaram sem ler.
+- A resposta a um worker que já encerrou vai para quem ainda a lê: a Task em que ele continua ou o coordenador dele. A resposta de um bot não se perde mais nesse caso. Responder a um relato, ou quando ninguém mais lê, é recusado com a indicação de usar `send`.
+- `maestro orchestration worker-show` e `worker-list` não quebram mais com um worker que ainda está começando, cujo início é incerto ou que já terminou.
+- `maestro orchestration send` a um worker que já terminou mostra o recibo da Task de follow-up. Antes, a Task era criada, mas o comando saía com erro, ou desistia em 30 segundos se o worker ainda estivesse encerrando o turno.
 - Quando o Claude troca de modelo sozinho (filtro de segurança ou modelo indisponível), a conversa agora avisa, tira o trecho que ele retirou e, se a troca vale para a sessão, mostra o modelo em uso com o botão "Voltar para" o modelo de antes. Os erros do modelo passam a trazer também a explicação enviada pelo Claude.
 - Em "Conversas abertas", o grupo de um bot mostra quantas conversas dele estão trabalhando, inclusive os workers que ele iniciou. Antes, o bot parecia parado ali enquanto a seção Bots dizia "1 trabalhando".
 - A prévia de um arquivo HTML da conversa agora mostra as imagens, os vídeos, os estilos e as fontes que estão na pasta dele, e os links da página abrem em outra aba. Antes, as imagens apareciam quebradas e clicar nelas não fazia nada.

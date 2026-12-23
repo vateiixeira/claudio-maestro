@@ -16,7 +16,7 @@ from test_sessions import make_project
 
 from claudio_maestro import db
 from claudio_maestro.agent.base import AgentError
-from claudio_maestro.agent.fake import FakeAgentFactory
+from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.maestro_cli import orchestration as cli_orchestration
 from claudio_maestro.maestro_cli.__main__ import main
 from claudio_maestro.orchestration import OrchestrationService, OrchestrationSettings
@@ -541,6 +541,77 @@ async def test_cli_worker_start_receipt_and_exit_codes(worker_server, db_path, m
     assert "agent_unconfigured" in capsys.readouterr().err
     assert await cli("orchestration", "worker-start", "--agent", "claude") == 1
     assert "invalid_argument" in capsys.readouterr().err
+
+
+async def report_done(server, db_path, receipt: dict) -> None:
+    answer = await raw_call(
+        server.server, "orchestration.send",
+        {"type": "worker_done", "subject": "done", "body": "Fez, achou, falta nada.", "payload": json.dumps(
+            {"taskId": receipt["taskId"], "dispatchId": receipt["dispatchId"], "outcome": "succeeded"}
+        )},
+        identity.issue_token(db_path, receipt["sessionId"]),
+    )
+    assert answer["ok"] is True
+
+
+async def test_cli_send_to_a_finished_worker_prints_the_follow_up(worker_server, db_path, monkeypatch, capsys):
+    """Such a send leaves no message: it is a new Task and Dispatch, and the receipt says so."""
+    worker_server.factory.script = lambda content: text_turn("s", "ok")
+    as_session(monkeypatch, db_path, COORD)
+    assert await cli("--json", "orchestration", "worker-start", "--agent", "claude", "--spec", "Look") == 0
+    first = json.loads(capsys.readouterr().out)["result"]
+    send = ("orchestration", "send", "--to", f"dispatch:{first['dispatchId']}", "--subject", "Mais", "--body", "b")
+
+    await report_done(worker_server, db_path, first)
+    assert await cli(*send) == 0
+    out = capsys.readouterr()
+    values = fields(out.out.splitlines()[0])
+    assert values["delivery"] == "follow_up" and values["followUpOf"] == first["dispatchId"]
+    assert values["dispatchId"].startswith("ctx_") and values["dispatchId"] != first["dispatchId"]
+    assert values["taskId"].startswith("task_") and values["state"] == "ready"
+    assert out.out.splitlines()[1].startswith("Next: ") and out.err == ""
+
+    second = {**first, "taskId": values["taskId"], "dispatchId": values["dispatchId"]}
+    await report_done(worker_server, db_path, second)
+    assert await cli("--json", *send) == 0
+    third = json.loads(capsys.readouterr().out)["result"]
+    assert third["delivery"] == "follow_up" and third["followUpOf"] == second["dispatchId"]
+
+    await report_done(worker_server, db_path, third)
+    assert await cli("--full", *send) == 0
+    full = capsys.readouterr().out
+    assert third["dispatchId"] in full.splitlines()[0] and "follow_up" in full.splitlines()[0]
+    assert "Next: " in full
+
+
+async def test_cli_send_to_a_dispatch_waits_as_long_as_the_follow_up_may(server, monkeypatch, capsys):
+    """The worker may still be ending its turn, and the app waits up to a minute for it: a socket
+    that gave up first would report as failed a Task that was created."""
+    seen: list[float] = []
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs["timeout"])
+        return {"ok": True, "result": {"messageId": "msg_1", "messageIds": ["msg_1"], "recipients": []}}
+
+    monkeypatch.setattr(cli_orchestration.client, "call", spy)
+    assert await cli("orchestration", "send", "--to", "dispatch:ctx_x", "--subject", "s") == 0
+    assert await cli("orchestration", "send", "--to", "run:run_x", "--subject", "s") == 0
+    assert seen[0] > 60 and seen[1] == 30
+
+
+def test_send_prints_the_linked_item_of_a_follow_up():
+    from claudio_maestro.bots.items_texts import ITEM_LINKED
+
+    receipt = {
+        "dispatchId": "ctx_b", "taskId": "task_b", "runId": "run_a", "state": "ready",
+        "agent": "claude", "delivery": "follow_up", "followUpOf": "ctx_a", "next": "espere.",
+        "linkedItem": {"number": 5, "title": "Corrigir", "chat": "Home Chat"},
+    }
+    line = ITEM_LINKED.format(n=5, title="Corrigir", chat="Home Chat")
+    for render in (cli_orchestration._send_short, cli_orchestration._send_full):
+        printed = render(receipt, None).splitlines()
+        assert "ctx_a" in printed[0] and "ctx_b" in "".join(printed)
+        assert printed[-2:] == [line, "Next: espere."]
 
 
 async def test_cli_worker_commands_after_a_start(worker_server, db_path, monkeypatch, capsys):

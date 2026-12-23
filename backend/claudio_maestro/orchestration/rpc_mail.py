@@ -27,7 +27,7 @@ from claudio_maestro.orchestration.addressing import (
     run_address,
     session_address,
 )
-from claudio_maestro.orchestration.delivery import report_hint
+from claudio_maestro.orchestration.delivery import report_hint, resolve_session
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.rpc import (
     method,
@@ -61,6 +61,7 @@ from claudio_maestro.orchestration.store.questions import (
     get_question,
 )
 from claudio_maestro.orchestration.store.runs import get_run, resolve_run
+from claudio_maestro.orchestration.store.tasks import get_task
 from claudio_maestro.orchestration.workers import FOLLOW_UP_TYPES, PendingFollowUp
 
 if TYPE_CHECKING:
@@ -331,7 +332,11 @@ def _send_one(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[d
         answer["heartbeat"] = heartbeat(unit.conn, dispatch_id or "", clock=unit.clock)
     elif kind == "worker_done":
         task_id, dispatch_id, outcome = _report_ids(send, sender)
-        if not task_id or not dispatch_id:
+        named = (send["payload_object"] or {}).get("dispatchId")
+        begun = named or (get_worker(unit.conn, dispatch_id or "") or {}).get("state") != "starting"
+        # A report that names no Dispatch is not of the follow-up the conversation has yet to be
+        # given: it repeats the report that ended the last one.
+        if not task_id or not dispatch_id or not begun:
             raise arguments.invalid(texts.WORKER_DONE_NEEDS_IDS)
         lifecycle = settle_worker_report(
             unit.conn, task_id=task_id, dispatch_id=dispatch_id, sender_session_id=sender.session_id,
@@ -414,23 +419,26 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         send_params["item"] = item
     states = service.sessions.session_states() if to and to.startswith("@idle") else {}
     resumable: dict[str, bool] = {}
-    if to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
+    if kind == "worker_done" and session_id is not None:
+        # The mail this worker did not read may continue it (`continue_unread_mail`).
+        states = service.sessions.session_states()
+        resumable[session_id] = await service.sessions.can_resume(session_id)
+    elif to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
         # Whether a worker that finished can be resumed is asked before the transaction: it reads
-        # the history of the conversation, which a transaction must not wait for.
+        # the history of the conversation, which a transaction must not wait for. It is asked of a
+        # working one too: its report may land before the transaction.
         states = service.sessions.session_states()
         target_id = to.removeprefix("dispatch:")
 
-        def finished_assignee(unit: Unit) -> str | None:
+        def latest_assignee(unit: Unit) -> str | None:
             found = get_dispatch(unit.conn, target_id)
-            found = lineage_latest(unit.conn, found) if found else None
-            if found is None or found["status"] in ACTIVE_DISPATCH_STATES:
-                return None
-            return found["assignee_session_id"]
+            return lineage_latest(unit.conn, found)["assignee_session_id"] if found else None
 
-        assignee = await service.read(finished_assignee)
+        assignee = await service.read(latest_assignee)
         if assignee:
             resumable[assignee] = await service.sessions.can_resume(assignee)
     interrupted: dict[str, str] = {}
+    continued: list[PendingFollowUp] = []
 
     def work(unit: Unit) -> tuple[Any, OrchestrationError | None]:
         sender = identify(unit.conn, session_id)
@@ -448,6 +456,16 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
                 # is written for a `--item` that could not start anything. What `_send_one` raises
                 # (a Dispatch that is gone, one that ended and takes no such mail) comes first.
                 raise arguments.invalid(bot_texts.REQUEST_ITEM_FOLLOW_UP_ONLY)
+            settled = answered[0].get("lifecycle")
+            if answered[1] is None and settled and not settled["duplicate"]:
+                dispatch_id = _report_ids(send_params, sender)[1] or ""
+                pending = service.workers.continue_unread_mail(
+                    unit, dispatch_id, resumable=resumable, states=states
+                )
+                if pending is not None:
+                    continued.append(pending)
+                    # The conversation goes on with the follow-up, which arms itself when it reports.
+                    unit.armed = [item for item in unit.armed if item != dispatch_id]
             return answered
         except _FollowUp as follow:
             pending = service.workers.prepare_follow_up(
@@ -456,6 +474,8 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
             return pending, None
 
     answer, refusal = await service.run(work)
+    for pending in continued:
+        service.workers.deliver_in_background(pending)
     if refusal is not None:
         raise refusal
     if isinstance(answer, PendingFollowUp):
@@ -876,26 +896,61 @@ def _reply(unit: Unit, sender: Sender, message_id: str, body: str, run_id: str |
         raise OrchestrationError(
             "forbidden", texts.REPLY_NOT_YOURS.format(message_id=message_id)
         )
-    source = message["from_address"]
-    parsed = parse(source)
-    if message["type"] == "worker_done" and parsed and parsed[0] == "dispatch":
-        finished = get_dispatch(unit.conn, parsed[1])
-        if finished is not None and finished["status"] not in ACTIVE_DISPATCH_STATES:
-            raise OrchestrationError(
-                "dispatch_inactive",
-                texts.REPLY_FINISHED.format(message_id=message_id, dispatch_id=parsed[1]),
-                {"dispatch_id": parsed[1], "followUp": True},
-            )
+    source, run_id = message["from_address"], message["run_id"]
     subject = message["subject"]
     answer = _record_bot_answer(unit, message)
+    parsed = parse(source)
+    finished = get_dispatch(unit.conn, parsed[1]) if parsed and parsed[0] == "dispatch" else None
+    if finished is not None and finished["status"] not in ACTIVE_DISPATCH_STATES:
+        # Nobody reads the mailbox of a worker that is over: a reply left there would be lost.
+        reader = None
+        if message["type"] != "worker_done":
+            reader = _reader_after(unit, finished, message, session, requested=answer is not None)
+        if reader is not None:
+            source = reader
+            if source == report_mailbox(unit.conn, finished):
+                # Not who asked: the one the worker reported to reads what this answers.
+                run_id, answer = finished["run_id"], None
+                body = texts.REPLY_FOR_FINISHED.format(
+                    message_id=message_id, dispatch_id=finished["id"],
+                    subject=" ".join(subject.split()),
+                    task=texts.task_label(
+                        (get_task(unit.conn, finished["task_id"]) or {}).get("task_title", ""),
+                        finished["task_id"],
+                    ),
+                ) + "\n\n" + body
+        elif answer is None:
+            raise OrchestrationError(
+                "dispatch_inactive",
+                texts.REPLY_FINISHED.format(message_id=message_id, dispatch_id=finished["id"]),
+                {"dispatch_id": finished["id"], "followUp": True},
+            )
     reply = insert_message(
-        unit.conn, run_id=message["run_id"], from_address=message["to_address"], to_address=source,
+        unit.conn, run_id=run_id, from_address=message["to_address"], to_address=source,
         subject=subject if subject.startswith(texts.REPLY_PREFIX) else texts.REPLY_PREFIX + subject, body=body,
         type="status", thread_id=message["thread_id"] or message["id"], reply_to=message["id"],
         payload=answer, clock=unit.clock,
     )
     unit.wake.append(reply)
     return {"message": views.message(reply), "next": texts.NEXT_FINISH_MAILBOX}
+
+
+def _reader_after(
+    unit: Unit, finished: dict, message: dict, replier: str, *, requested: bool
+) -> str | None:
+    """Who reads a reply to a worker that is over: the worker itself when it goes on with a follow-up,
+    or else whom it reported to. A request to a bot (`requested`) that the conversation made after its
+    report was not for that work, so its answer goes back to the conversation. None when that leaves
+    nobody, or only the one who replies: the way to go on is then the follow-up they can start."""
+    latest = lineage_latest(unit.conn, finished)
+    boxes = [dispatch_address(latest["id"]), report_mailbox(unit.conn, finished)]
+    if requested:
+        own = session_address(finished["assignee_session_id"] or "")
+        later = finished["completed_at"] is not None and message["created_at"] > finished["completed_at"]
+        boxes.insert(0 if later else len(boxes), own)
+    return next(
+        (box for box in boxes if resolve_session(unit.conn, box) not in (None, replier)), None
+    )
 
 
 def _record_bot_answer(unit: Unit, message: dict) -> str | None:

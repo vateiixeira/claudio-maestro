@@ -32,6 +32,8 @@ from typing import TYPE_CHECKING, Any
 
 from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.addressing import report_mailbox
+from claudio_maestro.orchestration.delivery import take_back_worker_mail, unread_lines
+from claudio_maestro.orchestration.preamble import is_brief_of
 from claudio_maestro.orchestration.store.dispatches import (
     active_dispatch_for_session,
     fail_dispatch,
@@ -50,6 +52,7 @@ from claudio_maestro.orchestration.store.workers import (
     set_presence,
     stable_report_id,
     strand_stops,
+    unstarted_mail,
     worker_presence,
 )
 
@@ -163,7 +166,9 @@ class TurnStops:
             watch.mark = None
             self._cancel(session_id, "rest", "stall", "bg", "limit")
             watch.limit = None
-            self._spawn(self._on_turn_started(session_id))
+            # What opened this turn is the newest message now, and may not be by the time it is looked at.
+            opening = next(self.service.sessions.request_texts(session_id), None)
+            self._spawn(self._on_turn_started(session_id, opening))
         elif watch is None:
             return
         elif kind == "session.state":
@@ -283,7 +288,7 @@ class TurnStops:
 
     # --- A turn starts -----------------------------------------------------------------------------
 
-    async def _on_turn_started(self, session_id: str) -> None:
+    async def _on_turn_started(self, session_id: str, opening: str | None) -> None:
         # Nearly every turn of every chat comes through here: the first look drops the ones that
         # are not a worker's.
         async with self._lock(session_id):
@@ -309,9 +314,15 @@ class TurnStops:
                 if info is None:
                     return None
                 dispatch, worker = info["dispatch"], info["worker"]
-                if dispatch["status"] == "pending" and worker["state"] in ("starting", "start_unknown"):
+                if (
+                    dispatch["status"] == "pending" and worker["state"] in ("starting", "start_unknown")
+                    and opening is not None and is_brief_of(opening, dispatch["task_id"], dispatch["id"])
+                ):
                     # The start was not seen when it was handed over (it took too long): it is now.
+                    # Only its own briefing proves it: a card or a message of the person may open a
+                    # turn first, and so does whatever the conversation worked on before.
                     mark_worker_ready(unit.conn, dispatch["id"], clock=unit.clock)
+                    unit.deliver.append(session_id)
                 set_presence(unit.conn, dispatch["id"], "working")
                 watch.dispatch_id = dispatch["id"]
                 return last_sequence(unit.conn)
@@ -596,11 +607,28 @@ class TurnStops:
             if not await self.service.run(work):
                 self._forget(session_id)
 
+    async def close_finished(self, session_id: str) -> None:
+        """The briefing of a worker found its conversation finished (or gone): the same as the person
+        finishing it, whether or not the event was heard (the conversation of a worker that never
+        ran is not watched yet)."""
+        async with self._lock(session_id):
+
+            def work(unit: "Unit") -> None:
+                info = self._find(unit.conn, session_id)
+                row = unit.conn.execute(
+                    "SELECT finished FROM sessions WHERE session_id = ?", (session_id,)
+                ).fetchone()
+                if info is not None and row is not None and row["finished"]:
+                    self._operator_close(unit, info, session_id, cause=texts.OPERATOR_CLOSE_CAUSE)
+
+            await self.service.run(work)
+        await self.close_deleted()
+
     def _operator_close(self, unit: "Unit", info: dict, session_id: str | None, *, cause: str) -> bool:
         """The conversation of a worker that had not reported was closed by the person: its
         Dispatch fails (`operator_close`) and its coordinator is told. Returns whether the worker
         is still watched (it is not once its Dispatch failed)."""
-        if info["worker"]["state"] not in ("ready", "start_unknown"):
+        if info["worker"]["state"] not in WATCHED_WORKER_STATES:
             return True
         dispatch = info["dispatch"]
         failed = fail_dispatch(
@@ -619,6 +647,7 @@ class TurnStops:
             ),
             reason="lost",
         )
+        take_back_worker_mail(unit, dispatch["id"])
         return False
 
     async def close_deleted(self) -> None:
@@ -630,7 +659,7 @@ class TurnStops:
             rows = unit.conn.execute(
                 "SELECT d.id FROM orch_dispatches d JOIN orch_workers w ON w.dispatch_id = d.id"
                 " WHERE d.assignee_session_id IS NULL AND d.status IN ('pending', 'dispatched')"
-                " AND w.state IN ('ready', 'start_unknown') ORDER BY d.rowid"
+                " AND w.state IN ('starting', 'ready', 'start_unknown') ORDER BY d.rowid"
             ).fetchall()
             return [row["id"] for row in rows]
 
@@ -757,6 +786,38 @@ class TurnStops:
             if not await self.service.run(work):
                 self._forget(session_id)
 
+    # --- A start nobody saw ------------------------------------------------------------------------
+
+    def _start_unconfirmed(self, unit: "Unit", info: dict, session_id: str) -> None:
+        dispatch_id = info["dispatch"]["id"]
+        worker, task = self._names(info, session_id)
+        self._report(
+            unit, info, session_id, prefix="msg_stop", key="start",
+            subject=texts.SUBJECT_START_UNCONFIRMED,
+            body=texts.start_unconfirmed(
+                worker=worker, task=task, dispatch_id=dispatch_id,
+                messages=unread_lines(unit.conn, [], unstarted_mail(unit.conn, dispatch_id)),
+            ),
+            reason="start_unconfirmed",
+        )
+
+    async def tell_start_unconfirmed(self, dispatch_id: str) -> None:
+        """Nobody can say whether the briefing went in, and no one waits for the receipt that would
+        say so: whoever hears from the worker is told, once."""
+
+        def work(unit: "Unit") -> None:
+            dispatch = get_dispatch(unit.conn, dispatch_id)
+            worker = get_worker(unit.conn, dispatch_id)
+            if dispatch is None or worker is None or worker["state"] != "start_unknown":
+                return
+            task = get_task(unit.conn, dispatch["task_id"]) or {}
+            self._start_unconfirmed(
+                unit, {"dispatch": dispatch, "worker": worker, "task": task},
+                dispatch["assignee_session_id"],
+            )
+
+        await self.service.run(work)
+
     # --- After a restart ------------------------------------------------------------------------------
 
     async def start(self, held: set[str] | None = None) -> None:
@@ -805,6 +866,8 @@ class TurnStops:
         facts = self.service.sessions.worker_facts(session_id)
         alive = facts is not None and facts["state"] not in ("closed", "error")
         outcome = {"settle": False}
+        # What the conversation was sent: a turn left open may be older than the start.
+        requests = list(self.service.sessions.request_texts(session_id))
 
         def work(unit: "Unit") -> dict | None:
             info = self._find(unit.conn, session_id)
@@ -814,21 +877,18 @@ class TurnStops:
             dispatch_id = dispatch["id"]
             name, task = self._names(info, session_id)
             if worker["state"] in ("starting", "start_unknown"):
-                if turn_open:
-                    # The turn is there: the start did happen.
+                if any(is_brief_of(text, dispatch["task_id"], dispatch_id) for text in requests):
+                    # The briefing is there: the start did happen.
                     mark_worker_ready(unit.conn, dispatch_id, clock=unit.clock)
                     set_presence(unit.conn, dispatch_id, "working")
+                    unit.deliver.append(session_id)
                 elif worker["state"] == "starting":
                     # The Maestro that was handing the task over is gone: nobody knows if it arrived.
                     mark_start_unknown(
                         unit.conn, dispatch_id, stage="restart_unobserved", clock=unit.clock
                     )
-                    self._report(
-                        unit, info, session_id, prefix="msg_stop", key="start",
-                        subject=texts.SUBJECT_START_UNCONFIRMED,
-                        body=texts.start_unconfirmed(worker=name, task=task, dispatch_id=dispatch_id),
-                        reason="start_unconfirmed",
-                    )
+                    self._start_unconfirmed(unit, info, session_id)
+                    unit.deliver.append(session_id)
                 return info
             if alive or not turn_open:
                 return info

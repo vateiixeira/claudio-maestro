@@ -177,7 +177,10 @@ async def test_send_to_bot_lands_in_home_chat(bot_env):
     assert f'[Responder: maestro orchestration reply --id {message_id} --body "..."]' in sent
     assert "[Correio de agente. O status nunca acorda" in sent and "--item <n>" in sent
     # The card went in whole: the message is read, and the turn that takes it settles the request.
-    assert env.rows("SELECT read FROM orch_messages WHERE id = ?", message_id)[0]["read"] == 1
+    # The mark is written right after the chat takes the text, so it may still be on its way.
+    await wait_for(
+        lambda: env.rows("SELECT read FROM orch_messages WHERE id = ?", message_id)[0]["read"] == 1
+    )
     assert hold.steps
     hold.release_all()
     await wait_idle(env, ana.chat_session_id)
@@ -1083,6 +1086,70 @@ async def test_a_payload_cannot_forge_the_answer_of_a_request(bot_env):
     )
     stored = env.rows("SELECT payload FROM orch_messages WHERE id = ?", receipt["messageId"])[0]
     assert json.loads(stored["payload"]) == {"keep": 1}
+    await settle(env)
+
+
+async def finished_asker(env, kind: str, *, coordinator: str | None, ask_after: bool = False):
+    """A worker that sent a request to Ana and reported (or reported and then sent it): the worker,
+    the message and Ana's chat, held in the turn that reads it."""
+    hold, (ana,) = await two_bots(env, "Ana")
+    worker = add_worker(env, None)
+    with closing(env.conn()) as conn, conn:
+        conn.execute("UPDATE orch_runs SET coordinator_session_id = ? WHERE id = 'run_ctx_w'", (coordinator,))
+        conn.execute("UPDATE orch_workers SET state = 'ready' WHERE dispatch_id = 'ctx_w'")
+        conn.execute("UPDATE orch_tasks SET status = 'dispatched' WHERE id = 'task_ctx_w'")
+
+    async def ask() -> dict:
+        return await call(env, "send", worker, to="bot:ana", type=kind, subject="Faça segura", body="b")
+
+    asked = None if ask_after else await ask()
+    await call(
+        env, "send", worker, type="worker_done", subject="d", body="fim",
+        payload=json.dumps({"taskId": "task_ctx_w", "dispatchId": "ctx_w", "outcome": "succeeded"}),
+    )
+    if ask_after:
+        with closing(env.conn()) as conn, conn:  # the report was a while ago
+            conn.execute("UPDATE orch_dispatches SET completed_at = completed_at - 60 WHERE id = 'ctx_w'")
+        asked = await ask()
+    await hold.reached()
+    return hold, worker, asked["messageId"], ana.chat_session_id
+
+
+@pytest.mark.parametrize("kind", ["handoff", "question"])
+async def test_the_answer_to_a_worker_that_finished_reaches_whom_it_reported_to(bot_env, kind):
+    env = bot_env
+    coordinator = env.regular_session()
+    hold, worker, message_id, ana = await finished_asker(env, kind, coordinator=coordinator)
+
+    await call(env, "reply", ana, id=message_id, body="RESPOSTA-DO-BOT")
+
+    assert [row["state"] for row in requests_of(env)] == ["answered"]
+    [answer] = env.rows("SELECT * FROM orch_messages WHERE body LIKE '%RESPOSTA-DO-BOT'")
+    assert (answer["to_address"], answer["reply_to"]) == ("run:run_ctx_w", message_id)
+    # The coordinator did not ask: it reads what this answers, and is not told that it is its own.
+    assert "Faça segura" in answer["body"] and "ctx_w" in answer["body"]
+    assert "botAnswer" not in (answer["payload"] or "")
+    hold.release_all()
+    assert any("RESPOSTA-DO-BOT" in text for text in await env.sent(coordinator, 2))
+    await end_turn(env, ana)
+    assert [row["state"] for row in requests_of(env)] == ["answered"] and notices_of(env) == []
+    await settle(env)
+
+
+@pytest.mark.parametrize("ask_after", [False, True])
+async def test_the_answer_to_a_worker_that_finished_goes_to_its_conversation(bot_env, ask_after):
+    """Nobody coordinates it any more, or the request was made after the report (the person went on
+    in that conversation): the one who asked reads the answer."""
+    env = bot_env
+    hold, worker, message_id, ana = await finished_asker(
+        env, "question", coordinator=env.regular_session() if ask_after else None, ask_after=ask_after
+    )
+    await call(env, "reply", ana, id=message_id, body="RESPOSTA-DO-BOT")
+    [answer] = env.rows("SELECT * FROM orch_messages WHERE body = 'RESPOSTA-DO-BOT'")
+    assert answer["to_address"] == addressing.session_address(worker)
+    assert json.loads(answer["payload"])["botAnswer"]["from"] == "Ana"
+    hold.release_all()
+    assert any("RESPOSTA-DO-BOT" in text for text in await env.sent(worker, 1))
     await settle(env)
 
 

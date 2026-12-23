@@ -36,6 +36,7 @@ from claudio_maestro.orchestration.store.savepoint import savepoint
 from claudio_maestro.orchestration.store.tasks import get_task
 
 __all__ = [
+    "CARRIED_MAIL",
     "KEPT_BY_PERSON",
     "KEPT_BY_REQUEST",
     "abandon",
@@ -56,10 +57,14 @@ __all__ = [
     "set_presence",
     "stable_report_id",
     "stop_outcome",
+    "unstarted_mail",
     "worker_presence",
 ]
 
 Clock = Callable[[], float]
+
+# The key of `start_options` with the ids of the unread messages a follow-up was made of.
+CARRIED_MAIL = "unread_mail"
 
 START_UNKNOWN_DEFAULT = texts.WORKER_START_UNKNOWN
 STOP_UNKNOWN_DEFAULT = texts.WORKER_STOP_UNKNOWN
@@ -98,6 +103,15 @@ def create_worker(
         ),
     )
     return get_worker(conn, dispatch_id) or {}
+
+
+def unstarted_mail(conn: sqlite3.Connection, dispatch_id: str) -> list[str]:
+    """The messages the Task of a follow-up carries (`continue_unread_mail`), while its worker was
+    not seen starting: nobody can say they were read."""
+    worker = get_worker(conn, dispatch_id)
+    if worker is None or worker["ready_at"] is not None:
+        return []
+    return list((worker["start_options"] or {}).get(CARRIED_MAIL, []))
 
 
 def has_active_worker(conn: sqlite3.Connection, task_id: str) -> bool:

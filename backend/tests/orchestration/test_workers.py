@@ -12,10 +12,17 @@ import pytest
 from git_helpers import git, git_home, make_repo, set_identity  # noqa: F401
 
 from claudio_maestro.agent.base import AgentError
-from claudio_maestro.orchestration import OrchestrationSettings, texts, worktrees
+from claudio_maestro.orchestration import (
+    OrchestrationService,
+    OrchestrationSettings,
+    texts,
+    worktrees,
+)
+from claudio_maestro.orchestration.delivery import report_hint
+from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.runtime_rpc.protocol import RpcError, SessionCaller
 from orchestration.rpc_env import COORD, OTHER, PERSON, WORKER
-from orchestration.test_delivery import WAIT, MailEnv
+from orchestration.test_delivery import PNG, WAIT, MailEnv
 
 pytestmark = pytest.mark.anyio
 
@@ -652,6 +659,7 @@ async def test_show_read_and_list(env):
         error = await refused(env.call("workerRead", env.coord(), dispatch=receipt["dispatchId"], **params))
         assert error.code == code
 
+    # A worker that finished has nothing that comes next, and does not break the list.
     listed = await env.call("workerList", env.coord())
     assert [item["dispatchId"] for item in listed["workers"]] == [receipt["dispatchId"]]
     assert listed["workers"][0]["state"] == "ready" and listed["workers"][0]["title"] == "Look around"
@@ -900,6 +908,7 @@ async def test_follow_up_refusals(env):
     # Still working: a message is plain mail, not a follow-up (no `delivery`).
     plain = await follow_up(env, receipt)
     assert "delivery" not in plain and plain["recipients"] == [f"dispatch:{receipt['dispatchId']}"]
+    await env.service.delivery.settled()  # read: otherwise the report would continue the worker with it
     await env.report(receipt)
     # Only status, dispatch and handoff give a finished worker more work.
     error = await refused(
@@ -962,6 +971,512 @@ async def test_a_second_message_to_an_old_dispatch_follows_up_from_the_newest_on
     assert third["followUpOf"] == second["dispatchId"]
 
 
+# --- Mail a worker had not read when it reported -------------------------------------------------------
+
+
+async def working(env, **params) -> tuple[dict, object]:
+    """A worker in the middle of its turn (the pause to release when the turn may end)."""
+    pause = env.hold_next_turn()
+    receipt = await env.start(**params)
+    await asyncio.wait_for(pause.reached.wait(), WAIT)
+    return receipt, pause
+
+
+async def steer(env, receipt: dict, subject: str = "Junte a develop", caller=None, **params) -> dict:
+    return await env.call(
+        "send", caller or env.coord(), to=f"dispatch:{receipt['dispatchId']}", subject=subject,
+        body=params.pop("body", "E teste tudo junto."), **params,
+    )
+
+
+def follow_ups(env, receipt: dict) -> list[dict]:
+    return env.rows(
+        "SELECT * FROM orch_dispatches WHERE follow_up_of_dispatch_id = ?", receipt["dispatchId"]
+    )
+
+
+def message_row(env, message_id: str) -> dict:
+    return env.rows("SELECT * FROM orch_messages WHERE id = ?", message_id)[0]
+
+
+def notices(env, subject: str = texts.SUBJECT_MAIL_NOT_READ) -> list[dict]:
+    return env.rows("SELECT * FROM orch_messages WHERE subject = ? ORDER BY sequence", subject)
+
+
+async def test_mail_unread_when_the_worker_reports_becomes_its_follow_up_once(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    sent = await steer(env, receipt)
+    assert "delivery" not in sent  # plain mail: the worker is still in its turn
+    await env.report(receipt)  # ... and it reports in that same turn, without having seen it
+
+    [new] = follow_ups(env, receipt)
+    assert new["assignee_session_id"] == receipt["sessionId"]
+    # The Task holds the message now, so its own card is taken back in the same transaction.
+    assert message_row(env, sent["messageId"])["read"] == 1
+    assert env.send_states(receipt["sessionId"]) == ["retracted"]
+    assert env.sent(receipt["sessionId"])[1:] == []  # nothing goes in before the turn ends
+
+    pause.release.set()
+    await settle(lambda: env.dispatch_row(new["id"])["status"] == "dispatched")
+    await env.service.delivery.settled()
+    [briefing] = env.sent(receipt["sessionId"])[1:]
+    assert "Junte a develop" in briefing and "E teste tudo junto." in briefing
+    assert new["id"] in briefing and new["task_id"] in briefing  # it can report this work
+    assert notices(env) == []
+    # The conversation is the follow-up's now: the finished Dispatch does not close it.
+    assert env.worker_row(receipt["dispatchId"])["release_state"] is None
+
+    # The coordinator learns of it in the report itself, so it does not send the request again.
+    [report] = env.rows("SELECT * FROM orch_messages WHERE type = 'worker_done'")
+    with closing(env.conn()) as conn:
+        hint = report_hint(conn, report)
+    assert new["id"] in hint and new["task_id"] in hint
+
+    # The new Task has its own report, and nothing is left behind it.
+    await env.report({**receipt, "taskId": new["task_id"], "dispatchId": new["id"]})
+    assert env.dispatch_row(new["id"])["status"] == "completed"
+    assert follow_ups(env, {"dispatchId": new["id"]}) == []
+
+
+async def test_several_unread_messages_become_one_follow_up_in_order(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await steer(env, receipt, "Primeiro", body="corpo um")
+    await steer(env, receipt, "Segundo", body="corpo dois", type="handoff", payload='{"pr": 7}')
+    await env.report(receipt)
+    pause.release.set()
+    [new] = follow_ups(env, receipt)
+    await settle(lambda: env.dispatch_row(new["id"])["status"] == "dispatched")
+    await env.service.delivery.settled()
+    [briefing] = env.sent(receipt["sessionId"])[1:]
+    places = [briefing.index(part) for part in ("corpo um", "Segundo", "corpo dois", '{"pr": 7}')]
+    assert places == sorted(places)
+
+
+@pytest.mark.parametrize("order", ["send_first", "report_first", "together"])
+async def test_a_message_that_races_the_report_reaches_the_worker_exactly_once(env, order):
+    await env.start_run()
+    receipt, pause = await working(env)
+    # The send may wait for the worker to be free, which only happens once its turn ends.
+    if order == "send_first":
+        await steer(env, receipt)
+        await env.report(receipt)
+        sending = None
+    elif order == "report_first":
+        await env.report(receipt)
+        sending = asyncio.ensure_future(steer(env, receipt))
+    else:
+        sending = asyncio.ensure_future(steer(env, receipt))
+        await env.report(receipt)
+    await asyncio.sleep(0.05)
+    pause.release.set()
+    if sending is not None:
+        await asyncio.wait_for(sending, WAIT)
+    [new] = follow_ups(env, receipt)
+    await settle(lambda: env.dispatch_row(new["id"])["status"] == "dispatched")
+    await env.service.delivery.settled()
+    await asyncio.sleep(0.05)
+    # The same conversation, one more turn, the text once.
+    assert new["assignee_session_id"] == receipt["sessionId"]
+    texts_sent = env.sent(receipt["sessionId"])
+    assert len(texts_sent) == 2 and texts_sent[1].count("E teste tudo junto.") == 1
+    assert notices(env) == []
+
+
+async def test_a_report_between_the_look_and_the_write_of_a_send_keeps_the_conversation(env):
+    """The send looks at the worker (still working) before its transaction, and the report lands in
+    between: the follow-up goes to the same conversation, not to a new one."""
+    await env.start_run()
+    receipt = await env.start()
+    read = env.service.read
+
+    async def read_then_report(work):
+        env.service.read = read
+        answer = await read(work)
+        await env.report(receipt)
+        return answer
+
+    env.service.read = read_then_report
+    result = await steer(env, receipt)
+    assert result["delivery"] == "follow_up" and result["sessionId"] == receipt["sessionId"]
+
+
+async def test_mail_the_worker_read_with_check_starts_nothing(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await steer(env, receipt)
+    await env.call("check", env.session(receipt["sessionId"]))
+    await env.report(receipt)
+    pause.release.set()
+    await env.service.delivery.settled()
+    assert follow_ups(env, receipt) == [] and notices(env) == []
+
+
+async def test_a_late_answer_continues_the_worker_with_its_question(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    asked = await env.call(
+        "ask", env.session(receipt["sessionId"]), question="Uso a porta A\nou a B?", timeout_ms=1
+    )
+    await env.call("reply", env.coord(), id=asked["messageId"], body="A de cima")
+    await env.report(receipt)
+    pause.release.set()
+    [new] = follow_ups(env, receipt)
+    [task] = env.rows("SELECT * FROM orch_tasks WHERE id = ?", new["task_id"])
+    question, answer = task["spec"].index("> Uso a porta A\n> ou a B?"), task["spec"].index("A de cima")
+    assert question < answer
+
+
+async def test_a_repeated_report_that_names_no_dispatch_does_not_end_the_follow_up(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await steer(env, receipt)
+    report = dict(type="worker_done", subject="d", body="x", payload='{"outcome": "succeeded"}')
+    await env.call("send", env.session(receipt["sessionId"]), **report)
+    error = await refused(env.call("send", env.session(receipt["sessionId"]), **report))
+    assert (error.code, error.message) == ("invalid_argument", texts.WORKER_DONE_NEEDS_IDS)
+    [new] = follow_ups(env, receipt)
+    pause.release.set()
+    await settle(lambda: env.dispatch_row(new["id"])["status"] == "dispatched")
+    assert "E teste tudo junto." in env.sent(receipt["sessionId"])[1]
+    # Once it began, the report of its own turn needs no ids, as always.
+    await env.call("send", env.session(receipt["sessionId"]), **report)
+    assert env.dispatch_row(new["id"])["status"] == "completed"
+
+
+async def test_the_same_report_twice_continues_the_mail_once(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await steer(env, receipt)
+    await env.report(receipt)
+    await env.report(receipt)
+    pause.release.set()
+    assert len(follow_ups(env, receipt)) == 1
+
+
+async def test_mail_that_cannot_continue_the_worker_is_told_to_the_coordinator(env):
+    """Who has no right to give the worker more work (another worker of the Run), and what is not
+    work at all: the report settles, no Task starts, and the coordinator hears of it once."""
+    await env.start_run()
+    receipt, pause = await working(env)
+    peer = await env.start(spec="Other")
+    first = await steer(env, receipt, "Do colega", caller=env.session(peer["sessionId"]))
+    second = await steer(env, receipt, "Decida", type="escalation")
+    await env.report(receipt)
+    assert env.dispatch_row(receipt["dispatchId"])["status"] == "completed"
+    assert follow_ups(env, receipt) == []
+    pause.release.set()
+    await settle(lambda: notices(env) != [])
+    await env.service.delivery.settled()
+    [notice] = notices(env)
+    assert notice["to_address"] == f"run:{receipt['runId']}"
+    for part in (first["messageId"], "Do colega", second["messageId"], "Decida", receipt["dispatchId"]):
+        assert part in notice["body"]
+    assert env.sent(receipt["sessionId"])[1:] == []
+
+
+async def test_mail_with_an_image_is_told_and_does_not_hold_the_rest(env):
+    """A Task is text: the image cannot go in it, and is not dropped without a word."""
+    await env.start_run()
+    receipt, pause = await working(env)
+    images = json.dumps({"images": [{"media_type": "image/png", "data": PNG}]})
+    pictured = await steer(env, receipt, "Veja a tela", payload=images)
+    await steer(env, receipt, "Só texto")
+    await env.report(receipt)
+    [new] = follow_ups(env, receipt)
+    pause.release.set()
+    await settle(lambda: len(notices(env)) == 1)
+    [task] = env.rows("SELECT * FROM orch_tasks WHERE id = ?", new["task_id"])
+    assert task["task_title"] == "Só texto" and "Veja a tela" not in task["spec"]
+    assert pictured["messageId"] in notices(env)[0]["body"]
+
+
+async def test_a_reply_to_a_worker_that_is_over_is_refused_not_lost(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    asked = await env.call(
+        "send", env.session(receipt["sessionId"]), type="escalation", subject="Travei", body="Ajuda"
+    )
+    await env.report(receipt, "failed")
+    pause.release.set()
+    before = env.rows("SELECT COUNT(*) AS n FROM orch_messages")
+    error = await refused(env.call("reply", env.coord(), id=asked["messageId"], body="Use a outra API"))
+    assert error.code == "dispatch_inactive" and f"send --to dispatch:{receipt['dispatchId']}" in error.message
+    assert env.rows("SELECT COUNT(*) AS n FROM orch_messages") == before
+
+
+async def test_a_reply_to_a_worker_that_is_over_goes_to_whoever_still_reads_it(env):
+    """The follow-up of the worker, or its coordinator when a colleague answers it."""
+    await env.start_run()
+    receipt, pause = await working(env)
+    peer = await env.start(spec="Other")
+    asked = [
+        (await env.call(
+            "send", env.session(receipt["sessionId"]), to=f"dispatch:{peer['dispatchId']}",
+            subject=subject, body="Qual porta?",
+        ))["messageId"]
+        for subject in ("Uma", "Duas")
+    ]
+    await env.report(receipt)
+    await env.call("reply", env.session(peer["sessionId"]), id=asked[0], body="A 6620")
+    [told] = env.rows("SELECT * FROM orch_messages WHERE body LIKE '%A 6620'")
+    assert told["to_address"] == f"run:{receipt['runId']}" and '"Uma"' in told["body"]
+
+    sending = asyncio.ensure_future(steer(env, receipt))
+    await settle(lambda: follow_ups(env, receipt) != [])
+    [new] = follow_ups(env, receipt)
+    await env.call("reply", env.session(peer["sessionId"]), id=asked[1], body="A 6630")
+    [told] = env.rows("SELECT * FROM orch_messages WHERE body = 'A 6630'")
+    assert told["to_address"] == f"dispatch:{new['id']}"
+    pause.release.set()
+    await asyncio.wait_for(sending, WAIT)
+    await settle(lambda: any("A 6630" in text for text in env.sent(receipt["sessionId"])))
+
+
+async def test_a_follow_up_that_cannot_be_made_does_not_lose_the_report_or_the_mail(env, monkeypatch):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await steer(env, receipt)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("quebrou no meio")
+
+    monkeypatch.setattr("claudio_maestro.orchestration.workers.create_worker", broken)
+    before = env.counts()
+    await env.report(receipt)
+    assert env.dispatch_row(receipt["dispatchId"])["status"] == "completed"
+    assert env.counts() == before  # what the attempt wrote was undone
+    pause.release.set()
+    await settle(lambda: len(notices(env)) == 1)
+
+
+@pytest.mark.parametrize("ending", ["workerStop", "workerAbandon", "person"])
+async def test_mail_unread_when_the_worker_ends_without_a_report_is_told(env, ending):
+    env.on_event = env.service.on_session_event
+    await env.start_run()
+    receipt, pause = await working(env)
+    sent = await steer(env, receipt)
+    if ending == "person":
+        await env.sessions.update(receipt["sessionId"], finished=True)
+    else:
+        await env.call(ending, env.coord(), dispatch=receipt["dispatchId"])
+    pause.release.set()
+    await settle(lambda: notices(env) != [])
+    await env.service.delivery.settled()
+    [notice] = notices(env)
+    assert sent["messageId"] in notice["body"]
+    assert env.sent(receipt["sessionId"])[1:] == []
+
+
+# Another turn that begins before the briefing of the follow-up proves nothing about it.
+
+
+def times_sent(env, receipt: dict, words: str) -> int:
+    return "\n".join(env.sent(receipt["sessionId"])).count(words)
+
+
+async def reported_with_mail(env) -> tuple[dict, object, dict, dict]:
+    """A worker that reported with a message unread and is still in that turn: what the start gave,
+    the pause that holds the turn, the message and the Dispatch of the follow-up. The turns are
+    observed, as in the app."""
+    env.on_event = env.service.on_session_event
+    await env.start_run()
+    receipt, pause = await working(env)
+    sent = await steer(env, receipt, "Primeiro", body="pedido-um")
+    await env.report(receipt)
+    [new] = follow_ups(env, receipt)
+    return receipt, pause, sent, new
+
+
+async def started(env, dispatch_id: str) -> None:
+    await settle(lambda: env.dispatch_row(dispatch_id)["status"] == "dispatched")
+    await settle(lambda: env.worker_row(dispatch_id)["state"] == "ready")
+
+
+@pytest.mark.parametrize("to", ["dispatch", "conversation"])
+async def test_a_card_that_opens_a_turn_first_does_not_take_the_place_of_the_briefing(env, to):
+    receipt, pause, _, new = await reported_with_mail(env)
+    if to == "dispatch":
+        # The lineage takes it to the follow-up, which has not started.
+        await steer(env, receipt, "Segundo", body="pedido-dois")
+    else:
+        await env.call(
+            "send", env.coord(), to=f"maestro_session_id:{receipt['sessionId']}", subject="Segundo",
+            body="pedido-dois",
+        )
+    await asyncio.sleep(0.2)  # the delivery of the briefing is between two looks when the turn ends
+    pause.release.set()
+    await settle(lambda: times_sent(env, receipt, "pedido-um") and times_sent(env, receipt, "pedido-dois"))
+    await started(env, new["id"])
+    await env.service.delivery.settled()
+    assert (times_sent(env, receipt, "pedido-um"), times_sent(env, receipt, "pedido-dois")) == (1, 1)
+    assert len(env.sent(receipt["sessionId"])) == 3  # each in a turn of its own
+    if to == "dispatch":
+        # What is written to the Dispatch comes after what the Dispatch is.
+        assert "pedido-um" in env.sent(receipt["sessionId"])[1]
+    assert notices(env) == []
+
+
+async def test_a_message_of_the_person_does_not_take_the_place_of_the_briefing(env):
+    receipt, pause, _, new = await reported_with_mail(env)
+    await asyncio.sleep(0.2)
+    pause.release.set()
+    await settle(lambda: env.sessions.worker_facts(receipt["sessionId"])["state"] == "idle")
+    await env.sessions.send(receipt["sessionId"], "oi, é a pessoa")
+    await settle(lambda: times_sent(env, receipt, "pedido-um"))
+    await started(env, new["id"])
+    assert times_sent(env, receipt, "pedido-um") == times_sent(env, receipt, "oi, é a pessoa") == 1
+    assert notices(env) == []
+
+
+async def test_mail_waits_for_the_briefing_of_a_worker_that_is_starting(env):
+    """A first start is no different: what is written to the Dispatch goes in after its briefing."""
+    env.on_event = env.service.on_session_event
+    await env.start_run()
+    real = env.sessions.send_mail
+    ready = asyncio.Event()
+
+    async def not_ready(session_id, text, **options):
+        if options["operation_id"].startswith("worker-start:") and not ready.is_set():
+            return "queued"
+        return await real(session_id, text, **options)
+
+    env.sessions.send_mail = not_ready
+    starting = asyncio.ensure_future(env.start())
+    await settle(lambda: env.counts()["orch_workers"] == 1)
+    [dispatch] = env.rows("SELECT * FROM orch_dispatches")
+    receipt = {"dispatchId": dispatch["id"], "sessionId": dispatch["assignee_session_id"]}
+    await steer(env, receipt, "Segundo", body="pedido-dois")
+    await env.service.delivery.settled()
+    assert env.sent(receipt["sessionId"]) == [] and env.send_states(receipt["sessionId"]) == ["queued"]
+    ready.set()
+    assert (await starting)["state"] == "ready"
+    await settle(lambda: len(env.sent(receipt["sessionId"])) == 2)
+    assert "Fix the bug" in env.sent(receipt["sessionId"])[0]
+    assert "pedido-dois" in env.sent(receipt["sessionId"])[1]
+
+
+async def test_the_turn_open_at_a_restart_does_not_prove_that_the_follow_up_began(env):
+    """The agentd keeps the turn in which the worker reported: it is older than the follow-up."""
+    receipt, pause, sent, new = await reported_with_mail(env)
+    await env.service.aclose()  # the backend goes, and the delivery in flight with it
+    env.service = OrchestrationService(
+        env.db_path, env.sessions, lambda: env.settings, clock=env.clock
+    )
+    env.state.orchestration = env.service
+    env.on_event = env.service.on_session_event
+
+    await env.service.turnstops.start(set())
+    await env.service.delivery.start()
+
+    assert env.worker_row(new["id"])["state"] == "start_unknown"
+    [notice] = [row for row in env.rows("SELECT * FROM orch_messages") if "Primeiro" in row["body"]
+                and row["from_address"] == f"maestro:{new['id']}"]
+    assert notice["to_address"] == f"run:{receipt['runId']}" and sent["messageId"] in notice["body"]
+    # Neither the end of that turn nor another one changes it.
+    pause.release.set()
+    await settle(lambda: env.sessions.worker_facts(receipt["sessionId"])["state"] == "idle")
+    await env.sessions.send(receipt["sessionId"], "oi, é a pessoa")
+    await env.service.turnstops.settled()
+    assert env.worker_row(new["id"])["state"] == "start_unknown"
+
+
+@pytest.mark.parametrize("ending", ["workerStop", "workerAbandon", "person", "person_unheard", "deleted"])
+async def test_mail_of_a_follow_up_that_never_started_is_told_when_it_ends(env, ending):
+    """Right after the report the message is only in the Task of a follow-up that has not begun."""
+    receipt, pause, sent, new = await reported_with_mail(env)
+    second = await steer(env, receipt, "Segundo", body="pedido-dois")
+    if ending == "person_unheard":
+        # No event of it is heard: the delivery of the briefing finds the conversation finished.
+        env.on_event = lambda event: None
+    if ending.startswith("person"):
+        await env.sessions.update(receipt["sessionId"], finished=True)
+    elif ending == "deleted":
+        with closing(env.conn()) as conn:
+            conn.execute("DELETE FROM sessions WHERE session_id = ?", (receipt["sessionId"],))
+        await env.service.turnstops.close_deleted()
+    else:
+        await env.call(ending, env.coord(), dispatch=new["id"])
+    pause.release.set()
+    await settle(lambda: notices(env) != [])
+    await asyncio.sleep(1.2)  # another look of the delivery of the briefing
+    await env.service.delivery.settled()
+    [notice] = notices(env)
+    assert notice["to_address"] == f"run:{receipt['runId']}"
+    for part in (sent["messageId"], "Primeiro", second["messageId"], "Segundo", new["id"]):
+        assert part in notice["body"]
+    assert env.dispatch_row(new["id"])["status"] == "failed"
+    assert times_sent(env, receipt, "pedido-um") == times_sent(env, receipt, "pedido-dois") == 0
+
+
+async def test_a_follow_up_whose_briefing_is_in_doubt_is_told_with_its_mail(env, monkeypatch):
+    """No receipt waits for the follow-up of unread mail, so the coordinator is told instead."""
+    receipt, pause, sent, new = await reported_with_mail(env)
+    real = env.sessions.send_mail
+
+    async def broken(session_id, text, **options):
+        if options["operation_id"].startswith("worker-start:"):
+            raise RuntimeError("quebrou no meio")
+        return await real(session_id, text, **options)
+
+    monkeypatch.setattr(env.sessions, "send_mail", broken)
+    pause.release.set()
+    await settle(lambda: notices(env, texts.SUBJECT_START_UNCONFIRMED) != [])
+    [notice] = notices(env, texts.SUBJECT_START_UNCONFIRMED)
+    assert sent["messageId"] in notice["body"] and new["id"] in notice["body"]
+    assert env.worker_row(new["id"])["state"] == "start_unknown"
+
+
+async def test_mail_to_a_worker_whose_worktree_could_not_be_made_is_told(env, monkeypatch):
+    from claudio_maestro.orchestration import workers as workers_module
+
+    await env.start_run()
+    reached, go = asyncio.Event(), asyncio.Event()
+
+    async def failing(*args, **kwargs):
+        reached.set()
+        await go.wait()
+        raise OrchestrationError("worktree_create_failed", "sem espaço")
+
+    monkeypatch.setattr(workers_module, "create_worktree", failing)
+    starting = asyncio.ensure_future(env.start(worktree="new-top-level", name="cheia"))
+    await reached.wait()
+    [dispatch] = env.rows("SELECT * FROM orch_dispatches")
+    sent = await steer(env, {"dispatchId": dispatch["id"]})
+    go.set()
+    receipt = await starting
+    assert receipt["state"] == "failed" and env.send_states(receipt["sessionId"]) == ["retracted"]
+    [notice] = notices(env)
+    assert sent["messageId"] in notice["body"]
+
+
+async def test_a_start_in_doubt_or_under_way_is_shown_with_the_command_that_follows_it(env, monkeypatch):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await env.report(receipt)
+    sending = asyncio.ensure_future(steer(env, receipt))
+    await settle(lambda: follow_ups(env, receipt) != [])
+    [new] = follow_ups(env, receipt)
+    shown = await env.call("workerShow", env.coord(), dispatch=new["id"])
+    assert (shown["state"], shown["next"]) == ("starting", texts.START_AGENT_STARTING)
+    # A worker that finished has nothing that comes next, and does not break the list.
+    listed = await env.call("workerList", env.coord())
+    assert [item["next"] for item in listed["workers"] if item["dispatchId"] == new["id"]] == [shown["next"]]
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("quebrou no meio")
+
+    monkeypatch.setattr(env.sessions, "send_mail", broken)
+    pause.release.set()
+    result = await asyncio.wait_for(sending, WAIT)
+    command = f"maestro orchestration worker-show --dispatch {new['id']}"
+    assert result["state"] == "outcome_unknown" and command in result["next"]
+    shown = await env.call("workerShow", env.coord(), dispatch=new["id"])
+    assert shown["state"] == "start_unknown" and command in shown["next"]
+    assert notices(env, texts.SUBJECT_START_UNCONFIRMED) == []  # the receipt said it
+
+
 # --- Interrupt ---------------------------------------------------------------------------------------------------------
 
 
@@ -979,7 +1494,8 @@ async def test_interrupt_cancels_turn_and_delivers_next(env):
     assert client.interrupts == 1
     await settle(lambda: len(env.sent(receipt["sessionId"])) == 2)
     assert "Muda o rumo" in env.sent(receipt["sessionId"])[1]
-    assert env.send_states(receipt["sessionId"]) == ["delivered"]
+    # Written right after the conversation takes the text.
+    await settle(lambda: env.send_states(receipt["sessionId"]) == ["delivered"])
 
 
 async def test_interrupt_of_an_idle_worker_is_plain_mail_and_never_twice_per_turn(env):

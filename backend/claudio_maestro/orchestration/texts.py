@@ -170,6 +170,7 @@ SUBJECT_USAGE_LIMIT = "Worker bateu no limite de uso"
 SUBJECT_USAGE_LIMIT_STILL = "Worker continua no limite de uso"
 SUBJECT_MODEL_WAIT = "Worker sem progresso"
 SUBJECT_MODEL_RETRYING = "Worker está tentando de novo a API do modelo"
+SUBJECT_MAIL_NOT_READ = "Worker terminou sem ler o correio"
 SUBJECT_BACKGROUND_FINISHED = "A sua tarefa em segundo plano terminou"
 
 # Orca worker-turn-stop-wording.ts:165,172-175,189 (REF 5.2). `{task}` is `"<title>" (<taskId>)`.
@@ -254,6 +255,8 @@ START_UNCONFIRMED = (
     "O briefing do seu worker pode não ter sido enviado. O Maestro nunca viu o worker {worker} "
     "começar a tarefa {task}. Confira a conversa antes de tentar de novo."
 )
+START_UNCONFIRMED_MAIL = "A tarefa leva o correio que ele ainda não tinha lido:\n{messages}"
+WORKER_SHOW_COMMAND = "`maestro orchestration worker-show --dispatch {dispatch_id}`"
 START_UNCONFIRMED_SHOW = "Veja onde ele está com `maestro orchestration worker-show --dispatch {dispatch_id}`."
 START_UNCONFIRMED_STOP = (
     "Se ele estiver travado, pare-o com `maestro orchestration worker-stop --dispatch "
@@ -530,6 +533,10 @@ REPLY_FINISHED = (
     "A Task da mensagem {message_id} já terminou; para continuar o worker use"
     " `maestro orchestration send --to dispatch:{dispatch_id}`."
 )
+REPLY_FOR_FINISHED = (
+    'Resposta a "{subject}" ({message_id}), que o worker do Dispatch {dispatch_id} ({task}) mandou '
+    "antes de terminar. Ele não a lê mais; decida se ela muda o que ele entregou."
+)
 RECIPIENT_NOT_FOUND = "Não achei o destinatário {to}."
 RECIPIENT_GROUP_EMPTY = "Nenhum destinatário vivo em {group}."
 UNKNOWN_GROUP = "Grupo desconhecido: {group}. Use @all, @idle, @claude, @codex, @kimi ou @worktree:<pasta>."
@@ -646,6 +653,7 @@ CLI_DISPATCH_DELIVERED = "Entregue {task_id} -> {dispatch_id} [{status}]"
 CLI_SEND_NOTE_RECORDED = "Nota de progresso gravada na task {task_id}: {note}"
 CLI_SEND_GROUP = "Enviadas {messages} mensagens a {recipients} destinatários"
 CLI_SEND_ONE = "Enviada {message_id}"
+CLI_SEND_FOLLOW_UP = "Follow-up de {follow_up_of} ({delivery})"
 CLI_REPLY_DONE = "Respondida {message_id}"
 
 CLI_MAIL_NONE = "Nenhuma mensagem."
@@ -850,6 +858,28 @@ FOLLOW_UP_CONTEXT = (
     "O histórico anterior não pôde ser retomado; esta é uma conversa nova.\n\n"
 )
 FOLLOW_UP_SUBJECT_TASK = "{subject}"
+# Mail the worker had not read when it reported, as its next Task (Orca's
+# settled-worker-follow-through.ts). The Task carries the messages themselves.
+UNREAD_MAIL_TITLE = "{subject} (+{more})"
+UNREAD_MAIL_ITEM = "{position}. {subject}"
+UNREAD_MAIL_ANSWERS = "Resposta ao que você mandou:\n> {message}"
+UNREAD_MAIL_PAYLOAD = "[Payload: {payload}]"
+UNREAD_MAIL_NOTE = (
+    "(Isto chegou enquanto você trabalhava na Task {task_id}, antes do seu relato. Se já estiver "
+    "feito, confira e diga isso no worker_done desta Task.)"
+)
+# Under the report of a worker that already works on something else.
+REPORT_CONTINUES = (
+    'Este worker já continua no Dispatch {dispatch_id} (Task {task_id}: "{title}") e relata quando '
+    "terminar. Não mande esse pedido de novo."
+)
+MAIL_NOT_READ = (
+    "O worker do Dispatch {dispatch_id} ({task}) terminou sem ler o que segue, e o Maestro não vai "
+    "entregar:\n{messages}\nSe ainda for preciso, mande de novo: a um worker que relatou, com "
+    "maestro orchestration send --to dispatch:{dispatch_id}; no lugar de um que não relatou, inicie "
+    "outro. O texto completo está em maestro orchestration inbox --run {run_id}."
+)
+MAIL_NOT_READ_LINE = "- {message_id} ({type}, de {sender}): {subject}"
 INTERRUPT_ONLY_DISPATCH = "--interrupt só vale com --to dispatch:<id>."
 INTERRUPT_NO_REPORTS = (
     "--interrupt não vale com worker_done, heartbeat, escalation nem decision_gate."
@@ -969,11 +999,13 @@ def background_finished() -> str:
     return BACKGROUND_FINISHED.format(commands="")
 
 
-def start_unconfirmed(*, worker: str, task: str, dispatch_id: str) -> str:
-    """The report of a start the Maestro never saw happen (a restart cut it short)."""
+def start_unconfirmed(*, worker: str, task: str, dispatch_id: str, messages: str = "") -> str:
+    """The report of a start the Maestro never saw happen (a restart cut it short). `messages` are
+    the lines of the mail its Task carries."""
     return "\n".join(
         [
             START_UNCONFIRMED.format(worker=worker, task=task),
+            *([START_UNCONFIRMED_MAIL.format(messages=messages)] if messages else []),
             START_UNCONFIRMED_SHOW.format(dispatch_id=dispatch_id),
             START_UNCONFIRMED_STOP.format(dispatch_id=dispatch_id),
             START_UNCONFIRMED_SETTLES,

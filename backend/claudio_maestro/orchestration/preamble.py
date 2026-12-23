@@ -108,6 +108,12 @@ _TASK = """\
 """
 
 
+def is_brief_of(text: str, task_id: str, dispatch_id: str) -> bool:
+    """Whether `text` is the brief `build_preamble` wrote for this Dispatch: it is what tells the
+    turn that starts a worker from any other turn of its conversation."""
+    return f"O id da sua tarefa é: {task_id}\n" in text and f"--dispatch-id {dispatch_id} " in text
+
+
 @dataclass(frozen=True)
 class BaseDrift:
     """How far the worker's worktree is behind its base: `behind` commits of `base`."""

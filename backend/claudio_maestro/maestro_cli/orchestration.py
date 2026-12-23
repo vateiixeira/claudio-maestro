@@ -406,6 +406,9 @@ def _send_short(result: dict[str, Any], args: argparse.Namespace) -> str:
             {"messageIds": result["messageIds"], "recipients": result["recipients"]},
             ["messageIds", "recipients"], result.get("next"),
         )
+    if result.get("delivery"):
+        # A worker that had finished took the message as its next Task: no message was written.
+        return _follow_up_short(result)
     shown = {"messageId": result["messageId"]}
     if result.get("lifecycle"):
         shown["lifecycle"] = result["lifecycle"]["action"]
@@ -426,8 +429,33 @@ def _send_full(result: dict[str, Any], args: argparse.Namespace) -> str:
         return texts.CLI_SEND_GROUP.format(
             messages=len(result["messageIds"]), recipients=len(result["recipients"])
         )
+    if result.get("delivery"):
+        head = texts.CLI_SEND_FOLLOW_UP.format(
+            follow_up_of=result["followUpOf"], delivery=result["delivery"]
+        )
+        return f"{head}: {_worker_start_full(result, args)}"
     sent = texts.CLI_SEND_ONE.format(message_id=result["messageId"])
     return f"{sent} (chat {result['chat']})" if result.get("chat") else sent
+
+
+def _send_wait_ms(params: dict[str, Any]) -> int | None:
+    # A worker that finished takes the message as a new Task, and the app waits for it as it waits
+    # for a start: giving up first would report as failed a Task that exists.
+    if (params.get("to") or "").startswith("dispatch:"):
+        return _worker_start_wait_ms({})
+    return None
+
+
+def _send_failure(result: dict[str, Any]) -> Failure | None:
+    return _worker_start_failure(result) if result.get("delivery") else None
+
+
+def _send_warning(result: dict[str, Any]) -> Failure | None:
+    return _worker_start_warning(result) if result.get("delivery") else None
+
+
+def _send_not_ready(result: dict[str, Any]) -> bool:
+    return bool(result.get("delivery")) and _worker_start_not_ready(result)
 
 
 def _check_flags(parser: argparse.ArgumentParser) -> None:
@@ -750,12 +778,22 @@ def _linked_item_line(result: dict[str, Any]) -> str | None:
     return items_texts.ITEM_LINKED.format(n=linked["number"], title=linked["title"], chat=linked["chat"])
 
 
+def _follow_up_short(result: dict[str, Any]) -> str:
+    """The receipt of a `send` a finished worker took as its next Task: the one of `worker-start`,
+    after how it was delivered and the Dispatch it continues."""
+    return _start_receipt(result, ["delivery", "followUpOf", *_START_FIELDS])
+
+
 def _worker_start_short(result: dict[str, Any], args: argparse.Namespace) -> str:
+    return _start_receipt(result, _START_FIELDS)
+
+
+def _start_receipt(result: dict[str, Any], names: list[str]) -> str:
     view = _worker_start_view(result)
     linked = _linked_item_line(result)
     if linked is None:
-        return _view(view, _START_FIELDS)
-    text = formatting.agent_view(view, fields=_START_FIELDS, next=None)
+        return _view(view, names)
+    text = formatting.agent_view(view, fields=names, next=None)
     return f"{text}\n{linked}" + (f"\nNext: {view['next']}" if view.get("next") else "")
 
 
@@ -1004,7 +1042,7 @@ SPECS: tuple[Spec, ...] = (
          lambda args: _compact({"task": args.task, "preamble": args.preamble, "run": args.run}),
          _dispatch_show_short),
     Spec("send", "orchestration.send", "manda uma mensagem", _send_flags, _send_params, _send_short,
-         _send_full),
+         _send_full, _send_failure, _send_wait_ms, _send_warning, _send_not_ready),
     Spec("check", "orchestration.check", "lê (e consome) o seu correio", _check_flags, _check_params,
          _check_short, _check_full, _check_failure, _check_wait_ms),
     Spec("inbox", "orchestration.inbox", "reve o correio já tratado, sem consumir", _inbox_flags,

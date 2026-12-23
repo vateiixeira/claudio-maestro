@@ -4,7 +4,9 @@ Every message written to a mailbox is queued as a card for the conversation that
 mailbox (`orch_chat_sends`, which survives a restart) and handed over when that conversation is
 idle: the card then opens a turn of its own. The mail never joins a turn in progress, and one
 card leaves per turn, in order. A conversation that is finished, discarded or deleted keeps its
-cards parked until the person reopens it.
+cards parked until the person reopens it. Mail a worker had not read when it reported becomes its
+next Task (`workers.continue_unread_mail`); any other left behind by a worker that is over is told
+to its coordinator (`take_back`), never dropped in silence.
 
 What goes in a card:
 
@@ -27,16 +29,18 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from claudio_maestro.orchestration import addressing, formatting
+from claudio_maestro.orchestration import addressing, formatting, texts
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.origin import card_sha
 from claudio_maestro.orchestration.store.messages import (
     bot_request_ids,
+    insert_message,
     mark_chat_send,
     queue_chat_send,
     retract_for_messages,
     sender_names,
 )
+from claudio_maestro.orchestration.store.workers import unstarted_mail
 
 if TYPE_CHECKING:
     from claudio_maestro.orchestration import OrchestrationService, Unit
@@ -76,21 +80,109 @@ def is_fyi(message: dict) -> bool:
 
 
 def report_hint(conn: sqlite3.Connection, message: dict) -> str | None:
-    """The line a report of a worker started for an item of a bot carries, as the item is now (RB
-    C.5.3); None for anything else. Never raises: a card without its hint is still a card. The card
-    and `check --full` both put it under the report."""
+    """What goes under the report of a worker: the item of a bot it was started for, as the item is
+    now (RB C.5.3), and the follow-up it already works on; None for anything else. A failure to read
+    the item never raises: a card without its hint is still a card. The card and `check --full` both
+    put it under the report."""
     if message["type"] != "worker_done":
         return None
     parsed = addressing.parse(message["from_address"])
     if parsed is None or parsed[0] != "dispatch":
         return None
+    lines = []
     try:
         from claudio_maestro.bots import items
 
-        return items.report_hint(conn, parsed[1])
+        lines.append(items.report_hint(conn, parsed[1]))
     except Exception:
         logger.exception("Falha ao ler o item do relato %s", message["id"])
+    lines.append(_continues_hint(conn, parsed[1]))
+    return "\n".join(line for line in lines if line) or None
+
+
+def _continues_hint(conn: sqlite3.Connection, dispatch_id: str) -> str | None:
+    """That the worker which reported already works on its follow-up (mail it had not read, for
+    one), so its coordinator does not send the same request again."""
+    row = conn.execute(
+        "SELECT d.id, d.task_id, t.task_title FROM orch_dispatches d JOIN orch_tasks t ON t.id = d.task_id"
+        " WHERE d.follow_up_of_dispatch_id = ? AND d.status IN ('pending', 'dispatched')"
+        " ORDER BY d.rowid DESC LIMIT 1",
+        (dispatch_id,),
+    ).fetchone()
+    if row is None:
         return None
+    return texts.REPORT_CONTINUES.format(
+        dispatch_id=row["id"], task_id=row["task_id"], title=" ".join((row["task_title"] or "").split())
+    )
+
+
+def take_back(unit: "Unit", message_ids: list[str]) -> None:
+    """Take back the cards of these messages, which will not be handed over. Mail to a worker that
+    is over and that nobody read is not dropped in silence: whoever hears from the worker is told
+    once (only the transaction that takes a card back tells of it)."""
+    taken = retract_for_messages(unit.conn, message_ids)
+    lost: dict[str, list[str]] = {}
+    for row in taken:
+        parsed = addressing.parse(row["mailbox"])
+        if parsed and parsed[0] == "dispatch" and resolve_session(unit.conn, row["mailbox"]) is None:
+            lost.setdefault(parsed[1], []).append(row["message_id"])
+    for dispatch_id, ids in lost.items():
+        _tell_unread(unit, dispatch_id, ids)
+
+
+def take_back_worker_mail(unit: "Unit", dispatch_id: str) -> None:
+    """In the transaction that ended a Dispatch with no report: the mail still waiting for its
+    worker is taken back, not delivered late. It is told as in `take_back`, in one notice with the
+    mail its Task carried, when the worker never started on it."""
+    rows = unit.conn.execute(
+        "SELECT message_id FROM orch_chat_sends WHERE mailbox = ? AND state IN ('queued', 'offered')",
+        (addressing.dispatch_address(dispatch_id),),
+    ).fetchall()
+    taken = retract_for_messages(unit.conn, [row["message_id"] for row in rows])
+    _tell_unread(
+        unit, dispatch_id, [row["message_id"] for row in taken],
+        carried=unstarted_mail(unit.conn, dispatch_id),
+    )
+
+
+def unread_lines(conn: sqlite3.Connection, unread: list[str], carried: list[str]) -> str:
+    """One line for each of these messages, oldest first: the `unread` ones still so, and all of the
+    `carried` ones (they count as read since a Task carries them)."""
+    ids = [*unread, *carried]
+    rows = conn.execute(
+        f"SELECT * FROM orch_messages WHERE id IN ({', '.join('?' for _ in ids)}) ORDER BY sequence", ids
+    ).fetchall()
+    return "\n".join(
+        texts.MAIL_NOT_READ_LINE.format(
+            message_id=row["id"], type=row["type"], sender=row["from_address"],
+            subject=" ".join(row["subject"].split()),
+        )
+        for row in rows if not row["read"] or row["id"] in carried
+    )
+
+
+def _tell_unread(
+    unit: "Unit", dispatch_id: str, message_ids: list[str], *, carried: list[str] | None = None
+) -> None:
+    lines = unread_lines(unit.conn, message_ids, carried or [])
+    dispatch = unit.conn.execute(
+        "SELECT d.*, t.task_title FROM orch_dispatches d JOIN orch_tasks t ON t.id = d.task_id"
+        " WHERE d.id = ?", (dispatch_id,),
+    ).fetchone()
+    if not lines or dispatch is None:
+        return
+    unit.wake.append(
+        insert_message(
+            unit.conn, run_id=dispatch["run_id"], from_address=f"{SYSTEM_SENDER_PREFIX}{dispatch_id}",
+            to_address=addressing.report_mailbox(unit.conn, dict(dispatch)),
+            subject=texts.SUBJECT_MAIL_NOT_READ,
+            body=texts.MAIL_NOT_READ.format(
+                dispatch_id=dispatch_id, run_id=dispatch["run_id"], messages=lines,
+                task=texts.task_label(dispatch["task_title"], dispatch["task_id"]),
+            ),
+            type="status", priority="high", clock=unit.clock,
+        )
+    )
 
 
 @dataclass
@@ -124,7 +216,7 @@ class _Burst:
     fired: bool = False
 
 
-def _split_images(payload: str | None) -> tuple[list[dict], str | None]:
+def split_images(payload: str | None) -> tuple[list[dict], str | None]:
     """The images a message carries in `payload.images` (`{media_type, data}` in base64) and
     the payload without them. A payload whose images are not valid is left as it is."""
     if not payload:
@@ -169,6 +261,14 @@ def resolve_session(conn: sqlite3.Connection, mailbox: str) -> str | None:
             "SELECT session_id FROM sessions WHERE session_id = ?", (key,)
         ).fetchone()
     return row["session_id"] if row else None
+
+
+def _is_starting(conn: sqlite3.Connection, mailbox: str) -> bool:
+    """Whether it is the mailbox of a worker whose briefing is still being handed over."""
+    parsed = addressing.parse(mailbox)
+    return parsed is not None and parsed[0] == "dispatch" and conn.execute(
+        "SELECT 1 FROM orch_workers WHERE dispatch_id = ? AND state = 'starting'", (parsed[1],)
+    ).fetchone() is not None
 
 
 def queue_cards(conn: sqlite3.Connection, messages: list[dict]) -> dict[str, tuple[str, str]]:
@@ -297,16 +397,17 @@ class Delivery:
                     return
 
     async def _pass(self, session_id: str) -> str:
-        entries, stale = await self.service.read(lambda unit: self._load(unit.conn, session_id))
+        entries, stale, waits = await self.service.read(lambda unit: self._load(unit.conn, session_id))
         if stale:
-            await self.service.run(lambda unit: retract_for_messages(unit.conn, stale))
+            await self.service.run(lambda unit: take_back(unit, stale))
         held = self._held.get(session_id, set())
         for entry in entries:
             entry.held = entry.operation_id in held
         if held:
             held.intersection_update(entry.operation_id for entry in entries)
         if not entries:
-            self._maybe.discard(session_id)
+            if not waits:
+                self._maybe.discard(session_id)
             self._end_burst(session_id)
             return "done"
         state = await self.service.sessions.mail_state(session_id)
@@ -328,9 +429,11 @@ class Delivery:
         return await self._hand_over(session_id, members, text, images, whole)
 
     @staticmethod
-    def _load(conn: sqlite3.Connection, session_id: str) -> tuple[list[_Entry], list[str]]:
-        """The cards waiting for the conversation, oldest first, and the messages whose card is
-        obsolete (read another way, or for a mailbox the conversation no longer reads)."""
+    def _load(conn: sqlite3.Connection, session_id: str) -> tuple[list[_Entry], list[str], bool]:
+        """The cards waiting for the conversation, oldest first, the messages whose card is
+        obsolete (read another way, or for a mailbox the conversation no longer reads), and whether
+        others wait for the worker they were written to: what says who it is and what its Task is
+        goes in first, and the end of the start brings the delivery back."""
         rows = conn.execute(
             "SELECT s.operation_id AS op, s.mailbox AS box, s.state AS send_state, m.*"
             " FROM orch_chat_sends s JOIN orch_messages m ON m.id = s.message_id"
@@ -339,6 +442,7 @@ class Delivery:
         ).fetchall()
         entries: list[_Entry] = []
         stale: list[str] = []
+        waits = False
         requests = bot_request_ids(conn, [row["id"] for row in rows])
         names = sender_names(conn, [row["from_address"] for row in rows])
         for row in rows:
@@ -346,7 +450,10 @@ class Delivery:
             if message["read"] or resolve_session(conn, row["box"]) != session_id:
                 stale.append(message["id"])
                 continue
-            images, payload = _split_images(message["payload"])
+            if _is_starting(conn, row["box"]):
+                waits = True
+                continue
+            images, payload = split_images(message["payload"])
             entries.append(
                 _Entry(
                     row["op"], row["box"], row["send_state"], message, images=images, payload=payload,
@@ -355,7 +462,7 @@ class Delivery:
                     hint=report_hint(conn, message),
                 )
             )
-        return entries, stale
+        return entries, stale, waits
 
     def _waiting(self, session_id: str, entries: list[_Entry]) -> bool:
         """Whether the cards wait a moment for the rest of their burst (FYI-only mail for a

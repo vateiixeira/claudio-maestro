@@ -17,7 +17,7 @@ from claudio_maestro.orchestration.store.workers import stable_report_id
 from claudio_maestro.sessions import PromptNotFoundError
 from orchestration.rpc_env import COORD, OTHER, WORKER
 from orchestration.test_delivery import wait_until
-from orchestration.test_turnstops import TASK, WORKER_NAME, TurnEnv
+from orchestration.test_turnstops import TASK, WORKER_NAME, TurnEnv, brief
 
 pytestmark = pytest.mark.anyio
 
@@ -133,18 +133,25 @@ async def test_a_plan_keeps_the_needs_input_report(env):
     assert report["body"] == texts.needs_input(worker=WORKER_NAME, task=TASK)
 
 
-async def test_a_request_of_a_dispatch_that_is_not_running_is_not_an_approval(env):
+@pytest.mark.parametrize("own_turn", [True, False])
+async def test_a_request_of_a_dispatch_that_is_not_running_is_not_an_approval(env, own_turn):
     with closing(env.conn()) as conn, db.transaction(conn):
         conn.execute("UPDATE orch_dispatches SET status = 'pending' WHERE id = 'ctx_w'")
         conn.execute("UPDATE orch_workers SET state = 'starting' WHERE dispatch_id = 'ctx_w'")
     env.queue(WORKER, tool_turn("s", tool_name="Bash", ask_permission=True))
-    await env.sessions.send(WORKER, "rode ls")
+    await env.sessions.send(WORKER, brief() if own_turn else "rode ls")
     await wait_until(lambda: env.sessions.get(WORKER).state == "awaiting_decision")
     await env.settle()
 
-    # The first turn proved the start: the Dispatch is running by the time the request is seen.
-    assert env.dispatch_row()["status"] == "dispatched"
-    assert len(approvals(env)) == 1
+    if own_turn:
+        # The turn of its briefing proved the start: the Dispatch is running by the time the request
+        # is seen.
+        assert env.dispatch_row()["status"] == "dispatched"
+        assert len(approvals(env)) == 1
+    else:
+        # Another turn asks: it is not the Dispatch's, but it holds the conversation and is told.
+        assert env.dispatch_row()["status"] == "pending" and approvals(env) == []
+        assert [report["subject"] for report in env.reports()] == [texts.SUBJECT_STOP_NEEDS_INPUT]
 
 
 # --- The coordinator answers --------------------------------------------------------------------------

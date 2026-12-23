@@ -28,7 +28,12 @@ from claudio_maestro import db, projects
 from claudio_maestro.orchestration import params as arguments
 from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.access import Sender, coordinated_run, identify
-from claudio_maestro.orchestration.addressing import report_mailbox
+from claudio_maestro.orchestration.addressing import (
+    dispatch_address,
+    parse,
+    report_mailbox,
+)
+from claudio_maestro.orchestration.delivery import split_images, take_back_worker_mail
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.preamble import build_preamble
 from claudio_maestro.orchestration.store.dispatches import (
@@ -38,6 +43,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     active_dispatch_for_session,
     create_dispatch,
     creator_line,
+    get_dispatch,
     get_worker,
     latest_dispatch,
     latest_worker_dispatch,
@@ -46,12 +52,15 @@ from claudio_maestro.orchestration.store.dispatches import (
     takes_follow_up,
 )
 from claudio_maestro.orchestration.store.messages import (
+    get_message,
     insert_message,
     retract_for_messages,
 )
 from claudio_maestro.orchestration.store.runs import create_run, get_run
+from claudio_maestro.orchestration.store.savepoint import savepoint
 from claudio_maestro.orchestration.store.tasks import create_task, get_task, task_title
 from claudio_maestro.orchestration.store.workers import (
+    CARRIED_MAIL,
     KEPT_BY_PERSON,
     KEPT_BY_REQUEST,
     abandon,
@@ -402,6 +411,42 @@ class PendingFollowUp:
     previous_id: str
     delivery: str  # follow_up, reopened or started_fresh
     reopen_session: bool
+
+
+def _unread_mail_send(conn: "sqlite3.Connection", messages: list[dict], task_id: str) -> dict:
+    """The unread messages as the one send `prepare_follow_up` makes a Task of: a single one as it
+    was written (an answer under what it answers, which a Task does not show by itself), several
+    numbered in order, and a line that says when they arrived."""
+
+    def answered(message: dict) -> str:
+        original = get_message(conn, message["reply_to"]) if message["reply_to"] else None
+        if original is None:
+            return ""
+        return texts.UNREAD_MAIL_ANSWERS.format(
+            message=(original["body"].strip() or original["subject"].strip()).replace("\n", "\n> ")
+        )
+
+    def content(message: dict) -> list[str]:
+        payload = message["payload"]
+        return [part for part in (
+            answered(message), message["body"].strip(), texts.UNREAD_MAIL_PAYLOAD.format(payload=payload) if payload else "",
+        ) if part]
+
+    first = messages[0]
+    subject = first["subject"]
+    if len(messages) == 1:
+        parts = content(first)
+    else:
+        subject = texts.UNREAD_MAIL_TITLE.format(subject=subject.strip(), more=len(messages) - 1)
+        parts = []
+        for position, message in enumerate(messages, 1):
+            parts.append(texts.UNREAD_MAIL_ITEM.format(position=position, subject=message["subject"].strip()))
+            parts.extend(content(message))
+    parts.append(texts.UNREAD_MAIL_NOTE.format(task_id=task_id))
+    return {
+        "type": first["type"], "subject": subject, "body": "\n\n".join(parts),
+        CARRIED_MAIL: [message["id"] for message in messages],
+    }
 
 
 # --- The service ---------------------------------------------------------------------------------
@@ -782,8 +827,8 @@ class WorkerService:
         self, session_id: str, text: str, operation_id: str, budget: float
     ) -> str:
         """Hand `text` to the conversation: `started` once it opened a turn, `queued` when the wait
-        ran out first, `unknown` when it could not be told (the conversation is gone, or the send
-        broke half way), `halted` when the worker was stopped or abandoned before it went in."""
+        ran out first, `unknown` when it could not be told (the send broke half way), `parked` when
+        the conversation is finished or gone, `halted` when the worker was stopped or abandoned before it went in."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + budget
         pause = POLL_SECONDS
@@ -798,10 +843,8 @@ class WorkerService:
             except Exception:
                 logger.exception("Falha ao entregar a tarefa à sessão %s", session_id)
                 return "unknown"
-            if status == "started":
-                return "started"
-            if status == "parked":
-                return "unknown"
+            if status in ("started", "parked"):
+                return status
             if loop.time() >= deadline:
                 return "queued"
             await asyncio.sleep(min(pause, max(0.0, deadline - loop.time())))
@@ -822,14 +865,8 @@ class WorkerService:
                 dispatch_id, lambda unit: mark_worker_ready(unit.conn, dispatch_id, clock=unit.clock),
                 ("starting", "start_unknown"),
             )
-        elif outcome == "unknown":
-            worker = await self._move_start(
-                dispatch_id,
-                lambda unit: mark_start_unknown(
-                    unit.conn, dispatch_id, stage="turn_start_unobserved", clock=unit.clock
-                ),
-                ("starting",),
-            )
+        elif outcome in ("unknown", "parked"):
+            worker = await self._start_unseen(prepared, outcome)
         else:
             worker = await self.service.read(lambda unit: get_worker(unit.conn, dispatch_id))
             if outcome == "queued" and worker is not None and worker["state"] == "starting":
@@ -841,7 +878,7 @@ class WorkerService:
         elif outcome == "queued":
             warning = {"code": "agent_not_ready", "message": texts.START_AGENT_NOT_READY.format(
                 dispatch_id=dispatch_id)}
-        elif outcome == "unknown":
+        elif state == "outcome_unknown":
             warning = {"code": "turn_start_unobserved", "message": texts.START_TURN_UNOBSERVED}
         return self._receipt(
             prepared, state, worker=worker, workspace=workspace, branch=branch, warning=warning
@@ -857,9 +894,28 @@ class WorkerService:
             worker = get_worker(unit.conn, dispatch_id)
             if worker is None or worker["state"] not in allowed:
                 return worker or {"state": "abandoned", "last_error": None, "stage": None}
-            return change(unit)
+            moved = change(unit)
+            # The mail written to it meanwhile waited for this (`Delivery._load`).
+            dispatch = get_dispatch(unit.conn, dispatch_id)
+            if dispatch is not None and dispatch["assignee_session_id"]:
+                unit.deliver.append(dispatch["assignee_session_id"])
+            return moved
 
         return await self.service.run(work)
+
+    async def _start_unseen(self, prepared: Prepared, outcome: str) -> dict:
+        """The briefing did not go in for certain. A conversation the person finished (`parked`) ends
+        the Dispatch, and its coordinator hears of it; anything else leaves the start in doubt."""
+        dispatch_id = prepared.dispatch_id
+        if outcome == "parked":
+            await self.service.turnstops.close_finished(prepared.session_id)
+        return await self._move_start(
+            dispatch_id,
+            lambda unit: mark_start_unknown(
+                unit.conn, dispatch_id, stage="turn_start_unobserved", clock=unit.clock
+            ),
+            ("starting",),
+        )
 
     def _keep_trying(self, prepared: Prepared) -> None:
         """The agent was not ready within the wait: go on handing it the task in the background
@@ -886,7 +942,12 @@ class WorkerService:
                         ("starting", "start_unknown"),
                     )
                     return
-                if outcome in ("unknown", "halted"):
+                if outcome in ("unknown", "parked"):
+                    # The receipt said it was starting, and nobody waits for another one.
+                    await self._start_unseen(prepared, outcome)
+                    await self.service.turnstops.tell_start_unconfirmed(dispatch_id)
+                    return
+                if outcome == "halted":
                     return
             await self._give_up(prepared)
         except asyncio.CancelledError:
@@ -905,6 +966,7 @@ class WorkerService:
                 return
             dispatch = require_dispatch(unit.conn, dispatch_id)
             fail_worker_start(unit.conn, dispatch_id, reason, stage="agent_readiness", clock=unit.clock)
+            take_back_worker_mail(unit, dispatch_id)
             _close_bot_work(unit, dispatch_id)
             body = texts.START_FAILED.format(
                 worker=f"maestro_session_id:{prepared.session_id}",
@@ -925,6 +987,7 @@ class WorkerService:
 
         def fail(unit: "Unit") -> dict:
             worker = fail_worker_start(unit.conn, dispatch_id, error, stage=stage, clock=unit.clock)
+            take_back_worker_mail(unit, dispatch_id)
             _close_bot_work(unit, dispatch_id)
             return worker
 
@@ -962,7 +1025,7 @@ class WorkerService:
         elif state == "starting":
             receipt["next"] = texts.START_AGENT_STARTING
         elif state == "outcome_unknown":
-            receipt["next"] = texts.NEXT_START_UNOBSERVED.format(dispatch_id=dispatch_id)
+            receipt["next"] = _start_unobserved(dispatch_id)
         elif state == "failed":
             receipt["next"] = texts.NEXT_START_FAILED.format(
                 stage=failed_stage or "start", task_id=task_id, dispatch_id=dispatch_id
@@ -998,7 +1061,10 @@ class WorkerService:
                 {"dispatch_id": previous["id"]},
             )
         run = get_run(unit.conn, previous["run_id"]) or {}
-        old_options = (worker or {}).get("start_options") or {}
+        old_options = {
+            key: value for key, value in ((worker or {}).get("start_options") or {}).items()
+            if key != CARRIED_MAIL  # what an earlier follow-up was made of
+        }
         old_path = (worker or {}).get("worktree_path")
         session_id = previous["assignee_session_id"]
         row = (
@@ -1052,7 +1118,10 @@ class WorkerService:
         item_write, linked_item = self._link_item(unit, origin, dispatch["id"])
         create_worker(
             unit.conn, dispatch["id"], stage="accepted", worktree_path=old_path,
-            start_options={**old_options, "agent": agent},
+            start_options={
+                **old_options, "agent": agent,
+                **({CARRIED_MAIL: send[CARRIED_MAIL]} if CARRIED_MAIL in send else {}),
+            },
         )
         if old_options.get("keep_open"):
             retain(unit.conn, dispatch["id"], KEPT_BY_REQUEST)
@@ -1081,6 +1150,86 @@ class WorkerService:
             item_actor=sender.session_id, linked_item=linked_item,
         )
         return PendingFollowUp(prepared, previous["id"], delivery, reopen)
+
+    def continue_unread_mail(
+        self, unit: "Unit", dispatch_id: str, *, resumable: dict[str, bool], states: dict[str, str]
+    ) -> PendingFollowUp | None:
+        """Inside the transaction that settles a report: the mail the worker had not read becomes its
+        next Task, as the same send a moment later would (Orca's `continueUnreadWorkerMail`). The
+        Task carries the messages, which are read from then on and lose their cards, so nothing
+        reaches the worker twice. None when there is nothing to continue; what stays unread is told
+        to the coordinator when its card is taken back (`delivery.take_back`), and a follow-up that
+        cannot be made undoes only itself, never the report."""
+        dispatch = require_dispatch(unit.conn, dispatch_id)
+        messages = self._unread_requests(unit, dispatch)
+        if not messages:
+            return None
+        ids = [message["id"] for message in messages]
+        try:
+            with savepoint(unit.conn):
+                sender = identify(unit.conn, self._mail_session(unit, messages[0]["from_address"]))
+                pending = self.prepare_follow_up(
+                    unit, sender, dispatch, _unread_mail_send(unit.conn, messages, dispatch["task_id"]),
+                    resumable=resumable, states=states,
+                )
+                marks = ", ".join("?" for _ in ids)
+                unit.conn.execute(f"UPDATE orch_messages SET read = 1 WHERE id IN ({marks})", ids)
+                retract_for_messages(unit.conn, ids)
+                return pending
+        except Exception:
+            logger.exception("Falha ao continuar o worker %s com o correio não lido", dispatch_id)
+            return None
+
+    def _unread_requests(self, unit: "Unit", dispatch: dict) -> list[dict]:
+        """The unread mail of the Dispatch that gives its worker more work, oldest first: of the types
+        a follow-up takes, and from someone who may give it one. A card whose hand-over is in doubt
+        (`offered`) may have arrived, and an image does not fit a Task: neither is repeated here."""
+        marks = ", ".join("?" for _ in FOLLOW_UP_TYPES)
+        rows = unit.conn.execute(
+            f"SELECT * FROM orch_messages m WHERE to_address = ? AND read = 0 AND type IN ({marks})"
+            " AND NOT EXISTS (SELECT 1 FROM orch_chat_sends s WHERE s.message_id = m.id"
+            " AND s.state = 'offered') ORDER BY sequence",
+            (dispatch_address(dispatch["id"]), *FOLLOW_UP_TYPES),
+        ).fetchall()
+        found = []
+        for row in rows:
+            session_id = self._mail_session(unit, row["from_address"])
+            if session_id is None or split_images(row["payload"])[0]:
+                continue
+            try:
+                self._follow_up_authority(unit, identify(unit.conn, session_id), dispatch)
+            except OrchestrationError:
+                continue
+            found.append(dict(row))
+        return found
+
+    @staticmethod
+    def _mail_session(unit: "Unit", address: str) -> str | None:
+        """The conversation behind the sender of a message (None for the Maestro's own notices)."""
+        kind, key = parse(address) or (None, "")
+        if kind == "session":
+            return key
+        if kind == "run":
+            return (get_run(unit.conn, key) or {}).get("coordinator_session_id")
+        if kind == "dispatch":
+            return (get_dispatch(unit.conn, key) or {}).get("assignee_session_id")
+        return None
+
+    def deliver_in_background(self, pending: PendingFollowUp) -> None:
+        """Hand a follow-up over without holding who caused it: the worker that reported is still in
+        the turn that has to end first."""
+
+        async def deliver() -> None:
+            prepared = pending.prepared
+            try:
+                await self.deliver_follow_up(pending)
+            except Exception:
+                logger.exception("Falha ao entregar o follow-up %s ao worker", prepared.dispatch_id)
+            await self.service.turnstops.tell_start_unconfirmed(prepared.dispatch_id)
+
+        task = asyncio.ensure_future(deliver())
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
 
     def _follow_up_authority(self, unit: "Unit", sender: Sender, previous: dict) -> None:
         mine = {run["id"] for run in sender.runs}
@@ -1139,9 +1288,14 @@ class WorkerService:
 
     async def deliver_follow_up(self, pending: PendingFollowUp) -> dict:
         prepared = pending.prepared
-        await self._item_written(prepared)
-        if pending.reopen_session:
-            await self.sessions.update(prepared.session_id, finished=False)
+        try:
+            await self._item_written(prepared)
+            if pending.reopen_session:
+                await self.sessions.update(prepared.session_id, finished=False)
+        except Exception:
+            # Nobody goes on with this start: it must not stay `starting`, which holds its mail.
+            await self._start_unseen(prepared, "unknown")
+            raise
         text = self._briefing(prepared)
         outcome = await self._deliver(
             prepared.session_id, text, _operation(prepared.dispatch_id, "start"), READINESS_MS / 1000
@@ -1299,7 +1453,7 @@ class WorkerService:
                     "liveness": view["liveness"], "agent": view.get("agent"),
                     "sessionId": view.get("sessionId"), "workspace": view.get("workspace"),
                     "attention": "waiting" if view["waitingOnHuman"] else None,
-                    "autoReleaseAt": view.get("autoReleaseAt"), "next": view["next"],
+                    "autoReleaseAt": view.get("autoReleaseAt"), "next": view.get("next"),
                 })
             page = views_[cursor:cursor + limit]
             more = cursor + limit if cursor + limit < len(views_) else None
@@ -1418,13 +1572,18 @@ class WorkerService:
             except Exception as exc:  # the process could not be proven gone
                 logger.exception("Falha ao parar a sessão %s", session_id)
                 closed, error = False, str(exc) or exc.__class__.__name__
-        worker = await self.service.run(
-            lambda unit: stop_outcome(
+
+        def outcome(unit: "Unit") -> dict:
+            stopped = stop_outcome(
                 unit.conn, dispatch_id, closed,
                 reason=texts.STOP_CLOSE_UNPROVEN.format(error=error) if error else None,
                 clock=unit.clock,
             )
-        )
+            if closed:
+                take_back_worker_mail(unit, dispatch_id)
+            return stopped
+
+        worker = await self.service.run(outcome)
         receipt: dict[str, Any] = {
             "dispatchId": dispatch_id, "state": worker["state"], "alreadySettled": False,
             "processAction": "closed" if closed else "unknown",
@@ -1451,12 +1610,7 @@ class WorkerService:
                 )
             self._authority(unit, sender, dispatch, person=person)
             result = abandon(unit.conn, dispatch_id, caller_session_id, clock=unit.clock)
-            # The mail still waiting for the chat of the worker is taken back, not delivered late.
-            rows = unit.conn.execute(
-                "SELECT message_id FROM orch_chat_sends WHERE mailbox = ?"
-                " AND state IN ('queued', 'offered')", (f"dispatch:{dispatch_id}",),
-            ).fetchall()
-            retract_for_messages(unit.conn, [row["message_id"] for row in rows])
+            take_back_worker_mail(unit, dispatch_id)
             return result
 
         result = await self.service.run(work)
@@ -1663,11 +1817,19 @@ def _last_error(worker: dict | None) -> str | None:
     return worker["last_error"]
 
 
+def _start_unobserved(dispatch_id: str) -> str:
+    return texts.NEXT_START_UNOBSERVED.format(
+        command=texts.WORKER_SHOW_COMMAND.format(dispatch_id=dispatch_id)
+    )
+
+
 def _show_next(view: dict[str, Any]) -> str | None:
     state = view["state"]
     dispatch_id = view["dispatchId"]
-    if state in ("starting", "start_unknown"):
-        return texts.NEXT_START_UNOBSERVED.format(dispatch_id=dispatch_id)
+    if state == "starting":
+        return texts.START_AGENT_STARTING
+    if state == "start_unknown":
+        return _start_unobserved(dispatch_id)
     if state == "ready":
         return texts.NEXT_AWAIT_WAKE
     if state in ("stopping", "stop_unknown"):
