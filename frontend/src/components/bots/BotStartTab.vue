@@ -1,26 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { ApiError, errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
 import { headerLine } from '../../automations/rows'
 import { HEADER_IDLE, HEADER_IDLE_NEXT, HEADER_RUNNING } from '../../automations/textsPanel'
-import { asksPerson, useBotOverview } from '../../bots/botWaiting'
+import { asksPerson, useBotOverview, useUnlistedConversations } from '../../bots/botWaiting'
 import { pageBadge } from '../../bots/pageBadge'
-import { botRoute } from '../../bots/routes'
+import { botRoute, sessionRoute } from '../../bots/routes'
 import { secondLine } from '../../bots/secondLine'
 import { fill } from '../../bots/texts'
 import {
-  ERR_GENERIC, MENU_COPY_PATH, MENU_PATH_COPIED, MENU_PAUSE, MENU_RESUME, NEEDS_ACTION_FOR,
-  NEEDS_CHAT, NEEDS_OPEN, NEEDS_PERMISSION, NEEDS_PERMISSION_TOOL, NEEDS_TITLE, NEEDS_WAITING, NEEDS_WORKER, PANEL_MORE,
+  CHATS_HOME, CHATS_UNTITLED, ERR_GENERIC, MENU_COPY_PATH, MENU_PATH_COPIED, MENU_PAUSE, MENU_RESUME, NEEDS_ACTION_FOR,
+  NEEDS_CHAT, NEEDS_ERROR, NEEDS_OPEN, NEEDS_PERMISSION, NEEDS_PERMISSION_TOOL, NEEDS_TITLE, NEEDS_UNREAD, NEEDS_WAITING, NEEDS_WORKER, PANEL_MORE,
   ROW_IDLE, ROW_RENAME_ARIA, SETTINGS_EDIT_PICTURE,
 } from '../../bots/textsPage'
 import { useMinuteClock } from '../../minuteClock'
 import { useAutomationsStore } from '../../stores/automations'
 import { useBotRoutinesStore } from '../../stores/botRoutines'
 import { useBotsStore } from '../../stores/bots'
-import type { Bot, BotPending } from '../../types/api'
+import type { Bot, BotPending, Session } from '../../types/api'
 import BotAutomationsGroup from '../automations/BotAutomationsGroup.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import IconFermata from '../icons/IconFermata.vue'
@@ -46,6 +46,9 @@ const current = computed(() => store.byId(props.bot.id) ?? props.bot)
 const overview = computed(() => store.overview[props.bot.id] ?? null)
 // What is asked of the person here; the face and the line under the name count the whole bot, as the sidebar does.
 const asked = computed(() => overview.value?.pending.filter(asksPerson) ?? [])
+// The other conversations that count puts under the name: a reply not read yet, an error. Without a row here the count has no reason to show.
+const unlistedOf = useUnlistedConversations()
+const unlisted = computed(() => (overview.value ? unlistedOf(props.bot.id, overview.value) : []))
 const overviewOf = useBotOverview()
 const whole = computed(() => overviewOf(props.bot.id))
 const badge = computed(() => pageBadge(current.value, whole.value))
@@ -216,9 +219,37 @@ function openTarget(item: BotPending) {
     : botRoute(props.bot.id, item.chatId)
 }
 
-function openLabel(item: BotPending): string {
-  return fill(NEEDS_ACTION_FOR, { action: NEEDS_OPEN, title: item.title || current.value.name })
+/** One line of "Espera você": a prompt, or a conversation with news. */
+interface NeedsRow {
+  key: string
+  what: string
+  where: string
+  to: RouteLocationRaw
+  label: string
 }
+
+const openLabel = (title: string) => fill(NEEDS_ACTION_FOR, { action: NEEDS_OPEN, title })
+
+function sessionWhat(session: Session): string {
+  if (session.pending_kind === 'question') return NEEDS_WAITING
+  // The prompt arrived before the summary that names it.
+  if (session.pending_kind || session.state === 'awaiting_decision') return NEEDS_PERMISSION
+  return session.state === 'error' ? NEEDS_ERROR : NEEDS_UNREAD
+}
+
+const rows = computed<NeedsRow[]>(() => [
+  ...asked.value.map((item, index) => ({
+    key: `${item.sessionId}-${item.kind}-${index}`,
+    what: whatLine(item),
+    where: whereLine(item),
+    to: openTarget(item),
+    label: openLabel(item.title || current.value.name),
+  })),
+  ...unlisted.value.map((session) => {
+    const title = session.bot?.home ? CHATS_HOME : session.title || CHATS_UNTITLED
+    return { key: session.session_id, what: sessionWhat(session), where: title, to: sessionRoute(session), label: openLabel(title) }
+  }),
+])
 </script>
 
 <template>
@@ -284,29 +315,29 @@ function openLabel(item: BotPending): string {
     <p v-if="error" data-test="bot-start-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
     <p v-if="status" data-test="bot-start-status" role="status" class="m-0 text-sm text-fg-muted">{{ status }}</p>
 
-    <BotItemsBoard :bot="current" :pending-count="overview ? asked.length : null">
+    <BotItemsBoard :bot="current" :pending-count="overview ? rows.length : null">
       <template #pending>
-        <section v-if="asked.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col">
+        <section v-if="rows.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col">
           <div class="flex min-h-9 items-center gap-2 border-b border-line-strong px-1">
             <IconFermata :size="16" class="text-secondary" />
             <h3 id="bot-needs-title" class="m-0 text-[0.9375rem] font-semibold">{{ NEEDS_TITLE }}</h3>
           </div>
           <ul class="m-0 flex list-none flex-col p-0">
             <li
-              v-for="(item, index) in asked"
-              :key="`${item.sessionId}-${item.kind}-${index}`"
+              v-for="row in rows"
+              :key="row.key"
               data-test="needs-row"
               class="flex items-center gap-3 border-b border-line px-1 py-2.5"
             >
               <div class="flex min-w-0 grow flex-col">
-                <span data-test="needs-what" class="text-sm font-medium text-fg">{{ whatLine(item) }}</span>
-                <span data-test="needs-where" class="truncate text-[0.8125rem] text-fg-muted">{{ whereLine(item) }}</span>
+                <span data-test="needs-what" class="text-sm font-medium text-fg">{{ row.what }}</span>
+                <span data-test="needs-where" class="truncate text-[0.8125rem] text-fg-muted">{{ row.where }}</span>
               </div>
               <RouterLink
-                :to="openTarget(item)"
+                :to="row.to"
                 data-test="needs-open"
-                :aria-label="openLabel(item)"
-                :title="openLabel(item)"
+                :aria-label="row.label"
+                :title="row.label"
                 :class="BTN"
               >{{ NEEDS_OPEN }}</RouterLink>
             </li>

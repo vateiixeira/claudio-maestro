@@ -8,8 +8,9 @@ import { clockNow, useMinuteClock } from '../../../minuteClock'
 import { useAutomationsStore } from '../../../stores/automations'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
+import { useSessionsStore } from '../../../stores/sessions'
 import {
-  jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, makeUpNext, routeFetch,
+  jsonResponse, makeAutomation, makeAutomationRun, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, makeSession, makeUpNext, routeFetch,
 } from '../../../test/factories'
 import type { BotPending } from '../../../types/api'
 
@@ -113,6 +114,54 @@ describe('painel Início: Espera você', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/bots/b1')
     expect(router.currentRoute.value.query.chat).toBe('side1')
+  })
+
+  describe('conversas que o cabeçalho conta', () => {
+    const ofBot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }
+    function hold(...sessions: Array<Parameters<typeof makeSession>[0]>) {
+      const store = useSessionsStore(pinia)
+      for (const fields of sessions) {
+        const session = makeSession({ bot: ofBot, ...fields })
+        store.botSessions[session.session_id] = session
+      }
+    }
+
+    it('uma conversa com resposta não lida ganha a linha dela, e abre', async () => {
+      hold({ session_id: 'run4', title: 'Ronda de erros run 4', unread: true }, { session_id: 'run5', title: 'Ronda de erros run 5' })
+      const { wrapper, router } = await mountTab()
+      expect(wrapper.get('[data-test="bot-state-line"]').text()).toBe('1 espera você')
+      const rows = wrapper.findAll('[data-test="needs-row"]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.text()).toContain('Tem uma resposta nova')
+      expect(rows[0]!.text()).toContain('Ronda de erros run 4')
+      expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
+      await rows[0]!.get('[data-test="needs-open"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.chat).toBe('run4')
+    })
+
+    it('some quando a conversa é lida', async () => {
+      hold({ session_id: 'run4', unread: true })
+      const { wrapper } = await mountTab()
+      hold({ session_id: 'run4', unread: false })
+      await flushPromises()
+      expect(wrapper.find('[data-test="needs-row"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(true)
+    })
+
+    it('a conversa que já aparece com um pedido não se repete', async () => {
+      hold({ session_id: 'home1', unread: true, state: 'awaiting_decision', pending_kind: 'tool' })
+      const { wrapper } = await mountTab(makeBotOverview({ botId: 'b1', pending: [pending({})] }))
+      expect(wrapper.findAll('[data-test="needs-row"]')).toHaveLength(1)
+      expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Pede permissão para Bash')
+    })
+
+    it('a que parou com erro diz isso, e a principal leva o nome dela', async () => {
+      hold({ session_id: 'home1', title: 'Home Chat', state: 'error', bot: { ...ofBot, home: true } })
+      const { wrapper } = await mountTab()
+      expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Parou com erro')
+      expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Conversa principal')
+    })
   })
 
   it('permissão sem ferramenta diz "Pede sua permissão"', async () => {

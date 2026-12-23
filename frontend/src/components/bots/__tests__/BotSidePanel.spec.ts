@@ -5,7 +5,8 @@ import { createMemoryHistory } from 'vue-router'
 import BotSidePanel from '../BotSidePanel.vue'
 import { createAppRouter } from '../../../router'
 import { useBotsStore } from '../../../stores/bots'
-import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, routeFetch } from '../../../test/factories'
+import { useSessionsStore } from '../../../stores/sessions'
+import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, makeBotOverview, makeSession, routeFetch } from '../../../test/factories'
 import type { BotOverview } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -52,6 +53,16 @@ describe('painel do bot: o selo da aba Início', () => {
   it('com um só, o texto de leitor de tela fica no singular', async () => {
     const { wrapper } = await mountPanel({ needsYou: 1 })
     expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('1 espera você')
+  })
+
+  it('a contagem soma as conversas com resposta não lida, sem repetir a que já tem pedido', async () => {
+    const { wrapper } = await mountPanel({ needsYou: 1, pending: [{ sessionId: 'home1', kind: 'permission', tool: 'Bash', plan: false, title: 'Home Chat', source: 'chat', chatId: 'home1' }] })
+    const bot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }
+    const sessions = useSessionsStore()
+    sessions.botSessions.home1 = makeSession({ session_id: 'home1', bot, unread: true })
+    sessions.botSessions.run4 = makeSession({ session_id: 'run4', bot, unread: true })
+    await flushPromises()
+    expect(wrapper.get('[data-test="panel-tab-badge"]').text()).toBe('3')
   })
 
   it('sem nada esperando não há selo, e a aba Conversas nunca tem', async () => {

@@ -42,7 +42,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Cor e emoji do projeto mudam pela marca no cabeçalho dele.
 - Preferências ficam em nove assuntos, e a barra de salvar só aparece quando algo mudou.
 - Na interface, Inbox vira Caixa, Home Chat vira Conversa principal, worker vira ajudante e Look around vira Ronda.
-- "Espera você" passa a contar o mesmo em todas as telas: pedido, erro ou resposta que você ainda não viu, com os bots incluídos. O que só terminou de responder aparece como "Já respondeu", com outro sinal, no lugar de "Sua vez".
+- "Espera você" passa a contar o mesmo em todas as telas: pedido, erro ou resposta que você ainda não viu, com os bots incluídos. O que só terminou de responder aparece como "Já respondeu", com outro sinal, no lugar de "Sua vez". O Início do bot lista também as conversas dele com resposta não lida ou que pararam com erro.
 - No fechamento, "Falta ação sua" vira "Passo seu para fechar", sem a cor de quem espera você.
 
 ### Removido

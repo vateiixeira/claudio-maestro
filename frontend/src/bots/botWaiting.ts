@@ -1,16 +1,32 @@
 import { waitsForYou } from '../conversation/needsYou'
 import { useBotsStore } from '../stores/bots'
 import { useSessionsStore } from '../stores/sessions'
-import type { BotChat, BotOverview, BotPending } from '../types/api'
+import type { BotChat, BotOverview, BotPending, Session } from '../types/api'
 
 /** Whether a prompt the backend listed asks for the person: a worker's question or plan goes to its coordinator, only its permission does. */
 export function asksPerson(pending: Pick<BotPending, 'source' | 'kind' | 'plan'>): boolean {
   return pending.source !== 'worker' || (pending.kind === 'permission' && !pending.plan)
 }
 
-/** What the panel of the bot has for the person: the prompts it lists and the items. */
-export function panelWaiting(overview?: BotOverview | null): number {
-  return overview ? overview.pending.filter(asksPerson).length + overview.needsYou : 0
+const isOfBot = (session: Session, botId: string) => (session.bot ?? session.acting_for_bot)?.id === botId
+
+/**
+ * The conversations of a bot that wait for the person and that no prompt of `overview.pending` already shows: a reply not read
+ * yet or an error. `useBotOverview` counts them, so the panel lists them too.
+ */
+export function useUnlistedConversations(): (botId: string, overview?: BotOverview | null) => Session[] {
+  const sessions = useSessionsStore()
+  return (botId, overview) => {
+    const listed = new Set(overview?.pending.filter(asksPerson).map((item) => item.sessionId))
+    return sessions.withBots.filter((s) => isOfBot(s, botId) && waitsForYou(s) && !listed.has(s.session_id))
+  }
+}
+
+/** How many things the Início tab of the panel lists for the person: the prompts, the other conversations that wait and the items. */
+export function usePanelWaiting(): (botId: string, overview?: BotOverview | null) => number {
+  const unlisted = useUnlistedConversations()
+  return (botId, overview) =>
+    overview ? overview.pending.filter(asksPerson).length + unlisted(botId, overview).length + overview.needsYou : 0
 }
 
 /**
@@ -23,7 +39,7 @@ export function useBotOverview(): (botId: string) => BotOverview | null {
   return (botId) => {
     const overview = bots.overview[botId]
     if (!overview) return null
-    const conversations = sessions.withBots.filter((s) => (s.bot ?? s.acting_for_bot)?.id === botId && waitsForYou(s)).length
+    const conversations = sessions.withBots.filter((s) => isOfBot(s, botId) && waitsForYou(s)).length
     return { ...overview, needsYou: overview.needsYou + conversations }
   }
 }

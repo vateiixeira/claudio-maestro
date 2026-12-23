@@ -4,7 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { createBotChat, newHomeChat, putBotsSettings, resumeBot } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
-import { panelWaiting, useBotOverview, useChatRests } from '../../bots/botWaiting'
+import { useBotOverview, useChatRests, usePanelWaiting } from '../../bots/botWaiting'
 import { pageBadge } from '../../bots/pageBadge'
 import { botRoute } from '../../bots/routes'
 import { type SecondLine, secondLine } from '../../bots/secondLine'
@@ -42,7 +42,8 @@ const store = useBotsStore()
 const error = ref<string | null>(null)
 const sideChats = computed(() => props.chats.filter((chat) => !chat.home && !chat.closed))
 const homeActive = computed(() => props.activeChat === props.bot.chat_session_id)
-const needsYou = computed(() => panelWaiting(props.overview))
+const waitingOf = usePanelWaiting()
+const needsYou = computed(() => waitingOf(props.bot.id, props.overview))
 const overviewOf = useBotOverview()
 const whole = computed(() => overviewOf(props.bot.id) ?? props.overview)
 const badge = computed(() => pageBadge(props.bot, whole.value))
