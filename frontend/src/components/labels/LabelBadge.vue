@@ -22,7 +22,7 @@ const style = computed(() => labelStyle(props.label.color))
     <span
       data-test="label-dot"
       aria-hidden="true"
-      class="size-2 shrink-0 rounded-full border border-fg-subtle"
+      class="h-3 w-1 shrink-0 rounded-sm"
       style="background: var(--label-dot)"
     />
     <span class="min-w-0" :class="wrap ? '[overflow-wrap:anywhere]' : 'truncate'">{{ label.slug }}</span>

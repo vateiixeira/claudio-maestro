@@ -195,7 +195,7 @@ function onKeydown(event: KeyboardEvent) {
         data-test="label-toggle"
         :aria-expanded="open"
         :aria-controls="open ? panelId : undefined"
-        class="h-6 rounded-md border border-line-strong px-2 text-xs text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        class="h-7 cursor-pointer rounded-md border border-line-strong px-2.5 text-[0.8125rem] text-fg-muted hover:bg-card hover:text-fg pointer-coarse:h-11 pointer-coarse:px-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         @mousedown.prevent
         @click="onToggle"
       >{{ open ? 'Fechar' : 'Editar' }}</button>
@@ -214,15 +214,15 @@ function onKeydown(event: KeyboardEvent) {
           data-test="label-chip"
           :data-slug="label.slug"
           :style="labelStyle(label.color)"
-          class="inline-flex h-6.5 max-w-full items-center gap-1.5 rounded-full pr-1 pl-2.5 font-mono text-xs"
+          class="inline-flex h-6.5 max-w-full items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[0.8125rem] pointer-coarse:h-9"
         >
-          <span aria-hidden="true" class="size-2 shrink-0 rounded-full border border-fg-subtle" style="background: var(--label-dot)" />
+          <span aria-hidden="true" class="h-3 w-1 shrink-0 rounded-sm" style="background: var(--label-dot)" />
           <span class="min-w-0 truncate" :title="label.slug">{{ label.slug }}</span>
           <button
             type="button"
             data-test="label-chip-remove"
             :aria-label="`Tirar a etiqueta ${label.slug}`"
-            class="flex size-4.5 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+            class="flex size-4.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg-muted hover:bg-line-strong hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:size-8"
             @mousedown.prevent
             @click.stop="removeChip(label.id)"
           ><IconClose :size="10" /></button>
@@ -247,7 +247,7 @@ function onKeydown(event: KeyboardEvent) {
       </div>
 
       <div class="rounded-xl border border-line bg-card p-1.5 shadow-lg" @mousedown.prevent>
-        <p v-if="!labels.labels.length" class="m-0 px-2.5 py-2 text-xs text-fg-muted">Nenhuma etiqueta criada ainda.</p>
+        <p v-if="!labels.labels.length" class="m-0 px-2.5 py-2 text-xs text-fg-muted">Nenhuma etiqueta ainda. Escreva um nome para criar a primeira.</p>
         <div :id="listId" role="listbox" aria-label="Etiquetas" aria-multiselectable="true" class="scroll-thin flex max-h-64 flex-col overflow-y-auto">
           <div
             v-for="(label, index) in options"
@@ -258,14 +258,14 @@ function onKeydown(event: KeyboardEvent) {
             :data-slug="label.slug"
             :data-active="active === index ? 'true' : undefined"
             :aria-selected="selected.includes(label.id) ? 'true' : 'false'"
-            class="flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 hover:bg-elevated data-active:bg-elevated"
+            class="flex h-9 shrink-0 cursor-pointer pointer-coarse:h-11 items-center gap-2.5 rounded-lg px-2.5 hover:bg-elevated data-active:bg-elevated"
             @click="toggle(label.id)"
           >
             <span
               :style="labelStyle(label.color)"
-              class="inline-flex h-6.5 min-w-0 items-center gap-1.5 rounded-full px-2.5 font-mono text-xs"
+              class="inline-flex h-6.5 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]"
             >
-              <span aria-hidden="true" class="size-2 shrink-0 rounded-full border border-fg-subtle" style="background: var(--label-dot)" />
+              <span aria-hidden="true" class="h-3 w-1 shrink-0 rounded-sm" style="background: var(--label-dot)" />
               <span class="min-w-0 truncate text-fg">
                 <template v-if="parts(label.slug)">{{ parts(label.slug)!.before }}<mark class="bg-transparent font-bold text-fg underline underline-offset-[3px]">{{ parts(label.slug)!.match }}</mark>{{ parts(label.slug)!.after }}</template>
                 <template v-else>{{ label.slug }}</template>
@@ -292,7 +292,7 @@ function onKeydown(event: KeyboardEvent) {
               <IconPlus :size="14" class="shrink-0 text-primary" />
               <span class="text-sm whitespace-nowrap">Criar etiqueta</span>
               <LabelBadge :label="{ id: 0, slug: query.trim(), color, created_at: 0 }" wrap />
-              <kbd class="ml-auto shrink-0 rounded-[5px] border border-line-strong px-1.5 font-mono text-[0.6875rem] text-fg-muted">Enter</kbd>
+              <kbd class="ml-auto shrink-0 rounded-[5px] border border-line-strong px-1.5 text-xs text-fg-muted pointer-coarse:hidden">Enter</kbd>
             </div>
           </template>
         </div>
@@ -300,13 +300,13 @@ function onKeydown(event: KeyboardEvent) {
           <span class="text-xs text-fg-muted">Cor</span>
           <LabelPalette v-model="color" data-test="label-new-color" />
         </div>
-        <p class="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-2.5 pt-2 pb-1 text-[0.6875rem] text-fg-subtle">
+        <p class="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-2.5 pt-2 pb-1 text-xs text-fg-subtle pointer-coarse:hidden">
           <span><kbd class="inline-flex items-center rounded-[5px] border border-line-strong px-1.5 py-px text-fg-muted" aria-label="Setas"><IconArrowUp :size="10" /><IconArrowDown :size="10" /></kbd> navegar</span>
-          <span><kbd class="rounded-[5px] border border-line-strong px-1.5 font-mono text-fg-muted">Enter</kbd> {{ canCreate && active < 0 ? 'cria e marca' : 'marca' }}</span>
-          <span><kbd class="rounded-[5px] border border-line-strong px-1.5 font-mono text-fg-muted">Esc</kbd> fecha</span>
+          <span><kbd class="rounded-[5px] border border-line-strong px-1.5 text-fg-muted">Enter</kbd> {{ canCreate && active < 0 ? 'cria e marca' : 'marca' }}</span>
+          <span><kbd class="rounded-[5px] border border-line-strong px-1.5 text-fg-muted">Esc</kbd> fecha</span>
         </p>
       </div>
-      <p v-if="error" data-test="label-error" role="alert" class="m-0 text-xs text-diff-del-fg">{{ error }}</p>
+      <p v-if="error" data-test="label-error" role="alert" class="m-0 text-[0.8125rem] text-diff-del-fg">{{ error }}</p>
     </div>
   </dd>
 </template>

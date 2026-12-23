@@ -494,7 +494,7 @@ describe('propriedade Etiquetas', () => {
     const { wrapper } = mountProperty()
     useLabelsStore(pinia).labels = []
     await openPanel(wrapper)
-    expect(wrapper.text()).toContain('Nenhuma etiqueta criada ainda.')
+    expect(wrapper.text()).toContain('Nenhuma etiqueta ainda.')
     await search(wrapper).setValue('primeira')
     expect(wrapper.find('[data-test="label-new-save"]').exists()).toBe(true)
   })

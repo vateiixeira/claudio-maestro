@@ -296,12 +296,12 @@ async function markAll() {
             <span v-if="t.count" data-test="inbox-tab-count" class="text-[0.8125rem] tabular-nums" :class="t.id === 'pede-voce' ? 'text-secondary-soft' : 'text-fg-subtle'">{{ t.count }}</span>
           </button>
         </div>
-        <div class="flex flex-wrap items-end gap-3">
-          <div class="flex min-w-0 flex-col gap-1 max-sm:w-full">
+        <div class="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+          <div class="flex min-w-0 flex-col gap-1">
             <label for="inbox-search" class="text-[0.8125rem] text-fg-muted">Buscar</label>
             <input id="inbox-search" v-model="search" name="inbox-search" data-test="inbox-search" type="search" placeholder="Título ou nome do bot" :class="[FILTER_FIELD, 'w-full sm:w-64']" />
           </div>
-          <div class="flex min-w-0 flex-col gap-1 max-sm:w-full">
+          <div class="flex min-w-0 flex-col gap-1">
             <label for="inbox-project" class="text-[0.8125rem] text-fg-muted">Projeto</label>
             <select id="inbox-project" v-model="projectFilter" name="inbox-project" data-test="inbox-project" :class="[FILTER_FIELD, 'w-full sm:w-56']">
               <option value="">Todos os projetos</option>
