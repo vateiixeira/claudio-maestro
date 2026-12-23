@@ -48,7 +48,7 @@ test('abre arquivos de diferentes formatos no scratchpad da conversa', async ({ 
       await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(1)
     } else if (name === 'mapa.svg') {
       const frame = preview.locator('iframe')
-      await expect(frame).toHaveAttribute('sandbox', '')
+      await expect(frame).toHaveAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
       await expect(frame.contentFrame().locator('svg')).toBeVisible()
       await expect(frame.contentFrame().locator('svg title')).toHaveText('Mapa da loja')
     } else if (name === 'dados.123') {
@@ -104,11 +104,58 @@ test('abre uma prévia HTML da conversa em uma aba isolada do Maestro', async ({
   await page.getByRole('link', { name: label }).click()
   const preview = await opened
   const frame = preview.locator('iframe')
-  await expect(frame).toHaveAttribute('sandbox', '')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
   await expect(frame.contentFrame().getByRole('heading', { name: 'Veja as três opções' })).toBeVisible()
   const fallback = frame.contentFrame().locator('noscript details')
   await fallback.locator('summary').click()
   await expect(fallback.locator('p')).toHaveText('Nove conversas visíveis.')
   await expect(fallback.locator('p')).toBeVisible()
   await expect(preview.getByRole('link', { name: 'Baixar arquivo' })).toHaveAttribute('download', name)
+})
+
+test('a prévia HTML mostra as imagens e os estilos da pasta e abre os links em outra aba', async ({ page, context }) => {
+  const folder = '/projetos/loja/.runtime/redesenho'
+  const files: Record<string, string | Buffer> = {
+    [`${folder}/index.html`]: `<!doctype html><link rel="stylesheet" href="css/pagina.css">
+      <nav><a href="#fim">Ir para o fim</a></nav><h1>Telas novas</h1>
+      <a href="depois/m%C3%AAs.png" target="_blank"><img loading="lazy" src="depois/m%C3%AAs.png" alt="Mês" width="60" height="60"></a>
+      <a href="outra.html#topo">Outra página</a>
+      <div style="height: 3000px"></div><h2 id="fim">Fim da página</h2>`,
+    [`${folder}/outra.html`]: '<!doctype html><h1>Segunda página</h1><img src="../redesenho/depois/mês.png" alt="Mês de novo">',
+    [`${folder}/css/pagina.css`]: 'h1 { color: rgb(1, 2, 3); background-image: url("../depois/mês.png") }',
+    [`${folder}/depois/mês.png`]: png,
+  }
+  await context.route('**/api/sessions/*/arquivo?*', (route) => {
+    expect(route.request().headers()['x-maestro']).toBe('1')
+    const body = files[new URL(route.request().url()).searchParams.get('path') ?? '']
+    return body === undefined
+      ? route.fulfill({ status: 404, json: { detail: 'Arquivo indisponível nesta máquina.' } })
+      : route.fulfill({ contentType: 'application/octet-stream', body })
+  })
+  const width = (image: import('@playwright/test').Locator) => image.evaluate((node: HTMLImageElement) => node.naturalWidth)
+  const session = await openSeededSession(page)
+  // A tab of its own: Playwright's clicks inside the scriptless frame log errors the page did not cause.
+  const reader = await context.newPage()
+  await reader.goto(`/sessions/${session}/arquivo?caminho=${encodeURIComponent(`${folder}/index.html`)}`)
+  const frame = reader.locator('iframe').contentFrame()
+  const heading = frame.getByRole('heading', { name: 'Telas novas' })
+  await expect(heading).toBeVisible()
+  await expect.poll(() => width(frame.getByRole('img', { name: 'Mês' }))).toBe(1)
+  await expect(heading).toHaveCSS('color', 'rgb(1, 2, 3)')
+  await expect(heading).toHaveCSS('background-image', /^url\("data:image\/png/)
+
+  const imageOpened = reader.waitForEvent('popup')
+  await frame.getByRole('link', { name: 'Mês' }).click()
+  const image = await imageOpened
+  await expect.poll(() => width(image.getByRole('img', { name: 'mês.png' }))).toBe(1)
+
+  const pageOpened = reader.waitForEvent('popup')
+  await frame.getByRole('link', { name: 'Outra página' }).click()
+  const other = (await pageOpened).locator('iframe').contentFrame()
+  await expect(other.getByRole('heading', { name: 'Segunda página' })).toBeVisible()
+  await expect.poll(() => width(other.getByRole('img', { name: 'Mês de novo' }))).toBe(1)
+
+  await frame.getByRole('link', { name: 'Ir para o fim' }).click()
+  await expect(frame.getByRole('heading', { name: 'Fim da página' })).toBeInViewport()
+  await expect(heading).toBeAttached()
 })

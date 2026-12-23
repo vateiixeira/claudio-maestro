@@ -2,7 +2,8 @@
 import { computed, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorMessage, fetchArtifact, fetchSessionFile } from '../api/http'
-import { artifactImageType, validArtifactPath } from '../conversation/artifacts'
+import { artifactHref, artifactImageType, validArtifactPath } from '../conversation/artifacts'
+import { prepareHtmlPreview } from '../conversation/htmlPreview'
 
 const props = defineProps<{ id?: string }>()
 const route = useRoute()
@@ -65,13 +66,20 @@ watch([path, scratchpad, artifact, () => props.id], async ([requested, scratch, 
     if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
   })
   try {
-    const blob = sessionId
-      ? await fetchSessionFile(sessionId, requested, !!scratch, abort.signal)
-      : await fetchArtifact(artifactPath, abort.signal)
+    const read = (file: string) => sessionId
+      ? fetchSessionFile(sessionId, file, !!scratch, abort.signal)
+      : fetchArtifact(file, abort.signal)
+    const href = (file: string) => window.location.origin + (sessionId
+      ? `/sessions/${encodeURIComponent(sessionId)}/arquivo?${scratch ? 'rascunho' : 'caminho'}=${encodeURIComponent(file)}`
+      : artifactHref(file))
+    const source = sessionId ? requested : artifactPath
+    const blob = await read(source)
     const extension = /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase() ?? ''
     const imageType = artifactImageType(filename)
     // SVG can contain scripts, so it shares the isolated preview instead of getting an image blob URL.
-    const html = isolatedPreviewExtensions.has(extension) ? await blob.text() : null
+    const html = isolatedPreviewExtensions.has(extension)
+      ? await prepareHtmlPreview(await blob.text(), { path: source, read, href })
+      : null
     const text = html === null && !imageType && extension !== 'pdf' ? await textPreview(blob) : null
     if (abort.signal.aborted) return
     downloadUrl.value = URL.createObjectURL(blob)
@@ -95,7 +103,8 @@ watch([path, scratchpad, artifact, () => props.id], async ([requested, scratch, 
         :download="name"
       >Baixar arquivo</a>
     </header>
-    <iframe v-if="previewHtml" class="min-h-0 w-full grow border-0" :title="name" sandbox="" referrerpolicy="no-referrer" :srcdoc="previewHtml" />
+    <!-- Scripts never run. The popups are the links of the page, and without the escape the app would open in them without scripts too. -->
+    <iframe v-if="previewHtml" class="min-h-0 w-full grow border-0" :title="name" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" :srcdoc="previewHtml" />
     <div v-else-if="previewUrl" class="min-h-0 grow overflow-auto">
       <img class="mx-auto max-w-none" :src="previewUrl" :alt="name" />
     </div>
