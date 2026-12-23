@@ -1,11 +1,11 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, openNewConversation, test } from './fixtures'
 
 // The fake agent scripts a model swap when the message asks for it (`model_switch_turn`).
 // The conversations live in "Sem projeto": the file name keeps it after scratch-conversation,
 // which expects to find none there.
 
-const NOTICE = 'O filtro de segurança do Opus 5.6 barrou esta mensagem (cibersegurança). A sessão continua no Opus 4.8.'
+const NOTICE = 'O filtro de segurança do Opus 5.6 barrou esta mensagem (cibersegurança). A conversa continua no Opus 4.8.'
 
 const main = (page: Page) => page.getByRole('main')
 const modelButton = (page: Page) => page.getByRole('button', { name: /^Modelo:/ })
@@ -17,7 +17,7 @@ async function startConversation(page: Page, prompt: string) {
     route.fulfill({ json: [] }),
   )
   await page.goto('/inbox')
-  await page.getByTestId('nav-new').click()
+  await openNewConversation(page)
   const modal = page.getByTestId('new-conversation-modal')
   await modal.getByTestId('nc-project').selectOption({ label: 'Sem projeto' })
   await modal.getByTestId('nc-prompt').fill(prompt)
@@ -115,7 +115,7 @@ test('troca de modelo: reescolher raciocínio e permissões atuais não manda na
 test('troca no subagente: avisa sem mudar o modelo da sessão', async ({ page }) => {
   await startConversation(page, 'simular troca de modelo no subagente')
   await expect(main(page).getByText('O subagente terminou.', { exact: true })).toBeVisible()
-  await expect(main(page).getByText(/subagente.*(filtro de segurança)|filtro de segurança.*subagente/i)).toBeVisible()
+  await expect(main(page).getByText(/filtro de segurança.*ajudante/i)).toBeVisible()
   await expect(main(page).getByText('Trecho do subagente que o filtro retira.')).toHaveCount(0)
   await expect(back(page)).toHaveCount(0)
   await expect(modelButton(page)).not.toHaveAccessibleName('Modelo: Opus 4.8')
@@ -143,7 +143,7 @@ test('troca de modelo: com um modelo escolhido na sessão, volta para ele', asyn
   await expect(modelButton(page)).toHaveAccessibleName(/^Modelo: Haiku/)
   const chosen = (await modelButton(page).getAttribute('aria-label'))!
 
-  await page.getByRole('combobox', { name: 'Mensagem para a sessão' }).fill('simular troca de modelo')
+  await page.getByRole('combobox', { name: 'Mensagem', exact: true }).fill('simular troca de modelo')
   await page.getByRole('button', { name: 'Enviar' }).click()
   await expect(modelButton(page)).toHaveAccessibleName('Modelo: Opus 4.8')
 

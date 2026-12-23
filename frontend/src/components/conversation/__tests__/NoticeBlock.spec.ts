@@ -18,7 +18,7 @@ describe('NoticeBlock: linha de texto, sem caixa', () => {
 
   it.each([
     ['info', 'text-fg-muted'],
-    ['warning', 'text-warning-soft'],
+    ['warning', 'text-fg'],
     ['error', 'text-diff-del-fg'],
   ] as const)('o nível %s tem a cor %s', (level, color) => {
     expect(mountNotice(level).classes()).toContain(color)

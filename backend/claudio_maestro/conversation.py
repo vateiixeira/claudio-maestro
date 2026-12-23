@@ -297,10 +297,10 @@ def _model_switch_notice(subtype: str, data: dict[str, Any]) -> tuple[NoticeLeve
         return "error", f"{subject} esta mensagem{about}. Nenhum outro modelo respondeu no lugar."
     if data.get("scope") == "local":
         return "warning", (
-            f"{subject} um pedido de um subagente ou de uma pergunta lateral{about}. "
-            f"Só esse pedido foi para o {fallback}; o modelo da sessão não mudou."
+            f"{subject} um pedido de um ajudante ou de uma pergunta lateral{about}. "
+            f"Só esse pedido foi para o {fallback}; o modelo da conversa não mudou."
         )
-    return "warning", f"{subject} esta mensagem{about}. A sessão continua no {fallback}."
+    return "warning", f"{subject} esta mensagem{about}. A conversa continua no {fallback}."
 
 
 BACKGROUND_ITEMS_MAX = 5

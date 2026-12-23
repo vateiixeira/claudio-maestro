@@ -48,7 +48,7 @@ FALLBACK = "claude-opus-4-8"
 SONNET = "claude-sonnet-5-5"
 SWITCH_TEXT = (
     "O filtro de segurança do Opus 5.6 barrou esta mensagem (cibersegurança). "
-    "A sessão continua no Opus 4.8."
+    "A conversa continua no Opus 4.8."
 )
 
 
@@ -151,7 +151,7 @@ def test_category_is_translated_or_left_out(category: str | None, shown: str):
     text = notices(builder)[0][1]
     assert text == (
         f"O filtro de segurança do Opus 5.6 barrou esta mensagem{shown}. "
-        "A sessão continua no Opus 4.8."
+        "A conversa continua no Opus 4.8."
     )
     assert "brand_new" not in text
 
@@ -163,8 +163,8 @@ def test_local_scope_says_only_that_request_changed():
 
     assert notices(builder) == [(
         "warning",
-        "O filtro de segurança do Opus 5.6 barrou um pedido de um subagente ou de uma pergunta "
-        "lateral (cibersegurança). Só esse pedido foi para o Opus 4.8; o modelo da sessão não mudou.",
+        "O filtro de segurança do Opus 5.6 barrou um pedido de um ajudante ou de uma pergunta "
+        "lateral (cibersegurança). Só esse pedido foi para o Opus 4.8; o modelo da conversa não mudou.",
     )]
     assert builder.take_model_switch() is None
 
@@ -816,7 +816,7 @@ def test_the_provisional_notice_of_a_chain_leaves_with_the_final_one():
 
     assert [text for _, text in notices(builder)] == [
         "O filtro de segurança do Opus 4.8 barrou esta mensagem (cibersegurança). "
-        "A sessão continua no Sonnet 5.5."
+        "A conversa continua no Sonnet 5.5."
     ]
 
 

@@ -663,8 +663,10 @@ describe('modelo trocado pelo CLI', () => {
     const trigger = button(w, 'Modelo')
     expect(trigger.text()).toBe('Opus 4.8')
     expect(trigger.attributes('aria-label')).toBe('Modelo: Opus 4.8')
-    expect(trigger.attributes('title')).toBe('O Claude trocou o modelo desta sessão. Escolhido: Sonnet 5.')
+    expect(trigger.attributes('title')).toBe('O Claude trocou o modelo desta conversa. Escolhido: Sonnet 5.')
     expect(back(w).text()).toBe('Voltar para Opus 5.6')
+    // Nobody waits here: the amber is only for what waits for the person.
+    expect(w.html()).not.toMatch(/(text|bg|border)-secondary/)
   })
 
   it('volta numa ação, mandando o modelo escolhido mesmo sendo o salvo', async () => {

@@ -49,7 +49,7 @@ const modelSwitch = computed(() => options.value?.model_switch ?? null)
 const modelText = computed(() => modelSwitch.value ? formatModelName(modelSwitch.value.fallback_model) : chosenText.value)
 // The button shows the short name; when that drops a suffix, the tooltip keeps the full one.
 const modelTitle = computed(() => {
-  if (modelSwitch.value) return `O Claude trocou o modelo desta sessão. Escolhido: ${chosenText.value}.`
+  if (modelSwitch.value) return `O Claude trocou o modelo desta conversa. Escolhido: ${chosenText.value}.`
   const parts = shortModelLabel(modelText.value) !== modelText.value ? [modelText.value] : []
   if (options.value?.model_resolved) parts.push(`Em uso: ${options.value.model_resolved}`)
   return parts.length ? parts.join(', ') : undefined
@@ -195,7 +195,7 @@ function confirmBypass() {
       type="button"
       data-test="model-switch-return"
       :disabled="saving"
-      class="h-9 cursor-pointer rounded-md px-2 text-[0.8125rem] text-secondary-soft underline underline-offset-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
+      class="h-9 cursor-pointer rounded-md px-2 text-[0.8125rem] text-fg underline decoration-fg-subtle underline-offset-4 hover:decoration-fg pointer-coarse:h-11 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
       @click="selectModel(modelValue)"
     >Voltar para {{ formatModelName(modelSwitch.original_model) }}</button>
     <OptionMenu
