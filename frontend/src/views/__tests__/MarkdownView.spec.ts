@@ -34,13 +34,13 @@ describe('MarkdownView', () => {
     expect(wrapper.find('[data-test="md-path"]').text()).toBe('/p/docs/plans/a.md')
     expect(wrapper.find('[data-test="md-body"] h1').text()).toBe('Plano A')
     expect(wrapper.find('[data-test="md-body"] input.task-checkbox').attributes('disabled')).toBeDefined()
-    expect(document.title).toBe('Plano A · Cláudio Maestro')
+    expect(document.title).toBe('Plano A - Cláudio Maestro')
   })
 
   it('sem título no arquivo, a aba usa o nome', async () => {
     vi.stubGlobal('fetch', routeFetch({ [URL_A]: () => jsonResponse(fileA({ content: 'texto' })) }))
     await open()
-    expect(document.title).toBe('a.md · Cláudio Maestro')
+    expect(document.title).toBe('a.md - Cláudio Maestro')
   })
 
   it('link relativo parte da pasta do documento e navega na mesma aba', async () => {
@@ -96,7 +96,7 @@ describe('MarkdownView', () => {
     const content = '```bash\n# comentário\n```\n\n# Título real\n'
     vi.stubGlobal('fetch', routeFetch({ [URL_A]: () => jsonResponse(fileA({ content })) }))
     await open()
-    expect(document.title).toBe('Título real · Cláudio Maestro')
+    expect(document.title).toBe('Título real - Cláudio Maestro')
   })
 
   it('rola até a âncora mesmo se uma recarga atropelar a carga inicial', async () => {

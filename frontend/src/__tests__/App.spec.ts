@@ -251,7 +251,7 @@ describe('página de leitura', () => {
     expect(wrapper.find('main').exists()).toBe(false)
     expect(loadEverything).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="md-body"] h1').text()).toBe('A')
-    expect(document.title).toBe('A · Cláudio Maestro')
+    expect(document.title).toBe('A - Cláudio Maestro')
   })
 })
 

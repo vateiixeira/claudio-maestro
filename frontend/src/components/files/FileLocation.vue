@@ -60,20 +60,20 @@ const heading = computed(() => location.value?.kind === 'directory'
 <template>
   <p v-if="searching" role="status" class="text-fg-muted">Procurando no projeto…</p>
   <section v-else-if="entries.length" data-test="file-location">
-    <h2 class="font-medium">{{ heading }}</h2>
+    <h2 class="m-0 text-lg font-semibold">{{ heading }}</h2>
     <p v-if="location!.total > entries.length" class="mt-1 text-sm text-fg-muted">Mostrando os {{ entries.length }} primeiros.</p>
-    <ul class="mt-3 divide-y divide-line rounded-lg border border-line bg-panel">
+    <ul class="m-0 mt-4 list-none divide-y divide-line border-y border-line p-0">
       <li v-for="entry in entries" :key="entry.path">
         <RouterLink
           :to="fileViewHref(sessionId, entry.path, location!.kind === 'directory' ? null : line)"
-          class="block px-4 py-2 font-mono text-sm break-all hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex min-h-10 items-center px-2 py-2 font-mono text-sm break-all text-fg no-underline hover:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11"
         >{{ entry.relative }}{{ entry.type === 'directory' ? '/' : '' }}</RouterLink>
       </li>
     </ul>
   </section>
-  <div v-else role="alert" data-test="file-location-reason" class="rounded-lg border border-line bg-panel px-4 py-3">
-    <p class="font-medium">{{ location?.kind === 'directory' ? 'Nada para mostrar.' : 'Não foi possível abrir o arquivo.' }}</p>
-    <p class="mt-1 text-fg-muted">{{ reason }}</p>
-    <p class="mt-1 font-mono text-xs break-all text-fg-subtle">{{ path }}</p>
+  <div v-else role="alert" data-test="file-location-reason">
+    <p class="m-0 text-lg font-semibold">{{ location?.kind === 'directory' ? 'Nada para mostrar.' : 'Não foi possível abrir o arquivo.' }}</p>
+    <p class="mt-2 text-fg-muted">{{ reason }}</p>
+    <p class="mt-2 font-mono text-xs break-all text-fg-subtle">{{ path }}</p>
   </div>
 </template>

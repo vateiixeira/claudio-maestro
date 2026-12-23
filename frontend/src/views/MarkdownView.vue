@@ -45,7 +45,7 @@ function firstHeading(content: string): string | undefined {
   return undefined
 }
 const title = computed(() => (file.value && firstHeading(file.value.content)) || name.value)
-watchEffect(() => { document.title = file.value ? `${title.value} · Cláudio Maestro` : 'Cláudio Maestro' })
+watchEffect(() => { document.title = file.value ? `${title.value} - Cláudio Maestro` : 'Cláudio Maestro' })
 
 // Drops answers of an older request when a newer one was started.
 let ticket = 0
@@ -158,14 +158,14 @@ async function copyPath() {
         <button
           type="button"
           data-test="md-copy-path"
-          class="h-7 shrink-0 rounded-md border border-line-strong px-2.5 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-md border border-line-strong bg-transparent px-3 text-[0.8125rem] font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11"
           @click="copyPath"
         >Copiar caminho</button>
         <button
           v-if="file"
           type="button"
           data-test="md-open-editor"
-          class="h-7 shrink-0 rounded-md border border-line-strong px-2.5 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-md border border-line-strong bg-transparent px-3 text-[0.8125rem] font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11"
           @click="openEditor"
         >Abrir no editor</button>
         <p v-if="notice" data-test="md-notice" class="w-full text-xs text-fg-muted" aria-live="polite">{{ notice }}</p>
@@ -174,8 +174,8 @@ async function copyPath() {
     <article class="mx-auto max-w-[80ch] px-4 py-8">
       <p v-if="loading && !file" class="text-fg-muted">Carregando…</p>
       <FileLocation v-else-if="error && missing" :session-id="id" :path="requested" :error="error" />
-      <div v-else-if="error" data-test="md-error" role="alert" class="rounded-lg border border-line bg-panel px-4 py-3">
-        <p class="font-medium">Não foi possível abrir o arquivo.</p>
+      <div v-else-if="error" data-test="md-error" role="alert">
+        <p class="m-0 text-lg font-semibold">Não foi possível abrir o arquivo.</p>
         <p class="mt-1 text-fg-muted">{{ error }}</p>
         <p v-if="requested" class="mt-1 font-mono text-xs text-fg-subtle">{{ requested }}</p>
       </div>

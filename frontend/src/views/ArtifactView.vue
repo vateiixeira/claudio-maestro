@@ -63,7 +63,7 @@ if (!document.head.querySelector('meta[data-preview-frames]')) {
   document.head.append(policy)
 }
 
-watchEffect(() => { document.title = `${name.value || 'Arquivo'} · Cláudio Maestro` })
+watchEffect(() => { document.title = `${name.value || 'Arquivo'} - Cláudio Maestro` })
 
 /** Prepares the page on screen again, with its scripts running or not. */
 let preparePage: ((scripts: boolean) => Promise<void>) | null = null
@@ -141,15 +141,15 @@ async function copyPath() {
   }
 }
 
-const buttonClass = 'shrink-0 rounded-md border border-line-strong px-2.5 py-1 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary'
+const buttonClass = 'inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-md border border-line-strong bg-transparent px-3 text-[0.8125rem] font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11'
 </script>
 
 <template>
   <div class="flex h-full flex-col">
-    <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
-      <div class="min-w-40 basis-0 grow">
-        <h1 class="truncate text-sm font-semibold">{{ name || 'Arquivo' }}</h1>
-        <p v-if="shownPath.includes('/')" data-test="file-path" class="truncate font-mono text-xs text-fg-subtle" :title="shownPath">{{ shownPath }}</p>
+    <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 max-sm:gap-x-2">
+      <div class="min-w-0 basis-0 grow max-sm:basis-full">
+        <h1 class="m-0 truncate text-sm font-semibold">{{ name || 'Arquivo' }}</h1>
+        <p v-if="shownPath.includes('/')" data-test="file-path" class="m-0 truncate font-mono text-xs text-fg-subtle" :title="shownPath">{{ shownPath }}</p>
       </div>
       <span role="status" class="text-xs text-fg-muted empty:hidden">{{ copied }}</span>
       <button
@@ -160,7 +160,7 @@ const buttonClass = 'shrink-0 rounded-md border border-line-strong px-2.5 py-1 t
         @click="preparePage?.(!page.running)"
       >{{ page.running ? 'Parar scripts' : 'Rodar scripts' }}</button>
       <button v-if="id && path" type="button" :class="buttonClass" @click="copyPath">Copiar caminho</button>
-      <a v-if="downloadUrl" :class="buttonClass" :href="downloadUrl" :download="name">Baixar arquivo</a>
+      <a v-if="downloadUrl" :class="[buttonClass, 'no-underline']" :href="downloadUrl" :download="name">Baixar arquivo</a>
     </header>
     <!-- The popups are the links of the page, and without the escape the app would open in them without scripts.
          A sandbox only changes with a new frame, hence the key. -->
@@ -184,7 +184,7 @@ const buttonClass = 'shrink-0 rounded-md border border-line-strong px-2.5 py-1 t
     </div>
     <pre v-else-if="previewText !== null" class="min-h-0 grow overflow-auto px-4 py-4 text-sm leading-relaxed"><code><template v-if="highlighted">{{ highlighted.before }}<mark ref="mark" class="bg-primary/15 text-fg">{{ highlighted.text }}</mark>{{ highlighted.after }}</template><template v-else>{{ previewText }}</template></code></pre>
     <div v-else-if="missing" class="min-h-0 grow overflow-auto px-4 py-6">
-      <div class="mx-auto max-w-[80ch]">
+      <div class="max-w-[80ch]">
         <FileLocation :session-id="id!" :path="path" :line="line" :scratchpad="!!scratchpad" :error="error" />
       </div>
     </div>
