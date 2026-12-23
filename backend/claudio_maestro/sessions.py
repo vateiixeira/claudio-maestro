@@ -6924,6 +6924,12 @@ class SessionManager:
             return prompt.kind, prompt.tool_name
         return None
 
+    def loaded_prompts(self, session_id: str) -> list[dict[str, Any]]:
+        """Every prompt a loaded session waits on, as the `prompts` of its state, oldest first; empty
+        when it is not held in memory. Memory only: for the event loop."""
+        session = self._sessions.get(session_id)
+        return [prompt.to_dict() for prompt in session.prompts.values()] if session is not None else []
+
     # Plans -------------------------------------------------------------------
 
     def project_roots(self) -> list[Path]:

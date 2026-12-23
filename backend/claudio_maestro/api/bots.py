@@ -244,6 +244,18 @@ async def start_bot_chat(bot_id: str, request: Request) -> dict:
     return {"id": f"{chats.CHAT_ID_PREFIX}{session_id}", "session_id": session_id}
 
 
+@router.get("/{bot_id}/round-prompts")
+async def bot_round_prompts(bot_id: str, request: Request) -> list[dict]:
+    """The permission requests the rounds of the bot wait on: `[{sessionId, title, prompts}]`, only the
+    rounds that have one. Each prompt is answered in its own conversation."""
+    service = get_service(request)
+    try:
+        bot = await asyncio.to_thread(service.get, bot_id)
+    except BotError as error:
+        raise refusal(error) from None
+    return await overview.round_prompts(service, bot)
+
+
 @router.post("/{bot_id}/unread")
 async def mark_bot_unread(bot_id: str, request: Request) -> dict:
     """"Marcar como não lido": the Home Chat reads as unread again (the sidebar of conversations

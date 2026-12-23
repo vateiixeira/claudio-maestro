@@ -18,7 +18,7 @@ from bots.test_work import make_worker, start_row
 from claudio_maestro import db
 from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
 from claudio_maestro.app import create_app
-from claudio_maestro.bots import items, overview, store, texts
+from claudio_maestro.bots import chats, items, overview, store, texts
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.config import Settings
 from claudio_maestro.orchestration.store.dispatches import BOT_ITEM_ORIGIN
@@ -207,6 +207,75 @@ async def test_overview_pending_from_worker_points_to_chat(bot_env, git_home):  
     # Nothing is pending for a worker that waits on nothing.
     clear_prompts(env, worker["session"])
     assert entry_of(await read_overview(env), ana)["pending"] == []
+
+
+# --- What the rounds ask permission for ---------------------------------------------------------------
+
+
+async def start_round(env, bot, title: str) -> str:
+    """The conversation a run of an automation of the bot opens."""
+    return await chats.start_side_chat(
+        env.service, bot, title=title, first_message=None, automation_run_id=f"run-{title}"
+    )
+
+
+async def test_round_prompts_lists_only_the_rounds_that_ask_for_permission(bot_env, git_home):  # noqa: F811
+    env = bot_env
+    ana = await ready_bot(env, "Ana")
+    bea = await ready_bot(env, "Bea")
+    first = await start_round(env, ana, "Ronda 1")
+    second = await start_round(env, ana, "Ronda 2")
+    quiet = await start_round(env, ana, "Ronda 3")
+    foreign = await start_round(env, bea, "Ronda de outra")
+    assert await overview.round_prompts(env.service, ana) == []
+
+    side = side_chat(env, ana, "Outro")
+    worker = make_worker(env, "w")
+    start_row(env, ana, worker, chat=first, now=now_ms(env))
+    for session_id in (ana.chat_session_id, side, worker["session"], foreign):
+        prompt(env, session_id, "Bash")
+    asked = [prompt(env, first, "Bash"), prompt(env, first, "Write")]
+    other = prompt(env, second, "Bash")
+
+    found = await overview.round_prompts(env.service, ana)
+
+    assert found == [
+        {"sessionId": second, "title": "Ronda 2", "prompts": [other.to_dict()]},
+        {"sessionId": first, "title": "Ronda 1", "prompts": [each.to_dict() for each in asked]},
+    ]
+    assert quiet not in [entry["sessionId"] for entry in found]
+    clear_prompts(env, ana.chat_session_id, side, worker["session"], foreign, first, second)
+
+
+async def test_round_prompts_leaves_the_questions_and_plans_out(bot_env):  # noqa: F811
+    env = bot_env
+    ana = await ready_bot(env, "Ana")
+    asking = await start_round(env, ana, "Pergunta antiga")
+    planning = await start_round(env, ana, "Plano")
+    both = await start_round(env, ana, "Os dois")
+    prompt(env, asking, QUESTION_TOOL)
+    prompt(env, planning, PLAN_TOOL)
+    prompt(env, both, QUESTION_TOOL)
+    permission = prompt(env, both, "Bash")
+
+    assert await overview.round_prompts(env.service, ana) == [
+        {"sessionId": both, "title": "Os dois", "prompts": [permission.to_dict()]},
+    ]
+    clear_prompts(env, asking, planning, both)
+
+
+async def test_round_prompts_opens_no_conversation(bot_env):  # noqa: F811
+    env = bot_env
+    ana = await ready_bot(env, "Ana")
+    with closing(env.conn()) as conn, conn:
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at,"
+            " automation_run_id) VALUES ('old-round', ?, '/tmp', 'Antiga', 0, 0, 'run-old')",
+            (ana.project_id,),
+        )
+
+    assert await overview.round_prompts(env.service, ana) == []
+    assert "old-round" not in env.sessions.active_ids()
 
 
 # --- The chats of a bot -----------------------------------------------------------------------------

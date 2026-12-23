@@ -382,3 +382,109 @@ async def test_a_failure_of_a_completed_task_leaves_the_dock(service):
 
     assert [row["dispatchId"] for row in (await view(service))["rows"]] == ["ctx_2"]
     assert await service.run(lambda unit: dock.clear_failures(unit, COORD)) == {"cleared": 1}
+
+
+# --- The Home Chat of a bot shows what the helpers of its rounds ask -------------------------------------
+
+HOME = "44444444-4444-4444-8444-444444444444"
+ROUND = "55555555-5555-4555-8555-555555555555"
+SIDE = "66666666-6666-4666-8666-666666666666"
+OTHER_HOME = "77777777-7777-4777-8777-777777777777"
+OTHER_ROUND = "88888888-8888-4888-8888-888888888888"
+
+
+def add_bot(conn, bot_id, project_id, home, *, rounds=(), others=()):
+    """A bot with its Home Chat, the conversations runs of its automations opened and other chats."""
+    conn.execute(
+        "INSERT INTO projects (id, name, path, color, position, created_at, kind)"
+        " VALUES (?, ?, ?, '#fff', 0, 0, 'bot')",
+        (project_id, bot_id, f"/tmp/{bot_id}"),
+    )
+    conn.execute(
+        "INSERT INTO bots (id, name, name_key, folder, project_id, mascot, color, notifications,"
+        " chat_session_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'B1', '#fff', '{}', ?, 0, 0)",
+        (bot_id, bot_id, bot_id, bot_id, project_id, home),
+    )
+    for session_id in (home, *rounds, *others):
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at,"
+            " automation_run_id) VALUES (?, ?, ?, 'S', 0, 100, ?)",
+            (session_id, project_id, f"/tmp/{bot_id}", f"run-{session_id}" if session_id in rounds else None),
+        )
+
+
+def add_helper(service, n, coordinator, *, created=NOW - 50, **run_columns):
+    """A Run `coordinator` coordinates, with one helper waiting on the permission `req_{n}`."""
+    with conn_of(service) as conn, conn:
+        insert_run(conn, f"run_{n}", coordinator_session_id=coordinator, **run_columns)
+    add_worker(service, n, run=f"run_{n}")
+    add_approval(service, f"req_{n}", f"ctx_{n}", created=created)
+
+
+async def approvals_of(service, session_id):
+    return [entry["approvalId"] for entry in (await view(service, session_id))["approvals"]]
+
+
+@pytest.fixture
+def bots(service):
+    with conn_of(service) as conn, conn:
+        add_bot(conn, "bot_a", 2, HOME, rounds=(ROUND,), others=(SIDE,))
+        add_bot(conn, "bot_b", 3, OTHER_HOME, rounds=(OTHER_ROUND,))
+    return service
+
+
+async def test_the_home_chat_shows_the_approvals_of_the_helpers_of_its_rounds(bots):
+    add_helper(bots, 1, ROUND)
+
+    home = await view(bots, HOME)
+
+    assert home["approvals"] == (await view(bots, ROUND))["approvals"]
+    [approval] = home["approvals"]
+    assert (approval["approvalId"], approval["taskTitle"], approval["workerSessionId"]) == (
+        "req_1", "Tarefa 1", WORKER_A,
+    )
+    # The helpers and the history of the round stay with the round.
+    assert home["rows"] == [] and home["timeline"] == []
+    assert [row["approvalsOpen"] for row in (await view(bots, ROUND))["rows"]] == [1]
+
+
+async def test_the_home_chat_adds_them_to_its_own_oldest_first(bots):
+    add_helper(bots, 1, ROUND, created=NOW - 10)
+    add_helper(bots, 2, HOME, created=NOW - 20)
+    add_helper(bots, 3, ROUND, created=NOW - 30)
+
+    assert await approvals_of(bots, HOME) == ["req_3", "req_2", "req_1"]
+    assert await approvals_of(bots, ROUND) == ["req_3", "req_1"]
+    assert [row["dispatchId"] for row in (await view(bots, HOME))["rows"]] == ["ctx_2"]
+
+
+async def test_the_home_chat_takes_only_the_open_requests_of_live_runs_of_its_own_rounds(bots):
+    add_helper(bots, 1, OTHER_ROUND)  # the round of another bot
+    add_helper(bots, 2, SIDE)  # a side chat of this bot
+    add_helper(bots, 3, COORD)  # a conversation that is no bot's
+    add_helper(bots, 4, ROUND, retired_at=5)
+    add_helper(bots, 5, ROUND)
+    with conn_of(bots) as conn, conn:
+        conn.execute("UPDATE orch_approvals SET state = 'answered' WHERE approval_id = 'req_5'")
+
+    assert await approvals_of(bots, HOME) == []
+    assert await approvals_of(bots, OTHER_HOME) == ["req_1"]
+
+
+async def test_only_the_home_chat_of_the_bot_gets_them(bots):
+    add_helper(bots, 1, ROUND)
+
+    assert await approvals_of(bots, SIDE) == []
+    with conn_of(bots) as conn, conn:  # a new Home Chat took the place of this one
+        conn.execute("UPDATE bots SET chat_session_id = ? WHERE id = 'bot_a'", (SIDE,))
+    assert await approvals_of(bots, HOME) == []
+    assert await approvals_of(bots, SIDE) == ["req_1"]
+
+
+async def test_a_project_automation_run_reaches_no_home_chat(bots):
+    with conn_of(bots) as conn, conn:
+        conn.execute("UPDATE sessions SET automation_run_id = 'run-p' WHERE session_id = ?", (COORD,))
+    add_helper(bots, 1, COORD)
+
+    assert await approvals_of(bots, HOME) == [] and await approvals_of(bots, OTHER_HOME) == []
+    assert await approvals_of(bots, COORD) == ["req_1"]

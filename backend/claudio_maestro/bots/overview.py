@@ -17,7 +17,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from claudio_maestro import db
+from claudio_maestro import db, history
 from claudio_maestro.bots import chats as bot_chats
 from claudio_maestro.bots import items_views, store, work
 from claudio_maestro.bots.store import Bot
@@ -152,6 +152,27 @@ async def overview(service: "BotService") -> list[dict[str, Any]]:
     found = await asyncio.to_thread(_read, service, None, needs_you=True)
     by_bot = summaries(service, found)
     return [_entry(service, bot, found, by_bot) for bot in found.bots]
+
+
+async def round_prompts(service: "BotService", bot: Bot) -> list[dict[str, Any]]:
+    """`GET /api/bots/<id>/round-prompts`: the permission requests the rounds of the bot wait on
+    (`{sessionId, title, prompts}`, the newest round first), for the Home Chat to show. Only the
+    conversations held in memory have any; no other is opened for this. A question or a plan is not
+    listed."""
+
+    def read_rounds() -> list[str]:
+        with closing(db.connect(service.db_path)) as conn:
+            return bot_chats.round_sessions(conn, bot)
+
+    result = []
+    for session_id in await asyncio.to_thread(read_rounds):
+        prompts = [each for each in service.sessions.loaded_prompts(session_id) if each["kind"] == "tool"]
+        record = service.sessions.loaded_record(session_id) if prompts else None
+        if record is None:
+            continue
+        title = bot_chats.display_title(bot, session_id, record.title) or history.DEFAULT_APP_TITLE
+        result.append({"sessionId": session_id, "title": title, "prompts": prompts})
+    return result
 
 
 async def chats_with_state(

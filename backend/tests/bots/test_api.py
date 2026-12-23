@@ -7,9 +7,16 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from orchestration.helpers import (
+    insert_dispatch,
+    insert_run,
+    insert_task,
+    insert_worker,
+)
+from test_sessions_api import make_project, wait_state
 
 from claudio_maestro import botnotes, db
-from claudio_maestro.agent.fake import FakeAgentFactory, text_turn
+from claudio_maestro.agent.fake import FakeAgentFactory, text_turn, tool_turn
 from claudio_maestro.app import create_app
 from claudio_maestro.automations import store as automations
 from claudio_maestro.bots import store, texts
@@ -368,3 +375,84 @@ def test_a_failed_first_message_is_a_400_that_names_the_chat(api, monkeypatch):
     response = api.post(f"/api/bots/{bot['id']}/chats", json={"first_message": "oi"})
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "bot_chat_first_message_failed"
+
+
+# --- What the rounds ask permission for ------------------------------------------------------------
+
+
+def start_round(api: TestClient, bot: dict) -> str:
+    """A chat of the bot marked as the one a run of an automation opened."""
+    wait_state(api, bot["chat_session_id"], "idle")
+    session_id = api.post(f"/api/bots/{bot['id']}/chats", json={"title": "Ronda"}).json()["session_id"]
+    with closing(db.connect(api.app_state.state.settings.db_path)) as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET automation_run_id = 'run-1' WHERE session_id = ?", (session_id,)
+        )
+    return session_id
+
+
+def ask_for_ls(api: TestClient, session_id: str) -> None:
+    """The conversation asks to run `ls` when it is told "liste" (and only then)."""
+    api.factory.script = lambda content: (
+        tool_turn(session_id, tool_name="Bash", tool_input={"command": "ls"}, ask_permission=True)
+        if "liste" in str(content) else text_turn("s", "ok")
+    )
+    assert api.post(f"/api/sessions/{session_id}/messages", json={"text": "liste"}).status_code < 300
+    wait_state(api, session_id, "awaiting_decision")
+
+
+def test_round_prompts_of_a_bot(api):
+    bot = create(api, name="Ana")
+    url = f"/api/bots/{bot['id']}/round-prompts"
+    round_ = start_round(api, bot)
+    empty = api.get(url)
+    assert empty.status_code == 200 and empty.json() == []
+
+    ask_for_ls(api, round_)
+
+    [entry] = api.get(url).json()
+    assert (entry["sessionId"], entry["title"]) == (round_, "Ronda")
+    [asked] = entry["prompts"]
+    assert (asked["kind"], asked["tool_name"], asked["input"]) == ("tool", "Bash", {"command": "ls"})
+
+    answered = api.post(
+        f"/api/sessions/{round_}/prompts/{asked['prompt_id']}", json={"decision": "allow_once"}
+    )
+    assert answered.status_code < 300, answered.text
+    assert api.get(url).json() == []
+
+
+def test_round_prompts_refusals(api):
+    bot = create(api, name="Ana")
+    missing = api.get("/api/bots/bot_nope/round-prompts")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "bot_not_found"
+    bare = TestClient(api.app_state, base_url=BACKEND_URL, headers={"origin": APP_ORIGIN})
+    assert bare.get(f"/api/bots/{bot['id']}/round-prompts").status_code == 403
+
+
+def test_answering_the_helper_of_a_round_takes_the_request_off_both_docks(api, home: Path):
+    bot = create(api, name="Ana")
+    round_ = start_round(api, bot)
+    project = make_project(api, home)
+    helper = api.post(f"/api/projects/{project['id']}/sessions").json()["session_id"]
+    with closing(db.connect(api.app_state.state.settings.db_path)) as conn, db.transaction(conn):
+        insert_run(conn, "run_a", coordinator_session_id=round_)
+        insert_task(conn, "task_a", "run_a", "dispatched", task_title="Listar")
+        insert_dispatch(conn, "ctx_a", "run_a", "task_a", "dispatched", assignee_session_id=helper)
+        insert_worker(conn, "ctx_a", "ready")
+    ask_for_ls(api, helper)
+
+    def approvals(session_id: str) -> list[dict]:
+        return api.get(f"/api/orchestration/sessions/{session_id}/coordinator").json()["approvals"]
+
+    wait_for(lambda: approvals(bot["chat_session_id"]))
+    [approval] = approvals(bot["chat_session_id"])
+    assert approval["workerSessionId"] == helper and approvals(round_) == [approval]
+
+    answered = api.post(
+        f"/api/orchestration/approvals/{approval['approvalId']}", json={"decision": "allow"}
+    )
+
+    assert answered.status_code == 200, answered.text
+    assert approvals(bot["chat_session_id"]) == [] and approvals(round_) == []
+    wait_state(api, helper, "idle")

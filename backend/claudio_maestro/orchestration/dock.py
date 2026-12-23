@@ -26,6 +26,13 @@ DISPATCH_NOT_FAILED = "O Dispatch {dispatch_id} não falhou; só as falhas saem 
 
 # The Runs a conversation coordinates and that still count (the dock and the open approvals).
 _LIVE_RUNS = "SELECT id FROM orch_runs WHERE coordinator_session_id = ? AND retired_at IS NULL"
+# Whether the Run `r` is of a round of the bot whose Home Chat is `?`: its coordinator is a conversation a
+# run of an automation of that bot opened (the same rule as `bots.chats.is_round`).
+_RUN_OF_A_ROUND = """
+    EXISTS (SELECT 1 FROM bots b JOIN sessions s ON s.project_id = b.project_id
+            WHERE b.chat_session_id = ? AND s.session_id = r.coordinator_session_id
+              AND s.automation_run_id IS NOT NULL)
+"""
 # A failure the dock shows (`?` 1: the coordinator, 2: the oldest time). As in Orca, a worker the
 # person stopped leaves the dock like one that finished, and so does a failure whose Task was tried
 # again (a newer Dispatch) or completed.
@@ -56,7 +63,9 @@ _ROW_JOINS = """
 
 
 def coordinator_view(unit: "Unit", session_id: str) -> dict:
-    """`{rows, approvals, timeline}` of the Runs `session_id` coordinates."""
+    """`{rows, approvals, timeline}` of the Runs `session_id` coordinates. The Home Chat of a bot also
+    gets the `approvals` of the helpers of the bot's rounds (its owner follows only that chat);
+    `rows` and `timeline` are its own."""
     return {
         "rows": _rows(unit, session_id),
         "approvals": _approvals(unit.conn, session_id),
@@ -102,12 +111,16 @@ def _row(row: sqlite3.Row) -> dict:
 
 
 def _approvals(conn: sqlite3.Connection, session_id: str) -> list[dict]:
+    # One query from the open requests (`CROSS JOIN` keeps that order): a bot has hundreds of rounds.
     rows = conn.execute(
         "SELECT a.approval_id, a.dispatch_id, a.summary, a.created_at, d.assignee_session_id, t.task_title"
-        " FROM orch_approvals a JOIN orch_dispatches d ON d.id = a.dispatch_id"
+        " FROM orch_approvals a CROSS JOIN orch_dispatches d ON d.id = a.dispatch_id"
+        " CROSS JOIN orch_runs r ON r.id = d.run_id"
         " JOIN orch_tasks t ON t.id = d.task_id"
-        f" WHERE a.state = 'open' AND d.run_id IN ({_LIVE_RUNS}) ORDER BY a.created_at, a.rowid",
-        (session_id,),
+        " WHERE a.state = 'open' AND r.retired_at IS NULL"
+        f" AND (r.coordinator_session_id = ? OR {_RUN_OF_A_ROUND})"
+        " ORDER BY a.created_at, a.rowid",
+        (session_id, session_id),
     ).fetchall()
     result = []
     for row in rows:
