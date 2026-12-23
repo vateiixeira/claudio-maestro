@@ -78,3 +78,22 @@ test('em 390 px os textos de exemplo das buscas cabem inteiros', async ({ page }
     expect(spare, path).toBeGreaterThanOrEqual(0)
   }
 })
+
+test('no Início, uma linha com motivo, selo, projeto e hora não sai da coluna', async ({ page }) => {
+  await page.route(/\/api\/projects\/\d+\/sessions(\?.*)?$/, async (route) => {
+    const response = await route.fetch()
+    const sessions = await response.json() as Array<Record<string, unknown>>
+    for (const session of sessions) Object.assign(session, { display_state: 'waiting', unread: true, closure_verdict: 'incomplete', last_activity_at: Date.now() / 1000 - 37 * 60 })
+    await route.fulfill({ response, json: sessions })
+  })
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/inicio')
+    const row = page.getByTestId('start-waiting').filter({ has: page.getByTestId('closure-badge') }).first()
+    await expect(row.getByTestId('closure-badge')).toBeVisible()
+    expect(await row.evaluate((el) => {
+      const edge = el.getBoundingClientRect().right
+      return Math.max(...[...el.querySelectorAll('*')].map((child) => child.getBoundingClientRect().right - edge))
+    }), `sobra em ${width} px`).toBeLessThanOrEqual(0.5)
+  }
+})
