@@ -575,7 +575,7 @@ async def test_timeout_stops_and_records_timed_out(rig, monkeypatch):
     await rig.until(lambda: stops == [run["session_id"]])
     done = await rig.over(bot)
     assert (done["error_code"], done["error"], done["alerted"]) == (
-        "lookTimedOut", "O último Look around foi parado depois de 10 min.", False
+        "lookTimedOut", "A última ronda foi parada depois de 10 min.", False
     )
     assert rig.failed_events() == []  # only a turn that failed tells the owner
     # The turn has not ended: the bot is still looking, and its conversation is kept until it does.

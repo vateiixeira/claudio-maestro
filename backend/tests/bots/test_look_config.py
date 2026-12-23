@@ -95,25 +95,25 @@ BEFORE = {"on": True, "every": "every-4h", "weekdaysOnly": True, "focus": ""}
 
 
 def test_turning_on_or_off_wins_over_the_other_changes():
-    assert look_config.change_text(BEFORE, {**BEFORE, "on": False, "focus": "PRs"}) == "Look around desligado"
-    assert look_config.change_text({**BEFORE, "on": False}, {**BEFORE, "on": True}) == "Look around ligado"
+    assert look_config.change_text(BEFORE, {**BEFORE, "on": False, "focus": "PRs"}) == "Ronda desligada"
+    assert look_config.change_text({**BEFORE, "on": False}, {**BEFORE, "on": True}) == "Ronda ligada"
 
 
 def test_the_parts_are_the_focus_then_the_frequency_with_the_days():
     after = {**BEFORE, "every": "every-2h", "weekdaysOnly": False, "focus": "PRs"}
     assert look_config.change_text(BEFORE, after) == (
-        "Look around alterado: procura: PRs; A cada 2 horas, das 8h às 20h, todo dia"
+        "Ronda alterada: procura: PRs; A cada 2 horas, das 8h às 20h, todo dia"
     )
     assert look_config.change_text(BEFORE, {**BEFORE, "weekdaysOnly": False}) == (
-        "Look around alterado: A cada 4 horas, das 8h às 20h, todo dia"
+        "Ronda alterada: A cada 4 horas, das 8h às 20h, todo dia"
     )
     assert look_config.change_text({**BEFORE, "weekdaysOnly": False}, BEFORE) == (
-        "Look around alterado: A cada 4 horas, das 8h às 20h, dias úteis"
+        "Ronda alterada: A cada 4 horas, das 8h às 20h, dias úteis"
     )
     assert look_config.change_text({**BEFORE, "focus": "PRs"}, BEFORE) == (
-        "Look around alterado: procura qualquer coisa que espere por você"
+        "Ronda alterada: procura qualquer coisa que espere por você"
     )
 
 
 def test_nothing_changed():
-    assert look_config.change_text(BEFORE, dict(BEFORE)) == "Look around sem mudança"
+    assert look_config.change_text(BEFORE, dict(BEFORE)) == "Ronda sem mudança"

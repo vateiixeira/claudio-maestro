@@ -34,7 +34,7 @@ def stored_of(env, bot) -> dict:
 def lines_of(env, chat: str) -> list[str]:
     return [
         item.text for item in env.sessions.get(chat).builder.items
-        if isinstance(item, NoticeItem) and item.level == "info" and item.text.startswith("Look around")
+        if isinstance(item, NoticeItem) and item.level == "info" and item.text.startswith("Ronda")
     ]
 
 
@@ -46,16 +46,16 @@ async def test_off_from_the_chat_of_the_bot_changes_the_bot_and_writes_the_line(
     bea = await ready_bot(env, "Bea")
     as_session(monkeypatch, env, ana.chat_session_id)
     assert await cli("bot", "look-around", "set", "--off") == 0
-    assert capsys.readouterr().out.strip() == look_texts.LOOK_CHANGE_OFF == "Look around desligado"
+    assert capsys.readouterr().out.strip() == look_texts.LOOK_CHANGE_OFF == "Ronda desligada"
     assert look_of(env, ana)["on"] is False
     assert look_of(env, bea) == DEFAULT
-    assert lines_of(env, ana.chat_session_id) == ["Look around desligado"]
+    assert lines_of(env, ana.chat_session_id) == ["Ronda desligada"]
     assert lines_of(env, bea.chat_session_id) == []
     assert await cli("bot", "look-around", "set", "--on") == 0
-    assert capsys.readouterr().out.strip() == "Look around ligado"
+    assert capsys.readouterr().out.strip() == "Ronda ligada"
     after = look_of(env, ana)
     assert after["on"] is True and isinstance(after["since"], int)
-    assert lines_of(env, ana.chat_session_id) == ["Look around desligado", "Look around ligado"]
+    assert lines_of(env, ana.chat_session_id) == ["Ronda desligada", "Ronda ligada"]
 
 
 async def test_the_flags_change_only_those_fields(server, bot_env, monkeypatch, capsys):  # noqa: F811
@@ -63,14 +63,14 @@ async def test_the_flags_change_only_those_fields(server, bot_env, monkeypatch, 
     ana = await ready_bot(env, "Ana")
     as_session(monkeypatch, env, ana.chat_session_id)
     assert await cli("bot", "look-around", "set", "--every", "every-2h", "--every-day", "--focus", "PRs") == 0
-    line = "Look around alterado: procura: PRs; A cada 2 horas, das 8h às 20h, todo dia"
+    line = "Ronda alterada: procura: PRs; A cada 2 horas, das 8h às 20h, todo dia"
     assert capsys.readouterr().out.strip() == line
     assert look_of(env, ana) == {"on": True, "every": "every-2h", "weekdaysOnly": False, "focus": "PRs"}
     assert stored_of(env, ana) == {"every": "every-2h", "weekdaysOnly": False, "focus": "PRs"}
     assert lines_of(env, ana.chat_session_id) == [line]
     # `--focus` with no value, and `--focus ""`, clear it; `--weekdays-only` goes back to the weekdays.
     assert await cli("bot", "look-around", "set", "--focus") == 0
-    assert capsys.readouterr().out.strip() == "Look around alterado: procura qualquer coisa que espere por você"
+    assert capsys.readouterr().out.strip() == "Ronda alterada: procura qualquer coisa que espere por você"
     assert look_of(env, ana)["focus"] == ""
     assert await cli("bot", "look-around", "set", "--focus", "x", "--weekdays-only") == 0
     capsys.readouterr()
@@ -79,7 +79,7 @@ async def test_the_flags_change_only_those_fields(server, bot_env, monkeypatch, 
     capsys.readouterr()
     # Nothing to change: said so.
     assert await cli("bot", "look-around", "set", "--every", "every-2h") == 0
-    assert capsys.readouterr().out.strip() == "Look around sem mudança"
+    assert capsys.readouterr().out.strip() == "Ronda sem mudança"
 
 
 async def test_json_answer(server, bot_env, monkeypatch, capsys):  # noqa: F811
@@ -90,7 +90,7 @@ async def test_json_answer(server, bot_env, monkeypatch, capsys):  # noqa: F811
     result = json.loads(capsys.readouterr().out)["result"]
     assert result == {
         "bot": "Ana",
-        "change": "Look around alterado: Toda manhã, às 8h, dias úteis",
+        "change": "Ronda alterada: Toda manhã, às 8h, dias úteis",
     }
 
 
@@ -154,7 +154,7 @@ async def test_the_person_names_the_bot_and_no_line_is_written(server, bot_env, 
     assert await cli("bot", "look-around", "set", "--bot", "Nina", "--off") == 1
     assert "bot_not_found" in capsys.readouterr().err
     assert await cli("bot", "look-around", "set", "--bot", "Ana", "--off") == 0
-    assert capsys.readouterr().out.strip() == "Look around desligado"
+    assert capsys.readouterr().out.strip() == "Ronda desligada"
     assert look_of(env, ana)["on"] is False
     assert lines_of(env, ana.chat_session_id) == []
 

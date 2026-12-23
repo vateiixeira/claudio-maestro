@@ -32,7 +32,7 @@ FIELD_UNKNOWN = "Campo que não existe: {name}."
 LOOK_EVERY_INVALID_SCREEN = "Escolha uma das frequências da lista."
 LOOK_FOCUS_LONG_SCREEN = "“Procurar por” passa de 500 caracteres."
 TIDY_EVERY_INVALID = "Escolha toda noite ou uma vez por semana."
-SET_FORBIDDEN = "Só um chat do próprio bot pode mudar o Look around dele."
+SET_FORBIDDEN = "Só uma conversa do próprio bot pode mudar a ronda dele."
 
 assert tuple(HOURS) == LOOK_EVERY
 

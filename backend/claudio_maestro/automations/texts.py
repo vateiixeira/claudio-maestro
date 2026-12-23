@@ -89,11 +89,11 @@ ONCE_NEEDS_START = "Uma automação que roda uma vez precisa de um evento (--on)
 ONCE_BY_AFTER_MADE = "Uma automação que roda uma vez precisa de um horário --by depois de quando foi criada."
 ONCE_BY_WITHIN_YEAR = "--by precisa estar dentro de um ano."
 
-PRECHECK_TIMED_OUT = "O precheck passou do prazo depois de {seconds} s."  # 'Precheck timed out after <N>s.'
-PRECHECK_FAILED = "O precheck falhou: {error}"                            # 'Precheck failed: <erro>'
-PRECHECK_EXIT = "O precheck saiu com o código {code}."                    # 'Precheck exited with code <c>.'
+PRECHECK_TIMED_OUT = "O comando de checagem passou do prazo depois de {seconds} s."  # 'Precheck timed out after <N>s.'
+PRECHECK_FAILED = "O comando de checagem falhou: {error}"                            # 'Precheck failed: <erro>'
+PRECHECK_EXIT = "O comando de checagem saiu com o código {code}."                    # 'Precheck exited with code <c>.'
 PRECHECK_EXIT_UNKNOWN = "desconhecido"                                    # o {code} quando não há código
-PRECHECK_DID_NOT_EXIT = "O precheck não terminou em {seconds} s."         # precheckDidNotExit
+PRECHECK_DID_NOT_EXIT = "O comando de checagem não terminou em {seconds} s."         # precheckDidNotExit
 
 UNEVALUABLE_SCHEDULE = "O Maestro não conseguiu avaliar esta automação e pulou a ocorrência."  # unevaluableSchedule
 MISSED_GRACE_WINDOW = (

@@ -1145,7 +1145,7 @@ def test_e2e_bot_routine_failure_closes_a_run_with_the_text_of_the_51(seeded_app
     assert tidy.status_code == 200 and tidy.json() == {"ok": True}
     state = client.get(f"/api/bots/{bot_id}/up-next").json()["state"]
     assert state["running"] is False
-    assert state["error"] == "O último Look around foi parado depois de 10 min."
+    assert state["error"] == "A última ronda foi parada depois de 10 min."
     assert state["failure"] == {"code": "lookTimedOut"}
     shown = client.get(f"/api/bots/{bot_id}/tidy-up").json()["tidyUp"]
     assert shown["running"] is False

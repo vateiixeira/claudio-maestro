@@ -694,7 +694,7 @@ async def test_runs_pages_and_output(server, bot_env, capsys):  # noqa: F811
             run, _ = store.create_run(conn, automation, trigger="scheduled", scheduled_for=number * 1000, now=number * 1000)
             if number == 7:
                 store.update_run(conn, run["id"], {
-                    "status": "skipped_precheck", "precheck_result": result, "error": "O precheck saiu com o código 3.",
+                    "status": "skipped_precheck", "precheck_result": result, "error": "O comando de checagem saiu com o código 3.",
                 }, now=9000)
         store.create_run(conn, store.get_automation(conn, two["id"]), trigger="manual", scheduled_for=500, now=500)
     everything = await made(capsys, "automations", "runs")
@@ -712,7 +712,7 @@ async def test_runs_pages_and_output(server, bot_env, capsys):  # noqa: F811
         id=first["id"], automation_id=one["id"], status="skipped_precheck", trigger="scheduled", scheduled_for=stamp(7000),
     ) + f"\n{first['title']}\n" + T.RUN_LINE_PRECHECK.format(precheck=T.PRECHECK_OUTCOME_OUTPUT.format(
         outcome=T.PRECHECK_OUTCOME_EXIT.format(code=3), output="ruim",
-    )) + "\n" + T.RUN_LINE_ERROR.format(error="O precheck saiu com o código 3."))
+    )) + "\n" + T.RUN_LINE_ERROR.format(error="O comando de checagem saiu com o código 3."))
     assert text.endswith(T.RUNS_NEXT_PAGE.format(cursor=page["nextCursor"]) + "\n")
     assert await usage_refused(capsys, "runs", "--limit", "0") == T.POSITIVE_INT.format(flag="limit")
     assert await usage_refused(capsys, "runs", "--limit", "x") == T.POSITIVE_INT.format(flag="limit")

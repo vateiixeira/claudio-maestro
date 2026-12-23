@@ -148,12 +148,12 @@ def test_begin_and_end_a_run(conn):
     assert run["scheduled"] is True and run["started_at"] == NOW and run["ended_at"] is None
     assert run["alerted"] is False and run["error"] is None and run["chats"] is None
     routines.end_background_run(
-        conn, run_id, now=NOW + 5, error="O último Look around não terminou.", error_code="lookUnfinished",
+        conn, run_id, now=NOW + 5, error="A última ronda não terminou.", error_code="lookUnfinished",
         alerted=True, chats=4,
     )
     [run] = routines.background_runs(conn, bot.id, "look")
     assert (run["ended_at"], run["error"], run["error_code"], run["alerted"], run["chats"]) == (
-        NOW + 5, "O último Look around não terminou.", "lookUnfinished", True, 4,
+        NOW + 5, "A última ronda não terminou.", "lookUnfinished", True, 4,
     )
     with pytest.raises(ValueError):
         routines.end_background_run(conn, run_id, now=NOW, nope=1)

@@ -60,7 +60,7 @@ describe('useBotRoutinesStore: leituras', () => {
     expect(reads).toMatchObject({ upNext: 1, tidy: 1 })
   })
 
-  it('Look around desligado: up-next é null', async () => {
+  it('Ronda desligada: up-next é null', async () => {
     upNext = null
     const store = useBotRoutinesStore()
     await store.loadBot('b1')

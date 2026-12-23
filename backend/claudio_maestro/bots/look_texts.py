@@ -200,10 +200,10 @@ SUGGESTION_REFUSALS = {
 # --- 1.6 Olhar agora (`look_now_*`; RA K 3.5, 9.2; `bots-look-around.ts`) ----------
 
 LOOK_NOW_REFUSALS = {
-    "look_now_running": "Já há um Look around rodando.",                      # 'Already looking around.'
-    "look_now_paused": "Retome o bot para fazer um Look around.",             # 'Turn the bot on to look around.'
-    "look_now_not_found": "Não foi possível começar um Look around. Tente de novo.",  # 'Could not start a look. Try again.'
-    "look_now_off": "O Look around está desligado neste bot. Ligue-o antes.",
+    "look_now_running": "Já há uma ronda em andamento.",                      # 'Already looking around.'
+    "look_now_paused": "Retome o bot para fazer uma ronda.",             # 'Turn the bot on to look around.'
+    "look_now_not_found": "Não foi possível começar a ronda. Tente de novo.",  # 'Could not start a look. Try again.'
+    "look_now_off": "A ronda está desligada neste bot. Ligue-a antes.",
 }
 # adaptado: "Turn the bot on" -> "Retome o bot" (o Maestro diz pausado e retomar);
 # look_now_off: decisão do Claude (no Orca cai no genérico; aqui a causa é clara e a tela pode mostrar o texto)
@@ -212,31 +212,31 @@ LOOK_NOW_REFUSALS = {
 # --- 1.7 Códigos e textos de falha (RA K 7.2; `bot-look-around-runner.ts:45-53`; `bot-failure-copy.ts:6-10`) ----------
 
 LOOK_FAILURES = {
-    "lookUnfinished": "O último Look around não terminou.",                    # "The last look didn't finish."
-    "lookTimedOut": "O último Look around foi parado depois de {minutes} min.",  # 'The last look was stopped after {{minutes}} min.' (10)
-    "lookInterrupted": "O Maestro parou durante o último Look around.",        # 'Orca stopped during the last look.'
-    "lookCouldNotStart": "O último Look around não conseguiu começar.",        # "The last look couldn't start."
+    "lookUnfinished": "A última ronda não terminou.",                    # "The last look didn't finish."
+    "lookTimedOut": "A última ronda foi parada depois de {minutes} min.",  # 'The last look was stopped after {{minutes}} min.' (10)
+    "lookInterrupted": "O Maestro parou durante a última ronda.",        # 'Orca stopped during the last look.'
+    "lookCouldNotStart": "A última ronda não conseguiu começar.",        # "The last look couldn't start."
 }
 
 
 # --- 1.8 Nota de desligamento (RA K 7.2; `bot-look-around-runtime.ts:22`) ----------
 
 LOOK_TURNED_OFF = (
-    "Look around desligado: os últimos {count} runs falharam. Ligue-o de novo nas Configurações."
+    "Ronda desligada: as últimas {count} execuções falharam. Ligue-a de novo nas Configurações."
 )  # 'Look around turned off: the last 10 looks failed. Turn it back on in Settings.'
 
 
 # --- 1.9 `bot look-around set`: a linha no chat e as recusas (RB B 4.8; `bots-look-around.ts:42-56, 58-87`; `bot-look-around.ts:20-30`) ----------
 
-LOOK_CHANGE_ON = "Look around ligado"                         # 'Look around turned on'
-LOOK_CHANGE_OFF = "Look around desligado"                     # 'Look around turned off'
-LOOK_CHANGE_UPDATED = "Look around alterado: {parts}"         # 'Look around updated: <parts>'
+LOOK_CHANGE_ON = "Ronda ligada"                         # 'Look around turned on'
+LOOK_CHANGE_OFF = "Ronda desligada"                     # 'Look around turned off'
+LOOK_CHANGE_UPDATED = "Ronda alterada: {parts}"         # 'Look around updated: <parts>'
 LOOK_CHANGE_FOCUS = "procura: {focus}"                        # 'looks for: <focus>'
 LOOK_CHANGE_FOCUS_CLEARED = "procura qualquer coisa que espere por você"   # 'looks for anything waiting on you'
 LOOK_CHANGE_EVERY = "{label}{days}"                           # '<label><days>'
 LOOK_CHANGE_WEEKDAYS = ", dias úteis"                         # ', weekdays'
 LOOK_CHANGE_EVERY_DAY = ", todo dia"                          # ', every day'
-LOOK_CHANGE_NONE = "Look around sem mudança"                  # 'Look around unchanged'
+LOOK_CHANGE_NONE = "Ronda sem mudança"                  # 'Look around unchanged'
 
 LOOK_EVERY_LABELS = {
     "every-4h": "A cada 4 horas, das 8h às 20h",              # 'Every 4 hours, 8 AM to 8 PM'

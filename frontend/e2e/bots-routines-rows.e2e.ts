@@ -1,7 +1,7 @@
 import { createBot, headers, remove } from './bots-items-support'
 import { expect, test } from './fixtures'
 
-// As linhas Arrumar memória e Look around no grupo Automações do bot (marco 53, tarefa 4).
+// As linhas Arrumar memória e Ronda no grupo Automações do bot (marco 53, tarefa 4).
 // O banco vale para a execução toda: o bot criado aqui sai no `finally`.
 
 test.describe('rotinas do bot no grupo Automações', () => {
@@ -15,7 +15,7 @@ test.describe('rotinas do bot no grupo Automações', () => {
       const tidy = group.getByTestId('tidy-row')
       const look = group.getByTestId('look-row')
       await expect(tidy.getByTestId('tidy-name')).toHaveText('Arrumar memória')
-      await expect(look.getByTestId('look-name')).toHaveText('Look around')
+      await expect(look.getByTestId('look-name')).toHaveText('Ronda')
       await expect(tidy).not.toHaveAttribute('data-state', /.+/)
       await expect(tidy).toHaveCSS('opacity', '1')
 
@@ -41,10 +41,10 @@ test.describe('rotinas do bot no grupo Automações', () => {
       })
       expect(failure.status(), await failure.text()).toBe(200)
       await expect(look).toHaveAttribute('data-state', 'failed')
-      await expect(look.getByTestId('routine-description')).toContainText('Falhou. O último Look around foi parado depois de 10 min.')
-      await expect(look.getByTestId('look-name')).toHaveAccessibleName('Look around, Falhou')
+      await expect(look.getByTestId('routine-description')).toContainText('Falhou. A última ronda foi parada depois de 10 min.')
+      await expect(look.getByTestId('look-name')).toHaveAccessibleName('Ronda, Falhou')
 
-      // Clicar na linha abre as configurações na seção do Look around.
+      // Clicar na linha abre as configurações na seção da ronda.
       await look.getByTestId('look-name').click()
       await expect(page).toHaveURL(/panel=settings/)
       await expect(page).toHaveURL(/section=look-around/)
