@@ -332,7 +332,11 @@ def _send_one(unit: Unit, sender: Sender, to: str | None, send: dict) -> tuple[d
         answer["heartbeat"] = heartbeat(unit.conn, dispatch_id or "", clock=unit.clock)
     elif kind == "worker_done":
         task_id, dispatch_id, outcome = _report_ids(send, sender)
-        if not task_id or not dispatch_id:
+        named = (send["payload_object"] or {}).get("dispatchId")
+        begun = named or (get_worker(unit.conn, dispatch_id or "") or {}).get("state") != "starting"
+        # A report that names no Dispatch is not of the follow-up the conversation has yet to be
+        # given: it repeats the report that ended the last one.
+        if not task_id or not dispatch_id or not begun:
             raise arguments.invalid(texts.WORKER_DONE_NEEDS_IDS)
         lifecycle = settle_worker_report(
             unit.conn, task_id=task_id, dispatch_id=dispatch_id, sender_session_id=sender.session_id,

@@ -862,6 +862,7 @@ FOLLOW_UP_SUBJECT_TASK = "{subject}"
 # settled-worker-follow-through.ts). The Task carries the messages themselves.
 UNREAD_MAIL_TITLE = "{subject} (+{more})"
 UNREAD_MAIL_ITEM = "{position}. {subject}"
+UNREAD_MAIL_ANSWERS = "Resposta ao que você mandou:\n> {message}"
 UNREAD_MAIL_PAYLOAD = "[Payload: {payload}]"
 UNREAD_MAIL_NOTE = (
     "(Isto chegou enquanto você trabalhava na Task {task_id}, antes do seu relato. Se já estiver "

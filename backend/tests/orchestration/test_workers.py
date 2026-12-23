@@ -1113,6 +1113,38 @@ async def test_mail_the_worker_read_with_check_starts_nothing(env):
     assert follow_ups(env, receipt) == [] and notices(env) == []
 
 
+async def test_a_late_answer_continues_the_worker_with_its_question(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    asked = await env.call(
+        "ask", env.session(receipt["sessionId"]), question="Uso a porta A\nou a B?", timeout_ms=1
+    )
+    await env.call("reply", env.coord(), id=asked["messageId"], body="A de cima")
+    await env.report(receipt)
+    pause.release.set()
+    [new] = follow_ups(env, receipt)
+    [task] = env.rows("SELECT * FROM orch_tasks WHERE id = ?", new["task_id"])
+    question, answer = task["spec"].index("> Uso a porta A\n> ou a B?"), task["spec"].index("A de cima")
+    assert question < answer
+
+
+async def test_a_repeated_report_that_names_no_dispatch_does_not_end_the_follow_up(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await steer(env, receipt)
+    report = dict(type="worker_done", subject="d", body="x", payload='{"outcome": "succeeded"}')
+    await env.call("send", env.session(receipt["sessionId"]), **report)
+    error = await refused(env.call("send", env.session(receipt["sessionId"]), **report))
+    assert (error.code, error.message) == ("invalid_argument", texts.WORKER_DONE_NEEDS_IDS)
+    [new] = follow_ups(env, receipt)
+    pause.release.set()
+    await settle(lambda: env.dispatch_row(new["id"])["status"] == "dispatched")
+    assert "E teste tudo junto." in env.sent(receipt["sessionId"])[1]
+    # Once it began, the report of its own turn needs no ids, as always.
+    await env.call("send", env.session(receipt["sessionId"]), **report)
+    assert env.dispatch_row(new["id"])["status"] == "completed"
+
+
 async def test_the_same_report_twice_continues_the_mail_once(env):
     await env.start_run()
     receipt, pause = await working(env)

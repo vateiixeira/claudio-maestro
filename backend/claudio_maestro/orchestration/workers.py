@@ -52,6 +52,7 @@ from claudio_maestro.orchestration.store.dispatches import (
     takes_follow_up,
 )
 from claudio_maestro.orchestration.store.messages import (
+    get_message,
     insert_message,
     retract_for_messages,
 )
@@ -412,14 +413,23 @@ class PendingFollowUp:
     reopen_session: bool
 
 
-def _unread_mail_send(messages: list[dict], task_id: str) -> dict:
+def _unread_mail_send(conn: "sqlite3.Connection", messages: list[dict], task_id: str) -> dict:
     """The unread messages as the one send `prepare_follow_up` makes a Task of: a single one as it
-    was written, several numbered in order, and a line that says when they arrived."""
+    was written (an answer under what it answers, which a Task does not show by itself), several
+    numbered in order, and a line that says when they arrived."""
+
+    def answered(message: dict) -> str:
+        original = get_message(conn, message["reply_to"]) if message["reply_to"] else None
+        if original is None:
+            return ""
+        return texts.UNREAD_MAIL_ANSWERS.format(
+            message=(original["body"].strip() or original["subject"].strip()).replace("\n", "\n> ")
+        )
 
     def content(message: dict) -> list[str]:
         payload = message["payload"]
         return [part for part in (
-            message["body"].strip(), texts.UNREAD_MAIL_PAYLOAD.format(payload=payload) if payload else "",
+            answered(message), message["body"].strip(), texts.UNREAD_MAIL_PAYLOAD.format(payload=payload) if payload else "",
         ) if part]
 
     first = messages[0]
@@ -1159,7 +1169,7 @@ class WorkerService:
             with savepoint(unit.conn):
                 sender = identify(unit.conn, self._mail_session(unit, messages[0]["from_address"]))
                 pending = self.prepare_follow_up(
-                    unit, sender, dispatch, _unread_mail_send(messages, dispatch["task_id"]),
+                    unit, sender, dispatch, _unread_mail_send(unit.conn, messages, dispatch["task_id"]),
                     resumable=resumable, states=states,
                 )
                 marks = ", ".join("?" for _ in ids)
