@@ -67,21 +67,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('painel Início: Espera você', () => {
-  it('sem pendências nem itens mostra "Nada espera você" e o quadro dos itens', async () => {
+  it('sem pendências nem itens mostra "Nenhum item espera você" e o quadro dos itens', async () => {
     const { wrapper } = await mountTab()
-    expect(wrapper.text()).toContain('Nada espera você')
+    expect(wrapper.text()).toContain('Nenhum item espera você')
     expect(wrapper.find('[data-test="needs-row"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="bot-items-slot"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="bot-items-board"]').exists()).toBe(true)
   })
 
-  it('com pendências o título "Espera você" fica no topo e o "Nada espera você" some', async () => {
+  it('com pendências o título "Espera você" fica no topo e o "Nenhum item espera você" some', async () => {
     const { wrapper } = await mountTab(makeBotOverview({ botId: 'b1', needsYou: 1, pending: [pending({})] }))
     expect(wrapper.get('#bot-needs-title').text()).toBe('Espera você')
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
   })
 
-  it('antes de o resumo do bot chegar não diz "Nada espera você"', async () => {
+  it('antes de o resumo do bot chegar não diz "Nenhum item espera você"', async () => {
     const { wrapper, store } = await mountTab()
     store.overview = {}
     await wrapper.vm.$nextTick()
@@ -108,7 +108,7 @@ describe('painel Início: Espera você', () => {
     const row = wrapper.get('[data-test="needs-row"]')
     expect(row.text()).toContain('Pede permissão para Bash')
     expect(row.text()).toContain('Na sua conversa com Ana')
-    expect(wrapper.text()).not.toContain('Nada espera você')
+    expect(wrapper.text()).not.toContain('Nenhum item espera você')
     await row.get('[data-test="needs-open"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/bots/b1')

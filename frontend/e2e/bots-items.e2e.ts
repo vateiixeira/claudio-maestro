@@ -184,7 +184,7 @@ test.describe('quadro de itens no Início do bot', () => {
       await page.getByRole('button', { name: 'Filtrar itens' }).click()
       await page.getByRole('menuitemcheckbox', { name: 'Só o que espera você' }).click()
       await page.keyboard.press('Escape')
-      await expect(page.getByTestId('items-empty-filtered')).toContainText('Nada espera você.')
+      await expect(page.getByTestId('items-empty-filtered')).toContainText('Nenhum item espera você.')
       await page.getByTestId('items-empty-filtered').getByTestId('filter-clear').click()
       await expect(rowOf(page, 'Só andando')).toBeVisible()
     } finally {

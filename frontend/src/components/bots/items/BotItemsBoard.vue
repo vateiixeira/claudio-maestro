@@ -32,7 +32,7 @@ import { useItemActions } from './useItemActions'
 const props = defineProps<{
   bot: Bot
   /**
-   * How many pendings (permissions and questions of the chats) the tab shows in the `pending` slot: "Nada espera você" waits for none,
+   * How many pendings (permissions and questions of the chats) the tab shows in the `pending` slot: "Nenhum item espera você" waits for none,
    * and with some the Needs you group has no header of its own (the slot's title names the section). `null` while the summary of the
    * bot was not read yet: the board does not say "nothing needs you" before it knows.
    */

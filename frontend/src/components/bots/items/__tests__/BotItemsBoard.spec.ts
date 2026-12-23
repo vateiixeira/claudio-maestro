@@ -245,7 +245,7 @@ describe('quadro: seção Espera você', () => {
     expect(groupTitles(wrapper)).toEqual(['Espera você 1'])
   })
 
-  it('"Nada espera você" espera o resumo do bot: sem ele (pendingCount nulo) não aparece', async () => {
+  it('"Nenhum item espera você" espera o resumo do bot: sem ele (pendingCount nulo) não aparece', async () => {
     setGroups({})
     const unknown = await mountBoard({ pendingCount: null })
     expect(unknown.wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
@@ -291,14 +291,14 @@ describe('quadro: vazios e leitura', () => {
     expect(wrapper.get('[data-test="items-read-failed"]').text()).toContain('Mostrando a última leitura.')
   })
 
-  it('sem nenhum item diz "Nada espera você" e explica o que vai aparecer', async () => {
+  it('sem nenhum item diz "Nenhum item espera você" e explica o que vai aparecer', async () => {
     const { wrapper } = await mountBoard()
-    expect(wrapper.get('[data-test="items-all-clear"]').text()).toBe('Nada espera você')
+    expect(wrapper.get('[data-test="items-all-clear"]').text()).toBe('Nenhum item espera você')
     expect(wrapper.get('[data-test="items-empty"]').text()).toContain('Nenhum item ainda')
     expect(wrapper.get('[data-test="items-empty"]').text()).toContain('Quando Ana assumir algo por você')
   })
 
-  it('"Nada espera você" só aparece sem pendência, sem Espera você e sem Em andamento', async () => {
+  it('"Nenhum item espera você" só aparece sem pendência, sem Espera você e sem Em andamento', async () => {
     setGroups({ planned: [item(1, 'planned')] })
     const planned = await mountBoard()
     expect(planned.wrapper.find('[data-test="items-all-clear"]').exists()).toBe(true)
@@ -725,7 +725,7 @@ describe('quadro: filtro', () => {
     const { wrapper } = await mountBoard()
     await wrapper.get('[data-test="filter-toggle"]').trigger('click')
     await wrapper.get('[data-test="filter-needs-you"]').trigger('click')
-    expect(wrapper.get('[data-test="items-empty-filtered"]').text()).toContain('Nada espera você.')
+    expect(wrapper.get('[data-test="items-empty-filtered"]').text()).toContain('Nenhum item espera você.')
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
     await wrapper.get('[data-test="items-empty-filtered"] [data-test="filter-clear"]').trigger('click')
     expect(rowsOf(wrapper, 'working')).toHaveLength(1)

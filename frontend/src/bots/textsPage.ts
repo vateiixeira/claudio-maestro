@@ -57,7 +57,7 @@ export const NEEDS_WORKER = 'Ajudante: {name}'
 export const NEEDS_CHAT = 'Na sua conversa com {name}'
 export const NEEDS_OPEN = 'Abrir'
 export const NEEDS_ACTION_FOR = '{action}: {title}'
-export const ITEMS_ALL_CLEAR = 'Nada espera você'
+export const ITEMS_ALL_CLEAR = 'Nenhum item espera você'
 // 3.4 Tab "Conversas"
 export const CHATS_SEARCH = 'Buscar conversas e ajudantes'
 export const CHATS_NEW = 'Nova conversa'

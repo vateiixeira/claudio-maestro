@@ -42,7 +42,7 @@ export const ITEMS_GROUP_NEW_OTHER = '{count} novos'
 export const ITEMS_GROUP_SHOW_MORE = 'Mostrar mais {count}'
 export const ITEMS_GROUP_READ_FAILED = 'Não foi possível ler mais itens fechados.'
 export const ITEMS_GROUP_READ_MORE_FAILED = 'Falha ao ler mais itens fechados'
-export const ITEMS_EMPTY_NEEDS_YOU = 'Nada espera você.'
+export const ITEMS_EMPTY_NEEDS_YOU = 'Nenhum item espera você.'
 export const ITEMS_EMPTY_FILTERED = 'Nenhum item com esses filtros.'
 // 1.2 Filtro
 export const ITEMS_FILTER_LABEL = 'Filtrar itens'
