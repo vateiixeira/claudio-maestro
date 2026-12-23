@@ -13,6 +13,7 @@ import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { artifactHref, artifactImageType, artifactName, localArtifactName, visualizationArtifact } from './artifacts'
 import { commandFromBlock } from './codeRun'
+import { itemHref } from '../bots/itemRoute'
 
 // Only a few common languages, to keep the bundle small.
 const languages = { bash, css, diff, javascript, json, markdown, python, sql, typescript, xml, yaml }
@@ -171,7 +172,7 @@ function newTab(token: { attrSet(name: string, value: string): void }) {
   token.attrSet('rel', 'noopener noreferrer')
 }
 
-// Links open outside the app, except links to the reader (and `#anchors` on the reader page).
+// Links open outside the app, except the items of the bots and links to the reader (and `#anchors` on the reader page).
 type Rule = NonNullable<typeof md.renderer.rules.link_open>
 const defaultLinkOpen: Rule =
   md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
@@ -187,6 +188,14 @@ md.renderer.rules.link_open = (...args: Parameters<Rule>) => {
     } else {
       token.attrs = token.attrs?.filter(([name]) => name !== 'href') ?? null
     }
+    return defaultLinkOpen(...args)
+  }
+  const item = itemHref(href)
+  if (item) {
+    token.attrSet('href', item)
+    // The reader is a tab of its own, without the app around it.
+    if ((env as Env).reader) newTab(token)
+    else token.attrSet('data-item-link', '')
     return defaultLinkOpen(...args)
   }
   const file = localFileHref(href, env as Env, true)

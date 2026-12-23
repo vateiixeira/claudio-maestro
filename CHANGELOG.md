@@ -32,6 +32,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
+- O link que um bot escreve para um item dele agora abre o item na página do bot. Antes, clicar não fazia nada.
 - O menu `/` das conversas do Claude agora sugere `/goal` quando o CLI instalado oferece o comando.
 - O menu `/` do Codex agora sugere `/goal`, `/plan`, `/review` e `/compact` em conversas novas e abertas. Use `/goal <objetivo>` para definir uma meta, `/goal` para consultar e `/goal pause`, `/goal resume` ou `/goal clear` para pausar, retomar ou remover.
 

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE } from './automations/routes'
+import { onItemLinkClick } from './bots/itemRoute'
 import { MOBILE_NAVIGATION_KEY } from './mobileNavigation'
 import AppSidebar from './components/sidebar/AppSidebar.vue'
 import { loadEverything } from './stores/realtime'
@@ -107,6 +108,11 @@ function onKey(event: KeyboardEvent) {
 }
 onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+
+// The links to items in any rendered text (a chat, a run, a comment): one listener, whoever drew it.
+const onClick = (event: MouseEvent) => onItemLinkClick(event, (path) => router.push(path))
+onMounted(() => document.addEventListener('click', onClick))
+onBeforeUnmount(() => document.removeEventListener('click', onClick))
 
 onMounted(async () => {
   // Decides after the first route is known, so the reader tab never starts the shell.

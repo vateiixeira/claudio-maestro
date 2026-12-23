@@ -9,6 +9,7 @@ import {
 import {
   AUTOMATION_RUN_PATH, AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_PATH, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_PATH, AUTOMATIONS_ROUTE,
 } from '../automations/routes'
+import { ITEM_PATH, openItemByNumber } from '../bots/itemRoute'
 import { botRoute } from '../bots/routes'
 import { useBotsStore } from '../stores/bots'
 import { useSessionsStore } from '../stores/sessions'
@@ -78,6 +79,8 @@ export const routes: RouteRecordRaw[] = [
   },
   // `?chat=` is the conversation open on the page (the bot's Home Chat when absent).
   { path: '/bots/:id', name: 'bot', component: BotView, props: true },
+  // Never shown: the guard always sends the person on.
+  { path: ITEM_PATH, component: StartView, beforeEnter: openItemByNumber },
   // `?bot=` filters the list by a bot (this visit only) and `?automation=` opens the detail of one.
   { path: AUTOMATIONS_PATH, name: AUTOMATIONS_ROUTE, component: AutomationsView },
   { path: AUTOMATION_RUNS_PATH, name: AUTOMATION_RUNS_ROUTE, component: AutomationRunsView, props: true },

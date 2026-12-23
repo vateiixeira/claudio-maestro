@@ -9,13 +9,14 @@ vi.mock('../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resol
 
 import App from '../App.vue'
 import AppSidebar from '../components/sidebar/AppSidebar.vue'
+import { renderMarkdown } from '../conversation/markdown'
 import { createAppRouter } from '../router'
 import { useBotsStore } from '../stores/bots'
 import { useNewBotStore } from '../stores/newBot'
 import { useNewConversationStore } from '../stores/newConversation'
 import { useSessionsStore } from '../stores/sessions'
 import { useProjectsStore } from '../stores/projects'
-import { jsonResponse, makeAutomation, makeBot, makeProject, makeSession, routeFetch } from '../test/factories'
+import { jsonResponse, makeAutomation, makeBot, makeBotItem, makeProject, makeSession, routeFetch } from '../test/factories'
 import { loadEverything } from '../stores/realtime'
 
 enableAutoUnmount(afterEach)
@@ -48,6 +49,21 @@ describe('estrutura do app', () => {
 
     // Em janelas baixas o menu lateral passa da altura; a raiz recorta em vez de esticar a página.
     expect(wrapper.find('main').element.parentElement!.classList).toContain('overflow-hidden')
+  })
+
+  it('o link de um item no texto abre o item na página do bot, sem recarregar', async () => {
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/layout': () => jsonResponse({}),
+      'GET /api/bot-items/2': () => jsonResponse({ item: makeBotItem({ uid: 'item_b', number: 2, owner: { botId: 'b1', name: 'Ana' } }), events: [], more_after: null }),
+    }))
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/preferencias')
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [pinia, router], stubs: { BotView: true } } })
+    await flushPromises()
+    wrapper.find('main').element.insertAdjacentHTML('beforeend', renderMarkdown('[Busca lenta](item:2)'))
+    const link = wrapper.find('main').element.querySelector<HTMLAnchorElement>('a[data-item-link]')!
+    link.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/bots/b1?item=item_b'))
   })
 
   it('o título da aba conta só as esperas que precisam de você', async () => {
