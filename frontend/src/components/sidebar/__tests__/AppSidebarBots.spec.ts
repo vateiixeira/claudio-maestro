@@ -147,6 +147,7 @@ describe('menu lateral: o grupo do bot mostra que ele está trabalhando', () => 
     useBotsStore(pinia).overview = { ana: summary(2) }
     await flushPromises()
     const [first, second] = wrapper.findAll('[data-test="bot-session-group"]')
+    expect(first!.get(running).classes()).toContain('text-ok-soft')
     expect(first!.get(running).text()).toBe('2 trabalhando')
     expect(second!.find(running).exists()).toBe(false)
   })

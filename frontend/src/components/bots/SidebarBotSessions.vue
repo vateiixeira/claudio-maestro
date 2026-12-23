@@ -78,7 +78,7 @@ const active = (group: Group) =>
           v-if="workingIn(group.bot.id)"
           data-test="bot-session-running"
           :title="fill(ROW_WORKING, { count: workingIn(group.bot.id) })"
-          class="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-soft"
+          class="flex shrink-0 items-center gap-1 text-xs font-semibold text-ok-soft"
         >
           <DisplayStateIcon display="running" :size="11" />{{ workingIn(group.bot.id) }}<span class="sr-only"> trabalhando</span>
         </span>
