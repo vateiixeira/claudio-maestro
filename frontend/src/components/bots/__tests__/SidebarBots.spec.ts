@@ -339,8 +339,8 @@ describe('seção Bots: dobrada', () => {
   })
 
   it('o botão de dobrar descreve o resumo para o leitor de tela', async () => {
-    const { wrapper } = await mountBots({ overview: [{ botId: 'ana', needsYou: 1 }, { botId: 'caio', unread: true, working: 1 }] })
-    expect(wrapper.get('[data-test="bots-toggle"]').attributes('aria-label')).toBe('Dobrar Bots, 2 bots, 1 espera você, 1 não lido, 1 trabalhando')
+    const { wrapper } = await mountBots({ overview: [{ botId: 'ana', needsYou: 2 }, { botId: 'caio', needsYou: 1, unread: true, working: 1 }] })
+    expect(wrapper.get('[data-test="bots-toggle"]').attributes('aria-label')).toBe('Dobrar Bots, 2 bots, 3 esperam você, 1 não lido, 1 trabalhando')
   })
 })
 

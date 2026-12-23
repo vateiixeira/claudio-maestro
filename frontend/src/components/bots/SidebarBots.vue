@@ -92,7 +92,8 @@ const summary = computed(() => {
   const overview = overviews.value
   const count = (test: (id: string) => boolean) => bots.bots.filter((bot) => test(bot.id)).length
   const many = (n: number, one: string, other: string) => fill(n === 1 ? one : other, { count: n })
-  const attention = count((id) => (overview[id]?.needsYou ?? 0) > 0)
+  // What waits, not how many bots: the same number the rows below add up to.
+  const attention = bots.bots.reduce((sum, bot) => sum + (overview[bot.id]?.needsYou ?? 0), 0)
   const unread = count((id) => overview[id]?.unread === true)
   return fill(SECTION_SUMMARY, {
     action: folded.value ? SECTION_EXPAND : SECTION_COLLAPSE,
