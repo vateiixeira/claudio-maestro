@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import BotTag from '../bots/BotTag.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
@@ -6,7 +7,8 @@ import ProjectTag from '../conversation/ProjectTag.vue'
 import SessionActivity from '../conversation/SessionActivity.vue'
 import { BTN, BTN_QUIET } from '../ui/buttonStyles'
 import { sessionRoute } from '../../bots/routes'
-import { waitsForYou } from '../../conversation/needsYou'
+import { waitingReason } from '../../conversationList'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { usePendingDecision } from '../../conversation/pendingDecision'
 import { formatActivity } from '../../format'
 import { sessionTitle } from '../../sessionTitle'
@@ -17,6 +19,8 @@ import type { Session } from '../../types/api'
 const props = defineProps<{ session: Session }>()
 
 const decision = usePendingDecision(() => props.session)
+// A round that ended in error calls nobody: the sign and these words are all that says it.
+const failed = computed(() => props.session.display_state === 'waiting' && isFailedRound(props.session))
 </script>
 
 <template>
@@ -25,7 +29,7 @@ const decision = usePendingDecision(() => props.session)
       data-test="now-row-grid"
       class="grid min-h-11 grid-cols-[0.875rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-2.5 py-2.5 @3xl:grid-cols-[0.875rem_minmax(0,1.1fr)_10rem_minmax(0,1fr)_4.25rem] @3xl:items-center @3xl:gap-x-4 @3xl:py-2"
     >
-      <DisplayStateIcon class="mt-1 @3xl:mt-0" :display="session.display_state" :size="13" :quiet="!waitsForYou(session)" />
+      <DisplayStateIcon class="mt-1 @3xl:mt-0" :display="session.display_state" :size="13" :quiet="!waitsForYou(session)" :failed="failed" />
       <RouterLink
         data-test="now-row-link"
         :to="sessionRoute(session)"
@@ -34,7 +38,7 @@ const decision = usePendingDecision(() => props.session)
       <!-- Narrow: the project and what it is doing share one line under the title. Wide: `contents` hands each its column. -->
       <div data-test="now-row-meta" class="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @3xl:contents">
         <span data-test="now-row-project" class="flex min-w-0"><BotTag v-if="session.bot" :bot="session.bot" /><ProjectTag v-else :project-id="session.project_id" /></span>
-        <span data-test="now-row-activity" class="flex max-w-full min-w-0 empty:hidden @3xl:empty:flex"><SessionActivity :session="session" /></span>
+        <span data-test="now-row-activity" class="flex max-w-full min-w-0 empty:hidden @3xl:empty:flex"><span v-if="failed" data-test="now-row-failed" class="min-w-0 truncate text-xs text-diff-del-fg">{{ waitingReason(session) }}</span><SessionActivity v-else :session="session" /></span>
       </div>
       <span data-test="now-row-time" class="col-start-3 row-start-1 pt-0.5 text-right text-xs whitespace-nowrap text-fg-subtle tabular-nums @3xl:col-start-auto @3xl:row-start-auto @3xl:pt-0">{{ formatActivity(session.last_activity_at) }}</span>
     </div>

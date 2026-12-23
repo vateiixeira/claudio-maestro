@@ -39,6 +39,12 @@ describe('linha de Agora', () => {
     expect(wrapper.get('[data-test="now-row-time"]').text()).toBe('agora')
   })
 
+  it('uma execução que parou com erro mostra o sinal de erro e diz o motivo', () => {
+    const wrapper = mountRow({ ...{ bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 4 } }, display_state: 'waiting', state: 'error', error: 'x' })
+    expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('error')
+    expect(wrapper.get('[data-test="now-row-failed"]').text()).toBe('Parou com erro')
+  })
+
   it('em execução, o ícone é o arco girando e a atividade é a última ação', () => {
     const wrapper = mountRow({ last_action: 'Edit main.py' })
     expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('pendulum')

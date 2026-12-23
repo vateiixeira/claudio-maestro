@@ -8,7 +8,7 @@ import ProjectTag from '../conversation/ProjectTag.vue'
 import SessionActivity from '../conversation/SessionActivity.vue'
 import { sessionRoute } from '../../bots/routes'
 import { waitingReason } from '../../conversationList'
-import { waitsForYou } from '../../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { formatActivity } from '../../format'
 import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
@@ -30,7 +30,7 @@ const target = computed(() => sessionRoute(props.session))
     :to="target"
     class="flex min-w-0 items-start gap-3 border-b border-line px-1 py-3 text-fg no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
   >
-    <DisplayStateIcon class="mt-[3px]" :display="session.display_state" :quiet="!wantsYou" :size="16" />
+    <DisplayStateIcon class="mt-[3px]" :display="session.display_state" :quiet="!wantsYou" :failed="isFailedRound(session)" :size="16" />
     <span class="flex min-w-0 grow flex-col gap-0.5">
       <span class="line-clamp-2 text-[0.9375rem] leading-snug" :class="session.unread ? 'font-semibold' : 'font-normal'">{{ sessionTitle(session) }}</span>
       <!-- A narrow column with a badge has no room for all of it: the rest goes to a second line, never into the next column. -->

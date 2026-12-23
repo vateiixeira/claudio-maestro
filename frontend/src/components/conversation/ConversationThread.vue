@@ -359,8 +359,11 @@ function goToRequest() {
 }
 /** A sent text goes back to the field, to be sent again or changed. */
 const reuse = (text: string) => pushDraft(composerSession.value, text)
-/** The words of the message the session failed on. */
-const failedText = computed(() => (conv.value?.state === 'error' ? currentWork.value?.turn.user?.text ?? '' : ''))
+/** The words of the message the session failed on, when the person wrote them: never what an automation sent. */
+const failedText = computed(() => {
+  const user = conv.value?.state === 'error' ? currentWork.value?.turn.user ?? null : null
+  return user && isOwnMessage(user) ? user.text : ''
+})
 const copied = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(copiedTimer))

@@ -14,7 +14,7 @@ import AutomationCalendarIcon from '../automations/AutomationCalendarIcon.vue'
 import PromptCards from '../conversation/PromptCards.vue'
 
 // The permission requests the rounds of a bot wait on, shown in its Home Chat. Each is answered in the conversation of its
-// round: nothing here touches the conversation on screen. Nothing is drawn while there is none.
+// round: nothing here touches the conversation on screen. Nothing shows while there is none.
 
 const props = defineProps<{ botId: string }>()
 const emit = defineEmits<{ count: [requests: number] }>()
@@ -30,18 +30,31 @@ watch(count, (requests) => emit('count', requests), { immediate: true })
 const history = shallowRef<ReadonlySet<string> | null>(null)
 const isLive = (key: string) => history.value !== null && !history.value.has(key)
 
+// A read that fails is tried again a few times: without it a request would stay out of sight until the next event.
+const RETRY_MS = 3000
+const RETRIES = 3
+let retries = 0
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+
 // Only the newest read may write: an older answer, one of before the person answered and one of another bot are dropped.
 let ticket = 0
 async function load() {
   const mine = ++ticket
+  clearTimeout(retryTimer)
   try {
     const list = await getRoundPrompts(props.botId)
     if (mine !== ticket) return
     history.value ??= new Set(list.flatMap((round) => round.prompts.map((p) => promptKey(p.prompt_id))))
     rounds.value = list
+    retries = 0
   } catch (e) {
+    if (mine !== ticket) return
     // The bot is gone: nothing of it waits. Any other failure keeps what is on screen.
-    if (mine === ticket && e instanceof ApiError && e.status === 404) rounds.value = []
+    if (e instanceof ApiError && e.status === 404) rounds.value = []
+    else if (retries < RETRIES) {
+      retries++
+      retryTimer = setTimeout(() => void load(), RETRY_MS)
+    }
   }
 }
 
@@ -51,16 +64,19 @@ let timer: ReturnType<typeof setTimeout> | null = null
 function cancelScheduled() {
   if (timer) clearTimeout(timer)
   timer = null
+  clearTimeout(retryTimer)
 }
 function reloadSoon() {
   timer ??= setTimeout(() => {
     timer = null
+    retries = 0
     void load()
   }, COALESCE_MS)
 }
 
 watch(() => props.botId, () => {
   cancelScheduled()
+  retries = 0
   rounds.value = []
   history.value = null
   void load()
@@ -110,6 +126,7 @@ function resolved(sessionId: string, promptId: string, already?: boolean) {
     noticeTimer = setTimeout(() => { notice.value = null }, NOTICE_MS)
   }
   cancelScheduled()
+  retries = 0
   void load()
 }
 
@@ -122,7 +139,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="rounds.length || notice" data-test="round-prompts" class="flex min-w-0 flex-col gap-4">
+  <div v-if="rounds.length" data-test="round-prompts" class="flex min-w-0 flex-col gap-4">
     <div v-for="round in rounds" :key="round.sessionId" data-test="round-prompt" role="group" :aria-label="`${ROUND_PROMPT_FROM}: ${round.title}`" class="flex min-w-0 flex-col gap-2">
       <p class="m-0 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-fg-muted sm:ml-10">
         <AutomationCalendarIcon class="shrink-0" />
@@ -140,6 +157,7 @@ onBeforeUnmount(() => {
         @resolved="(promptId, already) => resolved(round.sessionId, promptId, already)"
       />
     </div>
-    <p v-if="notice" data-test="round-prompts-notice" role="status" class="m-0 text-xs text-fg-muted sm:ml-10">{{ notice }}</p>
   </div>
+  <!-- Always here: a live region that comes into the page with its words is not announced by every screen reader. -->
+  <p data-test="round-prompts-notice" role="status" class="m-0" :class="notice ? 'text-xs text-fg-muted sm:ml-10' : 'sr-only'">{{ notice }}</p>
 </template>

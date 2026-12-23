@@ -53,6 +53,11 @@ describe('conversa esperando', () => {
     expect(row({ unread: false }).get('[data-shape]').attributes('data-shape')).toBe('rest')
   })
 
+  it('uma execução que parou com erro leva o sinal de erro, não o de quem só respondeu', () => {
+    const w = row({ ...{ bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 4 } }, state: 'error', error: 'x', unread: false })
+    expect(w.get('[data-shape]').attributes('data-shape')).toBe('error')
+  })
+
   it('diz o motivo só quando espera você', () => {
     expect(row({ pending_kind: 'question', state: 'awaiting_decision' }).get('[data-test="start-row-reason"]').text()).toBe('Fez uma pergunta')
     expect(row({ unread: false }).find('[data-test="start-row-reason"]').exists()).toBe(false)

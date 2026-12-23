@@ -39,6 +39,7 @@ let pinia: Pinia
 /** What the server answers next; each read takes the value of the moment it was asked. */
 let server: BotRoundPrompts[] = []
 let reads = 0
+let readsOfOther = 0
 let decisions: Array<{ key: string; body: unknown }> = []
 let decide: (session: string, id: string) => Response | Promise<Response>
 let read: () => Response | Promise<Response>
@@ -50,7 +51,7 @@ function stubBackend() {
   }
   vi.stubGlobal('fetch', routeFetch({
     [READ]: () => { reads++; return read() },
-    'GET /api/bots/b2/round-prompts': () => jsonResponse([]),
+    'GET /api/bots/b2/round-prompts': () => { readsOfOther++; return jsonResponse([]) },
     [DECIDE('run4', 'p1')]: post('run4', 'p1'),
     [DECIDE('run4', 'p2')]: post('run4', 'p2'),
     [DECIDE('run5', 'p3')]: post('run5', 'p3'),
@@ -64,6 +65,7 @@ beforeEach(() => {
   fake.open.clear()
   server = []
   reads = 0
+  readsOfOther = 0
   decisions = []
   read = () => jsonResponse(server)
   decide = () => jsonResponse({ prompt_id: 'x', decision: 'allow_once' })
@@ -139,13 +141,18 @@ describe('RoundPrompts', () => {
     server = [round('run4', ['p1'])]
     const w = await mountRounds()
     decide = () => { server = []; return jsonResponse({ detail: 'Pedido não encontrado.' }, 409) }
+    // The live region is there before it has anything to say: a screen reader only hears what changes inside it.
+    const region = w.get('[data-test="round-prompts-notice"]')
+    expect(region.attributes('role')).toBe('status')
+    expect(region.text()).toBe('')
     await w.get('[data-test="allow-once"]').trigger('click')
     await flushPromises()
     expect(cards(w)).toHaveLength(0)
-    expect(w.get('[data-test="round-prompts-notice"]').text()).toBe('Já respondido')
-    expect(w.get('[data-test="round-prompts-notice"]').attributes('role')).toBe('status')
+    expect(w.get('[data-test="round-prompts-notice"]').element).toBe(region.element)
+    expect(region.text()).toBe('Já respondido')
     await vi.advanceTimersByTimeAsync(5000)
     expect(w.find('[data-test="round-prompts"]').exists()).toBe(false)
+    expect(region.text()).toBe('')
   })
 
   it('uma leitura anterior à resposta não traz o cartão de volta', async () => {
@@ -259,6 +266,59 @@ describe('RoundPrompts', () => {
     fake.open.forEach((h) => h())
     await settle()
     expect(cards(w)).toHaveLength(1)
+  })
+
+  const failing = () => jsonResponse({ detail: 'x' }, 500)
+  const wait = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); await flushPromises() }
+
+  it('uma leitura que falha é tentada de novo depois de alguns segundos', async () => {
+    vi.useFakeTimers()
+    server = [round('run4', ['p1'])]
+    read = failing
+    const w = await mountRounds()
+    expect(reads).toBe(1)
+    read = () => jsonResponse(server)
+    await wait(1000)
+    expect(reads).toBe(1)
+    await wait(2500)
+    expect(reads).toBe(2)
+    expect(cards(w)).toHaveLength(1)
+    await wait(60_000)
+    expect(reads).toBe(2)
+  })
+
+  it('desiste depois de três novas tentativas, e um aviso do socket começa outra contagem', async () => {
+    vi.useFakeTimers()
+    read = failing
+    await mountRounds()
+    await wait(60_000)
+    expect(reads).toBe(4)
+    fake.open.forEach((h) => h())
+    await wait(60_000)
+    expect(reads).toBe(8)
+  })
+
+  it('não tenta de novo um bot que não existe mais', async () => {
+    vi.useFakeTimers()
+    read = () => jsonResponse({ detail: 'x' }, 404)
+    await mountRounds()
+    await wait(60_000)
+    expect(reads).toBe(1)
+  })
+
+  it('sair da tela ou trocar de bot cancela a nova tentativa', async () => {
+    vi.useFakeTimers()
+    read = failing
+    const gone = await mountRounds()
+    gone.unmount()
+    await wait(60_000)
+    expect(reads).toBe(1)
+
+    const w = await mountRounds()
+    await w.setProps({ botId: 'b2' })
+    await wait(60_000)
+    expect(reads).toBe(2)
+    expect(readsOfOther).toBe(1)
   })
 
   it('só o pedido que chega depois entra com movimento', async () => {

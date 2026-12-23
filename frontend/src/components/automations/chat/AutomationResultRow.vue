@@ -48,7 +48,7 @@ const open = ref(false)
     <div data-test="result-body" class="markdown text-[0.84375rem] leading-[1.6]" @click="onCodeCopyClick" v-html="html" />
     <p data-test="result-read-note" class="m-0 text-[0.8125rem] text-fg-muted">{{ readNote }}</p>
     <div class="text-xs">
-      <RouterLink data-test="result-open-run" :to="automationRoutes.run(note.runId)" class="text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ RESULT_OPEN_RUN }}</RouterLink>
+      <RouterLink data-test="result-open-run" :to="automationRoutes.run(note.runId)" class="inline-block rounded text-fg-muted underline pointer-coarse:py-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ RESULT_OPEN_RUN }}</RouterLink>
     </div>
   </AutomationRowFrame>
 </template>

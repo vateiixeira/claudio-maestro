@@ -10,11 +10,26 @@ export const markLabels: Record<SessionMark, string> = {
   discarded: 'Descartada',
 }
 
-type LaneFields = Pick<Session, 'state'> & { mark?: SessionMark | null; pending_kind?: string | null }
 
 /** A real request from Claude: a pending decision or an error. Unread news is not one. */
 export function hasRequest(s: Pick<Session, 'state'> & { pending_kind?: string | null }): boolean {
   return Boolean(s.pending_kind) || s.state === 'awaiting_decision' || s.state === 'error'
+}
+
+type RequestFields = Pick<Session, 'state'> & { pending_kind?: string | null; bot?: Session['bot']; automation_run?: Session['automation_run'] }
+
+/**
+ * A round: a conversation a run of an automation of a bot opened. Its owner does not follow it: what matters of it goes to the
+ * bot's Home Chat. The Home Chat itself is never one.
+ */
+export function isRound(s: Pick<Session, 'bot' | 'automation_run'>): boolean {
+  return !!s.automation_run && !!s.bot && !s.bot.home
+}
+
+/** What the session asks of the person: a request (`hasRequest`), where the error of a round asks nothing. */
+export function asksSomething(s: RequestFields): boolean {
+  if (isRound(s)) return Boolean(s.pending_kind) || s.state === 'awaiting_decision'
+  return hasRequest(s)
 }
 
 /** A discarded session is out of the sidebar and the lists, whatever Claude is doing. */
@@ -22,10 +37,10 @@ export function isDiscarded(s: { mark?: SessionMark | null }): boolean {
   return s.mark === 'discarded'
 }
 
-/** A mark takes the session out of "now", unless Claude has a request. A discarded one is never "now". */
-export function markLane(s: LaneFields): MarkLane {
+/** A mark takes the session out of "now", unless it asks something. A discarded one is never "now". */
+export function markLane(s: RequestFields & { mark?: SessionMark | null }): MarkLane {
   if (isDiscarded(s)) return 'discarded'
-  if (!s.mark || hasRequest(s)) return 'now'
+  if (!s.mark || asksSomething(s)) return 'now'
   return s.mark === 'review' ? 'review' : 'later'
 }
 

@@ -516,4 +516,11 @@ describe('pedidos anteriores', () => {
     expect(w.get<HTMLTextAreaElement>('textarea').element.value).toContain('segundo')
     expect(w.findAll('[data-test="turn-end-label"]').at(-1)!.text()).toBe('Parou com erro')
   })
+
+  it.each(['automation_result', 'automation_run'])('um erro no turno aberto por %s não põe o texto da automação no campo', async (kind) => {
+    const origin = { kind, runId: 'r1', automationId: 'a1', name: 'Ronda de erros', trigger: 'scheduled', scheduledFor: null, dispatchedAt: null }
+    const w = await mountWith({ state: 'error', error: 'caiu', items: [user('u1', 'meu pedido'), { ...user('u2', 'texto da automação'), origin }] })
+    expect(w.find('[data-test="session-error"]').exists()).toBe(true)
+    expect(w.find('[data-test="reuse-failed"]').exists()).toBe(false)
+  })
 })

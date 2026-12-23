@@ -19,6 +19,15 @@ describe('markLane', () => {
     expect(markLane(makeSession({ mark: 'blocked', state: 'awaiting_decision' }))).toBe('now')
     expect(markLane(makeSession({ mark: 'review', state: 'error' }))).toBe('now')
   })
+  it('o erro de uma execução não é pedido: a marcação vale; uma pergunta dela continua vencendo', () => {
+    const round = (extra: Parameters<typeof makeSession>[0]) => makeSession({ ...{ bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 4 } }, ...extra })
+    expect(markLane(round({ mark: 'review', state: 'error' }))).toBe('review')
+    expect(markLane(round({ mark: 'blocked', state: 'error' }))).toBe('later')
+    expect(markLane(round({ mark: 'on_hold', state: 'awaiting_decision' }))).toBe('now')
+    expect(markLane(round({ mark: 'on_hold', pending_kind: 'tool' }))).toBe('now')
+    // The Home Chat is no execution.
+    expect(markLane(round({ mark: 'review', state: 'error', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true } }))).toBe('now')
+  })
   it('novidade não lida não é pedido', () => {
     expect(markLane(makeSession({ mark: 'on_hold', unread: true }))).toBe('later')
   })

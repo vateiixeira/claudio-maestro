@@ -1,5 +1,5 @@
 import type { Session } from '../types/api'
-import { hasRequest, isDiscarded } from './marks'
+import { asksSomething, isDiscarded, isRound } from './marks'
 
 /** What decides whether a session wants the user: a pending decision, an error, or news not yet seen. */
 export type NeedsYouFields = Pick<Session, 'unread' | 'state'> & {
@@ -8,14 +8,6 @@ export type NeedsYouFields = Pick<Session, 'unread' | 'state'> & {
   orchestration_role?: Session['orchestration_role']
   bot?: Session['bot']
   automation_run?: Session['automation_run']
-}
-
-/**
- * A round: a conversation a run of an automation of a bot opened. Its owner does not follow it: what matters of it goes to the
- * bot's Home Chat. The Home Chat itself is never one.
- */
-export function isRound(s: Pick<Session, 'bot' | 'automation_run'>): boolean {
-  return !!s.automation_run && !!s.bot && !s.bot.home
 }
 
 /**
@@ -31,8 +23,7 @@ export function isRound(s: Pick<Session, 'bot' | 'automation_run'>): boolean {
  */
 export function needsYou(s: NeedsYouFields): boolean {
   if (s.orchestration_role === 'worker') return s.pending_kind === 'tool' || (s.state === 'awaiting_decision' && !s.pending_kind)
-  const request = isRound(s) ? Boolean(s.pending_kind) || s.state === 'awaiting_decision' : hasRequest(s)
-  return request || (s.unread && !s.mark)
+  return asksSomething(s) || (s.unread && !s.mark)
 }
 
 /** A round that ended in error and asks for nothing: it stays in the lists with the sign of the error, without calling. */

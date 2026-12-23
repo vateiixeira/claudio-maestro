@@ -116,7 +116,9 @@ describe('corpo da conversa', () => {
     expect(w.findAll('[data-test="turn-head"] img, [data-test="turn-head"] [data-mascot]').length).toBe(w.findAll('[data-test="turn-head"]').length)
     expect(w.findAll('[data-test="chat-question"]')).toHaveLength(1)
     expect(w.get('[data-test="chat-question"]').text()).toContain('#1')
-    expect(w.get('[data-test="chat-body-column"]').element.lastElementChild).toBe(w.get('[data-test="chat-question"]').element)
+    // The last thing on screen: what only a screen reader gets (the live region of the rounds) takes no room.
+    const onScreen = Array.from(w.get('[data-test="chat-body-column"]').element.children).filter((el) => !el.classList.contains('sr-only'))
+    expect(onScreen.at(-1)).toBe(w.get('[data-test="chat-question"]').element)
     items.needsYouAll = []
     await flushPromises()
     expect(w.find('[data-test="chat-question"]').exists()).toBe(false)
@@ -234,6 +236,47 @@ describe('corpo da conversa', () => {
       useOrchestrationStore(pinia).reloadWatched()
       await flushPromises()
       expect(dock).toHaveBeenCalledTimes(2)
+    })
+
+    it('da principal de um bot direto para a de outro: deixa a primeira, lê a segunda e conta só o dela', async () => {
+      let ofSecond: unknown = []
+      const dockOf = vi.fn(() => jsonResponse({ rows: [], approvals: [], timeline: [] }))
+      const dockOfSecond = vi.fn(() => jsonResponse({ rows: [], approvals: [], timeline: [] }))
+      const readOf = vi.fn(() => jsonResponse(rounds))
+      const readOfSecond = vi.fn(() => jsonResponse(ofSecond))
+      vi.stubGlobal('fetch', routeFetch({
+        'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ state: 'idle' })),
+        'GET /api/sessions/s2': () => jsonResponse(makeSnapshot({ session_id: 's2', state: 'idle' })),
+        'GET /api/orchestration/sessions/s1/coordinator': dockOf,
+        'GET /api/orchestration/sessions/s2/coordinator': dockOfSecond,
+        'GET /api/bots/b1/round-prompts': readOf,
+        'GET /api/bots/b2/round-prompts': readOfSecond,
+      }))
+      const bots = useBotsStore(pinia)
+      bots.settings = { ...bots.settings, enabled: true }
+      bots.bots = [makeBot({ id: 'b1', name: 'Ana', chat_session_id: 's1' }), makeBot({ id: 'b2', name: 'Bia', chat_session_id: 's2' })]
+      const homeOf = (session_id: string, id: string, name: string) => makeSession({ session_id, bot: { id, name, mascot: 'A1', color: '#b3dbf4', home: true } })
+      useSessionsStore(pinia).byProject = { 1: [homeOf('s1', 'b1', 'Ana'), homeOf('s2', 'b2', 'Bia')] }
+      const w = await mountView({}, true)
+      expect(w.find('[data-test="round-prompts"]').exists()).toBe(true)
+
+      await w.setProps({ id: 's2' })
+      await flushPromises()
+      expect(w.find('[data-test="round-prompts"]').exists()).toBe(false)
+      useOrchestrationStore(pinia).reloadWatched()
+      await flushPromises()
+      expect([dockOf.mock.calls.length, dockOfSecond.mock.calls.length]).toEqual([1, 2])
+      expect(readOf).toHaveBeenCalledTimes(1)
+
+      // Had the count of the first bot stayed, one request of the second would not be news.
+      const scroller = w.get('[data-test="conversation-scroller"]')
+      Object.defineProperty(scroller.element, 'scrollHeight', { configurable: true, value: 2000 })
+      Object.defineProperty(scroller.element, 'clientHeight', { configurable: true, value: 400 })
+      scroller.element.scrollTop = 0
+      await scroller.trigger('scroll')
+      ofSecond = [{ sessionId: 'run9', title: 'Outra execução', prompts: rounds[0]!.prompts }]
+      fake.on.get('prompt.request')!(makeEvent('prompt.request', {}, 1, 'run9'))
+      await vi.waitFor(() => expect(w.get('[data-test="jump-to-end"]').text()).toContain('Pedido abaixo'))
     })
 
     it('o pedido de uma ronda que chega com a pessoa lendo acima conta como "Pedido abaixo"', async () => {

@@ -64,13 +64,13 @@ const open = ref(false)
         v-if="round"
         data-test="report-open-chat"
         :to="botRoute(round.bot!.id, round.session_id)"
-        class="text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        class="inline-block rounded text-fg-muted underline pointer-coarse:py-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
       >{{ ROUND_REPORT_OPEN_CHAT }}</RouterLink>
       <RouterLink
         v-else
         data-test="report-open-run"
         :to="automationRoutes.run(origin.runId)"
-        class="text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        class="inline-block rounded text-fg-muted underline pointer-coarse:py-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
       >{{ RESULT_OPEN_RUN }}</RouterLink>
     </div>
   </AutomationRowFrame>
