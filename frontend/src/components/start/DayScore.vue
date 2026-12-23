@@ -25,7 +25,18 @@ const hidden = computed(() => score.value.lines.length - SHOWN)
 const x = (at: number) => `${placeOf(score.value, at)}%`
 // The last hour is not written when "agora" would sit on top of it; the narrower the clock, the sooner that is.
 const hours = computed(() => score.value.ticks.filter((t) => placeOf(score.value, t) < 93))
-const crowded = (t: number) => (placeOf(score.value, t) > 88 ? '@max-3xl:hidden' : placeOf(score.value, t) > 81 ? '@max-lg:hidden' : '')
+// Every other hour goes away on a clock too narrow for all: a label and its gap take 50 px.
+const NARROW = [[256, '@max-3xs:hidden'], [320, '@max-xs:hidden'], [384, '@max-sm:hidden'], [512, '@max-lg:hidden'], [672, '@max-2xl:hidden']] as const
+const everyOther = computed(() => {
+  const ticks = score.value.ticks
+  if (ticks.length < 2) return ''
+  const room = 5000 / (placeOf(score.value, ticks[1]!) - placeOf(score.value, ticks[0]!))
+  return NARROW.find(([width]) => width >= room)?.[1] ?? ''
+})
+function crowded(t: number): string {
+  const nearNow = placeOf(score.value, t) > 88 ? '@max-3xl:hidden' : placeOf(score.value, t) > 81 ? '@max-lg:hidden' : ''
+  return nearNow || (score.value.ticks.indexOf(t) % 2 ? everyOther.value : '')
+}
 
 function state(line: ScoreLine): string {
   if (line.kind === 'needs-you') return waitingReason(line.session) ?? 'Espera você'

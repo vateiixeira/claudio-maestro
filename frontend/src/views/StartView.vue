@@ -73,9 +73,9 @@ onBeforeUnmount(() => deliveries.release())
 
 const SECTION = 'flex min-w-0 flex-col'
 const SECTION_HEAD = 'flex min-h-9 items-end gap-2 border-b border-line-strong pb-1.5'
-const SECTION_TITLE = 'm-0 text-base font-semibold'
-const SECTION_COUNT = ' text-[0.8125rem] text-fg-subtle tabular-nums'
-const LINK = 'text-[0.8125rem] whitespace-nowrap text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+const SECTION_TITLE = 'm-0 shrink-0 text-base font-semibold'
+const SECTION_COUNT = 'min-w-0 truncate text-[0.8125rem] text-fg-subtle tabular-nums'
+const LINK = 'shrink-0 text-[0.8125rem] whitespace-nowrap text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 const EMPTY = 'm-0 py-5 text-sm leading-relaxed text-fg-muted'
 </script>
 
@@ -94,8 +94,8 @@ const EMPTY = 'm-0 py-5 text-sm leading-relaxed text-fg-muted'
 
       <DayScore :sessions="sessions.withBots" :deliveries="allDelivered" :now="seconds" />
 
-      <div class="grid min-w-0 items-start gap-x-10 gap-y-9 lg:grid-cols-3">
-        <div class="flex min-w-0 flex-col gap-9">
+      <div class="grid min-w-0 items-start gap-x-10 gap-y-9 lg:grid-cols-2 lg:grid-rows-[auto_1fr] xl:grid-cols-3 xl:grid-rows-none">
+        <div class="flex min-w-0 flex-col gap-9 lg:max-xl:row-span-2">
           <section data-test="start-with-you" aria-labelledby="with-you-title" :class="SECTION">
             <div :class="SECTION_HEAD">
               <h2 id="with-you-title" :class="SECTION_TITLE">Espera você</h2>

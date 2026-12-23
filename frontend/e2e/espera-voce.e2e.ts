@@ -86,7 +86,7 @@ test('no Início, uma linha com motivo, selo, projeto e hora não sai da coluna'
     for (const session of sessions) Object.assign(session, { display_state: 'waiting', unread: true, closure_verdict: 'incomplete', last_activity_at: Date.now() / 1000 - 37 * 60 })
     await route.fulfill({ response, json: sessions })
   })
-  for (const width of [1440, 1024, 390]) {
+  for (const width of [1440, 1280, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/inicio')
     const row = page.getByTestId('start-waiting').filter({ has: page.getByTestId('closure-badge') }).first()
@@ -95,5 +95,15 @@ test('no Início, uma linha com motivo, selo, projeto e hora não sai da coluna'
       const edge = el.getBoundingClientRect().right
       return Math.max(...[...el.querySelectorAll('*')].map((child) => child.getBoundingClientRect().right - edge))
     }), `sobra em ${width} px`).toBeLessThanOrEqual(0.5)
+    // Nor do the head of a column and the hours of the day run over each other.
+    expect(await page.locator('main').evaluate((main) => {
+      const over: string[] = []
+      for (const link of main.querySelectorAll('section h2 ~ a')) {
+        if (link.getBoundingClientRect().right > link.closest('section')!.getBoundingClientRect().right + 0.5) over.push(link.textContent!)
+      }
+      const hours = [...main.querySelectorAll('[data-test="day-score"] h2 + div > span')].map((el) => el.getBoundingClientRect()).filter((r) => r.width)
+      hours.forEach((r, i) => { if (i && r.left < hours[i - 1]!.right) over.push(`hora ${i}`) })
+      return over
+    }), `sobreposição em ${width} px`).toEqual([])
   }
 })
