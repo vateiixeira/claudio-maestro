@@ -646,6 +646,7 @@ CLI_DISPATCH_DELIVERED = "Entregue {task_id} -> {dispatch_id} [{status}]"
 CLI_SEND_NOTE_RECORDED = "Nota de progresso gravada na task {task_id}: {note}"
 CLI_SEND_GROUP = "Enviadas {messages} mensagens a {recipients} destinatários"
 CLI_SEND_ONE = "Enviada {message_id}"
+CLI_SEND_FOLLOW_UP = "Follow-up de {follow_up_of} ({delivery})"
 CLI_REPLY_DONE = "Respondida {message_id}"
 
 CLI_MAIL_NONE = "Nenhuma mensagem."
