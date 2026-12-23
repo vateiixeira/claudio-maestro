@@ -52,7 +52,11 @@ let timer: ReturnType<typeof setTimeout> | null = null
 // Each query takes a ticket; only the answer to the newest one is shown.
 let ticket = 0
 
+// Enter came before the answer: it runs the choice when the conversations arrive.
+let waitingEnter = false
+
 function reset(): void {
+  waitingEnter = false
   if (timer) clearTimeout(timer)
   timer = null
   ticket++
@@ -87,6 +91,7 @@ async function run(q: string): Promise<void> {
     error.value = errorMessage(e)
   }
   searched.value = true
+  if (waitingEnter) current.value?.run()
 }
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
@@ -172,7 +177,10 @@ function onKey(event: KeyboardEvent): void {
   } else if (event.key === 'Enter') {
     event.preventDefault()
     // The conversations are still on their way: Enter waits for what was typed, not for the first screen that matches.
-    if (typed.value && !searched.value && !error.value && !['project', 'bot'].includes(current.value?.kind ?? '')) return
+    if (typed.value && !searched.value && !error.value && !['project', 'bot'].includes(current.value?.kind ?? '')) {
+      waitingEnter = true
+      return
+    }
     current.value?.run()
   } else if (event.key === 'Escape') {
     event.preventDefault()
@@ -255,9 +263,9 @@ onBeforeUnmount(() => {
             <template v-else>
               <ProjectMark :project-id="option.session.project_id" :size="24" class="self-start" />
               <span class="flex min-w-0 grow flex-col gap-0.5">
-                <span class="flex min-w-0 items-baseline gap-3"><span class="min-w-0 grow truncate font-medium">{{ option.session.title }}</span><span class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ formatActivity(option.session.last_activity_at) }}</span></span>
+                <span data-test="search-title" class="flex min-w-0 items-baseline gap-3"><span class="min-w-0 grow truncate font-medium">{{ option.session.title }}</span><span class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ formatActivity(option.session.last_activity_at) }}</span></span>
                 <span v-if="hasLabels(option.session)" data-test="search-labels" class="flex w-full min-w-0"><LabelBadges :ids="option.session.label_ids" compact wrap /></span>
-                <span class="flex min-w-0 items-center gap-3 text-xs text-fg-muted">
+                <span data-test="search-meta" class="flex min-w-0 items-center gap-3 text-xs text-fg-muted">
                   <span data-test="search-project" class="min-w-0 truncate">{{ projects.byId(option.session.project_id)?.name ?? 'Projeto removido' }}</span>
                   <span class="inline-flex shrink-0 items-center gap-1.5"><DisplayStateIcon :display="option.session.display_state" :size="11" :quiet="!needsYou(option.session)" />{{ displayStateLabel(option.session) }}</span>
                 </span>

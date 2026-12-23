@@ -312,6 +312,20 @@ describe('busca geral: telas, projetos e criação', () => {
     expect(push).toHaveBeenLastCalledWith({ name: 'project', params: { id: 1 } })
   })
 
+  it('Enter antes da resposta espera por ela e então abre a escolha', async () => {
+    let answer!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    const push = vi.spyOn(router, 'push').mockClear()
+    const w = mountSearch()
+    await type(w, 'entregas')
+    await w.get('[data-test="search-input"]').trigger('keydown', { key: 'Enter' })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(push).not.toHaveBeenCalled()
+    answer(jsonResponse([]))
+    await flushPromises()
+    expect(push).toHaveBeenLastCalledWith('/entregas')
+  })
+
   it('a seta para baixo passa à opção seguinte e a volta é circular', async () => {
     const w = mountSearch()
     await flushPromises()
