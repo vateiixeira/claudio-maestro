@@ -194,7 +194,8 @@ class Recovery:
 
     def _note_written(self, run: dict) -> dict | None:
         """The note a run left in the Home Chat (`bot_automation_notes`), as a dict that may carry its result; None
-        when there is none."""
+        when there is none. What later turns of its round added says nothing of how the run ended: a note that
+        holds them gives the outcome and the words of the run's own turn."""
         with closing(db.connect(self._db_path)) as conn:
             row = conn.execute("SELECT note FROM bot_automation_notes WHERE run_id = ?", (run["id"],)).fetchone()
         if row is None:
@@ -205,7 +206,11 @@ class Recovery:
             return {}
         if not isinstance(note, dict):
             return {}
-        return None if automation_notes.only_followups(note) else note
+        if automation_notes.only_followups(note):
+            return None
+        if "runOutcome" in note:
+            return {**note, "outcome": note["runOutcome"], "result": note.get("runResult")}
+        return note
 
     def _left_of_the_turn(self, run: dict) -> bool:
         """The last process left something that will still end by itself: a turn of the run (open, or ended and

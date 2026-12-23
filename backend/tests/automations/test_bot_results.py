@@ -5,6 +5,7 @@ reasons a result cannot be read, a turn that stands at a question. Real bot serv
 
 import asyncio
 import itertools
+import json
 import sqlite3
 from contextlib import closing
 
@@ -1642,6 +1643,9 @@ async def test_a_delivery_that_keeps_failing_waits_for_the_next_start(bot_env, q
 
     assert len(calls) == 3 and await home_messages(env, bot) == []
     [kept] = env.rows("SELECT * FROM bot_turns")
+    # A column of its own says the row is parked: who opened the turn and the files of its beginning are not its.
+    assert json.loads(kept["parked"]) == {"words": PR_READY, "starts": 0}
+    assert (kept["source"], kept["topics_start"], kept["memory_start"]) == ("agent", None, None)
     # It is nobody's turn now: the facts of the bot are not taken for another agent's because of it.
     with closing(env.conn()) as conn:
         assert turns.outside_beside(conn, bot.id, None) is False and turns.memory_floor(conn, bot.id) is None
@@ -1755,3 +1759,16 @@ async def test_the_result_of_the_run_is_sent_though_a_later_turn_left_a_note(bot
     await env.service.settled()
 
     assert [m.endswith(result_of("Abri o PR.")) for m in await home_messages(env, bot)] == [True]
+
+
+async def test_a_failure_told_before_the_note_of_the_run_stays_in_it(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    automation, run, _ = await round_of(env, bot, target=NOTE_ONLY)
+    later = turns.followup_message_id("turn_later")
+    await runner._add_note(bot, automation, run, "couldNotFinish", "caiu", followup=later)
+
+    await runner._add_note(bot, automation, run, "finished", "Abri o PR.")
+
+    assert failure_note(env, run) == ("couldNotFinish", "Abri o PR.\n\ncaiu")

@@ -1643,7 +1643,7 @@ def test_migration_44_creates_bot_tables(tmp_path: Path):
                 "bot_turns_session", "bot_turns_bot"} <= indexes
         turn_columns = {row["name"] for row in conn.execute("PRAGMA table_info(bot_turns)")}
         assert {"id", "session_id", "bot_id", "source", "memory_start", "topics_start", "state",
-                "failed", "reason", "requests", "created_at", "ended_at"} == turn_columns - {"automation_run_id"}
+                "failed", "reason", "requests", "created_at", "ended_at"} == turn_columns - {"automation_run_id", "parked"}
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             conn.execute(
                 "INSERT INTO bot_turns (id, session_id, bot_id, state, created_at)"
@@ -2127,8 +2127,9 @@ def test_migration_50_lets_the_bots_react_to_the_runs_of_a_new_chat(tmp_path: Pa
         assert json.loads(found["defaults"]) == {"letBotReact": True}
         for untouched in ("chat", "none", "off", "project", "broken", "list", "no-target"):
             assert found[untouched] == saved[untouched][1], untouched
-        kind = _columns(conn, "automation_run_messages")["kind"]
-        assert (kind["type"], kind["notnull"], kind["dflt_value"]) == ("TEXT", 0, None)
+        for table, column in (("automation_run_messages", "kind"), ("bot_turns", "parked")):
+            added = _columns(conn, table)[column]
+            assert (added["type"], added["notnull"], added["dflt_value"]) == ("TEXT", 0, None), column
 
 
 def test_migration_50_hands_the_rounds_to_the_home_chat_and_marks_them_seen(tmp_path: Path):

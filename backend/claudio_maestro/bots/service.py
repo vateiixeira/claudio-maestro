@@ -478,14 +478,14 @@ class BotService:
             logger.exception("Falha ao ler os turnos dos bots")
             return set(only or ())  # nothing was looked at: what was in doubt still is
         # What a conversation says now is the words of its newest turn alone (`ended` is oldest first).
-        newest = {turn.session_id: turn.id for turn in ended if turn.source != turns.PARKED}
+        newest = {turn.session_id: turn.id for turn in ended if turn.parked is None}
         newest.update({turn.session_id: turn.id for turn in opened})
         for turn in ended:
             bot = bots.get(turn.session_id)
             if bot is None:
                 self._forget_turn(turn.id)
                 continue
-            if turn.source == turns.PARKED:
+            if turn.parked is not None:
                 self._spawn(self._tell_parked(turn))  # settled already: only its words are left
                 continue
             if newest[turn.session_id] == turn.id:
@@ -980,7 +980,7 @@ class BotService:
         and let go once told or after `PARKED_STARTS` starts."""
         if self.on_round_turn_end is None:
             return
-        kept = turns.parked(turn)
+        kept = turns.parked_words(turn)
         if kept is None or kept[1] >= PARKED_STARTS:
             logger.error("O que o turno da sessão %s disse não chegou à conversa principal", turn.session_id)
             self._forget_turn(turn.id)
@@ -1269,8 +1269,7 @@ class BotService:
         )
         now = self.clock()
         for row in conn.execute(
-            "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ? AND source IS NOT ?",
-            (bot.id, turns.PARKED),
+            "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ? AND parked IS NULL", (bot.id,)
         ).fetchall():
             for line in found.removed:
                 turn_context.note_forgotten(conn, bot.id, row["session_id"], line, now)

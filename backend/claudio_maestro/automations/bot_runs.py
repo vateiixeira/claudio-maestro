@@ -674,7 +674,8 @@ class BotRunner:
         """The note of the run in the bot's Home Chat: saved (the agent reads it with the person's next message) and
         shown in the chat if it is open. `followup` (its message id) is a later turn of its round: the words go at
         the end of the note of the run, which is news again, once (the note keeps the ids it took). The note of the
-        run's own turn that comes after one of those goes ahead of its words."""
+        run's own turn that comes after one of those goes ahead of its words. A note that holds both says how the
+        run itself ended in `runOutcome` and `runResult` (`Recovery` closes the run by them)."""
         service = self._service
         home = await chats.ensure_home_chat(service, bot)
         note = {
@@ -699,11 +700,18 @@ class BotRunner:
                         note["result"] = _appended(str(old.get("result") or ""), result)
                         if outcome != "couldNotFinish":
                             note["outcome"] = old["outcome"]
+                        if not automation_notes.only_followups(old):
+                            note["runOutcome"] = old.get("runOutcome", old["outcome"])
+                            note["runResult"] = old.get("runResult", old.get("result"))
                         automation_notes.renew(conn, run["id"], home)
                 elif old is not None and old.get("followups"):
                     note["followups"] = old["followups"]
+                    note["runOutcome"] = outcome
+                    note["runResult"] = automation_notes.clip(result, automation_notes.MAX_RESULT_CHARS)
                     if automation_notes.only_followups(old):
                         note["result"] = _both(result, str(old.get("result") or ""))
+                        if old["outcome"] == "couldNotFinish":
+                            note["outcome"] = "couldNotFinish"  # what failed is in its words
                         automation_notes.renew(conn, run["id"], home)
                 kept = automation_notes.save(conn, home, note, now=note["at"])
                 # The line of the chat is kept with the note, before the chat shows it (it comes back on a reload).

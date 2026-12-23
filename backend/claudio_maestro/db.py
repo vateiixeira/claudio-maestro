@@ -1832,7 +1832,7 @@ MIGRATIONS.append([
       id            TEXT PRIMARY KEY,
       session_id    TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
       bot_id        TEXT NOT NULL,
-      -- 'owner', 'kickoff' or 'agent'; NULL when nobody recorded it (it counts as outside).
+      -- 'owner', 'kickoff', 'agent' or 'automation'; NULL when nobody recorded it (it counts as outside).
       source        TEXT,
       memory_start  TEXT,
       topics_start  TEXT,
@@ -2301,6 +2301,9 @@ MIGRATIONS.append([
     """,
     # What a message of a run sent to a chat is; NULL is the prompt of the run.
     "ALTER TABLE automation_run_messages ADD COLUMN kind TEXT",
+    # A row kept after its turn was settled because what it said could not be told (`turns.park`): the words
+    # and the starts of the backend that tried, JSON; NULL for the rows of turns.
+    "ALTER TABLE bot_turns ADD COLUMN parked TEXT",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)

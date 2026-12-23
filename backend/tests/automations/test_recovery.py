@@ -789,3 +789,32 @@ async def test_a_note_of_later_turns_alone_is_not_the_end_of_the_run(bot_env):
     row = run_row(env, run["id"])
     assert (row["status"], row["error_code"]) == ("dispatch_failed", "restartUnconfirmed")
     assert [call[0]["id"] for call in notices.not_launched_calls] == [automation["id"]]
+
+
+@pytest.mark.parametrize("own_first", [True, False])
+@pytest.mark.parametrize("outcome", ["finished", "couldNotFinish"])
+async def test_what_a_round_said_later_does_not_change_how_the_run_ended(bot_env, outcome, own_first):
+    """The note of the run is written, the run not closed yet, and a later turn of its round fails: the run ends
+    by what it said itself."""
+    env = bot_env
+    bot = await ready_bot(env)
+    notices = Notices()
+    runner = BotRunner(env.service, notices)
+    automation, run = dispatched_run(env, bot, target={**NEW_CHAT, "letBotReact": False})
+    writes = [
+        {"outcome": outcome, "result": "Abri o PR."},
+        {"outcome": "couldNotFinish", "result": "morreu", "followup": turns.followup_message_id("turn_later")},
+    ]
+    for each in writes if own_first else writes[::-1]:
+        await runner._add_note(
+            bot, automation, run, each["outcome"], each["result"], followup=each.get("followup")
+        )
+    runner = await restart(env, notices)
+
+    await recovery_of(env, runner, notices).reconcile()
+
+    final = run_row(env, run["id"])
+    assert (final["status"], final["error"], final["output_snapshot"]) == (
+        ("completed", None, "Abri o PR.") if outcome == "finished" else ("dispatch_failed", "Abri o PR.", None)
+    )
+    assert notices.not_launched_calls == []
