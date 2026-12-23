@@ -153,3 +153,12 @@ def test_refuses_bad_requests(api, home):  # noqa: F811
     assert locate(api, sid, "a\x00b").status_code == 400
     assert locate(api, "nao-existe", "a.md").status_code == 404
     assert locate(api, sid, "a.md", headers={"X-Maestro": ""}).status_code == 403
+
+
+def test_finds_a_file_created_after_the_listing_was_cached(api, home):  # noqa: F811
+    root = make_repo(home / "proj")
+    write(root / "a" / "velho.py")
+    sid = session(api, root)
+    assert paths(locate(api, sid, "novo.py")) == []
+    created = write(root / "a" / "novo.py")
+    assert paths(locate(api, sid, "novo.py")) == [str(created)]

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from claudio_maestro.filesearch import FileIndex, FileSearchError
+from claudio_maestro.filesearch import LIST_SECONDS, FileIndex, FileSearchError
 from claudio_maestro.gitinfo import discover
 from claudio_maestro.security import PathNotAllowedError, is_within, resolve_within
 
@@ -134,14 +134,19 @@ async def locate(
         found = {root.resolve() for root in roots if is_within(folder, root)}
         return sorted(found, key=lambda root: len(root.parts), reverse=True)
 
-    for root in await asyncio.to_thread(containing):
+    async def listing(root: Path, max_age: float) -> list[str]:
         try:
-            listing = await files.paths(root)
+            return await files.paths(root, max_age=max_age)
         except FileSearchError:
             logger.warning("Arquivos de %s não listados; busca só no topo dos repositórios", root, exc_info=True)
-            listing = []
-        repos = await asyncio.to_thread(discover, root)
-        location = await asyncio.to_thread(_pick, root, repos, listing, wanted)
-        if location.total:
-            return location
+            return []
+
+    projects = await asyncio.to_thread(containing)
+    # The file may have been written after the listing was cached: a miss is only final on a new one.
+    for max_age in (LIST_SECONDS, 0):
+        for root in projects:
+            repos = await asyncio.to_thread(discover, root)
+            location = await asyncio.to_thread(_pick, root, repos, await listing(root, max_age), wanted)
+            if location.total:
+                return location
     return Location("missing")
