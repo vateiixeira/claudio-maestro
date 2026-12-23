@@ -29,6 +29,7 @@ from claudio_maestro.orchestration import (
     texts,
     turnstops,
 )
+from claudio_maestro.orchestration.preamble import build_preamble
 from claudio_maestro.orchestration.store.messages import insert_message, mark_chat_send
 from claudio_maestro.orchestration.store.questions import create_question
 from claudio_maestro.orchestration.store.workers import abandon, stable_report_id
@@ -203,13 +204,29 @@ def assert_report(report: dict, *, subject: str, reason: str, prefix: str = "msg
 # --- The first turn ---------------------------------------------------------------------------------
 
 
+def brief(dispatch_id: str = "ctx_w") -> str:
+    return build_preamble(
+        coordinator_session_id=COORD, worker_session_id=WORKER, task_id="task_a",
+        dispatch_id=dispatch_id, spec="Faça", can_dispatch_sub_workers=True, unread_mail=False,
+        base_drift=None,
+    )
+
+
+async def brief_turn(env, text: str | None = None) -> None:
+    """The turn a message opens in the conversation of the worker: its briefing, or `text`."""
+    pause = env.hold()
+    await env.sessions.send(WORKER, text or brief())
+    await wait_until(pause.reached.is_set)
+    await env.service.turnstops.settled()
+    pause.release.set()
+
+
 async def test_turn_started_marks_ready(env):
     with closing(env.conn()) as conn, db.transaction(conn):
         conn.execute("UPDATE orch_dispatches SET status = 'pending' WHERE id = 'ctx_w'")
         conn.execute("UPDATE orch_workers SET state = 'starting' WHERE dispatch_id = 'ctx_w'")
 
-    env.event(WORKER, "turn.started", started_at=1)
-    await env.service.turnstops.settled()
+    await brief_turn(env)
 
     assert env.dispatch_row()["status"] == "dispatched"
     worker = env.worker_row()
@@ -223,8 +240,13 @@ async def test_a_start_that_was_unknown_is_proven_by_its_turn(env):
         conn.execute("UPDATE orch_workers SET state = 'start_unknown' WHERE dispatch_id = 'ctx_w'")
         conn.execute("UPDATE orch_tasks SET status = 'blocked' WHERE id = 'task_a'")
 
-    env.event(WORKER, "turn.started", started_at=1)
-    await env.service.turnstops.settled()
+    # Another turn of the conversation, and the briefing of another Dispatch, prove nothing.
+    for other in ("oi, é a pessoa", brief("ctx_old")):
+        await brief_turn(env, other)
+        assert env.worker_row()["state"] == "start_unknown"
+        await wait_until(lambda: env.sessions.worker_facts(WORKER)["state"] == "idle")
+
+    await brief_turn(env)
 
     assert env.worker_row()["state"] == "ready" and env.dispatch_row()["status"] == "dispatched"
     assert env.rows("SELECT status FROM orch_tasks WHERE id = 'task_a'")[0]["status"] == "dispatched"
@@ -956,12 +978,27 @@ async def test_restart_finds_a_start_whose_turn_is_there(env, restarted):
     with closing(env.conn()) as conn, db.transaction(conn):
         conn.execute("UPDATE orch_dispatches SET status = 'pending' WHERE id = 'ctx_w'")
         conn.execute("UPDATE orch_workers SET state = 'starting' WHERE dispatch_id = 'ctx_w'")
-        conn.execute("UPDATE sessions SET turn_open = 1 WHERE session_id = ?", (WORKER,))
+    # The conversation came back with the turn of its briefing, before anyone observed it.
+    restarted.deaf = True
+    await restarted.sessions.send(WORKER, brief())
 
-    await restarted.service.turnstops.start(held=set())
+    await restarted.start(held=set())
 
     assert env.worker_row()["state"] == "ready" and env.dispatch_row()["status"] == "dispatched"
     assert env.reports() == []
+
+
+async def test_restart_does_not_take_another_open_turn_for_the_start(env, restarted):
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute("UPDATE orch_dispatches SET status = 'pending' WHERE id = 'ctx_w'")
+        conn.execute("UPDATE orch_workers SET state = 'starting' WHERE dispatch_id = 'ctx_w'")
+        conn.execute("UPDATE sessions SET turn_open = 1 WHERE session_id = ?", (WORKER,))
+
+    await restarted.start(held=set())
+
+    assert env.worker_row()["state"] == "start_unknown"
+    [report] = env.reports()
+    assert_report(report, subject=texts.SUBJECT_START_UNCONFIRMED, reason="start_unconfirmed")
 
 
 # --- Delivery of the reports ---------------------------------------------------------------------

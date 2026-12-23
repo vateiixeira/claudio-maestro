@@ -473,6 +473,13 @@ class ConversationBuilder:
                     return None
         return None
 
+    def request_texts(self) -> Iterator[str]:
+        """What the main agent was asked, newest first (a message still waiting in a bot's queue was
+        not)."""
+        for item in reversed(self.items):
+            if isinstance(item, UserItem) and not item.pending:
+                yield item.text
+
     def add_user_message(
         self, text: str, images: list[dict[str, Any]] | None = None, *,
         message_id: str | None = None, origin: dict[str, Any] | None = None,

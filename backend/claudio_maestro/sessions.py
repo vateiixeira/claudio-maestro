@@ -18,7 +18,7 @@ import time
 import unicodedata
 import uuid
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Collection, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator
 from contextlib import ExitStack, closing, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -6308,6 +6308,11 @@ class SessionManager:
             "turn_open": bool(session.record.turn_open),
             "finished": bool(session.record.finished),
         }
+
+    def request_texts(self, session_id: str) -> Iterator[str]:
+        """What was sent to a conversation held in memory, newest first (nothing when it is not)."""
+        session = self._sessions.get(session_id)
+        return iter(()) if session is None else session.builder.request_texts()
 
     def settle_interrupted(self, session_id: str) -> bool:
         """A conversation closed in the middle of a turn that someone was told about stops counting

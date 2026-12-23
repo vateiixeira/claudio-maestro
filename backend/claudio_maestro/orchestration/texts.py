@@ -255,6 +255,7 @@ START_UNCONFIRMED = (
     "O briefing do seu worker pode não ter sido enviado. O Maestro nunca viu o worker {worker} "
     "começar a tarefa {task}. Confira a conversa antes de tentar de novo."
 )
+START_UNCONFIRMED_MAIL = "A tarefa leva o correio que ele ainda não tinha lido:\n{messages}"
 START_UNCONFIRMED_SHOW = "Veja onde ele está com `maestro orchestration worker-show --dispatch {dispatch_id}`."
 START_UNCONFIRMED_STOP = (
     "Se ele estiver travado, pare-o com `maestro orchestration worker-stop --dispatch "
@@ -992,11 +993,13 @@ def background_finished() -> str:
     return BACKGROUND_FINISHED.format(commands="")
 
 
-def start_unconfirmed(*, worker: str, task: str, dispatch_id: str) -> str:
-    """The report of a start the Maestro never saw happen (a restart cut it short)."""
+def start_unconfirmed(*, worker: str, task: str, dispatch_id: str, messages: str = "") -> str:
+    """The report of a start the Maestro never saw happen (a restart cut it short). `messages` are
+    the lines of the mail its Task carries."""
     return "\n".join(
         [
             START_UNCONFIRMED.format(worker=worker, task=task),
+            *([START_UNCONFIRMED_MAIL.format(messages=messages)] if messages else []),
             START_UNCONFIRMED_SHOW.format(dispatch_id=dispatch_id),
             START_UNCONFIRMED_STOP.format(dispatch_id=dispatch_id),
             START_UNCONFIRMED_SETTLES,

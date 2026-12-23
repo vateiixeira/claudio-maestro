@@ -59,6 +59,7 @@ from claudio_maestro.orchestration.store.runs import create_run, get_run
 from claudio_maestro.orchestration.store.savepoint import savepoint
 from claudio_maestro.orchestration.store.tasks import create_task, get_task, task_title
 from claudio_maestro.orchestration.store.workers import (
+    CARRIED_MAIL,
     KEPT_BY_PERSON,
     KEPT_BY_REQUEST,
     abandon,
@@ -432,7 +433,10 @@ def _unread_mail_send(messages: list[dict], task_id: str) -> dict:
             parts.append(texts.UNREAD_MAIL_ITEM.format(position=position, subject=message["subject"].strip()))
             parts.extend(content(message))
     parts.append(texts.UNREAD_MAIL_NOTE.format(task_id=task_id))
-    return {"type": first["type"], "subject": subject, "body": "\n\n".join(parts)}
+    return {
+        "type": first["type"], "subject": subject, "body": "\n\n".join(parts),
+        CARRIED_MAIL: [message["id"] for message in messages],
+    }
 
 
 # --- The service ---------------------------------------------------------------------------------
@@ -813,8 +817,8 @@ class WorkerService:
         self, session_id: str, text: str, operation_id: str, budget: float
     ) -> str:
         """Hand `text` to the conversation: `started` once it opened a turn, `queued` when the wait
-        ran out first, `unknown` when it could not be told (the conversation is gone, or the send
-        broke half way), `halted` when the worker was stopped or abandoned before it went in."""
+        ran out first, `unknown` when it could not be told (the send broke half way), `parked` when
+        the conversation is finished or gone, `halted` when the worker was stopped or abandoned before it went in."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + budget
         pause = POLL_SECONDS
@@ -829,10 +833,8 @@ class WorkerService:
             except Exception:
                 logger.exception("Falha ao entregar a tarefa à sessão %s", session_id)
                 return "unknown"
-            if status == "started":
-                return "started"
-            if status == "parked":
-                return "unknown"
+            if status in ("started", "parked"):
+                return status
             if loop.time() >= deadline:
                 return "queued"
             await asyncio.sleep(min(pause, max(0.0, deadline - loop.time())))
@@ -853,14 +855,8 @@ class WorkerService:
                 dispatch_id, lambda unit: mark_worker_ready(unit.conn, dispatch_id, clock=unit.clock),
                 ("starting", "start_unknown"),
             )
-        elif outcome == "unknown":
-            worker = await self._move_start(
-                dispatch_id,
-                lambda unit: mark_start_unknown(
-                    unit.conn, dispatch_id, stage="turn_start_unobserved", clock=unit.clock
-                ),
-                ("starting",),
-            )
+        elif outcome in ("unknown", "parked"):
+            worker = await self._start_unseen(prepared, outcome)
         else:
             worker = await self.service.read(lambda unit: get_worker(unit.conn, dispatch_id))
             if outcome == "queued" and worker is not None and worker["state"] == "starting":
@@ -872,7 +868,7 @@ class WorkerService:
         elif outcome == "queued":
             warning = {"code": "agent_not_ready", "message": texts.START_AGENT_NOT_READY.format(
                 dispatch_id=dispatch_id)}
-        elif outcome == "unknown":
+        elif state == "outcome_unknown":
             warning = {"code": "turn_start_unobserved", "message": texts.START_TURN_UNOBSERVED}
         return self._receipt(
             prepared, state, worker=worker, workspace=workspace, branch=branch, warning=warning
@@ -888,9 +884,28 @@ class WorkerService:
             worker = get_worker(unit.conn, dispatch_id)
             if worker is None or worker["state"] not in allowed:
                 return worker or {"state": "abandoned", "last_error": None, "stage": None}
-            return change(unit)
+            moved = change(unit)
+            # The mail written to it meanwhile waited for this (`Delivery._load`).
+            dispatch = get_dispatch(unit.conn, dispatch_id)
+            if dispatch is not None and dispatch["assignee_session_id"]:
+                unit.deliver.append(dispatch["assignee_session_id"])
+            return moved
 
         return await self.service.run(work)
+
+    async def _start_unseen(self, prepared: Prepared, outcome: str) -> dict:
+        """The briefing did not go in for certain. A conversation the person finished (`parked`) ends
+        the Dispatch, and its coordinator hears of it; anything else leaves the start in doubt."""
+        dispatch_id = prepared.dispatch_id
+        if outcome == "parked":
+            await self.service.turnstops.close_finished(prepared.session_id)
+        return await self._move_start(
+            dispatch_id,
+            lambda unit: mark_start_unknown(
+                unit.conn, dispatch_id, stage="turn_start_unobserved", clock=unit.clock
+            ),
+            ("starting",),
+        )
 
     def _keep_trying(self, prepared: Prepared) -> None:
         """The agent was not ready within the wait: go on handing it the task in the background
@@ -917,7 +932,12 @@ class WorkerService:
                         ("starting", "start_unknown"),
                     )
                     return
-                if outcome in ("unknown", "halted"):
+                if outcome in ("unknown", "parked"):
+                    # The receipt said it was starting, and nobody waits for another one.
+                    await self._start_unseen(prepared, outcome)
+                    await self.service.turnstops.tell_start_unconfirmed(dispatch_id)
+                    return
+                if outcome == "halted":
                     return
             await self._give_up(prepared)
         except asyncio.CancelledError:
@@ -957,6 +977,7 @@ class WorkerService:
 
         def fail(unit: "Unit") -> dict:
             worker = fail_worker_start(unit.conn, dispatch_id, error, stage=stage, clock=unit.clock)
+            take_back_worker_mail(unit, dispatch_id)
             _close_bot_work(unit, dispatch_id)
             return worker
 
@@ -1030,7 +1051,10 @@ class WorkerService:
                 {"dispatch_id": previous["id"]},
             )
         run = get_run(unit.conn, previous["run_id"]) or {}
-        old_options = (worker or {}).get("start_options") or {}
+        old_options = {
+            key: value for key, value in ((worker or {}).get("start_options") or {}).items()
+            if key != CARRIED_MAIL  # what an earlier follow-up was made of
+        }
         old_path = (worker or {}).get("worktree_path")
         session_id = previous["assignee_session_id"]
         row = (
@@ -1084,7 +1108,10 @@ class WorkerService:
         item_write, linked_item = self._link_item(unit, origin, dispatch["id"])
         create_worker(
             unit.conn, dispatch["id"], stage="accepted", worktree_path=old_path,
-            start_options={**old_options, "agent": agent},
+            start_options={
+                **old_options, "agent": agent,
+                **({CARRIED_MAIL: send[CARRIED_MAIL]} if CARRIED_MAIL in send else {}),
+            },
         )
         if old_options.get("keep_open"):
             retain(unit.conn, dispatch["id"], KEPT_BY_REQUEST)
@@ -1183,12 +1210,12 @@ class WorkerService:
         the turn that has to end first."""
 
         async def deliver() -> None:
+            prepared = pending.prepared
             try:
                 await self.deliver_follow_up(pending)
             except Exception:
-                logger.exception(
-                    "Falha ao entregar o follow-up %s ao worker", pending.prepared.dispatch_id
-                )
+                logger.exception("Falha ao entregar o follow-up %s ao worker", prepared.dispatch_id)
+            await self.service.turnstops.tell_start_unconfirmed(prepared.dispatch_id)
 
         task = asyncio.ensure_future(deliver())
         self._background.add(task)
@@ -1251,9 +1278,14 @@ class WorkerService:
 
     async def deliver_follow_up(self, pending: PendingFollowUp) -> dict:
         prepared = pending.prepared
-        await self._item_written(prepared)
-        if pending.reopen_session:
-            await self.sessions.update(prepared.session_id, finished=False)
+        try:
+            await self._item_written(prepared)
+            if pending.reopen_session:
+                await self.sessions.update(prepared.session_id, finished=False)
+        except Exception:
+            # Nobody goes on with this start: it must not stay `starting`, which holds its mail.
+            await self._start_unseen(prepared, "unknown")
+            raise
         text = self._briefing(prepared)
         outcome = await self._deliver(
             prepared.session_id, text, _operation(prepared.dispatch_id, "start"), READINESS_MS / 1000

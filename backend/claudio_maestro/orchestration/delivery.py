@@ -40,6 +40,7 @@ from claudio_maestro.orchestration.store.messages import (
     retract_for_messages,
     sender_names,
 )
+from claudio_maestro.orchestration.store.workers import unstarted_mail
 
 if TYPE_CHECKING:
     from claudio_maestro.orchestration import OrchestrationService, Unit
@@ -131,39 +132,52 @@ def take_back(unit: "Unit", message_ids: list[str]) -> None:
 
 def take_back_worker_mail(unit: "Unit", dispatch_id: str) -> None:
     """In the transaction that ended a Dispatch with no report: the mail still waiting for its
-    worker is taken back, not delivered late (and told, see `take_back`)."""
+    worker is taken back, not delivered late. It is told as in `take_back`, in one notice with the
+    mail its Task carried, when the worker never started on it."""
     rows = unit.conn.execute(
         "SELECT message_id FROM orch_chat_sends WHERE mailbox = ? AND state IN ('queued', 'offered')",
         (addressing.dispatch_address(dispatch_id),),
     ).fetchall()
-    take_back(unit, [row["message_id"] for row in rows])
+    taken = retract_for_messages(unit.conn, [row["message_id"] for row in rows])
+    _tell_unread(
+        unit, dispatch_id, [row["message_id"] for row in taken],
+        carried=unstarted_mail(unit.conn, dispatch_id),
+    )
 
 
-def _tell_unread(unit: "Unit", dispatch_id: str, message_ids: list[str]) -> None:
-    marks = ", ".join("?" for _ in message_ids)
-    unread = unit.conn.execute(
-        f"SELECT * FROM orch_messages WHERE id IN ({marks}) AND read = 0 ORDER BY sequence", message_ids
+def unread_lines(conn: sqlite3.Connection, unread: list[str], carried: list[str]) -> str:
+    """One line for each of these messages, oldest first: the `unread` ones still so, and all of the
+    `carried` ones (they count as read since a Task carries them)."""
+    ids = [*unread, *carried]
+    rows = conn.execute(
+        f"SELECT * FROM orch_messages WHERE id IN ({', '.join('?' for _ in ids)}) ORDER BY sequence", ids
     ).fetchall()
-    dispatch = unit.conn.execute(
-        "SELECT d.*, t.task_title FROM orch_dispatches d JOIN orch_tasks t ON t.id = d.task_id"
-        " WHERE d.id = ?", (dispatch_id,),
-    ).fetchone()
-    if not unread or dispatch is None:
-        return
-    lines = [
+    return "\n".join(
         texts.MAIL_NOT_READ_LINE.format(
             message_id=row["id"], type=row["type"], sender=row["from_address"],
             subject=" ".join(row["subject"].split()),
         )
-        for row in unread
-    ]
+        for row in rows if not row["read"] or row["id"] in carried
+    )
+
+
+def _tell_unread(
+    unit: "Unit", dispatch_id: str, message_ids: list[str], *, carried: list[str] | None = None
+) -> None:
+    lines = unread_lines(unit.conn, message_ids, carried or [])
+    dispatch = unit.conn.execute(
+        "SELECT d.*, t.task_title FROM orch_dispatches d JOIN orch_tasks t ON t.id = d.task_id"
+        " WHERE d.id = ?", (dispatch_id,),
+    ).fetchone()
+    if not lines or dispatch is None:
+        return
     unit.wake.append(
         insert_message(
             unit.conn, run_id=dispatch["run_id"], from_address=f"{SYSTEM_SENDER_PREFIX}{dispatch_id}",
             to_address=addressing.report_mailbox(unit.conn, dict(dispatch)),
             subject=texts.SUBJECT_MAIL_NOT_READ,
             body=texts.MAIL_NOT_READ.format(
-                dispatch_id=dispatch_id, run_id=dispatch["run_id"], messages="\n".join(lines),
+                dispatch_id=dispatch_id, run_id=dispatch["run_id"], messages=lines,
                 task=texts.task_label(dispatch["task_title"], dispatch["task_id"]),
             ),
             type="status", priority="high", clock=unit.clock,
@@ -247,6 +261,14 @@ def resolve_session(conn: sqlite3.Connection, mailbox: str) -> str | None:
             "SELECT session_id FROM sessions WHERE session_id = ?", (key,)
         ).fetchone()
     return row["session_id"] if row else None
+
+
+def _is_starting(conn: sqlite3.Connection, mailbox: str) -> bool:
+    """Whether it is the mailbox of a worker whose briefing is still being handed over."""
+    parsed = addressing.parse(mailbox)
+    return parsed is not None and parsed[0] == "dispatch" and conn.execute(
+        "SELECT 1 FROM orch_workers WHERE dispatch_id = ? AND state = 'starting'", (parsed[1],)
+    ).fetchone() is not None
 
 
 def queue_cards(conn: sqlite3.Connection, messages: list[dict]) -> dict[str, tuple[str, str]]:
@@ -375,7 +397,7 @@ class Delivery:
                     return
 
     async def _pass(self, session_id: str) -> str:
-        entries, stale = await self.service.read(lambda unit: self._load(unit.conn, session_id))
+        entries, stale, waits = await self.service.read(lambda unit: self._load(unit.conn, session_id))
         if stale:
             await self.service.run(lambda unit: take_back(unit, stale))
         held = self._held.get(session_id, set())
@@ -384,7 +406,8 @@ class Delivery:
         if held:
             held.intersection_update(entry.operation_id for entry in entries)
         if not entries:
-            self._maybe.discard(session_id)
+            if not waits:
+                self._maybe.discard(session_id)
             self._end_burst(session_id)
             return "done"
         state = await self.service.sessions.mail_state(session_id)
@@ -406,9 +429,11 @@ class Delivery:
         return await self._hand_over(session_id, members, text, images, whole)
 
     @staticmethod
-    def _load(conn: sqlite3.Connection, session_id: str) -> tuple[list[_Entry], list[str]]:
-        """The cards waiting for the conversation, oldest first, and the messages whose card is
-        obsolete (read another way, or for a mailbox the conversation no longer reads)."""
+    def _load(conn: sqlite3.Connection, session_id: str) -> tuple[list[_Entry], list[str], bool]:
+        """The cards waiting for the conversation, oldest first, the messages whose card is
+        obsolete (read another way, or for a mailbox the conversation no longer reads), and whether
+        others wait for the worker they were written to: what says who it is and what its Task is
+        goes in first, and the end of the start brings the delivery back."""
         rows = conn.execute(
             "SELECT s.operation_id AS op, s.mailbox AS box, s.state AS send_state, m.*"
             " FROM orch_chat_sends s JOIN orch_messages m ON m.id = s.message_id"
@@ -417,12 +442,16 @@ class Delivery:
         ).fetchall()
         entries: list[_Entry] = []
         stale: list[str] = []
+        waits = False
         requests = bot_request_ids(conn, [row["id"] for row in rows])
         names = sender_names(conn, [row["from_address"] for row in rows])
         for row in rows:
             message = {key: row[key] for key in row.keys() if key not in ("op", "box", "send_state")}
             if message["read"] or resolve_session(conn, row["box"]) != session_id:
                 stale.append(message["id"])
+                continue
+            if _is_starting(conn, row["box"]):
+                waits = True
                 continue
             images, payload = split_images(message["payload"])
             entries.append(
@@ -433,7 +462,7 @@ class Delivery:
                     hint=report_hint(conn, message),
                 )
             )
-        return entries, stale
+        return entries, stale, waits
 
     def _waiting(self, session_id: str, entries: list[_Entry]) -> bool:
         """Whether the cards wait a moment for the rest of their burst (FYI-only mail for a
