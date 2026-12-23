@@ -16,7 +16,7 @@
 }
 
 :root {
-  --chat-width: 1120px;
+  --chat-width: 960px;
   /* Motion: two durations and one curve. Movement only shows what arrived or changed, then stops. */
   --motion-state: 160ms;
   --motion-enter: 200ms;
@@ -74,6 +74,8 @@
 @theme {
   --color-bg: #160d12;
   --color-surface: #1d1318;
+  /* The bubble of what the person sent: the only filled one in a conversation. */
+  --color-own: #5a3346;
   --color-panel: #241820;
   --color-card: #2b1d25;
   --color-elevated: #38262f;

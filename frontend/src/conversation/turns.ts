@@ -191,3 +191,10 @@ export function summaryText(summary: TurnSummary): string {
   if (summary.files) parts.push(plural(summary.files, 'arquivo alterado', 'arquivos alterados'))
   return parts.join(', ')
 }
+
+/** Whether the item is drawn as a bubble of the person: not what the Maestro wrote for it, nor a command run in the terminal. */
+export function isOwnMessage(item: UserItem | null): boolean {
+  if (!item || item.kickoff || item.terminal_run) return false
+  if (item.origin?.kind === 'orchestration' || item.origin?.kind === 'automation_run') return false
+  return !!(item.text || item.images?.length || item.terminal_snippets?.length)
+}

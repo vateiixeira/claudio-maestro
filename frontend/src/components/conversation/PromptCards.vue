@@ -20,7 +20,7 @@ defineEmits<{ resolved: [promptId: string] }>()
     <QuestionCard
       data-prompt-card
       tabindex="-1"
-      class="focus-visible:outline-2 focus-visible:outline-primary"
+      class="focus-visible:outline-2 focus-visible:outline-primary sm:ml-10"
       v-if="prompt.kind === 'question'"
       :session-id="sessionId"
       :prompt="prompt"
@@ -30,7 +30,7 @@ defineEmits<{ resolved: [promptId: string] }>()
     <PlanCard
       data-prompt-card
       tabindex="-1"
-      class="focus-visible:outline-2 focus-visible:outline-primary"
+      class="focus-visible:outline-2 focus-visible:outline-primary sm:ml-10"
       v-else-if="prompt.kind === 'plan'"
       :session-id="sessionId"
       :prompt="prompt"
@@ -40,7 +40,7 @@ defineEmits<{ resolved: [promptId: string] }>()
     <PermissionCard
       data-prompt-card
       tabindex="-1"
-      class="focus-visible:outline-2 focus-visible:outline-primary"
+      class="focus-visible:outline-2 focus-visible:outline-primary sm:ml-10"
       v-else
       :session-id="sessionId"
       :prompt="prompt"

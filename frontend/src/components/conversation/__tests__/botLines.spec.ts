@@ -98,16 +98,17 @@ describe('contexto da mensagem (alma e memória)', () => {
 })
 
 describe('mensagem na fila', () => {
-  it('a bolha leva o selo "Na fila" e opacidade reduzida', () => {
+  it('a bolha leva o selo "Na fila" e fica só no contorno, sem o fundo de enviada', () => {
     const w = mountUser(user({ pending: true }))
     expect(w.get('[data-test="queued-label"]').text()).toBe('Na fila')
-    expect(w.get('[data-test="user-message-card"]').classes()).toContain('opacity-60')
+    expect(w.get('[data-test="user-message-card"]').classes()).toEqual(expect.arrayContaining(['border-dashed']))
+    expect(w.get('[data-test="user-message-card"]').classes()).not.toContain('bg-own')
   })
 
   it('mensagem enviada não leva o selo', () => {
     const w = mountUser(user())
     expect(w.find('[data-test="queued-label"]').exists()).toBe(false)
-    expect(w.get('[data-test="user-message-card"]').classes()).not.toContain('opacity-60')
+    expect(w.get('[data-test="user-message-card"]').classes()).toContain('bg-own')
   })
 })
 

@@ -16,7 +16,8 @@ import WorkHeader from './WorkHeader.vue'
 
 defineOptions({ inheritAttrs: false })
 // `kickoffAgain` and `botName`: in a bot's chat, a kickoff after the first one says the setup restarted, by the bot's name.
-const props = defineProps<{ item: UserItem; kickoffAgain?: boolean; botName?: string }>()
+// `joined`: the message before it is also the person's, with nothing between them.
+const props = defineProps<{ item: UserItem; kickoffAgain?: boolean; botName?: string; joined?: boolean }>()
 const emit = defineEmits<{ reuse: [text: string] }>()
 const hasBubble = computed(() => props.item.text || props.item.images?.length || props.item.terminal_snippets?.length)
 const KNOWN_NOTES = ['soul', 'memory']
@@ -76,51 +77,45 @@ function label(attachment: Attachment): string {
     <span>{{ kickoffText }}</span>
     <span aria-hidden="true" class="h-px grow bg-line" />
   </p>
-  <!-- What the person asked opens the turn like a heading: no box, larger than the answer, with the time beside the name. -->
+  <!-- What the person sent sits on the right, in a bubble of its own: as wide as its words, with the time on the last line when it fits. -->
   <template v-else>
-  <div v-if="notes.length" v-bind="hasBubble ? {} : $attrs" data-test="bot-context-lines" class="flex w-full flex-col items-start gap-0.5" :class="hasBubble ? 'mb-1' : ''">
+  <div v-if="notes.length" v-bind="hasBubble ? {} : $attrs" data-test="bot-context-lines" class="flex w-full flex-col items-end gap-0.5" :class="hasBubble ? 'mb-1.5' : ''">
     <BotContextLine v-for="kind in notes" :key="kind" :kind="kind" />
   </div>
-  <div v-if="hasBubble" v-bind="$attrs" data-test="user-message-row" class="w-full border-t-2 border-fg/70 pt-2">
+  <!-- The button comes after the message for the keyboard and the screen reader, and is drawn before it. -->
+  <div v-if="hasBubble" v-bind="$attrs" data-test="user-message-row" class="group/ask flex w-full flex-row-reverse items-end gap-1.5">
     <div
       data-test="user-message-card"
       :data-item-id="item.id"
       tabindex="-1"
       :data-highlighted="highlighted ? 'true' : undefined"
-      class="group/ask flex min-w-0 flex-col gap-2 rounded-sm outline-none"
-      :class="[highlighted ? 'ring-2 ring-primary ring-offset-4 ring-offset-surface' : '', item.pending ? 'opacity-60' : '']"
+      class="flex max-w-[min(68ch,84%)] min-w-0 flex-wrap items-end justify-end gap-x-3 gap-y-2 rounded-2xl rounded-br-sm px-3.5 py-2.5 outline-none sm:max-w-[min(68ch,78%)] sm:px-4"
+      :class="[joined ? 'rounded-tr-sm' : '', highlighted ? 'ring-2 ring-primary ring-offset-4 ring-offset-surface' : '', item.pending ? 'border border-dashed border-line-strong' : 'bg-own']"
     >
-      <div class="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2.5 text-[0.8125rem] text-fg-subtle">
-        <span class="font-semibold text-fg">Você</span>
-        <time v-if="item.at" data-test="message-time" class="tabular-nums">{{ clockTime(item.at) }}</time>
-        <span v-if="item.pending" data-test="queued-label" class="rounded border border-line-strong px-1.5 text-xs leading-5 text-fg-muted">{{ QUEUED_LABEL }}</span>
-        <span v-if="item.remote" data-test="remote-mark" title="Enviada pelo Remote Control">pelo app do celular</span>
-        <span class="grow" />
-        <button v-if="item.text && !item.pending" type="button" data-test="reuse-message" title="Pôr este texto no campo" class="h-8 cursor-pointer rounded-md border-0 bg-transparent px-2 text-[0.8125rem] font-medium text-fg-muted opacity-0 transition-opacity group-focus-within/ask:opacity-100 group-hover/ask:opacity-100 hover:bg-card hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11 [@media(hover:none)]:opacity-100" @click="emit('reuse', item.text)">Usar de novo</button>
-      </div>
-      <FoldText v-if="item.text" :height="280" more="Ler o pedido inteiro">
-        <div data-test="user-message" class="max-w-[72ch] text-[1.0625rem] leading-[1.5] font-medium tracking-[-0.005em] break-words whitespace-pre-wrap text-fg">{{ item.text }}</div>
+      <span class="sr-only">Você:</span>
+      <FoldText v-if="item.text" :height="280" more="Ler o pedido inteiro" class="max-w-full grow">
+        <div data-test="user-message" class="text-[0.9375rem] leading-[1.55] break-words whitespace-pre-wrap text-fg">{{ item.text }}</div>
       </FoldText>
       <div
         v-for="(snippet, index) in item.terminal_snippets"
         :key="index"
         data-test="terminal-snippet"
-        class="min-w-0 overflow-hidden rounded-lg border border-line bg-panel text-left"
+        class="min-w-0 basis-full overflow-hidden rounded-lg border border-line bg-panel text-left"
       >
         <WorkHeader kind="bash" label="Trecho do terminal" desc="" status="idle" class="[&_.cap]:w-auto" />
         <BashPane label="Trecho" name="Trecho do terminal" copy-label="Copiar trecho" :text="snippet" :preview="4" class="border-t border-line" />
       </div>
-      <div v-if="previews?.length" class="flex flex-wrap gap-2">
+      <div v-if="previews?.length" class="flex min-w-0 basis-full flex-wrap justify-end gap-2">
         <img
           v-for="(url, index) in previews"
           :key="index"
           :src="url"
           :alt="`Imagem enviada ${index + 1}`"
           data-test="attachment-thumb"
-          class="max-h-32 max-w-48 rounded-lg border border-line-strong object-cover"
+          class="max-h-40 max-w-full rounded-lg object-cover sm:max-w-60"
         />
       </div>
-      <div v-if="item.images?.length && !previews?.length" class="flex flex-wrap gap-1.5">
+      <div v-if="item.images?.length && !previews?.length" class="flex min-w-0 basis-full flex-wrap justify-end gap-1.5">
         <span
           v-for="(attachment, index) in item.images"
           :key="index"
@@ -128,7 +123,16 @@ function label(attachment: Attachment): string {
           class="rounded-md border border-line-strong px-2 py-0.5 text-xs text-fg-muted"
         >{{ label(attachment) }}</span>
       </div>
+      <div v-if="item.at || item.pending || item.remote" data-test="message-meta" class="ml-auto flex shrink-0 items-center gap-2 text-xs leading-5 text-fg-muted">
+        <span v-if="item.remote" data-test="remote-mark" title="Enviada pelo Remote Control">pelo app do celular</span>
+        <span v-if="item.pending" data-test="queued-label" >{{ QUEUED_LABEL }}</span>
+        <time v-if="item.at" data-test="message-time" class="tabular-nums">{{ clockTime(item.at) }}</time>
+      </div>
     </div>
+    <button v-if="item.text && !item.pending" type="button" data-test="reuse-message" title="Pôr este texto no campo" aria-label="Usar de novo" class="flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent px-2.5 text-[0.8125rem] font-medium text-fg-muted opacity-0 transition-opacity group-focus-within/ask:opacity-100 group-hover/ask:opacity-100 hover:bg-card hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11 max-sm:w-9 max-sm:px-0 pointer-coarse:max-sm:w-11 [@media(hover:none)]:opacity-100" @click="emit('reuse', item.text)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 6 6v5" /></svg>
+      <span class="max-sm:hidden">Usar de novo</span>
+    </button>
   </div>
   </template>
 </template>

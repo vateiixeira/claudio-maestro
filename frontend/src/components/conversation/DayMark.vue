@@ -11,7 +11,7 @@ const label = computed(() => dayLabel(props.at, now.value))
 </script>
 
 <template>
-  <div data-test="day-mark" class="flex items-center gap-3 text-[0.8125rem] font-medium text-fg-muted">
-    <span aria-hidden="true" class="h-px grow bg-line" /><time :datetime="localDay(new Date(at * 1000))">{{ label }}</time><span aria-hidden="true" class="h-px grow bg-line" />
+  <div data-test="day-mark" class="flex justify-center text-xs font-medium text-fg-muted">
+    <time :datetime="localDay(new Date(at * 1000))" class="rounded-full bg-card px-3 py-1">{{ label }}</time>
   </div>
 </template>

@@ -105,7 +105,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     class="group/text relative rounded-lg outline-none"
     :class="highlighted ? 'ring-2 ring-primary' : ''"
   >
-    <div class="markdown max-w-[72ch] text-[0.9375rem] leading-[1.65]">
+    <div class="markdown answer text-[0.9375rem] leading-[1.65]">
       <div ref="body" @click="onBodyClick" v-html="html" />
       <span
         v-if="item.streaming"
@@ -115,7 +115,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       />
     </div>
     <!-- With a pointer it floats over the corner, so the steps stay close to one another; on touch it has its own line. -->
-    <div v-if="!item.streaming" class="mt-1 flex items-center gap-2 text-xs [@media(hover:hover)]:absolute [@media(hover:hover)]:-top-1.5 [@media(hover:hover)]:right-0 [@media(hover:hover)]:mt-0 [@media(hover:hover)]:flex-row-reverse">
+    <div v-if="!item.streaming" data-test="copy-line" class="-mt-1 -mb-2.5 flex items-center gap-2 text-xs [@media(hover:hover)]:absolute [@media(hover:hover)]:-top-1.5 [@media(hover:hover)]:right-0 [@media(hover:hover)]:my-0 [@media(hover:hover)]:flex-row-reverse">
       <button
         type="button"
         data-test="copy"
@@ -133,3 +133,8 @@ onBeforeUnmount(() => clearTimeout(timer))
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The words keep a line that is easy to read; code, tables and pictures take the width there is. */
+.answer :deep(> div > :not(pre, table, .code-block, p:has(img))) { max-width: 72ch; }
+</style>

@@ -91,7 +91,7 @@ describe.each(NEW_IDS)('contraste de %s', (id) => {
     expect(contrast(channels(c(fg)), channels(c(bg))), `${fg} sobre ${bg}`).toBeGreaterThanOrEqual(ratio)
 
   it('o texto principal passa de 7:1 em toda superfície', () => {
-    for (const s of [...SURFACES, 'elevated']) atLeast('fg', s, 7)
+    for (const s of [...SURFACES, 'elevated', 'own']) atLeast('fg', s, 7)
   })
 
   it('texto secundário, sinais e links passam de 4,5:1 nas superfícies', () => {
@@ -99,6 +99,7 @@ describe.each(NEW_IDS)('contraste de %s', (id) => {
       for (const fg of ['fg-muted', 'fg-subtle', 'primary', 'secondary', 'secondary-soft', 'info-soft']) atLeast(fg, s, 4.5)
     }
     atLeast('fg-muted', 'elevated', 4.5)
+    atLeast('fg-muted', 'own', 4.5)
     for (const fg of ['secondary-soft', 'info-soft']) atLeast(fg, 'elevated', 4.5)
   })
 

@@ -79,8 +79,9 @@ describe('largura da coluna do chat', () => {
 
   it('texto do assistente e mensagem do usuário têm largura de leitura própria', () => {
     const text = mount(ConversationBlock, { props: { item: { type: 'text', id: 'x', text: 'oi', streaming: false, parent_tool_use_id: null } } })
-    expect(text.find('.markdown').classes()).toContain('max-w-[72ch]')
+    // The words stop at 72ch (scoped style of `.answer`); code and tables take the column.
+    expect(text.find('.markdown').classes()).toContain('answer')
     const userMsg = mount(ConversationBlock, { props: { item: { type: 'user', id: 'u', text: 'oi', images: [] } } })
-    expect(userMsg.find('[data-test="user-message"]').classes().join(' ')).toMatch(/max-w-\[\d+ch\]/)
+    expect(userMsg.find('[data-test="user-message-card"]').classes().join(' ')).toMatch(/max-w-\[min\(\d+ch,\d+%\)\]/)
   })
 })

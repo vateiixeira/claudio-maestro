@@ -59,20 +59,22 @@ describe('camadas visuais do chat (opção A)', () => {
     expect(w.find('[data-test="bash-header"] [data-test="work-icon"]').classes()).toContain('text-diff-del-fg')
   })
 
-  it('TextBlock limita a largura de leitura a 72ch, com corpo de 15px', () => {
+  it('TextBlock tem corpo de 15px e largura de leitura própria', () => {
     const w = mount(ConversationBlock, { props: { item: { type: 'text', id: 'x', text: 'oi', streaming: false, parent_tool_use_id: null } } })
     expect(w.find('.markdown').classes()).toEqual(
-      expect.arrayContaining(['max-w-[72ch]', 'text-[0.9375rem]', 'leading-[1.65]']),
+      expect.arrayContaining(['answer', 'text-[0.9375rem]', 'leading-[1.65]']),
     )
     expect(w.find('.markdown').classes()).not.toContain('max-w-[90ch]')
   })
 
-  it('a mensagem da pessoa abre o pedido como título, sem balão', () => {
+  it('a mensagem da pessoa fica à direita, em balão próprio', () => {
     const w = mount(ConversationBlock, { props: { item: { type: 'user', id: 'u', text: 'oi', images: [] } } })
-    expect(w.find('[data-test="user-message-row"]').classes()).toContain('border-t-2')
+    // Drawn from the right edge; the bubble comes first for the keyboard and the screen reader.
+    const row = w.find('[data-test="user-message-row"]')
+    expect(row.classes()).toContain('flex-row-reverse')
     const card = w.find('[data-test="user-message-card"]')
-    expect(card.classes().join(' ')).not.toMatch(/bg-primary|justify-end/)
-    expect(card.classes()).not.toContain('bg-elevated')
+    expect(row.element.firstElementChild).toBe(card.element)
+    expect(card.classes()).toEqual(expect.arrayContaining(['bg-own', 'rounded-2xl', 'rounded-br-sm']))
     expect(w.find('[data-test="user-message"]').classes()).toContain('text-fg')
     expect(w.text()).toContain('Você')
   })
@@ -90,7 +92,6 @@ describe('camadas visuais do chat (opção A)', () => {
     const item: ConversationItem = { type: 'text', id: 'x', text: 'oi', streaming: false, parent_tool_use_id: null }
     const w = mount(ConversationBlock, { props: { item } })
     const body = w.find('.markdown')
-    expect(body.classes()).toContain('max-w-[72ch]')
     expect(body.classes()).not.toEqual(expect.arrayContaining(['bg-card']))
     expect(body.classes().some((c) => c.startsWith('rounded') || c.startsWith('border') || c.startsWith('px-'))).toBe(false)
     expect(w.find('[data-test="assistant-bubble"]').exists()).toBe(false)
@@ -103,6 +104,7 @@ describe('camadas visuais do chat (opção A)', () => {
         items: [
           { type: 'user', id: 'u1', text: 'a' },
           { type: 'text', id: 'a', text: 'x', streaming: false, parent_tool_use_id: null },
+          { type: 'text', id: 'a2', text: 'y', streaming: false, parent_tool_use_id: null },
           { type: 'user', id: 'u2', text: 'b' },
         ],
       })),
@@ -117,10 +119,10 @@ describe('camadas visuais do chat (opção A)', () => {
     expect(end.find('[data-test="turn-end-label"]').classes()).toContain('text-fg-subtle')
     expect(end.find('.text-primary-soft').exists()).toBe(false)
     // A linha do trilho é discreta: line, não line-strong.
-    expect(w.find('[data-test="turn"] .bg-line').exists()).toBe(true)
+    expect(w.find('[data-test="rail-line"]').classes()).toContain('bg-line')
     expect(w.find('[data-test="turn"] .bg-line-strong').exists()).toBe(false)
     // As respostas do turno aparecem como texto corrido, sem balão.
     expect(w.findAll('[data-test="assistant-bubble"]')).toHaveLength(0)
-    expect(w.find('.markdown').classes()).toContain('max-w-[72ch]')
+    expect(w.find('.markdown').classes()).toContain('answer')
   })
 })

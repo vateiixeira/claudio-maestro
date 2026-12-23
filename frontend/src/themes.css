@@ -16,6 +16,7 @@
 [data-theme='maestro'] {
   --color-bg: #160d12;
   --color-surface: #1d1318;
+  --color-own: #5a3346;
   --color-panel: #241820;
   --color-card: #2b1d25;
   --color-elevated: #38262f;
@@ -57,6 +58,7 @@
 [data-theme='dracula'] {
   --color-bg: #21222c;
   --color-surface: #252631;
+  --color-own: #4d4265;
   --color-panel: #282a36;
   --color-card: #353743;
   --color-elevated: #424450;
@@ -99,6 +101,7 @@
 [data-theme='monokai-pro'] {
   --color-bg: #221f22;
   --color-surface: #282528;
+  --color-own: #4a445d;
   --color-panel: #2d2a2e;
   --color-card: #373438;
   --color-elevated: #403e41;
@@ -141,6 +144,7 @@
 [data-theme='monokai-machine'] {
   --color-bg: #1d2528;
   --color-surface: #222b2f;
+  --color-own: #4a4963;
   --color-panel: #273136;
   --color-card: #313b40;
   --color-elevated: #3a4449;
@@ -183,6 +187,7 @@
 [data-theme='monokai-octagon'] {
   --color-bg: #1e1f2b;
   --color-surface: #232533;
+  --color-own: #4d435a;
   --color-panel: #282a3a;
   --color-card: #313443;
   --color-elevated: #3a3d4b;
@@ -225,6 +230,7 @@
 [data-theme='monokai-ristretto'] {
   --color-bg: #211c1c;
   --color-surface: #272121;
+  --color-own: #494456;
   --color-panel: #2c2525;
   --color-card: #362f2f;
   --color-elevated: #403838;
@@ -267,6 +273,7 @@
 [data-theme='monokai-spectrum'] {
   --color-bg: #191919;
   --color-surface: #1e1e1e;
+  --color-own: #413f55;
   --color-panel: #222222;
   --color-card: #2c2c2d;
   --color-elevated: #363537;
@@ -309,6 +316,7 @@
 [data-theme='monokai-classic'] {
   --color-bg: #1d1e19;
   --color-surface: #22231e;
+  --color-own: #494058;
   --color-panel: #272822;
   --color-card: #31322c;
   --color-elevated: #3b3c35;
