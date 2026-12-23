@@ -75,6 +75,25 @@ describe('atalhos [ e ] entre turnos', () => {
     expect(scroll.mock.contexts[2]).toBe(anchors(w)[0])
   })
 
+  it('mantém o pedido escolhido enquanto a rolagem não alcança o início dele, e solta quando a pessoa rola', async () => {
+    const w = await mountThread(THREE)
+    const scroller = w.get('[data-test="conversation-scroller"]')
+    const bar = () => w.get('[data-test="turn-bar"]').text()
+    press('[')
+    await flushPromises()
+    // The smooth scroll has only begun: the position still belongs to the second turn.
+    scroller.element.scrollTop = 510
+    await scroller.trigger('scroll')
+    expect(bar()).toContain('Pedido 1 de 3')
+    press(']')
+    await flushPromises()
+    expect(bar()).toContain('Pedido 2 de 3')
+    await scroller.trigger('wheel')
+    scroller.element.scrollTop = 1100
+    await scroller.trigger('scroll')
+    expect(bar()).toContain('Pedido 3 de 3')
+  })
+
   it('não faz nada nos extremos e marca o evento como tratado quando navega', async () => {
     const w = await mountThread(THREE)
     press('[')

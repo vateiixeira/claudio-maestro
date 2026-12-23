@@ -468,6 +468,7 @@ async function applyFind() {
   if (!target) { findMissed.value = true; return }
   // The thread stays where the message is: the follow-the-end rules must not pull it back.
   atBottom.value = false
+  releasePickedTurn()
   unseen.value = null
   findUntil = Date.now() + FIND_WINDOW_MS
   smoothUntil = 0
@@ -537,6 +538,7 @@ function jumpToEnd() {
   const toPrompt = jumpLabel.value === 'Pedido abaixo'
   unseen.value = null
   atBottom.value = true
+  releasePickedTurn()
   scrollToEnd(el, true)
   // Whoever jumped for a request is sent to it: keyboard and screen reader users land on the card.
   if (toPrompt) el.querySelector<HTMLElement>(PROMPT_CARD)?.focus({ preventScroll: true })
@@ -560,6 +562,16 @@ function onScroll() {
 // Sticky turn bar: the current turn is the last one whose start is above the bar.
 const TURN_BAR_HEIGHT = 36
 const currentTurn = ref(0)
+// The turn chosen in the bar stays the current one until the user scrolls: in a short conversation the
+// scroll cannot reach its start, and between two quick clicks it has not got there yet.
+let pickedTurn: number | null = null
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+function releasePickedTurn(event?: Event) {
+  if (event instanceof KeyboardEvent && !SCROLL_KEYS.has(event.key)) return
+  // A press on the scroller itself is its scrollbar; on anything inside, it is a click.
+  if (event?.type === 'pointerdown' && event.target !== scroller.value) return
+  pickedTurn = null
+}
 const turnAnchors = () => Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-turn-anchor]') ?? [])
 let turnFrame: number | null = null
 let turnPending = false
@@ -577,6 +589,10 @@ onBeforeUnmount(() => { if (turnFrame !== null) cancelAnimationFrame(turnFrame) 
 function updateCurrentTurn() {
   const el = scroller.value
   if (!el) return
+  if (pickedTurn !== null && pickedTurn < turns.value.length) {
+    currentTurn.value = pickedTurn
+    return
+  }
   // At the end (same rule as the auto-scroll), the last turn is the current one.
   if (atBottom.value) {
     currentTurn.value = Math.max(turns.value.length - 1, 0)
@@ -588,6 +604,7 @@ function updateCurrentTurn() {
   currentTurn.value = index
 }
 watch(() => turns.value.length, async () => {
+  releasePickedTurn()
   await nextTick()
   updateCurrentTurn()
 })
@@ -604,6 +621,7 @@ function goToTurn(index: number) {
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   anchor.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
   anchor.focus({ preventScroll: true })
+  pickedTurn = index
   currentTurn.value = index
 }
 
@@ -679,7 +697,7 @@ function resolvePrompt(promptId: string) {
       <!-- Screen readers hear finished replies only, never each streamed character. -->
       <div data-test="conversation-live" aria-live="polite" class="sr-only">{{ announcement }}</div>
       <div class="relative flex min-h-0 grow flex-col">
-      <div ref="scroller" data-test="conversation-scroller" class="relative min-h-0 grow overflow-y-auto" @scroll="onScroll">
+      <div ref="scroller" data-test="conversation-scroller" class="relative min-h-0 grow overflow-y-auto" @scroll="onScroll" @wheel.passive="releasePickedTurn" @touchmove.passive="releasePickedTurn" @pointerdown="releasePickedTurn" @keydown="releasePickedTurn">
         <div
           v-if="turns.length >= 2"
           data-test="turn-bar"
