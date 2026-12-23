@@ -145,6 +145,10 @@ class FileIndex:
         paths = await self._listing(folder.resolve())
         return await asyncio.to_thread(match_files, paths, query)
 
+    async def paths(self, folder: Path) -> list[str]:
+        """Every file of the listing, relative to `folder`."""
+        return await self._listing(folder.resolve())
+
     async def _listing(self, key: Path) -> list[str]:
         async with self._locks.setdefault(key, asyncio.Lock()):
             entry = self._lists.get(key)
