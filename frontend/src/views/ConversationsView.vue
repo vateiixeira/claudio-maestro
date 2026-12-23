@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import ConversationRow from '../components/conversation/ConversationRow.vue'
 import DisplayStateIcon from '../components/DisplayStateIcon.vue'
@@ -125,6 +125,14 @@ const dateGroups = computed(() => {
   return groupByDate(filtered.value.slice(0, limit.value), now, true).map((g) => ({ ...g, count: totals.get(g.label) ?? g.sessions.length }))
 })
 watch(() => projects.projects.map((p) => p.id), (ids) => ids.forEach((id) => git.ensure(id)), { immediate: true })
+
+// On a phone the states scroll sideways: the chosen one is never left outside, even when the counts make them wider.
+const chips = ref<HTMLElement | null>(null)
+function showChip() {
+  void nextTick(() => chips.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }))
+}
+onMounted(showChip)
+watch([state, counts], showChip)
 </script>
 
 <template>
@@ -134,7 +142,7 @@ watch(() => projects.projects.map((p) => p.id), (ids) => ids.forEach((id) => git
     </template>
     <div class="flex flex-col gap-5">
       <!-- On a phone the states are one line that scrolls sideways, up to the edges of the screen. -->
-      <div role="group" aria-label="Filtrar por estado" class="flex items-center gap-2 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap">
+      <div ref="chips" role="group" aria-label="Filtrar por estado" class="flex items-center gap-2 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap">
         <FilterChip
           v-for="c in CHIPS" :key="c.id" class="shrink-0" data-test="conversations-chip" :data-state="c.id"
           :label="c.label" :count="counts[c.id]" :pressed="state === c.id"

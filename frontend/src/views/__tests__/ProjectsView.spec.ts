@@ -340,7 +340,7 @@ it('mostra branch, alterações, conversas e atividade de cada projeto', async (
   expect(cell('clean', 'project-changes')).toBe('limpo')
   expect(cell('clean', 'project-conversations')).toBe('1 aberta')
   expect(cell('clean', 'project-activity')).toBe('há 15 min')
-  expect(cell('stale', 'project-changes')).toBe('11 há 18 dias')
+  expect(cell('stale', 'project-changes')).toBe('11 arquivos há 18 dias')
   expect(cell('stale', 'project-activity')).toBe('30 out')
   // The root repository gives the branch; changes add up across repositories.
   expect(cell('nested', 'project-branch')).toBe('main')

@@ -15,6 +15,6 @@ const project = computed(() => (props.projectId == null ? undefined : projects.b
       <ProjectMark :project-id="project.id" />
       <span class="truncate">{{ project.name }}</span>
     </span>
-    <span v-if="branch" data-test="project-tag-branch" class="truncate font-mono text-xs text-fg-subtle">{{ branch }}</span>
+    <span v-if="branch" data-test="project-tag-branch" class="min-w-0 shrink-[99] truncate font-mono text-xs text-fg-subtle">{{ branch }}</span>
   </span>
 </template>

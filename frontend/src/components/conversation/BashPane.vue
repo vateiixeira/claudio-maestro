@@ -79,7 +79,7 @@ const statusText = computed(() => ({ idle: '', done: 'Copiado', failed: 'Não fo
 </script>
 
 <template>
-  <div class="group relative grid grid-cols-[4.5rem_minmax(0,1fr)]" role="group" :aria-label="name">
+  <div class="group relative grid grid-cols-[4.5rem_minmax(0,1fr)] pointer-coarse:min-h-11" role="group" :aria-label="name">
     <span class="select-none pt-1.5 pl-3 text-xs leading-5 text-fg-subtle" aria-hidden="true">{{ label ?? name }}</span>
     <div class="relative min-w-0">
       <div
@@ -89,7 +89,7 @@ const statusText = computed(() => ({ idle: '', done: 'Copiado', failed: 'Não fo
         :tabindex="canExpand ? 0 : undefined"
         :aria-expanded="canExpand ? expanded : undefined"
         :aria-label="canExpand ? `${expanded ? 'Recolher' : 'Expandir'} ${name.toLowerCase()}` : undefined"
-        class="rounded-sm py-1.5 pr-8 pl-0 font-mono text-xs leading-5 outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+        class="rounded-sm py-1.5 pr-8 pl-0 pointer-coarse:pr-11 font-mono text-xs leading-5 outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
         :class="[
           expanded ? 'whitespace-pre-wrap break-all' : 'overflow-hidden whitespace-pre',
           canExpand ? 'cursor-pointer' : '',
@@ -115,14 +115,14 @@ const statusText = computed(() => ({ idle: '', done: 'Copiado', failed: 'Não fo
         Ver tudo ({{ lines.length }} linhas)
       </button>
     </div>
-    <div class="absolute top-1 right-1 flex items-center gap-1">
+    <div class="absolute top-1 right-1 flex pointer-coarse:top-0 pointer-coarse:right-0 items-center gap-1">
       <span v-if="copyState !== 'idle'" data-test="copy-feedback" aria-hidden="true" class="rounded bg-panel px-1 text-xs" :class="copyState === 'failed' ? 'text-diff-del-fg' : 'text-fg-muted'">{{ statusText }}</span>
       <button
         type="button"
         data-test="copy"
         :aria-label="copyLabel"
         :title="copyLabel"
-        class="flex size-6 cursor-pointer pointer-coarse:size-9 items-center justify-center rounded border-none bg-panel p-0 text-fg-subtle hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+        class="flex size-6 cursor-pointer pointer-coarse:size-11 items-center justify-center rounded border-none bg-panel p-0 text-fg-subtle hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
         :class="copyState === 'idle' ? 'opacity-0' : 'opacity-100'"
         @click="copy"
       >

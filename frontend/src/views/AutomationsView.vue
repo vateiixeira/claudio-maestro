@@ -78,8 +78,10 @@ const lead = computed(() => {
   if (!store.loaded || all.length === 0) return 'O que roda sozinho, numa agenda ou quando algo acontece.'
   const active = all.filter((automation) => automation.enabled)
   const paused = all.length - active.length
+  // A wait is on the list below, among the active ones: it counts here too.
+  const on = store.automations.filter((automation) => automation.enabled).length
   const counts = [
-    active.length === 1 ? PAGE_LEAD_ACTIVE_ONE : fill(PAGE_LEAD_ACTIVE, { count: active.length }),
+    on === 1 ? PAGE_LEAD_ACTIVE_ONE : fill(PAGE_LEAD_ACTIVE, { count: on }),
     paused === 0 ? '' : paused === 1 ? PAGE_LEAD_PAUSED_ONE : fill(PAGE_LEAD_PAUSED, { count: paused }),
   ].filter(Boolean).join(' e ')
   const next = active.filter((automation) => automation.nextRunAt !== null).sort((a, b) => a.nextRunAt! - b.nextRunAt!)[0]

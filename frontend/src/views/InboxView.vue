@@ -224,7 +224,8 @@ function showTab() {
   void nextTick(() => tablist.value?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }))
 }
 onMounted(showTab)
-watch(tab, showTab)
+// The counts arrive later and make the tabs wider.
+watch([tab, tabs], showTab)
 
 // --- The panel of an item ---------------------------------------------------------------------------
 // It keeps the item it was opened with, so it stays open when the answer moves the item out of Needs you and the row goes away.

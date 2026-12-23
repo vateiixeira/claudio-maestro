@@ -98,9 +98,9 @@ function changesText(project: Project): string {
   if (!hasRepos(project)) return ''
   const changed = changedOf(project)
   if (!changed) return 'limpo'
+  const files = `${changed} ${changed === 1 ? 'arquivo' : 'arquivos'}`
   const stale = staleOf(project)
-  if (stale !== null) return `${changed} há ${stale} dias`
-  return `${changed} ${changed === 1 ? 'arquivo' : 'arquivos'}`
+  return stale !== null ? `${files} há ${stale} dias` : files
 }
 function remoteText(project: Project): string {
   if (!hasRepos(project)) return ''

@@ -9,6 +9,8 @@ import type { Identity } from '../../identity'
 export interface BarRow {
   key: string | number
   label: string
+  /** A detail beside the name (the branch of a project). */
+  note?: string
   value: number
   /** The value as the person reads it ("12 min", "3 entregas"); the number alone without it. */
   text?: string
@@ -30,6 +32,7 @@ const width = (value: number) => (value <= 0 ? 0 : Math.max(1.5, Math.min(100, (
           <ProjectMark v-if="row.projectId !== undefined" :project-id="row.projectId" />
           <KindMark v-else-if="row.identity" :identity="row.identity" :size="18" />
           <span class="truncate">{{ row.label }}</span>
+          <span v-if="row.note" data-test="bar-note" class="min-w-0 shrink-[99] truncate font-mono text-xs text-fg-subtle">{{ row.note }}</span>
         </span>
         <span class="h-1.5 overflow-hidden rounded-full bg-elevated" aria-hidden="true"><span class="block h-full rounded-full" :style="{ width: `${width(row.value)}%`, backgroundColor: row.color ?? row.identity?.color ?? 'var(--color-fg-muted)' }" /></span>
         <span class="text-right text-[0.8125rem] whitespace-nowrap text-fg-muted tabular-nums">{{ row.text ?? row.value }}</span>

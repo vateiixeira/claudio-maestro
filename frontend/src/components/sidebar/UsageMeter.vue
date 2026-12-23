@@ -43,7 +43,7 @@ function rowTitle(limit: UsageLimit): string {
 
 function ariaLabel(limit: UsageLimit): string {
   const when = reset(limit)
-  return `${limit.label}: ${limit.percent}%` + (when ? `, renova ${resetPhrase(when)}` : '')
+  return `${limit.label.replace(' · ', ', ')}: ${limit.percent}%` + (when ? `, renova ${resetPhrase(when)}` : '')
 }
 </script>
 
@@ -68,7 +68,7 @@ function ariaLabel(limit: UsageLimit): string {
       :class="{ 'opacity-60': error }"
       :title="rowTitle(limit)"
     >
-      <span class="shrink-0 text-fg-subtle">{{ limit.label }}</span>
+      <span class="shrink-0 text-fg-subtle">{{ limit.label.replace(' · ', ', ') }}</span>
       <span
         role="meter"
         aria-valuemin="0"

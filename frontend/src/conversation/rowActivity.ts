@@ -2,6 +2,7 @@ import type { BackgroundItem, Session } from '../types/api'
 import { planVisible } from '../components/plan/planText'
 import { waitingReason } from '../conversationList'
 import { needsYou } from './needsYou'
+import { toolLabel } from './tool'
 
 export type ActivityKind =
   | 'waiting' | 'plan' | 'stalled' | 'long_tool' | 'command' | 'subagent' | 'action' | 'background' | 'summary'
@@ -76,7 +77,7 @@ export function sessionActivity(session: Session, now = Date.now() / 1000): RowA
     if (action.startsWith(COMMAND_PREFIX)) return { kind: 'command', text: action.slice(COMMAND_PREFIX.length) }
     const prefix = SUBAGENT_PREFIXES.find((p) => action.startsWith(p))
     if (prefix) return { kind: 'subagent', text: action.slice(prefix.length) }
-    return { kind: 'action', text: action }
+    return { kind: 'action', text: toolLabel(action) }
   }
   if (attention) return attention
   if (session.digest_short) return { kind: 'summary', text: session.digest_short }

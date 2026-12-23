@@ -295,7 +295,7 @@ async function remove(): Promise<void> {
           </div>
 
           <div class="flex shrink-0 items-center gap-2">
-            <button type="button" data-test="new-session" :class="[BTN_PRIMARY, 'grow @2xl:order-last @2xl:grow-0']" :disabled="!project.available" :aria-describedby="project.available ? undefined : 'new-session-hint'" @click="newSession">
+            <button type="button" data-test="new-session" :class="[BTN_PRIMARY, 'grow @md:grow-0 @2xl:order-last']" :disabled="!project.available" :aria-describedby="project.available ? undefined : 'new-session-hint'" @click="newSession">
               <IconPlus :size="14" />Nova conversa
             </button>
             <button v-if="!scratch" type="button" data-test="open-editor" :class="BTN" @click="openEditor">Abrir no editor</button>

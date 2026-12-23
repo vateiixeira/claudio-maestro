@@ -16,7 +16,7 @@ import { isRestingWorker, waitsForYou } from '../conversation/needsYou'
 import { formatActivity } from '../format'
 import { useLoadState } from '../loadState'
 import { useMinuteClock } from '../minuteClock'
-import { changedCount, useGitStore } from '../stores/git'
+import { changedCount, repoLabel, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import { useUsageStore } from '../stores/usage'
@@ -43,7 +43,7 @@ const usageRows = computed<BarRow[]>(() =>
     const reset = formatReset(limit.resets_at, clock.value)
     return {
       key: `${limit.kind}-${limit.label}`,
-      label: limit.label,
+      label: limit.label.replace(' · ', ', '),
       value: limit.percent,
       text: `${limit.percent}%${reset ? `, renova ${resetPhrase(reset)}` : ''}`,
       color: SEVERITY[limit.severity] ?? 'var(--color-ok)',
@@ -86,6 +86,7 @@ const plural = (files: number) => `${files} ${files === 1 ? 'arquivo' : 'arquivo
 const changeRows = computed<BarRow[]>(() => changedShown.value.map(({ project, files }) => ({
   key: project.id,
   label: project.name,
+  note: git.reposFor(project.id)[0] ? repoLabel(git.reposFor(project.id)[0]!) : '',
   value: files,
   text: plural(files),
   color: project.color,
