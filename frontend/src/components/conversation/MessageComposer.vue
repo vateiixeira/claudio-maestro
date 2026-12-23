@@ -305,9 +305,10 @@ async function interrupt() {
       data-test="composer-frame"
       class="rounded-2xl border border-line-strong bg-panel focus-within:border-fg-muted"
     >
-      <div v-if="busy" data-test="composer-working" class="flex min-h-14 items-center gap-3 border-b border-line py-2 pr-2 pl-3.5">
+      <div v-if="busy || state === 'connecting'" data-test="composer-working" class="flex min-h-14 items-center gap-3 border-b border-line py-2 pr-2 pl-3.5">
         <slot name="working"><IconPendulum :size="16" class="text-ok" /><span class="grow text-sm text-fg-muted">Trabalhando</span></slot>
         <button
+          v-if="busy"
           type="button"
           data-test="interrupt"
           class="flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-transparent px-3.5 text-sm font-semibold text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 pointer-coarse:h-11"

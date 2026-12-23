@@ -4,7 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { ref } from 'vue'
 
-vi.mock('../api/socket', () => ({ useEventSocket: () => ({ status: ref('connected'), onSession: () => () => {}, onOpen: () => () => {}, onClose: () => () => {} }) }))
+const connection = vi.hoisted(() => ({ status: null as unknown as { value: string } }))
+vi.mock('../api/socket', () => ({ useEventSocket: () => ({ status: (connection.status ??= ref('connected')), onSession: () => () => {}, onOpen: () => () => {}, onClose: () => () => {} }) }))
 vi.mock('../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resolve()) }))
 
 import App from '../App.vue'
@@ -408,6 +409,24 @@ it('fecha Nova conversa com Escape sem fechar a navegação compacta do bot', as
     expect(wrapper.find('[data-test="new-conversation-modal"]').exists()).toBe(false)
     expect(toggle.attributes('aria-expanded')).toBe('true')
   } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  }
+})
+
+it.each([[390, 1], [1280, 1]])('sem conexão, o aviso aparece uma vez em %i px, sem abrir "Mais"', async (size, times) => {
+  const width = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: size })
+  const router = createAppRouter(createMemoryHistory())
+  await router.push('/preferencias')
+  const wrapper = mount(App, { global: { plugins: [pinia, router] } })
+  try {
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="connection-lost"]')).toHaveLength(0)
+    connection.status.value = 'reconnecting'
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="connection-lost"]')).toHaveLength(times)
+  } finally {
+    connection.status.value = 'connected'
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
   }
 })

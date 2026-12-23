@@ -2,7 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { onItemLinkClick } from './bots/itemRoute'
+import { useEventSocket } from './api/socket'
 import { MOBILE_NAVIGATION_KEY } from './mobileNavigation'
+import ConnectionIndicator from './components/ConnectionIndicator.vue'
 import AppHeader from './components/shell/AppHeader.vue'
 import BottomBar from './components/shell/BottomBar.vue'
 import MoreSheet from './components/shell/MoreSheet.vue'
@@ -29,6 +31,7 @@ import { useSearchStore } from './stores/search'
 import { useUpdatesStore } from './stores/updates'
 
 const layout = useLayoutStore()
+const socket = useEventSocket()
 const sessions = useSessionsStore()
 
 const waiting = useWaitingCount()
@@ -115,6 +118,8 @@ onMounted(async () => {
   </div>
   <div v-else-if="ready" class="flex h-full flex-col overflow-hidden bg-bg text-sm leading-[1.45] text-fg">
     <AppHeader v-if="!immersive" :compact="compact" :inert="navMenuOpen || undefined" />
+    <!-- The column says it on the desktop; without the column it would only be inside "Mais". -->
+    <ConnectionIndicator v-if="compact && !navMenuOpen" class="mx-2 my-1.5 shrink-0" :status="socket.status.value" />
     <div class="flex min-h-0 flex-1" :inert="navMenuOpen || undefined">
       <AppSidebar v-if="!compact" />
       <main class="relative min-w-0 flex-1 overflow-y-auto bg-surface">
