@@ -86,7 +86,7 @@ test('a oferta do GitHub no chat pode ser copiada, rechecada e avisar o bot uma 
     await expect(notified).toBeDisabled()
     const message = 'I signed in to GitHub (gh) now.'
     const ownerMessage = page.getByTestId('user-message').filter({ hasText: /^I signed in to GitHub \(gh\) now\.$/ })
-    const turn = page.getByTestId('turn').filter({ has: ownerMessage })
+    const turn = page.getByRole('region', { name: /^Pedido \d+$/ }).filter({ has: ownerMessage })
     // O cliente falso também ecoa as notas de primeira execução no corpo Markdown.
     const reply = turn.locator('.markdown').filter({ hasText: /^Resposta de teste:/ })
     await expect(ownerMessage).toHaveCount(1)

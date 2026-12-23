@@ -17,9 +17,9 @@ test.describe('página de automações', () => {
       await createAutomation(page, baseURL, bot, 'Alfa relatório semanal', { enabled: true, prompt: 'Monte o relatório da semana' })
       const beta = await createAutomation(page, baseURL, bot, 'Beta limpeza pausada', { enabled: false, prompt: 'Limpe a pasta temporária' })
 
-      // Entrada pelo trilho da barra lateral.
+      // Entrada pelo cabeçalho.
       await page.goto('/inicio')
-      await page.getByTestId('navigation-rail').getByTestId('nav-automations').click()
+      await page.getByRole('navigation', { name: 'Telas' }).getByTestId('nav-automations').click()
       await expect(page).toHaveURL(/\/automacoes$/)
       await expect(page.getByTestId('automations-page')).toBeVisible()
 

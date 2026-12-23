@@ -90,33 +90,21 @@ test('agrupador criado em um projeto aparece nas telas e na barra lateral dos do
   await expect(onB).toContainText(A)
 })
 
-test('remover pelo × da barra lateral: foco, Esc, confirmação e conversas soltas', async ({ page }) => {
+test('remover pelo × da barra lateral é na hora, "Desfazer" devolve e as conversas ficam soltas', async ({ page }) => {
   await seedGroup(page)
   const nav = sidebar(page)
   const remove = nav.getByTestId('sidebar-group-remove').first()
-  const confirm = nav.getByTestId('group-confirm-remove')
 
-  // Esc cancels and returns focus to the × that opened the dialog; the dialog starts on Cancelar.
+  // Nothing is lost with a group, so there is no question: the notice counts what became loose and undoes it.
   await remove.hover()
   await remove.click()
-  await expect(confirm).toBeVisible()
-  await expect(confirm.getByTestId('group-confirm-cancel')).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(confirm).toHaveCount(0)
-  await expect(remove).toBeFocused()
-
-  // Cancelar does the same.
-  await remove.click()
-  await confirm.getByTestId('group-confirm-cancel').click()
-  await expect(confirm).toHaveCount(0)
+  await expect(page.getByTestId('notice-text')).toContainText('As 2 conversas dele continuam, soltas.')
+  await expect(nav.getByTestId('sidebar-group')).toHaveCount(0)
+  await page.getByTestId('notice-action').click()
   await expect(nav.getByTestId('sidebar-group')).toHaveCount(2)
 
-  // Confirm: the text counts conversations and projects; nothing is deleted.
+  await remove.hover()
   await remove.click()
-  await expect(confirm).toContainText(`Remover o agrupador ${GROUP}?`)
-  await expect(confirm).toContainText('As 2 conversas, de 2 projetos, voltam a ficar soltas; nenhuma é apagada.')
-  await confirm.getByTestId('group-confirm-ok').click()
-
   await expect(nav.getByTestId('sidebar-group')).toHaveCount(0)
   await expect(nav.getByText(GROUP, { exact: true })).toHaveCount(0)
   // Both conversations are still there, loose, under their projects.

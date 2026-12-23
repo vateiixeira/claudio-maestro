@@ -63,7 +63,7 @@ test('a faixa mostra o selo do coordenador, a contagem e o "Manter aberta" que v
   await expect(banner(page)).toContainText('Terminou, fecha em')
   await expect(banner(page).getByTestId('worker-lifetime-text')).toHaveText(/fecha em [01]:\d\d$/)
   await expect(page.getByTestId('worker-lifetime-progress')).toBeVisible()
-  await expect(page.getByTestId('worker-lifetime-coordinator')).toHaveText(`Worker de ${coordinator.title}`)
+  await expect(page.getByTestId('worker-lifetime-coordinator')).toHaveText(`Ajudante de ${coordinator.title}`)
 
   await page.getByTestId('worker-lifetime-keep').click()
   await expect(banner(page)).toContainText('Mantida aberta')

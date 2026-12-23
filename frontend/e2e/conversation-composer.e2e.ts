@@ -113,7 +113,7 @@ test('a lista de / e de @ abre acima do campo, inteira e sem corte, e o realce a
   expect(markBox.y + markBox.height).toBeLessThanOrEqual(mirrorBox.y + mirrorBox.height)
 })
 
-test('a faixa de subagentes fica dentro da moldura, acima do campo, e "Parar subagente" chama o servidor', async ({ page }) => {
+test('a faixa de subagentes fica dentro da moldura, acima do campo, e "Parar ajudante" chama o servidor', async ({ page }) => {
   await stageSubagents(page, [agent('a1', 'Criar o módulo novo', 'running'), agent('a2', 'Revisar o módulo', 'completed')])
   let stops = 0
   await page.route(/\/api\/sessions\/[0-9a-f-]+\/subagents\/stop$/, (route) => {
@@ -127,9 +127,10 @@ test('a faixa de subagentes fica dentro da moldura, acima do campo, e "Parar sub
   await expect(strip).toHaveAccessibleName('Ajudantes')
   await expect(strip.getByTestId('subagent-counts')).toContainText('1 rodando')
   await expect(strip.getByTestId('subagent-counts')).toContainText('1 concluído')
-  await expect(strip.getByTestId('subagent-current')).toContainText('Criar o módulo novo')
-  // Up to three, the list shows by itself; no toggle.
+  // Up to three, the list shows by itself and names each one; no toggle and no line repeating the current one.
   await expect(strip.getByTestId('subagent-row')).toHaveCount(2)
+  await expect(strip.getByTestId('subagent-row').first()).toContainText('Criar o módulo novo')
+  await expect(strip.getByTestId('subagent-current')).toHaveCount(0)
   await expect(strip.getByTestId('subagent-summary')).toHaveCount(0)
 
   const stripBox = (await strip.boundingBox())!
@@ -140,7 +141,7 @@ test('a faixa de subagentes fica dentro da moldura, acima do campo, e "Parar sub
   expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width + 1)
   expect(stripBox.y + stripBox.height).toBeLessThanOrEqual(fieldBox.y + 1)
 
-  await strip.getByRole('button', { name: 'Parar subagente' }).click()
+  await strip.getByRole('button', { name: 'Parar ajudante' }).click()
   await expect.poll(() => stops).toBe(1)
 })
 
