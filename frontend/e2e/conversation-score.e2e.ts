@@ -30,6 +30,10 @@ async function stage(page: Page, items: Item[], patch: Item = {}) {
 test('a pauta desenha cada passo na hora em que começou e tocar nele conta o que foi', async ({ page }) => {
   await stage(page, run('a', 'Arrume o pedido', T0))
   await openSeededSession(page)
+  // One thin line at the top of the answer until it is opened.
+  const toggle = page.getByTestId('score-toggle').last()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
   const score = page.getByTestId('turn-score').last()
   await expect(score.getByTestId('score-note')).toHaveCount(3)
   // Left to right in the order they began; the longest step is the widest note.
@@ -63,7 +67,7 @@ test('o pedido que deixou de ser o último se dobra na resposta e abre de novo c
   await expect(first.getByTestId('turn-score')).toBeVisible()
   await expect(fold).toHaveText('Esconder os passos')
   // The last one is never folded.
-  await expect(page.getByTestId('turn').last().getByTestId('turn-score')).toBeVisible()
+  await expect(page.getByTestId('turn').last().getByTestId('score-toggle')).toBeVisible()
   await expect(page.getByTestId('turn').last().getByTestId('turn-fold')).toHaveCount(0)
 })
 
