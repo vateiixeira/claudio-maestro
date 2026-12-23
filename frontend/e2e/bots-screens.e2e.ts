@@ -8,6 +8,8 @@ const HEADERS = { 'X-Maestro': '1' }
 async function deleteBot(page: Page, baseURL: string | undefined, id: string | null) {
   if (!id) return
   const headers = { ...HEADERS, Origin: new URL(baseURL!).origin }
+  // The open page may be marking the chat as seen right now: leaving first keeps that request from finding no session.
+  await page.goto('about:blank')
   await page.request.delete(`/api/bots/${id}`, { headers })
 }
 
