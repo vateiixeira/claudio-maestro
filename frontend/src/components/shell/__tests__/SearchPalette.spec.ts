@@ -188,6 +188,16 @@ describe('busca geral: conversas', () => {
     before.remove()
   })
 
+  it('a conversa de um bot mostra o bot no lugar do projeto', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([
+      makeSession({ session_id: 'a', project_id: 999, title: 'Ronda de erros', bot: { id: 'b1', name: 'Vigia', mascot: 'penguin', color: '#abcdef', home: false } as never }),
+    ])))
+    const w = mountSearch()
+    await type(w, 'erros')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(w.get('[data-test="search-project"]').text()).toBe('Vigia')
+  })
+
   it('Enter abre o primeiro resultado e clique abre o escolhido', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([
       makeSession({ session_id: 'a', title: 'Primeira' }),

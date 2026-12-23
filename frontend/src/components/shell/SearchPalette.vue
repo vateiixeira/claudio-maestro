@@ -261,12 +261,13 @@ onBeforeUnmount(() => {
             <template v-else-if="option.kind === 'project'"><ProjectMark :project-id="option.project.id" :size="24" /><span class="min-w-0 truncate">{{ option.project.name }}</span></template>
             <template v-else-if="option.kind === 'bot'"><BotAvatar :bot="option.bot" :size="24" decorative /><span class="min-w-0 truncate">{{ option.bot.name }}</span></template>
             <template v-else>
-              <ProjectMark :project-id="option.session.project_id" :size="24" class="self-start" />
+              <BotAvatar v-if="option.session.bot" :bot="option.session.bot" :size="24" decorative class="self-start" />
+              <ProjectMark v-else :project-id="option.session.project_id" :size="24" class="self-start" />
               <span class="flex min-w-0 grow flex-col gap-0.5">
                 <span data-test="search-title" class="flex min-w-0 items-baseline gap-3"><span class="min-w-0 grow truncate font-medium">{{ option.session.title }}</span><span class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ formatActivity(option.session.last_activity_at) }}</span></span>
                 <span v-if="hasLabels(option.session)" data-test="search-labels" class="flex w-full min-w-0"><LabelBadges :ids="option.session.label_ids" compact wrap /></span>
                 <span data-test="search-meta" class="flex min-w-0 items-center gap-3 text-xs text-fg-muted">
-                  <span data-test="search-project" class="min-w-0 truncate">{{ projects.byId(option.session.project_id)?.name ?? 'Projeto removido' }}</span>
+                  <span data-test="search-project" class="min-w-0 truncate">{{ option.session.bot?.name ?? projects.byId(option.session.project_id)?.name ?? 'Projeto removido' }}</span>
                   <span class="inline-flex shrink-0 items-center gap-1.5"><DisplayStateIcon :display="option.session.display_state" :size="11" :quiet="!needsYou(option.session)" />{{ displayStateLabel(option.session) }}</span>
                 </span>
                 <span v-if="option.session.match" data-test="search-snippet" class="w-full min-w-0 text-xs leading-snug break-words text-fg-muted line-clamp-2">

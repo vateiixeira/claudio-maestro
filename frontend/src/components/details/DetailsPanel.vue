@@ -208,7 +208,7 @@ function resetWidth() {
     :data-wide="String(isWide)"
     aria-label="Detalhes da conversa"
     class="relative flex h-full shrink-0 flex-col border-l border-line-strong bg-bg"
-    :class="[isWide ? 'w-[60vw]' : '', drawer ? 'max-w-full' : '']"
+    :class="[isWide ? 'w-[60vw]' : '', drawer ? 'max-w-full max-sm:w-full!' : '']"
     :style="isWide ? undefined : { width: `${applied}px` }"
   >
     <div

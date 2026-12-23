@@ -491,7 +491,8 @@ const PAIR = 'grid gap-4 @lg:grid-cols-2'
           </div>
 
           <div v-else data-test="editor-project-fields" class="flex flex-col gap-5">
-            <div :class="GROUP">
+            <!-- The folders belong to the project: before one is chosen there is nothing to pick. -->
+            <div v-if="project" :class="GROUP">
               <span :class="LABEL">{{ EDITOR_WORKSPACE }}</span>
               <OptionMenu data-test="editor-workspace" :class="MENU" :name="EDITOR_WORKSPACE" :text="workspaceText" :options="workspaceOptions" :selected="workspace" @select="(value) => (workspace = value)" />
             </div>

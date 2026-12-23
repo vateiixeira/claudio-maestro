@@ -23,8 +23,9 @@ const score = computed(() => dayScore(props.sessions, props.deliveries, props.no
 const lines = computed(() => (all.value ? score.value.lines : score.value.lines.slice(0, SHOWN)))
 const hidden = computed(() => score.value.lines.length - SHOWN)
 const x = (at: number) => `${placeOf(score.value, at)}%`
-// The last hour is not written when "agora" would sit on top of it.
+// The last hour is not written when "agora" would sit on top of it; the narrower the clock, the sooner that is.
 const hours = computed(() => score.value.ticks.filter((t) => placeOf(score.value, t) < 93))
+const crowded = (t: number) => (placeOf(score.value, t) > 88 ? '@max-3xl:hidden' : placeOf(score.value, t) > 81 ? '@max-lg:hidden' : '')
 
 const target = (s: Session) => (s.bot ? botRoute(s.bot.id, s.session_id) : { name: 'session', params: { id: s.session_id } })
 function state(line: ScoreLine): string {
@@ -44,8 +45,8 @@ const color = (s: Session) => s.bot?.color ?? projects.byId(s.project_id)?.color
   <section v-if="score.lines.length" data-test="day-score" aria-labelledby="day-score-title" class="min-w-0">
     <div class="score-grid pb-1">
       <h2 id="day-score-title" class="m-0 text-base font-semibold">Pauta de hoje</h2>
-      <div class="relative h-5 self-end text-xs text-fg-subtle tabular-nums" aria-hidden="true">
-        <span v-for="t in hours" :key="t" class="absolute top-0" :class="placeOf(score, t) > 0 ? '-translate-x-1/2' : ''" :style="{ left: x(t) }">{{ formatTime(t) }}</span>
+      <div class="@container relative h-5 self-end text-xs text-fg-subtle tabular-nums" aria-hidden="true">
+        <span v-for="t in hours" :key="t" class="absolute top-0" :class="[placeOf(score, t) > 0 ? '-translate-x-1/2' : '', crowded(t)]" :style="{ left: x(t) }">{{ formatTime(t) }}</span>
         <span class="absolute top-0 right-0 font-medium text-fg">agora</span>
       </div>
     </div>
