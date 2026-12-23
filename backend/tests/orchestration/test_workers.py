@@ -1153,6 +1153,20 @@ async def test_mail_with_an_image_is_told_and_does_not_hold_the_rest(env):
     assert pictured["messageId"] in notices(env)[0]["body"]
 
 
+async def test_a_reply_to_a_worker_that_is_over_is_refused_not_lost(env):
+    await env.start_run()
+    receipt, pause = await working(env)
+    asked = await env.call(
+        "send", env.session(receipt["sessionId"]), type="escalation", subject="Travei", body="Ajuda"
+    )
+    await env.report(receipt, "failed")
+    pause.release.set()
+    before = env.rows("SELECT COUNT(*) AS n FROM orch_messages")
+    error = await refused(env.call("reply", env.coord(), id=asked["messageId"], body="Use a outra API"))
+    assert error.code == "dispatch_inactive" and f"send --to dispatch:{receipt['dispatchId']}" in error.message
+    assert env.rows("SELECT COUNT(*) AS n FROM orch_messages") == before
+
+
 async def test_a_follow_up_that_cannot_be_made_does_not_lose_the_report_or_the_mail(env, monkeypatch):
     await env.start_run()
     receipt, pause = await working(env)

@@ -36,7 +36,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
-- Uma mensagem enviada a um worker ocupado não se perde mais quando ele relata antes de lê-la: ela vira a próxima Task dele, e o relato avisa o coordenador em qual Dispatch ele continua. Se isso não for possível, ou se o worker for parado, abandonado ou finalizado, o coordenador recebe um aviso com as mensagens que ficaram sem ler.
+- Uma mensagem enviada a um worker ocupado não se perde mais quando ele relata antes de lê-la: ela vira a próxima Task dele, e o relato avisa o coordenador em qual Dispatch ele continua. Se isso não for possível, ou se o worker for parado, abandonado ou finalizado, o coordenador recebe um aviso com as mensagens que ficaram sem ler. Responder com `reply` a um worker que já encerrou agora é recusado, com a indicação de usar `send`.
 - `maestro orchestration send` a um worker que já terminou mostra o recibo da Task de follow-up. Antes, a Task era criada, mas o comando saía com erro, ou desistia em 30 segundos se o worker ainda estivesse encerrando o turno.
 - Quando o Claude troca de modelo sozinho (filtro de segurança ou modelo indisponível), a conversa agora avisa, tira o trecho que ele retirou e, se a troca vale para a sessão, mostra o modelo em uso com o botão "Voltar para" o modelo de antes. Os erros do modelo passam a trazer também a explicação enviada pelo Claude.
 - Em "Conversas abertas", o grupo de um bot mostra quantas conversas dele estão trabalhando, inclusive os workers que ele iniciou. Antes, o bot parecia parado ali enquanto a seção Bots dizia "1 trabalhando".

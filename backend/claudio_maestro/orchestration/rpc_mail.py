@@ -893,7 +893,8 @@ def _reply(unit: Unit, sender: Sender, message_id: str, body: str, run_id: str |
         )
     source = message["from_address"]
     parsed = parse(source)
-    if message["type"] == "worker_done" and parsed and parsed[0] == "dispatch":
+    if parsed and parsed[0] == "dispatch":
+        # Nobody reads the mailbox of a worker that is over: a reply left there would be lost.
         finished = get_dispatch(unit.conn, parsed[1])
         if finished is not None and finished["status"] not in ACTIVE_DISPATCH_STATES:
             raise OrchestrationError(
