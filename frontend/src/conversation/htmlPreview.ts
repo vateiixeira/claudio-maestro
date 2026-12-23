@@ -92,12 +92,14 @@ function policy(rules: string[]): string {
 /**
  * How the scripts of the page run. The CSP keeps them from the network, but not from WebRTC, and taking
  * WebRTC away from the page is not enough: a frame created by it is born with everything back. So no
- * script starts by itself, in the page or in such a frame. Only this one does, by a key used once, and
- * then it erases the key and starts the others by hand, which `strict-dynamic` allows.
+ * script starts by itself, in the page or in such a frame. Only this one does, by its hash, and then it
+ * starts the others by hand, which `strict-dynamic` allows. A hash and not a nonce: the browser shows the
+ * policy to the page when it blocks something, and there must be nothing in it to steal. A frame can carry
+ * a copy of this script, so taking WebRTC away has to come first.
+ *
+ * What the page loses: `document.write` and inline scripts it creates later do not work.
  */
-const RUNNER = `(() => {
-  document.currentScript.remove()
-  for (const meta of document.querySelectorAll('meta[http-equiv]')) meta.remove()
+export const RUNNER = `(() => {
   for (const name of Object.getOwnPropertyNames(window)) if (/^(webkit)?RTC/.test(name)) delete window[name]
   // Without an origin the page has no storage, and reading it throws: one in memory lets the page run.
   for (const name of ['localStorage', 'sessionStorage']) {
@@ -142,14 +144,15 @@ const RUNNER = `(() => {
   }, { once: true })
 })()`
 
-function opening(scripts: boolean): string {
+async function opening(scripts: boolean): Promise<string> {
   if (!scripts) return `<!doctype html>${policy(BASE_RULES)}`
-  const key = crypto.randomUUID()
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(RUNNER))
+  const hash = btoa(String.fromCharCode(...new Uint8Array(digest)))
   return '<!doctype html>'
-    + policy([...BASE_RULES, `script-src 'nonce-${key}' 'strict-dynamic' 'unsafe-eval'`, 'worker-src blob:'])
+    + policy([...BASE_RULES, `script-src 'sha256-${hash}' 'strict-dynamic' 'unsafe-eval'`, 'worker-src blob:'])
     // Both policies apply: what `strict-dynamic` lets in still cannot come from the network.
     + policy(["script-src data: 'unsafe-inline' 'unsafe-eval'", 'worker-src blob:'])
-    + `<script nonce="${key}">${RUNNER}</script>`
+    + `<script>${RUNNER}</script>`
 }
 
 export async function prepareHtmlPreview(html: string, source: PreviewSource): Promise<{ html: string; hasScripts: boolean }> {
@@ -260,7 +263,7 @@ export async function prepareHtmlPreview(html: string, source: PreviewSource): P
       script.type = 'text/plain'
     }
   }
-  return { html: opening(source.scripts) + page.documentElement.outerHTML, hasScripts: scripted }
+  return { html: await opening(source.scripts) + page.documentElement.outerHTML, hasScripts: scripted }
 }
 
 function prepareLink(link: Element, source: PreviewSource) {

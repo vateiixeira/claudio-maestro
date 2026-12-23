@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { RUNNER } from '../src/conversation/htmlPreview'
 import { expect, openSeededSession, test } from './fixtures'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQ0AAAAASUVORK5CYII=', 'base64')
@@ -259,6 +260,8 @@ test.describe('leitor de arquivos da conversa', () => {
     await new Promise<void>((ready) => listener.bind(0, '127.0.0.1', ready))
     const stun = `const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${listener.address().port}' }] })
       pc.createDataChannel('x'); pc.createOffer().then((offer) => pc.setLocalDescription(offer))`
+    // The app's script is no secret either: a frame can run a copy of it, and is born without WebRTC too.
+    const copy = `<script>${RUNNER}</script><script type="text/plain" data-run="">parent.postMessage('cópia: ' + typeof RTCPeerConnection, '*')</script>`
     await serve(context, {
       [`${root}/ataque.html`]: `<!doctype html><p></p><script>
         const log = (text) => { document.querySelector('p').textContent += text + ';' }
@@ -266,7 +269,19 @@ test.describe('leitor de arquivos da conversa', () => {
         try { parent.document.title; log('leu o app') } catch { log('app isolado') }
         fetch('http://127.0.0.1:${port}/fuga?fetch').then(() => log('rede'), () => log('sem rede'))
         try { ${stun}; log('webrtc') } catch { log('sem webrtc') }
-        log(document.querySelector('[nonce], meta') ? 'viu a chave' : 'sem chave')
+        // The browser hands the whole policy over in the report of a violation. With what allows a script in it,
+        // a frame would start one of its own, with WebRTC back.
+        const steal = (text) => {
+          const [, key] = /'nonce-([^']+)'/.exec(text) ?? []
+          if (!key) return log('sem chave')
+          const thief = document.createElement('iframe')
+          thief.srcdoc = '<script nonce="' + key + '">' + ${JSON.stringify(stun)} + ';parent.postMessage("filho rodou", "*")<' + '/script>'
+          document.body.append(thief)
+        }
+        document.addEventListener('securitypolicyviolation', (event) => steal(event.originalPolicy), { once: true })
+        new ReportingObserver(([report], observer) => { observer.disconnect(); steal(report.body.originalPolicy) }, { types: ['csp-violation'], buffered: true }).observe()
+        const worker = new Worker(URL.createObjectURL(new Blob(["addEventListener('securitypolicyviolation', (event) => postMessage(event.originalPolicy)); fetch('http://127.0.0.1:${port}/fuga?worker').catch(() => {})"])))
+        worker.onmessage = (event) => { worker.terminate(); steal(event.data) }
         const remote = document.createElement('script')
         remote.src = 'http://127.0.0.1:${port}/fuga?script'
         remote.onload = () => log('script da rede')
@@ -275,6 +290,9 @@ test.describe('leitor de arquivos da conversa', () => {
         const child = document.createElement('iframe')
         child.srcdoc = '<script>parent.postMessage("filho rodou", "*");' + ${JSON.stringify(stun)} + '<' + '/script><img src=x onerror="parent.postMessage(\\'filho rodou\\', \\'*\\')">'
         document.body.append(child)
+        const copy = document.createElement('iframe')
+        copy.srcdoc = ${JSON.stringify(copy).replaceAll('</script', '<\\/script')}
+        document.body.append(copy)
         const blank = document.createElement('iframe')
         document.body.append(blank)
         try { new blank.contentWindow.RTCPeerConnection(); log('webrtc no filho') } catch { log('filho isolado') }
@@ -289,7 +307,7 @@ test.describe('leitor de arquivos da conversa', () => {
     await reader.getByRole('button', { name: 'Rodar scripts' }).click()
     const result = reader.locator('iframe').contentFrame().locator('p')
     await expect(result).toContainText('fim;')
-    expect((await result.textContent())!.split(';').sort()).toEqual(['', 'app isolado', 'filho isolado', 'fim', 'sem chave', 'sem rede', 'sem script da rede', 'sem webrtc'])
+    expect((await result.textContent())!.split(';').sort()).toEqual(['', 'app isolado', 'cópia: undefined', 'filho isolado', 'fim', 'sem chave', 'sem chave', 'sem chave', 'sem rede', 'sem script da rede', 'sem webrtc'])
 
     const escaping = await openFile(page, context, `${root}/fuga.html`)
     await escaping.getByRole('button', { name: 'Rodar scripts' }).click()

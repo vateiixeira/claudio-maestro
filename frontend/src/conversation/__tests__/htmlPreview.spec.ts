@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { localPath, prepareHtmlPreview } from '../htmlPreview'
+import { localPath, prepareHtmlPreview, RUNNER } from '../htmlPreview'
 
 const files: Record<string, string> = {
   '/p/site/img/a b.png': 'A',
@@ -102,7 +102,7 @@ describe('prepareHtmlPreview', () => {
     const running = await prepare(html, true)
     // None of them runs by itself: only the app's script, the first one, starts them.
     const [runner, ...scripts] = running.querySelectorAll('script')
-    expect(runner!.nonce || runner!.getAttribute('nonce')).toMatch(/.{20}/)
+    expect(runner!.textContent).toBe(RUNNER)
     expect(scripts.map((script) => [script.type, script.dataset.run])).toEqual([['text/plain', 'defer'], ['text/plain', ''], ['text/plain', '']])
     expect(scripts[0]!.textContent).toBe('depois()')
     expect(scripts[1]!.textContent).toBe('document.title = "<\\/script>"')
