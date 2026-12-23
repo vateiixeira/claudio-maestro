@@ -81,6 +81,16 @@ describe('Ir para o fim', () => {
     expect(button.classes()).not.toContain('bg-secondary')
   })
 
+  it('não puxa para o fim quem acabou de subir, mesmo antes de o navegador avisar da rolagem', async () => {
+    const { w, scroller } = await mountScrolled()
+    await scrollTo(scroller, 1600)
+    scroller.element.scrollTop = 0
+    emit('item.upsert', text('b'), 2)
+    await flushPromises()
+    expect(scroller.element.scrollTop).toBe(0)
+    expect(jump(w).text()).toContain('Novidades abaixo')
+  })
+
   it('"Pedido abaixo" em laranja quando chega permissão, pergunta ou plano', async () => {
     const { w, scroller } = await mountScrolled()
     await scrollTo(scroller, 0)

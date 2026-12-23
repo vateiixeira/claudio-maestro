@@ -543,9 +543,16 @@ function jumpToEnd() {
   // Whoever jumped for a request is sent to it: keyboard and screen reader users land on the card.
   if (toPrompt) el.querySelector<HTMLElement>(PROMPT_CARD)?.focus({ preventScroll: true })
 }
+// The browser tells of a scroll only in the next frame: what arrives in between must not pull back
+// whoever has just moved up.
+function noticeMoveUp() {
+  const el = scroller.value
+  if (el && atBottom.value && el.scrollTop < lastTop && !isNearEnd(el)) atBottom.value = false
+}
 // A reply being written (or catching up) grows the page without any event from the store: while the
 // user is pinned to the end, the end follows it. Opening a row of work says nothing here, so it never pulls.
 function onReveal() {
+  noticeMoveUp()
   const el = scroller.value
   if (el && atBottom.value) scrollToEnd(el, false)
 }
@@ -640,6 +647,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onTurnKey))
 watch(
   () => [conv.value?.seq, conv.value?.items.length, requestCount.value],
   async ([, items, prompts], [, itemsBefore, promptsBefore]) => {
+    noticeMoveUp()
     const own = (items ?? 0) > (itemsBefore ?? 0)
       && Date.now() - ownSendAt < OWN_SEND_WINDOW_MS
       && conv.value?.items[conv.value.items.length - 1]?.type === 'user'
