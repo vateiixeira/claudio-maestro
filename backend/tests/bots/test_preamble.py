@@ -257,7 +257,21 @@ def test_rules_order_with_the_automation_lines():
         texts.RULES_L31, texts.RULES_L32, texts.RULES_L33, texts.RULES_L34, texts.RULES_L35,
     ]
     assert rules[rules.index(texts.RULES_L35) + 1].startswith("- Responda você mesmo às perguntas")
-    assert texts.RULES_WAITING in rules and len(rules) == 38
+    assert texts.RULES_WAITING in rules and len(rules) == 39
+
+
+def test_files_for_the_owner_stay_where_the_maestro_opens_them():
+    rule = next(line for line in texts.RULES if line.startswith("- Um link para um arquivo local"))
+    assert rule == (
+        "- Um link para um arquivo local só abre no chat, e só se ele estiver na pasta de um projeto, "
+        "numa worktree dele, na sua casa ou no scratchpad deste chat, que é temporário (o de um worker "
+        "não abre). Salve no projeto o que seu dono for abrir (páginas, relatórios, "
+        "capturas de tela), numa pasta que o git ignora se não for para commitar, e peça o mesmo no --spec "
+        "dos workers. Se o arquivo já nasceu fora, copie-o para o projeto, com as imagens que ele usa, antes "
+        "de mandar o link. O que o git ignora some quando a worktree é removida: se precisa durar, copie-o "
+        "para a pasta principal do projeto. Num item, o link não abre: anexe o arquivo com `--file`."
+    )
+    assert rule in preamble.rules_block("Ada")
 
 
 def test_automation_commands_are_cited():

@@ -32,7 +32,7 @@ def test_tools_and_rules_are_lists_of_lines():
     assert texts.TOOLS[0].startswith("Qual comando para qual trabalho.")
     assert texts.TOOLS[-1] == "- Mais sobre cada um: `maestro skills get bots`."
     assert all(line.startswith("- ") for line in texts.RULES)
-    assert len(texts.RULES) == 38
+    assert len(texts.RULES) == 39
     assert len(texts.TOOLS) == 14
 
 

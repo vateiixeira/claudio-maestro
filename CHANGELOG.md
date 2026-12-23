@@ -40,6 +40,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - O link para um arquivo citado com caminho incompleto (comum em projetos com vários repositórios) ou de uma worktree já removida agora abre o arquivo certo. Se houver mais de um com esse caminho, você escolhe na lista. Quando não dá para abrir, a tela diz o motivo: não existe mais, era temporário ou está fora dos projetos.
 - As conversas reconhecem mais formatos de caminho (`arquivo.py:35–45`, `arquivo.py:3,7-9`, `file:///…`, `Dockerfile`) e deixam de criar links para o que só parece arquivo, como `127.0.0.1:5173` e `okhttp/4.12.0`.
 - Links para arquivos em subpastas do scratchpad da conversa agora abrem.
+- Bots e workers são orientados a salvar dentro do projeto as páginas, os relatórios e as capturas que você vai abrir. Antes, um worker podia salvar ao lado do projeto, e o link não abria no Maestro.
 - O link que um bot escreve para um item dele agora abre o item na página do bot. Antes, clicar não fazia nada.
 - O menu `/` das conversas do Claude agora sugere `/goal` quando o CLI instalado oferece o comando.
 - O menu `/` do Codex agora sugere `/goal`, `/plan`, `/review` e `/compact` em conversas novas e abertas. Use `/goal <objetivo>` para definir uma meta, `/goal` para consultar e `/goal pause`, `/goal resume` ou `/goal clear` para pausar, retomar ou remover.
