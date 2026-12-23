@@ -227,7 +227,7 @@ describe('seletores da sessão', () => {
     setup({ permission_mode: 'bypassPermissions' })
     const w = await mountControls()
     expect(button(w, 'Permissões').text()).toBe('Sem perguntas')
-    expect(button(w, 'Permissões').classes()).toContain('text-warning-soft')
+    expect(button(w, 'Permissões').classes()).toContain('bg-elevated')
     // On a phone it is the first of the line: it never hides past the edge.
     expect(button(w, 'Permissões').element.parentElement!.className).toContain('max-sm:order-first')
   })
@@ -356,11 +356,11 @@ describe('seletor de modo', () => {
     expect(checks[0]!.find('svg').attributes('aria-hidden')).toBe('true')
   })
 
-  it('"Sem perguntas" segue em laranja e com confirmação', async () => {
+  it('"Sem perguntas" se destaca sem o âmbar de quem espera a pessoa', async () => {
     setup({ permission_mode: 'bypassPermissions' })
     const w = await mountControls()
     const trigger = button(w, 'Permissões')
-    expect(trigger.classes()).toContain('text-warning-soft')
+    expect(trigger.classes()).toContain('bg-elevated')
     expect(trigger.element.parentElement!.className).toContain('max-sm:order-first')
   })
 })
@@ -432,17 +432,17 @@ describe('uso do contexto', () => {
     expect(root.classList.contains('ml-auto')).toBe(true)
   })
 
-  it('destaca com text-secondary a partir de 80%', async () => {
+  it('destaca pelo contraste a partir de 80%, sem o âmbar', async () => {
     setup({ context: { used_tokens: 170_000, max_tokens: 200_000, percent: 84 } })
     const el = contextText(await mountControls())
     expect(el.text()).toBe('84%')
-    expect(el.classes()).toContain('text-warning-soft')
+    expect(el.classes()).toContain('text-fg')
     expect(el.classes()).not.toContain('text-fg-subtle')
   })
 
   it('80% já destaca', async () => {
     setup({ context: { used_tokens: 160_000, max_tokens: 200_000, percent: 80 } })
-    expect(contextText(await mountControls()).classes()).toContain('text-warning-soft')
+    expect(contextText(await mountControls()).classes()).toContain('text-fg')
   })
 
   it('o leitor de tela ouve percentual e tokens; o texto visível não é lido de novo', async () => {

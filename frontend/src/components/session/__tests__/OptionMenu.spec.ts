@@ -418,10 +418,10 @@ describe('footer', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 
-  it('o destaque é um alerta, sem usar o âmbar de quem espera a pessoa', () => {
+  it('o destaque vem do contraste, sem usar o âmbar de quem espera a pessoa', () => {
     const { trigger } = mountMenu(rect(50, 700), { highlight: true })
     const classes = trigger.classes()
-    expect(classes).toContain('text-warning-soft')
+    expect(classes).toContain('bg-elevated')
     expect(classes).not.toContain('text-secondary-soft')
     expect(classes).not.toContain('border-secondary/60')
     expect(classes).not.toContain('text-secondary')

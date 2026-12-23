@@ -233,12 +233,12 @@ test('o menu de modo destaca "Sem perguntas" depois da confirmação', async ({ 
   // Choosing it opens the confirmation first; nothing changes until it is accepted.
   await page.getByTestId('bypass-confirm').waitFor()
   await page.getByTestId('bypass-cancel').click()
-  await expect(mode).not.toHaveClass(/text-warning-soft/)
+  await expect(mode).not.toHaveClass(/bg-elevated/)
   await mode.click()
   await page.getByRole('menuitemradio', { name: 'Sem perguntas' }).click()
   await page.getByTestId('bypass-confirm').click()
   await expect(mode).toContainText('Sem perguntas')
-  await expect(mode).toHaveClass(/text-warning-soft/)
+  await expect(mode).toHaveClass(/bg-elevated/)
   // The highlighted button has no visible border (marco 40: orange tint, no border).
   await expect(mode).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
   // The orange tint must actually paint (a later bg-transparent once hid it).

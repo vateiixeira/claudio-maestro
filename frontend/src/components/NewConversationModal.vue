@@ -597,7 +597,7 @@ const SELECT = 'h-full min-w-0 flex-1 cursor-pointer truncate rounded-r-lg borde
             </div>
             <div
               data-test="nc-toolbar"
-              class="flex flex-wrap items-center gap-0.5 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-9 pointer-coarse:[&_[aria-haspopup=menu]]:h-11 [&_[aria-haspopup=menu]:not(.text-warning-soft)]:border-transparent [&_[aria-haspopup=menu]:not(.text-warning-soft):hover]:bg-card"
+              class="flex flex-wrap items-center gap-0.5 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-9 pointer-coarse:[&_[aria-haspopup=menu]]:h-11 [&_[aria-haspopup=menu]:not(.bg-elevated)]:border-transparent [&_[aria-haspopup=menu]:not(.bg-elevated):hover]:bg-card"
             >
               <input ref="fileInput" type="file" data-test="nc-file-input" :accept="IMAGE_TYPES.join(',')" multiple tabindex="-1" class="hidden" @change="onPick" />
               <button type="button" data-test="nc-attach" aria-label="Anexar imagem" title="Anexar imagem" class="flex size-9 cursor-pointer items-center justify-center rounded-lg pointer-coarse:size-11 border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary" @click="fileInput?.click()">

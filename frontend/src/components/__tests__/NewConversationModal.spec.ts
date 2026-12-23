@@ -437,12 +437,12 @@ describe('modal de nova conversa: "Sem perguntas"', () => {
 
   it('confirmar destaca o botão e a criação envia confirm_bypass', async () => {
     const { wrapper, fetch } = await openModal(2)
-    expect(modeButton(wrapper).classes()).not.toContain('text-warning-soft')
+    expect(modeButton(wrapper).classes()).not.toContain('bg-elevated')
     await chooseMode(wrapper, 'Sem perguntas')
     await wrapper.find('[data-test="bypass-confirm"]').trigger('click')
     await flushPromises()
     expect(modeButton(wrapper).text()).toBe('Sem perguntas')
-    expect(modeButton(wrapper).classes()).toContain('text-warning-soft')
+    expect(modeButton(wrapper).classes()).toContain('bg-elevated')
     await wrapper.find('[data-test="nc-prompt"]').setValue('oi')
     await wrapper.find('[data-test="nc-submit"]').trigger('click')
     await flushPromises()
@@ -474,7 +474,7 @@ describe('modal de nova conversa: "Sem perguntas"', () => {
       'GET /api/state': () => jsonResponse({ preferences: { new_session_mode: 'bypassPermissions' } }),
     })
     expect(modeButton(wrapper).text()).toBe('Sem perguntas')
-    expect(modeButton(wrapper).classes()).toContain('text-warning-soft')
+    expect(modeButton(wrapper).classes()).toContain('bg-elevated')
     await wrapper.find('[data-test="nc-prompt"]').setValue('oi')
     await wrapper.find('[data-test="nc-submit"]').trigger('click')
     await flushPromises()
@@ -830,9 +830,9 @@ describe('layout da nova conversa', () => {
     const toolbar = wrapper.find('[data-test="nc-toolbar"]')
     const mode = toolbar.find('button[aria-label="Modo"]').element
     const model = toolbar.find('button[aria-label="Modelo"]').element
-    expect(mode.className).toContain('text-warning-soft')
+    expect(mode.className).toContain('bg-elevated')
     // The toolbar strips the border through a descendant variant: it must leave the highlighted button out.
-    const selector = '[aria-haspopup=menu]:not(.text-warning-soft)'
+    const selector = '[aria-haspopup=menu]:not(.bg-elevated)'
     expect(toolbar.classes().some((c) => c.includes(`[&_${selector}]:border-transparent`))).toBe(true)
     expect(mode.matches(selector)).toBe(false)
     expect(model.matches(selector)).toBe(true)

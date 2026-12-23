@@ -366,7 +366,7 @@ async function interrupt() {
       </div>
       <div
         data-test="composer-toolbar"
-        class="flex flex-wrap items-center gap-1 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-8 [&_[aria-haspopup=menu]:not(.text-warning-soft)]:border-transparent [&_[aria-haspopup=menu]:hover]:bg-card pointer-coarse:[&_[aria-haspopup=menu]]:h-11"
+        class="flex flex-wrap items-center gap-1 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-8 [&_[aria-haspopup=menu]:not(.bg-elevated)]:border-transparent [&_[aria-haspopup=menu]:not(.bg-elevated):hover]:bg-card pointer-coarse:[&_[aria-haspopup=menu]]:h-11"
       >
         <button v-if="compactOnMobile" type="button" data-test="composer-options-toggle" class="composer-options-toggle" :aria-expanded="mobileOptionsOpen" :aria-controls="`composer-options-${sessionId}`" @click="mobileOptionsOpen = !mobileOptionsOpen">{{ mobileOptionsOpen ? 'Fechar opções da conversa' : 'Opções da conversa' }}</button>
         <div ref="controls" :id="`composer-options-${sessionId}`" data-test="composer-options" class="composer-options flex min-w-0 grow basis-48 flex-wrap items-center gap-0.5 max-sm:contents" :class="{ 'mobile-expanded': mobileOptionsOpen }">
