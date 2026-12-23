@@ -60,3 +60,26 @@ describe('TurnEntries: fim do bloco de trabalho', () => {
     expect(endAts(w)).toEqual([150, null])
   })
 })
+
+describe('TurnEntries: dia no meio do pedido', () => {
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime() / 1000
+  const entries: TurnEntry[] = [
+    { kind: 'item', item: text('a', at(21, 9)) },
+    { kind: 'group', id: 'g', items: [tool('g', at(22, 9))] },
+    { kind: 'item', item: text('b', at(22, 10)) },
+  ]
+  const inSight = (w: ReturnType<typeof mountEntries>) =>
+    w.findAll('[data-test="day-mark"] time').filter((mark) => !mark.element.closest('[data-test="turn-folded"]')).map((mark) => mark.attributes('datetime'))
+
+  it('fica acima do que chegou em outro dia', () => {
+    const w = mountEntries(entries)
+    expect(inSight(w)).toEqual([])
+    return w.setProps({ days: { 1: at(22, 9) } }).then(() => expect(inSight(w)).toEqual(['2026-12-22']))
+  })
+
+  it('o dia que começa nos passos recolhidos aparece acima da resposta', async () => {
+    const w = mountEntries(entries)
+    await w.setProps({ days: { 1: at(22, 9) }, foldUntil: 2 })
+    expect(inSight(w)).toEqual(['2026-12-22'])
+  })
+})

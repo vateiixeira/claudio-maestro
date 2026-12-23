@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref,
 import { SESSION_ID_KEY, useChangesPanelStore } from '../../stores/changesPanel'
 import { ApiError, errorMessage, markSessionSeen } from '../../api/http'
 import { useEventSocket } from '../../api/socket'
+import DayMark from './DayMark.vue'
 import MessageComposer from './MessageComposer.vue'
 import IconAlert from '../icons/IconAlert.vue'
 import IconPendulum from '../icons/IconPendulum.vue'
@@ -31,13 +32,13 @@ import { dispatchTitles, mailTurnLabel } from '../../orchestration/mail'
 import { findLastMessage, MESSAGE_FOCUS_KEY } from '../../conversation/find'
 import { buildItemTree, deriveSubagents, stripSubagents, SUBAGENT_FOCUS_KEY, waitingText, type SubagentFocus } from '../../conversation/subagents'
 import { buildTurns, summaryText, turnSummary, type Turn } from '../../conversation/turns'
+import { placeDays } from '../../conversation/dayMarks'
 import { waitingIdsOf } from '../../conversation/waiting'
 import { hasUnrecoveredFailure } from '../../conversation/work'
-import { clockTime, dayLabel, isAnotherDay } from '../../conversation/days'
+import { clockTime } from '../../conversation/days'
 import { scoreOf, type Score } from '../../conversation/score'
 import { pushDraft } from '../../conversation/composerDrafts'
 import { agentIdentity } from '../../identity'
-import { useMinuteClock } from '../../minuteClock'
 import { useSecondClock } from '../../secondClock'
 import BotAvatar from '../bots/BotAvatar.vue'
 import KindMark from '../ui/KindMark.vue'
@@ -208,12 +209,6 @@ function answerIndex(turn: Turn): number {
 // Turns the person opened again after they folded (a turn folds when it is no longer the last).
 const unfolded = reactive(new Set<string>())
 watch(() => props.id, () => unfolded.clear())
-/** When a turn began (Unix seconds); null when the history does not say. */
-function momentOf(turn: Turn): number | null {
-  if (turn.user?.at != null) return turn.user.at
-  const first = turn.entries[0]
-  return (first?.kind === 'group' ? first.items[0]?.at : first?.item.at) ?? null
-}
 // The lines the orchestration left in the conversation of a coordinator (a worker started, a request answered); only it
 // has them. The dock of the conversation keeps the store reading.
 const orchestration = useOrchestrationStore()
@@ -222,6 +217,8 @@ const timeline = computed(() => (isCoordinator.value ? orchestration.docks[props
 const turns = computed(() => {
   const list = buildTurns(rows.value)
   const marks = placeTimeline(list, timeline.value)
+  // Every conversation says which day each stretch is from: a chat of a bot goes on for weeks, and the others are resumed days later.
+  const days = placeDays(list)
   const taskStates = turnTaskStates(list)
   // A pending decision or a connecting session is still inside the turn.
   const running = sessionActive.value || conv.value?.state === 'connecting'
@@ -244,9 +241,9 @@ const turns = computed(() => {
       key: turnKey(turn), score, foldable: done && !last && answer > 0, answer,
       answerText: done && answerItem?.kind === 'item' && answerItem.item.type === 'text' ? answerItem.item.text : '',
       took: seconds >= 1 ? formatRunningTime(seconds) : '', endedAt: score?.end ?? null,
-      day: isAnotherDay(index > 0 ? momentOf(list[index - 1]!) : null, momentOf(turn)) ? momentOf(turn) : null,
       turn, done, last, waiting, summary, stats, failed: done && !waiting && last && (resultFailed.value || conv.value?.state === 'error'),
       tasks: tasks.tasks, showTasks: showTurnTasks(tasks, done), marks: marksFor(marks, index),
+      days: days[index]!,
     }
   })
 })
@@ -315,7 +312,6 @@ const agent = computed(() => {
   const identity = agentIdentity(listedSession.value?.provider)
   return chatBot.value ? { ...identity, name: chatBot.value.name } : identity
 })
-const minute = useMinuteClock()
 const asking = computed(() => conv.value?.state === 'awaiting_decision' || (conv.value?.prompts.length ?? 0) > 0)
 function goToRequest() {
   const card = scroller.value?.querySelector<HTMLElement>(PROMPT_CARD)
@@ -747,10 +743,8 @@ function resolvePrompt(promptId: string) {
           <BotFirstScreen v-if="chatBot && showFirstScreen" :bot="chatBot" :started="kickoffSent" :failed="conv.state === 'error'" />
           <BotChatEmpty v-else-if="chatBot && rows.length === 0" :bot="chatBot" :description="chatBot.description" />
           <ConversationStart v-else-if="rows.length === 0" :project-id="conv.projectId ?? null" :agent="agent" @use="reuse" />
-          <template v-for="({ key, turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks, score, foldable, answer, answerText, took, endedAt, day }) in turns" :key="key">
-            <div v-if="day != null" data-test="day-separator" class="flex items-center gap-3 text-[0.8125rem] font-medium text-fg-muted">
-              <span aria-hidden="true" class="h-px grow bg-line" /><time :datetime="new Date(day * 1000).toISOString()">{{ dayLabel(day, new Date(minute)) }}</time><span aria-hidden="true" class="h-px grow bg-line" />
-            </div>
+          <template v-for="({ key, turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks, score, foldable, answer, answerText, took, endedAt, days }) in turns" :key="key">
+            <DayMark v-if="days.before !== null" :at="days.before" />
             <section :aria-label="turn.user ? `Pedido ${turn.number}` : 'Início da conversa'" class="flex min-w-0 flex-col gap-4">
               <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="flex min-w-0 scroll-mt-12 flex-col gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
                 <span data-test="turn-number" class="sr-only">Pedido {{ turn.number }}</span>
@@ -794,6 +788,7 @@ function resolvePrompt(promptId: string) {
                   :is-live="isLive"
                   :is-open="blockOpen"
                   :marks="marks"
+                  :days="days.entries"
                   :fold-until="foldable && !unfolded.has(key) ? answer : 0"
                   :fold-text="done && !last"
                   @toggle="toggleBlock"

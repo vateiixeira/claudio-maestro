@@ -27,6 +27,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - A pergunta que um bot faz num item aparece também no chat, num cartão no fim da conversa, com as opções e a resposta livre. Responder ali vale o mesmo que responder na página do item, e o campo de mensagem continua livre.
 - O leitor de arquivos toca vídeo e áudio, mostra PDF e lista o conteúdo de pastas. Nas páginas HTML com script, o botão "Rodar scripts" roda a página isolada do Maestro e com os pedidos à internet bloqueados.
 - As conversas que um bot inicia sozinho (workers e rondas de automação) aparecem só na seção Bots do menu lateral, com o estado de cada uma, e não mais em "Conversas abertas". Se uma delas pede permissão ou resposta, aparece mesmo com o bot recolhido.
+- A conversa, inclusive o chat de um bot, mostra a data de cada trecho ("Hoje", "Ontem", "Segunda-feira, 21 de dezembro"), inclusive no que chega sozinho de um dia para o outro.
 
 ### Alterado
 

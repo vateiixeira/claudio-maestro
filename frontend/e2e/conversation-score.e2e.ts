@@ -70,8 +70,8 @@ test('o pedido que deixou de ser o último se dobra na resposta e abre de novo c
 test('os dias ficam escritos e o texto de um envio que falhou volta para o campo', async ({ page }) => {
   await stage(page, [...run('a', 'Arrume o pedido', T0), user('b-u', 'Tente este texto', T0 + 86400)], { state: 'error', error: 'A conexão caiu.' })
   await openSeededSession(page)
-  await expect(page.getByTestId('day-separator').last()).toBeVisible()
-  expect(await page.getByTestId('day-separator').count()).toBeGreaterThanOrEqual(2)
+  await expect(page.getByTestId('day-mark').last()).toBeVisible()
+  expect(await page.getByTestId('day-mark').count()).toBeGreaterThanOrEqual(2)
   const composer = page.getByRole('combobox', { name: 'Mensagem', exact: true })
   await expect(composer).toHaveValue('')
   await page.getByTestId('reuse-failed').click()

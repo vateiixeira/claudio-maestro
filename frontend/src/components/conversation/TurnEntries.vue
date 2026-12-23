@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import DayMark from './DayMark.vue'
 import FoldText from './FoldText.vue'
 import RailNode from './RailNode.vue'
 import ConversationBlock from './ConversationBlock.vue'
@@ -33,6 +34,8 @@ const props = defineProps<{
   foldUntil?: number
   /** Long answers are cut, with a way to read the rest: the turn is no longer the last. */
   foldText?: boolean
+  /** Days that start inside the turn (Unix seconds), by the entry they go before. */
+  days?: Record<number, number>
 }>()
 const emit = defineEmits<{ toggle: [entry: { id: string; items: ToolItem[] }]; reveal: []; unfold: [] }>()
 
@@ -42,6 +45,12 @@ const stretches = computed(() => {
   const cut = Math.min(props.foldUntil ?? 0, all.length)
   return [{ folded: true, rows: all.slice(0, cut) }, { folded: false, rows: all.slice(cut) }].filter((s) => s.rows.length > 0 || !s.folded)
 })
+/** The day to say above an entry. A day that starts in the folded steps is also said above the first entry in sight. */
+const dayAt = (index: number): number | undefined => {
+  if (index !== props.foldUntil) return props.days?.[index]
+  for (let i = index; i >= 0; i--) if (props.days?.[i] !== undefined) return props.days[i]
+  return undefined
+}
 // The time in the margin, once per minute: a row says it only when the one before it does not.
 const timeOf = (index: number): string => {
   const at = startOf(props.entries[index]!)
@@ -81,6 +90,7 @@ const endOf = (index: number): number | null => {
     >
       <div aria-hidden="true" class="absolute top-2 bottom-2 left-[13px] w-px bg-line sm:left-[61px]" />
       <template v-for="{ entry, index } in stretch.rows" :key="entryKey(entry)">
+        <DayMark v-if="dayAt(index) !== undefined" :at="dayAt(index)!" class="relative bg-surface py-1" />
         <div data-test="turn-entry" :data-entry-id="entry.kind === 'group' ? entry.id : entry.item.id" class="relative flex items-start gap-3" :class="{ 'animate-enter': isLive(entryKey(entry)) }">
           <span data-test="entry-time" class="w-9 shrink-0 pt-[5px] text-right text-xs leading-5 text-fg-subtle tabular-nums max-sm:hidden">{{ timeOf(index) }}</span>
           <template v-if="entry.kind === 'group'">
