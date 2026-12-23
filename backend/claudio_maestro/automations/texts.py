@@ -120,7 +120,7 @@ BOT_CHAT_GONE = (
     '{bot} não tem um chat chat:{id} que receba correio, então escolha um que '
     '`maestro bot chats --bot "{bot}"` liste.'
 )  # botChatGone
-HOME_CHAT_REFUSED = "O Home Chat do bot não aceitou o prompt."         # "The bot's Chat did not take the prompt."
+HOME_CHAT_REFUSED = "A conversa principal do bot não aceitou o pedido."         # "The bot's Chat did not take the prompt."
 RUN_TITLE = "{name} run {number}"                                       # L 1.1; título da conversa nova do run
 MEMORY_SOURCE = "Automação {name}"                                      # L 1.4 memorySource "Automation <name>" (spec 4.5)
 
@@ -161,9 +161,9 @@ WATCH_STOPPED = "O Maestro parou de acompanhar este run antes de ele informar a 
 
 RESULT_MESSAGE = 'Resultado de "{automation}":\n\n{message}'           # letBotReact: mensagem nova no Home Chat
 TURN_ENDED_UNFINISHED = "O turno do bot terminou sem concluir ({outcome})."  # outcome: código em inglês
-RESULT_TO_CHAT_FAILED = "O resultado não pôde ser enviado ao Home Chat do bot."
+RESULT_TO_CHAT_FAILED = "O resultado não pôde ser enviado à conversa principal do bot."
 # "The result couldn't be sent to the bot's Chat."
-RESULT_NOTE_FAILED = "O resultado não pôde ser adicionado ao Home Chat do bot."
+RESULT_NOTE_FAILED = "O resultado não pôde ser adicionado à conversa principal do bot."
 # "The result couldn't be added to the bot's Chat."
 
 RESULT_VERB = {"finished": "terminou", "couldNotFinish": "não conseguiu terminar"}

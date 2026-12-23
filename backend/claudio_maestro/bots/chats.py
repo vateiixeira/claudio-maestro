@@ -62,10 +62,10 @@ EARNED_TITLE_MAX_LINES = 2000
 RECENT_REPLY_MAX_LENGTH = 150
 
 CHAT_NOT_FOUND = "{name} não tem o chat {chat_id}. `maestro bot chats --bot {name}` lista os chats."
-NO_HOME_CHAT = "{name} não tem um Home Chat agora."
+NO_HOME_CHAT = "{name} não tem uma conversa principal agora."
 BOT_PAUSED = "{name} está pausado. Retome o bot para abrir um chat novo."
 FIRST_MESSAGE_FAILED = "O chat {chat_id} foi criado, mas a primeira mensagem não saiu: {reason}"
-CLOSE_FAILED = "Não deu para encerrar o Home Chat atual: {reason}"
+CLOSE_FAILED = "Não deu para encerrar a conversa principal atual: {reason}"
 
 # What the reader of the last texts returns: (last asked, last said), either one may be missing.
 LastTexts = Callable[[str, str], tuple[str | None, str | None]]
