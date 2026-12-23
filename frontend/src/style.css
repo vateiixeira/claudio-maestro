@@ -141,6 +141,17 @@ body {
 .emoji { font-family: 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif; line-height: 1; font-weight: 400; }
 .emoji[data-emoji]::before { content: attr(data-emoji); }
 
+/* Fields of a form (TextField.vue). Several lines grow with the text, between `--rows` and `--max-rows`. */
+.field { width: 100%; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-panel); color: var(--color-fg); padding: 0.5rem 0.75rem; line-height: 1.5; }
+.field::placeholder { color: var(--color-fg-subtle); }
+.field:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.field:disabled { opacity: .6; }
+.field-grow { field-sizing: content; min-height: calc(var(--rows, 3) * 1.5em + 1rem + 2px); max-height: min(70dvh, calc(var(--max-rows, 16) * 1.5em + 1rem + 2px)); }
+@media (pointer: coarse) { .field { font-size: 1rem; } input.field { height: 44px; } }
+
+/* What was on the screen before a filter changed: it stays, faded, until the new answer arrives. */
+.is-stale { opacity: .5; transition: opacity 120ms linear 80ms; }
+
 /* Dialogs: a panel in the middle of the screen, and on a phone a sheet that rises from the bottom edge, with the actions
    within reach of the thumb. */
 .dialog-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 1rem; background: color-mix(in srgb, var(--color-bg) 72%, transparent); }
