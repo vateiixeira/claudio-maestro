@@ -30,7 +30,7 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     botId = botIdFromUrl()
 
     // 2. A linha na barra lateral e a página do bot.
-    await expect(page.locator(`a[href="/bots/${botId}"]`).first()).toContainText('Bot Percurso')
+    await expect(page.locator(`a[href="/bots/${botId}"]:not([data-test="nav-bots"])`).first()).toContainText('Bot Percurso')
     await expect(page.getByRole('button', { name: 'Abrir a página de Bot Percurso' })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1, name: 'Bot Percurso' })).toBeAttached()
 
@@ -119,7 +119,7 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     preferenceChanged = true
     await expect(ask).not.toBeChecked()
     await page.getByRole('link', { name: 'Início', exact: true }).first().click()
-    await page.locator(`a[href="/bots/${botId}"]`).first().click()
+    await page.locator(`a[href="/bots/${botId}"]:not([data-test="nav-bots"])`).first().click()
     await expect(page).toHaveURL(new RegExp(`/bots/${botId}`))
     await page.getByRole('button', { name: 'Chats laterais com Bot Percurso Novo' }).click()
     await page.getByRole('menuitem', { name: /Novo Home Chat/ }).click()

@@ -42,7 +42,7 @@ test('criar um bot pelo diálogo leva à página dele, com a linha na barra late
     // A página tem um h1 com o nome do bot (para leitores de tela).
     await expect(page.getByRole('heading', { level: 1, name: 'Bot Telas Um' })).toBeAttached()
     // A linha da seção Bots.
-    const row = page.locator(`a[href="/bots/${botId}"]`).first()
+    const row = page.locator(`a[href="/bots/${botId}"]:not([data-test="nav-bots"])`).first()
     await expect(row).toContainText('Bot Telas Um')
     // O chat em "Conversas abertas", sob uma linha com o nome do bot.
     const chatLink = page.locator(`a[href^="/bots/${botId}?chat="]`)
@@ -100,7 +100,7 @@ test('renomear pelo menu de contexto da barra lateral', async ({ page, baseURL }
     await field.fill('Bot Telas Tres Novo')
     await field.press('Enter')
     await expect(page.getByRole('button', { name: 'Abrir a página de Bot Telas Tres Novo' })).toBeVisible()
-    await expect(page.locator(`a[href="/bots/${botId}"]`).first()).toContainText('Bot Telas Tres Novo')
+    await expect(page.locator(`a[href="/bots/${botId}"]:not([data-test="nav-bots"])`).first()).toContainText('Bot Telas Tres Novo')
 
     // Esc cancela a renomeação e não grava.
     await page.getByRole('button', { name: 'Ações de Bot Telas Tres Novo' }).click()

@@ -227,11 +227,11 @@ function choose(value: string) {
         role="menuitemradio"
         :aria-checked="option.value === selected"
         tabindex="-1"
-        class="group grid cursor-pointer grid-cols-[0.875rem_auto] justify-items-start gap-x-2 rounded-md px-2.5 py-1.5 text-left text-sm text-fg hover:bg-elevated focus:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted aria-checked:text-fg"
+        class="group grid cursor-pointer grid-cols-[0.875rem_minmax(0,auto)] justify-items-start gap-x-2 rounded-md px-2.5 py-1.5 text-left text-sm text-fg hover:bg-elevated focus:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted aria-checked:text-fg"
         @click="choose(option.value)"
       >
         <span data-test="option-label" class="col-start-2 group-aria-checked:font-semibold">{{ option.label }}</span>
-        <span v-if="option.description" data-test="option-description" class="col-start-2 text-xs text-fg-subtle">{{ option.description }}</span>
+        <span v-if="option.description" data-test="option-description" class="col-start-2 max-w-md text-xs [overflow-wrap:anywhere] text-fg-subtle">{{ option.description }}</span>
         <!-- Last in the DOM, placed in the first column: the label stays the first child. -->
         <span data-test="option-mark" class="col-start-1 row-start-1 mt-[3px] flex size-3.5 items-center justify-center text-primary">
           <svg v-if="option.value === selected" data-test="option-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
