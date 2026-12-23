@@ -14,10 +14,13 @@ import TurnLiveLine from './TurnLiveLine.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
 import { CLOSED_COMPOSER, PAUSED_COMPOSER } from '../../bots/textsChat'
+import { chatQuestions } from '../../bots/chatQuestions'
+import { useBotItemsStore } from '../../stores/botItems'
 import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
 import BotChatEmpty from '../bots/BotChatEmpty.vue'
 import BotFirstScreen from '../bots/BotFirstScreen.vue'
+import BotChatQuestion from '../bots/items/BotChatQuestion.vue'
 import { useOrchestrationStore } from '../../stores/orchestration'
 import { hasMarks, marksFor, placeTimeline } from '../../orchestration/timeline'
 import { dispatchTitles, mailTurnLabel } from '../../orchestration/mail'
@@ -210,6 +213,18 @@ const chatBot = computed(() => {
     description: read?.description ?? null,
   }
 })
+// What the bot asks the person on the items of this chat (Needs you), shown after the conversation like the requests of the Claude.
+const botItems = useBotItemsStore()
+const itemQuestions = computed(() => {
+  const ofSession = listedSession.value?.bot
+  if (!ofSession || !chatBot.value) return []
+  const homeId = botsStore.byId(ofSession.id)?.chat_session_id ?? (ofSession.home ? composerSession.value : null)
+  return chatQuestions(botItems.needsYouAll, { botId: ofSession.id, sessionId: composerSession.value, homeId })
+})
+// The socket keeps the list fresh, but nobody reads it when the app opens straight on a chat.
+watch(() => (chatBot.value ? listedSession.value?.bot?.id : undefined), (botId) => { if (botId) void botItems.reloadNeedsYou() }, { immediate: true })
+/** The requests on screen that wait for the person, of either kind. */
+const requestCount = computed(() => (conv.value ? conv.value.prompts.length + itemQuestions.value.length : undefined))
 // A closed chat of the bot (an earlier Home Chat, opened from the list of chats) takes no message: it is only to be read.
 const chatClosed = computed(() => {
   const ofSession = listedSession.value?.bot
@@ -389,7 +404,7 @@ const atBottom = ref(true)
 const OWN_SEND_WINDOW_MS = 5000
 let ownSendAt = 0
 const PROMPT_CARD = '[data-prompt-card]'
-const jumpLabel = computed(() => (unseen.value === 'prompt' && (conv.value?.prompts.length ?? 0) > 0 ? 'Pedido abaixo' : 'Novidades abaixo'))
+const jumpLabel = computed(() => (unseen.value === 'prompt' && (requestCount.value ?? 0) > 0 ? 'Pedido abaixo' : 'Novidades abaixo'))
 // A smooth scroll to the end takes a while and passes through positions far from it: until it
 // ends, moving down is the scroll following the end, not the user leaving it.
 const SMOOTH_WINDOW_MS = 600
@@ -495,7 +510,7 @@ function onTurnKey(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onTurnKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onTurnKey))
 watch(
-  () => [conv.value?.seq, conv.value?.items.length, conv.value?.prompts.length],
+  () => [conv.value?.seq, conv.value?.items.length, requestCount.value],
   async ([, items, prompts], [, itemsBefore, promptsBefore]) => {
     const own = (items ?? 0) > (itemsBefore ?? 0)
       && Date.now() - ownSendAt < OWN_SEND_WINDOW_MS
@@ -660,6 +675,7 @@ function resolvePrompt(promptId: string) {
               </div>
             </div>
           </template>
+          <BotChatQuestion v-for="item in itemQuestions" :key="item.uid" :item="item" :bot-name="chatBot?.name ?? ''" :paused="chatBot?.paused ?? false" />
           <PromptCards :session-id="conv.sessionId" :prompts="conv.prompts" :is-live="isLive" @resolved="resolvePrompt" />
         </div>
       </div>

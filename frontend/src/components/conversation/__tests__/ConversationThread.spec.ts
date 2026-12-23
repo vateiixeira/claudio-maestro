@@ -4,7 +4,9 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../../router'
 import { resetFileReads, settleReads, trackFileReads } from '../../../test/fileReader'
-import { jsonResponse, makeDockRow, makeEvent, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
+import { jsonResponse, makeBot, makeBotItem, makeDockRow, makeEvent, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
+import { useBotItemsStore } from '../../../stores/botItems'
+import { useBotsStore } from '../../../stores/bots'
 import { useProjectsStore } from '../../../stores/projects'
 import { useConversationStore } from '../../../stores/conversation'
 import { useChangesPanelStore } from '../../../stores/changesPanel'
@@ -71,6 +73,43 @@ describe('corpo da conversa', () => {
     expect(w.text()).toContain('Olá do retrato')
     expect(w.find('textarea').exists()).toBe(true)
     expect(w.find('[data-test="interrupt"]').exists()).toBe(false)
+  })
+
+  it('a pergunta de um item do bot aparece no fim do chat dela, antes dos pedidos do Claude', async () => {
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ state: 'idle', items: [text('a', 'Preciso de você') as never] })),
+    }))
+    const bots = useBotsStore(pinia)
+    bots.settings = { ...bots.settings, enabled: true }
+    bots.bots = [makeBot({ id: 'b1', name: 'Ana', chat_session_id: 's1' })]
+    useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true } })] }
+    const question = { eventId: 'e7', text: '', gist: 'g', decisions: [{ prompt: 'Posso?', options: [{ label: 'Sim' }, { label: 'Não' }] }] }
+    const items = useBotItemsStore(pinia)
+    items.needsYouAll = [
+      makeBotItem({ uid: 'i1', number: 1, status: 'needs_you', question, chat: { id: 's1', kind: 'home', title: null } }),
+      makeBotItem({ uid: 'i2', number: 2, status: 'needs_you', question, chat: { id: 'outro', kind: 'chat', title: 'Outro' } }),
+    ]
+    const w = await mountView()
+    expect(w.findAll('[data-test="chat-question"]')).toHaveLength(1)
+    expect(w.get('[data-test="chat-question"]').text()).toContain('#1')
+    expect(w.get('[data-test="chat-body-column"]').element.lastElementChild).toBe(w.get('[data-test="chat-question"]').element)
+    items.needsYouAll = []
+    await flushPromises()
+    expect(w.find('[data-test="chat-question"]').exists()).toBe(false)
+  })
+
+  it('ao abrir direto no chat de um bot, lê as perguntas que já esperavam', async () => {
+    const question = { eventId: 'e7', text: 'Posso?', gist: 'Posso?' }
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ state: 'idle' })),
+      'GET /api/bot-items/needs-you': () => jsonResponse([makeBotItem({ status: 'needs_you', question, chat: { id: 's1', kind: 'home', title: null } })]),
+    }))
+    const bots = useBotsStore(pinia)
+    bots.settings = { ...bots.settings, enabled: true }
+    bots.bots = [makeBot({ id: 'b1', name: 'Ana', chat_session_id: 's1' })]
+    useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true } })] }
+    const w = await mountView()
+    await vi.waitFor(() => expect(w.find('[data-test="chat-question"]').exists()).toBe(true))
   })
 
   it('o dock de workers só aparece na conversa de coordenador, acima do compositor', async () => {

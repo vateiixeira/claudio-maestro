@@ -24,6 +24,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - `maestro repo list` mostra os repositórios git nas subpastas de cada projeto, para os bots iniciarem workers no lugar certo.
 - Em janelas estreitas, o menu lateral de Bots e Automações fica recolhido. Use “Abrir navegação” para acessar o menu e Esc para voltar à página.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
+- A pergunta que um bot faz num item aparece também no chat, num cartão no fim da conversa, com as opções e a resposta livre. Responder ali vale o mesmo que responder na página do item, e o campo de mensagem continua livre.
 
 ### Removido
 
