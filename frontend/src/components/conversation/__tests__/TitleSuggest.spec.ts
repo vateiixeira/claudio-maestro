@@ -64,6 +64,23 @@ async function open(w: VueWrapper) {
 }
 
 describe('botão Sugerir título', () => {
+  it('no celular sai do menu "Mais ações", e Esc devolve o foco a ele', async () => {
+    const w = mountHeader()
+    expect(button(w).classes()).toContain('max-sm:hidden')
+    const menu = w.get<HTMLButtonElement>('[data-test="header-menu"]')
+    await menu.trigger('click')
+    await w.get('[data-test="menu-suggest"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[role="menu"]').exists()).toBe(false)
+    expect(panel(w).exists()).toBe(true)
+    expect(suggestCalls).toBe(1)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(panel(w).exists()).toBe(false)
+    expect(document.activeElement).toBe(menu.element)
+    w.unmount()
+  })
+
   it('fica logo antes do título, depois da trilha, com nome acessível e dica', () => {
     const w = mountHeader()
     const b = button(w)

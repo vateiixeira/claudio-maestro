@@ -99,6 +99,12 @@ function markFromMenu() {
   menuButton.value?.focus()
   markAt.value = { x: box?.left ?? 0, y: (box?.bottom ?? 0) + 4 }
 }
+const suggest = ref<InstanceType<typeof TitleSuggest> | null>(null)
+function suggestFromMenu() {
+  menuOpen.value = false
+  menuButton.value?.focus()
+  suggest.value?.show(menuButton.value)
+}
 function openTerminal() {
   menuOpen.value = false
   terminal.openPanel(props.id)
@@ -242,7 +248,7 @@ async function openProject() {
           >{{ title }}</button>
         </h1>
         <!-- Disabled only when the conversation is loaded and empty; before it loads the backend answers. -->
-        <TitleSuggest v-if="!editing" :id="id" :disabled="!!conv && conv.items.length === 0" class="max-sm:hidden" />
+        <TitleSuggest v-if="!editing" ref="suggest" :id="id" :disabled="!!conv && conv.items.length === 0" />
       </div>
       <div data-test="header-actions" class="flex shrink-0 items-center justify-end gap-1">
         <span v-if="copied" role="status" class="shrink-0 text-sm text-ok-soft">ID copiado</span>
@@ -272,6 +278,7 @@ async function openProject() {
           >
             <template v-if="listed">
               <button type="button" role="menuitem" data-test="menu-rename" :class="[ITEM, 'sm:hidden']" @click="startRename">Renomear</button>
+              <button v-if="!editing" type="button" role="menuitem" data-test="menu-suggest" :class="[ITEM, 'sm:hidden disabled:opacity-40']" :disabled="!!conv && conv.items.length === 0" @click="suggestFromMenu">Sugerir título</button>
               <button type="button" role="menuitem" data-test="menu-mark" :class="[ITEM, 'sm:hidden']" @click="markFromMenu">Marcar</button>
               <button type="button" role="menuitem" data-test="menu-finish" :class="[ITEM, 'sm:hidden']" :disabled="toggling" @click="requestToggleFinished">{{ isFinished ? 'Reabrir' : 'Finalizar' }}</button>
               <button v-if="!isDiscarded(listed)" type="button" role="menuitem" data-test="menu-discard" :class="[ITEM, 'sm:hidden']" :disabled="toggling" @click="discardSession">Descartar</button>
