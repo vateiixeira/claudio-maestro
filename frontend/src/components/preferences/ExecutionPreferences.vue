@@ -2,6 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useEventSocket } from '../../api/socket'
 import { useUpdatesStore } from '../../stores/updates'
+import { BTN } from '../ui/buttonStyles'
+import IconCopy from '../icons/IconCopy.vue'
+import PreferencePage from './PreferencePage.vue'
+import PreferenceSection from './PreferenceSection.vue'
 import { runModeLabel, runModeNotice, SERVICE_UNINSTALL, serviceInstallCommand } from '../../updates/runMode'
 
 const updates = useUpdatesStore()
@@ -60,68 +64,50 @@ async function copy(): Promise<void> {
 
 // The page may open straight on Preferências, before anything loaded the updates.
 onMounted(load)
+
+const line = 'grid items-center gap-x-6 gap-y-0.5 border-b border-line py-3 text-sm sm:grid-cols-[15rem_minmax(0,1fr)]'
 </script>
 
 <template>
-  <section class="flex flex-col gap-7 px-7 py-6" aria-labelledby="execution-title">
-    <h2 id="execution-title" class="m-0 text-base font-semibold">Execução</h2>
-    <div v-if="runMode" class="flex flex-col gap-6">
-      <dl class="m-0">
-        <div class="grid min-h-11 items-center gap-x-4 border-b border-line py-2 text-sm sm:grid-cols-[14rem_minmax(0,1fr)]">
+  <PreferencePage
+    title="Execução"
+    lead="Como o Maestro está rodando nesta máquina e se esta tela está conectada a ele."
+    :load-error="!runMode && loadFailed ? 'Não foi possível ler como o Maestro está rodando.' : null"
+    retry-test="execution-retry"
+    @retry="load"
+  >
+    <template v-if="runMode">
+      <dl class="m-0 border-t border-line-strong">
+        <div :class="line">
           <dt class="text-fg-muted">Como o Maestro está rodando</dt>
           <dd data-test="execution-mode" class="m-0 flex min-w-0 flex-wrap items-center gap-x-2 text-fg">
             <span>{{ modeParts.label }}</span>
             <span v-if="modeParts.unit" data-test="execution-unit" class="font-mono text-xs break-all text-fg-muted">{{ modeParts.unit }}</span>
           </dd>
         </div>
-        <div class="grid min-h-11 items-center gap-x-4 border-b border-line py-2 text-sm sm:grid-cols-[14rem_minmax(0,1fr)]">
+        <div :class="line">
           <dt class="text-fg-muted">Conexão com o servidor</dt>
           <dd data-test="execution-connection" class="m-0 flex min-w-0 items-center gap-2 text-fg">
             <span :class="['size-2 shrink-0 rounded-full', dotClass]" aria-hidden="true" />
             <span role="status">{{ connectionText }}</span>
           </dd>
         </div>
-        <div class="grid min-h-11 items-center gap-x-4 border-b border-line py-2 text-sm sm:grid-cols-[14rem_minmax(0,1fr)]">
+        <div :class="line">
           <dt class="text-fg-muted">Versão</dt>
-          <dd data-test="execution-version" class="m-0 min-w-0 font-mono text-fg">{{ updates.state ? `v${updates.state.current}` : '' }}</dd>
+          <dd data-test="execution-version" class="m-0 min-w-0 text-fg tabular-nums">{{ updates.state ? `v${updates.state.current}` : '' }}</dd>
         </div>
       </dl>
-      <div v-if="notice" data-test="run-mode-notice" class="flex flex-col gap-2.5 rounded-xl bg-card px-4 py-3.5">
-        <p class="m-0 text-sm leading-relaxed text-fg-muted">{{ notice }}</p>
-        <div class="flex items-center gap-2.5 rounded-lg border border-line bg-bg py-2 pr-2 pl-3">
-          <code data-test="run-mode-command" class="min-w-0 grow overflow-x-auto font-mono text-xs text-fg">{{ installCommand }}</code>
-          <button
-            type="button"
-            data-test="execution-copy"
-            class="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line px-3 text-xs text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg-muted"
-            @click="copy"
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="11" height="11" rx="2" />
-              <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-            </svg>
-            {{ copied ? 'Copiado' : 'Copiar' }}
-          </button>
+      <PreferenceSection v-if="notice" :title="runMode.unit ? 'Trocar pelo serviço oficial' : 'Deixar o Maestro sempre ligado'" data-test="run-mode-notice">
+        <p class="m-0 max-w-[68ch] pt-3 text-sm leading-relaxed text-fg-muted">{{ notice }}</p>
+        <div class="mt-3 flex max-w-2xl flex-wrap items-center gap-2 rounded-lg border border-line bg-bg p-1.5 pl-3">
+          <code data-test="run-mode-command" class="scroll-thin min-w-0 flex-1 basis-64 overflow-x-auto py-1 font-mono text-xs whitespace-nowrap text-fg">{{ installCommand }}</code>
+          <button type="button" data-test="execution-copy" :class="BTN" @click="copy"><IconCopy :size="14" />{{ copied ? 'Copiado' : 'Copiar' }}</button>
         </div>
-      </div>
-      <div v-if="isService" class="flex flex-col gap-2">
-        <span class="text-xs text-fg-muted">Para remover o serviço:</span>
-        <code data-test="execution-uninstall" class="w-fit max-w-full overflow-x-auto rounded-md border border-line bg-elevated px-2.5 py-1.5 font-mono text-xs text-fg">{{ SERVICE_UNINSTALL }}</code>
-      </div>
-    </div>
-    <div v-else-if="loadFailed" class="flex flex-col items-start gap-3">
-      <p role="alert" class="m-0 w-full rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">
-        Não foi possível ler como o Maestro está rodando.
-      </p>
-      <button
-        type="button"
-        data-test="execution-retry"
-        class="h-11 cursor-pointer rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg-muted"
-        @click="load"
-      >
-        Tentar de novo
-      </button>
-    </div>
-    <p v-else class="m-0 text-sm text-fg-muted" role="status">Carregando…</p>
-  </section>
+      </PreferenceSection>
+      <PreferenceSection v-if="isService" title="Remover o serviço" hint="Rode este comando na pasta do Maestro. Ele deixa de iniciar com a máquina; suas conversas continuam.">
+        <code data-test="execution-uninstall" class="scroll-thin mt-3 block w-fit max-w-full overflow-x-auto rounded-lg border border-line bg-bg px-3 py-2 font-mono text-xs whitespace-nowrap text-fg">{{ SERVICE_UNINSTALL }}</code>
+      </PreferenceSection>
+    </template>
+    <p v-else-if="!loadFailed" class="m-0 text-sm text-fg-muted" role="status">Carregando…</p>
+  </PreferencePage>
 </template>

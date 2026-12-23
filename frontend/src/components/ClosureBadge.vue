@@ -20,7 +20,7 @@ const verdict = computed(() => shownVerdict(props.session))
   <span
     v-else-if="verdict"
     data-test="closure-badge"
-    class="shrink-0 rounded-full border px-1.5 font-mono text-[0.6875rem]"
+    class="shrink-0 rounded-md border px-1.5 text-xs"
     :class="CLOSURE_BADGE_CLASS[verdict]"
   >{{ CLOSURE_LABELS[verdict] }}</span>
 </template>

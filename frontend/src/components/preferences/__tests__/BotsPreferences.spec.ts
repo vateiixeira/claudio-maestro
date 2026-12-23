@@ -65,14 +65,14 @@ async function mountTab(at = '/preferencias?aba=bots') {
 const toggle = (wrapper: Awaited<ReturnType<typeof mountTab>>['wrapper'], name: string) => wrapper.get(`[data-test="bots-${name}"]`)
 
 describe('BotsPreferences: interruptores', () => {
-  it('mostra o título, "Ativar bots" e "Perguntar antes de um novo Home Chat", cada um com a descrição', async () => {
+  it('mostra o título, "Ativar bots" e "Perguntar antes de uma nova conversa principal", cada um com a descrição', async () => {
     const { wrapper } = await mountTab()
     expect(wrapper.get('h2').text()).toBe('Bots')
     expect(wrapper.text()).toContain('Seu colega de IA, com nome e memória.')
     expect(toggle(wrapper, 'enable').attributes('aria-label')).toBe('Ativar bots')
-    expect(toggle(wrapper, 'ask-new-home-chat').attributes('aria-label')).toBe('Perguntar antes de um novo Home Chat')
-    expect(wrapper.text()).toContain('Mostra os bots neste computador e deixa que eles recebam mensagens. Desligar esconde os bots; as pastas, a memória e os chats continuam onde estão.')
-    expect(wrapper.text()).toContain('Pede confirmação antes de o Novo Home Chat trocar a conversa que o bot carrega.')
+    expect(toggle(wrapper, 'ask-new-home-chat').attributes('aria-label')).toBe('Perguntar antes de uma nova conversa principal')
+    expect(wrapper.text()).toContain('Mostra os bots neste computador e deixa que eles recebam mensagens. Desligar esconde os bots; as pastas, a memória e as conversas continuam onde estão.')
+    expect(wrapper.text()).toContain('Pede confirmação antes de trocar a conversa que o bot carrega por uma nova.')
     expect(toggle(wrapper, 'enable').attributes('aria-checked')).toBe('true')
     expect(toggle(wrapper, 'ask-new-home-chat').attributes('aria-checked')).toBe('true')
   })
@@ -81,7 +81,7 @@ describe('BotsPreferences: interruptores', () => {
     const { wrapper, store } = await mountTab()
     const key = toggle(wrapper, 'ask-delete-automation')
     expect(key.attributes('aria-label')).toBe('Perguntar antes de apagar uma automação')
-    expect(wrapper.text()).toContain('O histórico de runs também é apagado.')
+    expect(wrapper.text()).toContain('O histórico de execuções também é apagado.')
     expect(key.attributes('aria-checked')).toBe('true')
     await key.trigger('click')
     await flushPromises()
@@ -174,7 +174,7 @@ describe('BotsPreferences: lista de bots', () => {
     expect(router.currentRoute.value.query).toEqual({ aba: 'bots', bot: 'ana' })
     expect(wrapper.get('[data-test="bot-settings-stub"]').attributes('data-bot')).toBe('ana')
     expect(wrapper.find('[data-test="bots-list"]').exists()).toBe(false)
-    expect(wrapper.get('h2').text()).toBe('Bots > Ana')
+    expect(wrapper.get('h2').text()).toBe('Ana')
   })
 
   it('abrir direto pelo endereço mostra as configurações do bot', async () => {

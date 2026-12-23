@@ -9,6 +9,13 @@ import BypassConfirmDialog from '../session/BypassConfirmDialog.vue'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
 import ClaudeProfilePreferences from './ClaudeProfilePreferences.vue'
 import CodexPreferences from './CodexPreferences.vue'
+import PreferencePage from './PreferencePage.vue'
+import PreferenceRow from './PreferenceRow.vue'
+import PreferenceSaveBar from './PreferenceSaveBar.vue'
+import PreferenceSection from './PreferenceSection.vue'
+import { useFormDraft } from './useFormDraft'
+import KindMark from '../ui/KindMark.vue'
+import { AGENTS } from '../../identity'
 
 // Menu value of "Padrão"; it must not collide with a real option (the "default" mode, the SDK's "default" model).
 const INHERIT = 'inherit-default'
@@ -51,6 +58,13 @@ function confirmBypass() {
 const saving = ref(false)
 const saved = ref(false)
 const error = ref<string | null>(null)
+const { dirty, settle, discard } = useFormDraft({
+  newModel, newEffort, newMode, kimiEnabled, kimiNewModel, kimiNewEffort, codexEnabled, codexNewModel, codexNewEffort, codexNewMode,
+})
+function drop() {
+  error.value = null
+  discard()
+}
 
 const modelOptions = computed<MenuOption[]>(() => [
   { value: INHERIT, label: 'Padrão' },
@@ -97,6 +111,7 @@ async function load(): Promise<void> {
     codexNewModel.value = typeof prefs.codex_new_session_model === 'string' && prefs.codex_new_session_model.trim() !== '' ? prefs.codex_new_session_model : null
     codexNewEffort.value = CODEX_EFFORTS.find((e) => e === prefs.codex_new_session_effort) ?? null
     codexNewMode.value = ALL_MODES.find((m) => m === prefs.codex_new_session_mode) ?? null
+    settle()
     saved.value = false
     error.value = null
   } catch (e) {
@@ -139,6 +154,7 @@ async function save(): Promise<void> {
     prefs.codex_new_session_mode = codexNewMode.value
     await putAppState('preferences', prefs)
     layout.codexEnabled = prefs.codex_enabled === true
+    settle()
     await nextTick() // let the edit watcher run before confirming
     saved.value = true
   } catch (e) {
@@ -152,25 +168,21 @@ onMounted(load)
 </script>
 
 <template>
-  <form class="flex flex-col" aria-label="Preferências de conversas" @submit.prevent="save">
-    <div v-if="loadError" class="flex flex-col items-start gap-3 px-7 py-6">
-      <p role="alert" class="m-0 w-full rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">
-        Não foi possível ler as preferências. {{ loadError }}
-      </p>
-      <button
-        type="button"
-        data-test="retry"
-        class="h-11 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card"
-        @click="load"
-      >
-        Tentar de novo
-      </button>
-    </div>
-
-    <div class="flex flex-col gap-7 px-7 py-6" :aria-busy="loading">
-      <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :disabled="!ready" aria-describedby="pref-new-help">
-        <legend class="mb-2 p-0 text-xs text-fg-muted">Conversas novas</legend>
-        <div class="flex flex-wrap items-center gap-2">
+  <form aria-label="Preferências de conversas" :aria-busy="loading" @submit.prevent="save">
+    <PreferencePage
+      title="Conversas"
+      lead="Com quais agentes você conversa e como cada conversa nova começa. Na própria conversa dá para mudar tudo."
+      :load-error="loadError && `Não foi possível ler as preferências. ${loadError}`"
+      retry-test="retry"
+      @retry="load"
+    >
+      <PreferenceSection title="Claude" hint-id="pref-new-help">
+        <template #icon><KindMark :identity="AGENTS.claude" /></template>
+        <template #hint>
+          “Padrão” segue o modelo e o raciocínio do Claude e a permissão do seu
+          <code class="font-mono text-xs text-fg">settings.json</code>. “Sem perguntas” pede confirmação ao escolher.
+        </template>
+        <PreferenceRow label="Modelo" hint="Quem responde nas conversas novas.">
           <OptionMenu
             data-test="pref-new-model"
             name="Modelo padrão"
@@ -180,6 +192,8 @@ onMounted(load)
             :disabled="!ready"
             @select="(v) => (newModel = v === INHERIT ? null : v)"
           />
+        </PreferenceRow>
+        <PreferenceRow label="Raciocínio" hint="Quanto o Claude pensa antes de agir. Mais alto demora e gasta mais.">
           <OptionMenu
             data-test="pref-new-effort"
             name="Raciocínio padrão"
@@ -189,6 +203,8 @@ onMounted(load)
             :disabled="!ready"
             @select="(v) => (newEffort = v === INHERIT ? null : (v as Effort))"
           />
+        </PreferenceRow>
+        <PreferenceRow label="Permissões" hint="O que ele pode fazer sem perguntar a você.">
           <OptionMenu
             data-test="pref-new-mode"
             name="Modo padrão"
@@ -199,34 +215,30 @@ onMounted(load)
             :disabled="!ready"
             @select="selectMode"
           />
-        </div>
-        <p id="pref-new-help" class="m-0 text-xs text-fg-muted">
-          Valem para novas conversas com o Claude. "Padrão" segue o modelo e o raciocínio do Claude e o modo do seu
-          <span class="font-mono">settings.json</span>. Dá para mudar na própria conversa. "Sem perguntas" pede confirmação ao escolher.
-        </p>
-      </fieldset>
+        </PreferenceRow>
+        <ClaudeProfilePreferences />
+      </PreferenceSection>
 
-      <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :disabled="!ready" aria-describedby="pref-kimi-help">
-        <legend class="mb-2 p-0 text-xs text-fg-muted">Agentes</legend>
-        <label class="flex cursor-pointer items-center gap-2.5 text-sm text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg-muted">
+      <PreferenceSection title="Kimi">
+        <template #icon><KindMark :identity="AGENTS.kimi" /></template>
+        <PreferenceRow label="Oferecer o Kimi nas conversas novas" control-id="pref-kimi" hint-id="pref-kimi-help">
+          <template #hint>
+            Precisa do comando <code class="font-mono text-xs text-fg">kimi</code> instalado e com a conta conectada nesta máquina.
+            <template v-if="kimiInstalled === true">Ele foi encontrado.</template>
+            <template v-else-if="kimiInstalled === false">Ele não foi encontrado nesta máquina.</template>
+          </template>
           <input
+            id="pref-kimi"
             v-model="kimiEnabled"
             type="checkbox"
             data-test="pref-kimi"
-            class="size-4 accent-primary"
+            aria-describedby="pref-kimi-help"
+            class="size-5 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default"
             :disabled="!ready"
           />
-          Kimi Code
-        </label>
-        <p id="pref-kimi-help" class="m-0 text-xs text-fg-muted">
-          Oferece o Kimi como agente para novas conversas.
-          Precisa do <span class="font-mono">kimi</span> instalado e logado nesta máquina.
-          <template v-if="kimiInstalled === true">O comando <span class="font-mono">kimi</span> foi encontrado.</template>
-          <template v-else-if="kimiInstalled === false">O comando <span class="font-mono">kimi</span> não foi encontrado nesta máquina.</template>
-        </p>
-        <div v-if="kimiEnabled" class="mt-1 flex flex-col gap-2">
-          <span class=" text-xs text-fg-subtle">Conversas novas do Kimi</span>
-          <div class="flex flex-wrap items-center gap-2">
+        </PreferenceRow>
+        <template v-if="kimiEnabled">
+          <PreferenceRow label="Modelo" hint="“Padrão” deixa a escolha com o Kimi.">
             <OptionMenu
               data-test="pref-kimi-model"
               name="Modelo padrão do Kimi"
@@ -236,6 +248,8 @@ onMounted(load)
               :disabled="!ready"
               @select="(v) => (kimiNewModel = v === INHERIT ? null : v)"
             />
+          </PreferenceRow>
+          <PreferenceRow label="Raciocínio">
             <OptionMenu
               data-test="pref-kimi-effort"
               name="Raciocínio padrão do Kimi"
@@ -245,49 +259,21 @@ onMounted(load)
               :disabled="!ready"
               @select="(v) => (kimiNewEffort = v === INHERIT ? null : (v as Effort))"
             />
-          </div>
-          <p class="m-0 text-xs text-fg-muted">
-            Valem para toda conversa nova do Kimi Code. "Padrão" deixa a decisão com o Kimi.
-            Dá para mudar na própria conversa.
-          </p>
-        </div>
-        <CodexPreferences
-          v-model:enabled="codexEnabled"
-          v-model:model="codexNewModel"
-          v-model:effort="codexNewEffort"
-          v-model:mode="codexNewMode"
-          :disabled="!ready"
-          :installed="codexInstalled"
-        />
-      </fieldset>
+          </PreferenceRow>
+        </template>
+      </PreferenceSection>
 
-      <ClaudeProfilePreferences />
-    </div>
+      <CodexPreferences
+        v-model:enabled="codexEnabled"
+        v-model:model="codexNewModel"
+        v-model:effort="codexNewEffort"
+        v-model:mode="codexNewMode"
+        :disabled="!ready"
+        :installed="codexInstalled"
+      />
+    </PreferencePage>
 
-    <p
-      v-if="error"
-      role="alert"
-      class="mx-7 mb-4 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg"
-    >
-      {{ error }}
-    </p>
-
-    <footer class="flex items-center justify-end gap-3 border-t border-line px-7 pt-4 pb-5">
-      <p v-if="saved" data-test="saved" role="status" class="m-0 flex items-center gap-1.5 text-sm text-ok-soft">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M5 12l5 5 9-10" />
-        </svg>
-        Preferências salvas
-      </p>
-      <button
-        type="submit"
-        data-test="save"
-        class="h-11 rounded-lg bg-primary px-[18px] font-semibold text-primary-fg hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-primary"
-        :disabled="!ready || saving"
-      >
-        {{ saving ? 'Salvando…' : 'Salvar' }}
-      </button>
-    </footer>
+    <PreferenceSaveBar :dirty="dirty" :saving="saving" :saved="saved" :error="error" @save="save" @discard="drop" />
 
     <BypassConfirmDialog v-if="confirmingBypass" @cancel="confirmingBypass = false" @confirm="confirmBypass" />
   </form>

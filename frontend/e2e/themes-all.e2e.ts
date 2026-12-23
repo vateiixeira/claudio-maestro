@@ -1,7 +1,7 @@
-import { expect, test, openNavigationGroup } from './fixtures'
+import { expect, test } from './fixtures'
 
 const THEMES = [
-  { id: 'maestro', label: 'Maestro', background: 'rgb(11, 11, 12)' },
+  { id: 'maestro', label: 'Maestro', background: 'rgb(22, 13, 18)' },
   { id: 'dracula', label: 'Dracula', background: 'rgb(33, 34, 44)' },
   { id: 'monokai-pro', label: 'Monokai Pro', background: 'rgb(34, 31, 34)' },
   { id: 'monokai-machine', label: 'Monokai Machine', background: 'rgb(29, 37, 40)' },
@@ -22,9 +22,8 @@ for (const theme of THEMES) {
     else await expect(page.locator('html')).toHaveAttribute('data-theme', theme.id)
 
     // A navegação dentro do app mantém o tema.
-    await openNavigationGroup(page, 'Mais ferramentas')
-    await page.getByRole('navigation', { name: 'Navegação' }).getByTestId('nav-dashboard').click()
-    await expect(page).toHaveURL(/\/dashboard/)
+    await page.getByRole('navigation', { name: 'Telas' }).getByTestId('nav-projects').click()
+    await expect(page).toHaveURL(/\/projects/)
     await expect(page.locator('body')).toHaveCSS('background-color', theme.background)
   })
 }
@@ -46,7 +45,7 @@ test('cada cartão é pintado com o próprio tema', async ({ page }) => {
   await page.goto('/preferencias?aba=aparencia')
   const panel = (name: string) =>
     page.locator('[data-test="theme-option"]', { hasText: name }).evaluate((el) => getComputedStyle(el).backgroundColor)
-  expect(await panel('Maestro')).toBe('rgb(25, 25, 28)')
+  expect(await panel('Maestro')).toBe('rgb(36, 24, 32)')
   expect(await panel('Dracula')).toBe('rgb(40, 42, 54)')
   expect(await panel('Monokai Pro')).toBe('rgb(45, 42, 46)')
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { BTN } from '../ui/buttonStyles'
 import type { RunModeInfo } from '../../types/api'
 import { runModeNotice, serviceInstallCommand } from '../../updates/runMode'
 
@@ -23,11 +24,11 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="text" data-test="run-mode-notice" class="flex flex-col gap-2 rounded-lg border border-line bg-elevated px-3.5 py-3 text-xs leading-[1.5] text-fg-muted">
+  <div v-if="text" data-test="run-mode-notice" class="flex flex-col gap-2 rounded-lg border border-line bg-elevated px-3.5 py-3 text-[0.8125rem] leading-[1.5] text-fg-muted">
     <p class="m-0">{{ text }}</p>
-    <div class="flex items-center gap-2">
-      <code data-test="run-mode-command" class="min-w-0 grow overflow-x-auto font-mono text-fg">{{ command }}</code>
-      <button type="button" data-test="run-mode-copy" class="h-7 shrink-0 cursor-pointer rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-card hover:text-fg" @click="copy">
+    <div class="flex flex-wrap items-center gap-2">
+      <code data-test="run-mode-command" class="scroll-thin min-w-0 flex-1 basis-56 overflow-x-auto font-mono text-xs whitespace-nowrap text-fg">{{ command }}</code>
+      <button type="button" data-test="run-mode-copy" :class="BTN" @click="copy">
         {{ copied ? 'Copiado' : 'Copiar' }}
       </button>
     </div>

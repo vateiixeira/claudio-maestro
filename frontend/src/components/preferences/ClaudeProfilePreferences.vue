@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { errorMessage, request } from '../../api/http'
+import { BTN, BTN_QUIET, ERROR } from '../ui/buttonStyles'
 
 interface ProfileState {
   active_folder: string
@@ -47,46 +48,39 @@ onMounted(load)
 </script>
 
 <template>
-  <section id="claude-authentication" tabindex="-1" aria-label="Pasta do Claude" class="flex flex-col gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" :aria-busy="busy">
-    <h2 class="m-0 text-xs font-normal text-fg-subtle">Pasta do Claude</h2>
-    <p class="m-0 text-xs text-fg-muted">
-      Use outra pasta, como ~/.claude-api, somente para a autenticação de API.
-      Suas conversas, projetos e preferências continuam os mesmos.
-      Para retornar à autenticação original, use o botão "Usar pasta padrão".
-    </p>
-    <p v-if="state" data-test="profile-active" class="m-0 break-all text-xs text-fg-muted">
-      Autenticação em uso: <span class="font-mono">{{ state.active_folder }}</span>
-    </p>
-    <label for="pref-claude-folder" class="text-sm text-fg">Pasta de autenticação</label>
-    <input
-      id="pref-claude-folder"
-      v-model="folder"
-      type="text"
-      autocomplete="off"
-      spellcheck="false"
-      placeholder="~/.claude-api"
-      :disabled="busy"
-      aria-describedby="pref-claude-folder-help"
-      class="h-11 rounded-lg border border-line-strong bg-elevated px-3.5 font-mono text-sm text-fg outline-none placeholder:text-fg-muted focus:border-fg-muted disabled:opacity-40"
-      @input="saved = false"
-      @keydown.enter.prevent="save(folder)"
-    />
-    <p id="pref-claude-folder-help" class="m-0 text-xs text-fg-muted">
-      Escolha uma pasta existente dentro da sua pasta pessoal com a chave de API no settings.json ou um apiKeyHelper configurado.
-      Reinicie o Maestro para aplicar aos novos processos. O indicador de consumo da assinatura fica desligado enquanto essa pasta estiver selecionada.
-    </p>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" data-test="profile-save" :disabled="busy || !folder" class="h-11 rounded-lg border border-line-strong px-4 text-sm font-medium text-fg hover:bg-card disabled:opacity-40" @click="save(folder)">
-        Salvar pasta
-      </button>
-      <button type="button" data-test="profile-reset" :disabled="busy" class="h-11 rounded-lg border border-line px-4 text-sm text-fg-muted hover:bg-card disabled:opacity-40" @click="save(null)">
-        Usar pasta padrão
-      </button>
+  <section id="claude-authentication" tabindex="-1" aria-label="Pasta do Claude" class="flex flex-col gap-3 border-b border-line py-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" :aria-busy="busy">
+    <div>
+      <label for="pref-claude-folder" class="text-sm font-medium text-fg">Pasta de autenticação</label>
+      <p id="pref-claude-folder-help" class="m-0 mt-0.5 max-w-[68ch] text-[0.8125rem] leading-relaxed text-fg-muted">
+        Para usar uma chave de API no lugar da assinatura, indique uma pasta já existente, dentro da sua pasta pessoal, com a chave no
+        <code class="font-mono text-xs text-fg">settings.json</code> ou um <code class="font-mono text-xs text-fg">apiKeyHelper</code>.
+        Suas conversas, projetos e preferências continuam os mesmos. Enquanto ela estiver escolhida, o consumo da assinatura não aparece.
+      </p>
     </div>
-    <p v-if="error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
-    <p v-if="state?.restart_required" role="status" class="m-0 text-sm text-fg-muted">
+    <div class="flex max-w-xl flex-wrap items-center gap-2">
+      <input
+        id="pref-claude-folder"
+        v-model="folder"
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="~/.claude-api"
+        :disabled="busy"
+        aria-describedby="pref-claude-folder-help"
+        class="field h-10 flex-1 basis-60 font-mono text-[0.8125rem]"
+        @input="saved = false"
+        @keydown.enter.prevent="save(folder)"
+      />
+      <button type="button" data-test="profile-save" :disabled="busy || !folder" :class="BTN" @click="save(folder)">Usar esta pasta</button>
+      <button type="button" data-test="profile-reset" :disabled="busy" :class="BTN_QUIET" @click="save(null)">Usar pasta padrão</button>
+    </div>
+    <p v-if="state" data-test="profile-active" class="m-0 text-[0.8125rem] break-all text-fg-muted">
+      Em uso agora: <span class="font-mono text-xs text-fg">{{ state.active_folder }}</span>
+    </p>
+    <p v-if="error" role="alert" :class="ERROR">{{ error }}</p>
+    <p v-if="state?.restart_required" role="status" class="m-0 max-w-[68ch] text-sm text-warning-soft">
       Reinicie o Maestro para usar a autenticação de {{ state.selected_folder ?? state.default_folder }}.
-      Processos já abertos mantêm a autenticação anterior até serem encerrados. O histórico permanece no mesmo lugar.
+      O que já está aberto continua com a anterior até ser encerrado. O histórico fica no mesmo lugar.
     </p>
     <p v-else-if="saved" role="status" class="m-0 text-sm text-ok-soft">Pasta salva.</p>
   </section>

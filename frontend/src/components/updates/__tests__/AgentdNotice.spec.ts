@@ -33,28 +33,28 @@ describe('aviso do agentd', () => {
   it('botão desativado com sessões vivas', () => {
     useUpdatesStore().apply({ ...BASE, agentd: { enabled: true, live_children: 2 } })
     const w = mountIt()
-    expect(w.get('[data-test="agentd-notice"]').text()).toContain('O agentd mudou nesta versão')
+    expect(w.get('[data-test="agentd-notice"]').text()).toContain('mudou a parte que mantém as conversas abertas')
     expect(w.get('[data-test="agentd-restart"]').attributes('disabled')).toBeDefined()
-    expect(w.text()).toContain('2 sessões abertas')
+    expect(w.text()).toContain('2 conversas ainda estão abertas')
   })
 
   it('usa o singular com uma sessão', () => {
     useUpdatesStore().apply({ ...BASE, agentd: { enabled: true, live_children: 1 } })
     const text = mountIt().text()
-    expect(text).toContain('1 sessão aberta; ela fecha sozinha')
+    expect(text).toContain('1 conversa ainda está aberta; ela fecha sozinha')
   })
 
   it('usa o maior entre filhos do agentd e sessões vivas do app', () => {
     useUpdatesStore().apply({ ...BASE, agentd: { enabled: true, live_children: 1 }, live_sessions: 3 })
     const w = mountIt()
-    expect(w.text()).toContain('3 sessões abertas')
+    expect(w.text()).toContain('3 conversas ainda estão abertas')
     expect(w.get('[data-test="agentd-restart"]').attributes('disabled')).toBeDefined()
   })
 
   it('só sessões vivas no app também bloqueiam, no singular', () => {
     useUpdatesStore().apply({ ...BASE, agentd: { enabled: true, live_children: 0 }, live_sessions: 1 })
     const w = mountIt()
-    expect(w.text()).toContain('1 sessão aberta; ela fecha sozinha')
+    expect(w.text()).toContain('1 conversa ainda está aberta; ela fecha sozinha')
     expect(w.get('[data-test="agentd-restart"]').attributes('disabled')).toBeDefined()
   })
 

@@ -437,12 +437,12 @@ describe('modal de nova conversa: "Sem perguntas"', () => {
 
   it('confirmar destaca o botão e a criação envia confirm_bypass', async () => {
     const { wrapper, fetch } = await openModal(2)
-    expect(modeButton(wrapper).classes()).not.toContain('text-secondary-soft')
+    expect(modeButton(wrapper).classes()).not.toContain('text-warning-soft')
     await chooseMode(wrapper, 'Sem perguntas')
     await wrapper.find('[data-test="bypass-confirm"]').trigger('click')
     await flushPromises()
     expect(modeButton(wrapper).text()).toBe('Sem perguntas')
-    expect(modeButton(wrapper).classes()).toContain('text-secondary-soft')
+    expect(modeButton(wrapper).classes()).toContain('text-warning-soft')
     await wrapper.find('[data-test="nc-prompt"]').setValue('oi')
     await wrapper.find('[data-test="nc-submit"]').trigger('click')
     await flushPromises()
@@ -474,7 +474,7 @@ describe('modal de nova conversa: "Sem perguntas"', () => {
       'GET /api/state': () => jsonResponse({ preferences: { new_session_mode: 'bypassPermissions' } }),
     })
     expect(modeButton(wrapper).text()).toBe('Sem perguntas')
-    expect(modeButton(wrapper).classes()).toContain('text-secondary-soft')
+    expect(modeButton(wrapper).classes()).toContain('text-warning-soft')
     await wrapper.find('[data-test="nc-prompt"]').setValue('oi')
     await wrapper.find('[data-test="nc-submit"]').trigger('click')
     await flushPromises()
@@ -775,6 +775,45 @@ describe('layout da nova conversa', () => {
     expect(wrapper.find('[data-test="nc-branch"]').exists()).toBe(false)
   })
 
+  it('com o campo vazio, um exemplo só escreve o pedido e devolve o foco ao campo', async () => {
+    const { wrapper, fetch } = await openModal(2)
+    const examples = wrapper.findAll('[data-test="nc-example"]')
+    expect(examples).toHaveLength(4)
+    const before = fetch.mock.calls.length
+    await examples[1]!.trigger('click')
+    await flushPromises()
+    const prompt = wrapper.find<HTMLTextAreaElement>('[data-test="nc-prompt"]')
+    expect(prompt.element.value).toBe('Encontre a causa deste erro e me diga antes de corrigir: ')
+    expect(document.activeElement).toBe(prompt.element)
+    expect(fetch.mock.calls.slice(before).some(([, init]) => init?.method === 'POST')).toBe(false)
+    expect(wrapper.find('[data-test="nc-examples"]').exists()).toBe(false)
+    await prompt.setValue('')
+    expect(wrapper.find('[data-test="nc-examples"]').exists()).toBe(true)
+  })
+
+  it('o título e o agrupador ficam em "Mais opções", que abre pelo botão', async () => {
+    const { wrapper } = await openModal(2)
+    const more = wrapper.find('[data-test="nc-more"]')
+    const panel = wrapper.find<HTMLElement>('#nc-more-options')
+    expect(more.attributes('aria-expanded')).toBe('false')
+    expect(panel.element.style.display).toBe('none')
+    await more.trigger('click')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    expect(panel.element.style.display).toBe('')
+  })
+
+  it('um rascunho com título já abre "Mais opções"', async () => {
+    localStorage.setItem('maestro:new-conversation', JSON.stringify({ title: 'Login' }))
+    const { wrapper } = await openModal(2)
+    expect(wrapper.find('[data-test="nc-more"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('o projeto e o agente aparecem com a marca e o nome', async () => {
+    const { wrapper } = await openModal(2)
+    expect(wrapper.find('[data-test="project-mark"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="nc-agent"], [data-test="nc-provider"]').exists()).toBe(true)
+  })
+
   it('a dica do atalho diz o que o teclado faz', async () => {
     const { wrapper } = await openModal(2)
     expect(wrapper.find('[data-test="nc-hint"]').text()).toBe('Enter envia, Ctrl+Enter quebra linha')
@@ -785,15 +824,15 @@ describe('layout da nova conversa', () => {
     expect(document.activeElement).toBe(wrapper.find('[data-test="nc-prompt"]').element)
   })
 
-  it('a barra mantém o destaque (fundo laranja) do modo sem perguntas', async () => {
+  it('a barra mantém o destaque do modo sem perguntas', async () => {
     // The saved default is "Sem perguntas": the Modo button is highlighted as a warning.
     const { wrapper } = await openModal(2, { 'GET /api/state': () => jsonResponse({ preferences: { new_session_mode: 'bypassPermissions' } }) })
     const toolbar = wrapper.find('[data-test="nc-toolbar"]')
     const mode = toolbar.find('button[aria-label="Modo"]').element
     const model = toolbar.find('button[aria-label="Modelo"]').element
-    expect(mode.className).toContain('bg-secondary-tint')
+    expect(mode.className).toContain('text-warning-soft')
     // The toolbar strips the border through a descendant variant: it must leave the highlighted button out.
-    const selector = '[aria-haspopup=menu]:not(.bg-secondary-tint)'
+    const selector = '[aria-haspopup=menu]:not(.text-warning-soft)'
     expect(toolbar.classes().some((c) => c.includes(`[&_${selector}]:border-transparent`))).toBe(true)
     expect(mode.matches(selector)).toBe(false)
     expect(model.matches(selector)).toBe(true)

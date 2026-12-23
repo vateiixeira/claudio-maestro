@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue'
 import { errorMessage, getDigestConfig, listDigestRuns, putDigestConfig, runDigest } from '../../api/http'
 import { MAX_INSTRUCTIONS, digestConfigProblem, digestStatusText, type DigestForm } from '../../digestConfig'
 import { formatActivity } from '../../format'
@@ -8,6 +8,15 @@ import { ALL_EFFORTS, EFFORT_LABELS } from '../../sessionOptions'
 import { useDigestStore } from '../../stores/digest'
 import { useModelsStore } from '../../stores/models'
 import type { DigestConfig, DigestRun } from '../../types/api'
+import { BTN, ERROR } from '../ui/buttonStyles'
+import IconChevron from '../icons/IconChevron.vue'
+import ChoiceList from '../ui/ChoiceList.vue'
+import PreferencePage from './PreferencePage.vue'
+import PreferenceRow from './PreferenceRow.vue'
+import PreferenceSaveBar from './PreferenceSaveBar.vue'
+import PreferenceSection from './PreferenceSection.vue'
+import TextField from '../ui/TextField.vue'
+import { useFormDraft } from './useFormDraft'
 
 const digest = useDigestStore()
 const models = useModelsStore()
@@ -23,11 +32,14 @@ const form = reactive<DigestForm>({
   enabled: false, model: 'sonnet', effort: 'medium', extra_instructions: '',
   interval_minutes: '10', min_new_messages: '10', open_turn_minutes: '30', window_days: '3', closure_auto: true,
 })
+const { dirty, settle, discard } = useFormDraft({ ...toRefs(form) })
+const effortChoices = ALL_EFFORTS.map((e) => ({ value: e, label: EFFORT_LABELS[e] }))
 const loading = ref(true)
 const loadError = ref<string | null>(null)
 const saving = ref(false)
 const saved = ref(false)
 const error = ref<string | null>(null)
+const startError = ref<string | null>(null)
 const runs = ref<DigestRun[]>([])
 const runsError = ref<string | null>(null)
 const open = ref<Record<number, boolean>>({})
@@ -53,6 +65,7 @@ function fill(config: DigestConfig) {
   form.open_turn_minutes = String(config.open_turn_minutes)
   form.window_days = String(config.window_days)
   form.closure_auto = config.closure_auto ?? true
+  settle()
 }
 
 async function loadRuns() {
@@ -121,11 +134,11 @@ async function save() {
 async function runNow() {
   if (running.value || starting.value) return
   starting.value = true
-  error.value = null
+  startError.value = null
   try {
     digest.applyStatus(await runDigest())
   } catch (e) {
-    error.value = errorMessage(e)
+    startError.value = errorMessage(e)
   } finally {
     starting.value = false
   }
@@ -133,72 +146,74 @@ async function runNow() {
 
 onMounted(load)
 
-const label = ' text-xs text-fg-subtle'
-const rule = 'flex min-h-[38px] flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-fg-muted'
-const num = 'h-[30px] w-16 rounded-lg border border-line-strong bg-elevated px-2 text-center font-mono text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40'
-const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40'
+function drop() {
+  error.value = null
+  discard()
+}
+
+function readText(run: DigestRun): string {
+  const read = run.read_count === 1 ? '1 conversa lida' : `${run.read_count} conversas lidas`
+  return run.skipped_count ? `${read}, ${run.skipped_count} ${run.skipped_count === 1 ? 'pulada' : 'puladas'}` : read
+}
+function failureText(run: DigestRun): string {
+  const errors = run.errors.length === 1 ? '1 erro' : run.errors.length ? `${run.errors.length} erros` : ''
+  return [errors, run.stopped ? 'parou' : ''].filter(Boolean).join(', ')
+}
+
+const rule = 'flex min-h-12 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-line py-1.5 text-sm text-fg-muted'
+const num = 'field h-9! w-18! px-2! text-center text-sm tabular-nums'
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <div v-if="loadError" class="flex flex-col items-start gap-3 px-7 py-6">
-      <p role="alert" class="m-0 w-full rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">
-        Não foi possível ler a configuração do agente. {{ loadError }}
-      </p>
-      <button type="button" class="h-11 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" @click="load">Tentar de novo</button>
-    </div>
-
-    <form class="flex flex-col" aria-label="Agente de resumos" :aria-busy="loading" @submit.prevent="save">
-      <div class="flex flex-col gap-6 px-7 py-6">
-        <div class="flex flex-col gap-1.5">
-          <div class="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+  <div class="flex flex-col gap-9">
+    <form aria-label="Agente de resumos" :aria-busy="loading" @submit.prevent="save">
+      <PreferencePage
+        title="Agente de resumos"
+        lead="Lê as conversas em andamento de tempos em tempos e mantém um resumo em fases de cada uma, em Detalhes e na lista de conversas. Só lê: não roda comandos nem altera arquivos."
+        :load-error="loadError && `Não foi possível ler a configuração do agente. ${loadError}`"
+        @retry="load"
+      >
+        <PreferenceSection title="Funcionamento">
+          <PreferenceRow label="Resumir as conversas sozinho">
+            <template #hint>
+              <span class="text-warning-soft">Cada leitura usa a sua assinatura.</span>
+              <span data-test="digest-status" role="status" class="block text-fg">{{ statusText }}</span>
+            </template>
+            <button type="button" data-test="digest-run" :class="BTN" :disabled="!ready || running || starting" @click="runNow">Rodar agora</button>
             <ToggleSwitch id="digest-enabled" v-model="form.enabled" label="Agente de resumos ligado" :disabled="!ready" />
-            <div class="min-w-48 flex-1">
-              <div class="text-base font-semibold text-fg">Agente de resumos</div>
-              <p class="m-0 text-xs text-fg-muted">
-                Lê as conversas em andamento de tempos em tempos e mantém um resumo em fases de cada uma, visível em Detalhes e na lista de conversas. Só lê: não executa comandos nem altera arquivos.
-              </p>
-            </div>
-            <span data-test="digest-status" role="status" class="font-mono text-xs text-fg-muted">{{ statusText }}</span>
-            <button
-              type="button"
-              data-test="digest-run"
-              class="h-9 rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-              :disabled="!ready || running || starting"
-              @click="runNow"
-            >Rodar agora</button>
-          </div>
-          <p class="m-0 text-xs text-warning-soft sm:pl-[48px]">Cada leitura usa a sua assinatura.</p>
-        </div>
-
-        <section class="flex flex-col" aria-labelledby="digest-does-title">
-          <h2 id="digest-does-title" :class="[label, 'm-0 flex h-7 items-center border-b border-line-strong']">O que ele faz</h2>
-          <div class="flex items-center gap-4 border-b border-line py-3">
-            <div class="flex-1">
-              <div class="text-sm font-medium text-fg">Verificar entrega automaticamente</div>
-              <p class="m-0 text-xs text-fg-muted">Confere se a conversa pode ser fechada alguns minutos depois de o turno terminar. Desligada, a verificação só roda pelo Resumir agora.</p>
-            </div>
+          </PreferenceRow>
+          <p v-if="startError" role="alert" :class="ERROR" class="pt-3">{{ startError }}</p>
+          <PreferenceRow
+            label="Verificar entrega automaticamente"
+            hint="Confere se a conversa pode ser fechada alguns minutos depois de o turno terminar. Desligada, a verificação só roda pelo Resumir agora."
+          >
             <ToggleSwitch id="digest-closure-auto" v-model="form.closure_auto" label="Verificar entrega automaticamente" :disabled="!ready" />
-          </div>
-          <div class="grid grid-cols-1 gap-4 pt-3 sm:grid-cols-2">
-            <div class="flex flex-col gap-2">
-              <label for="digest-model" :class="label">Modelo</label>
-              <select id="digest-model" v-model="form.model" :disabled="!ready" :class="input">
-                <option v-for="m in modelOptions" :key="m.value" :value="m.value">{{ m.label }}</option>
-              </select>
-            </div>
-            <div class="flex flex-col gap-2">
-              <label for="digest-effort" :class="label">Raciocínio</label>
-              <select id="digest-effort" v-model="form.effort" :disabled="!ready" :class="input">
-                <option v-for="e in ALL_EFFORTS" :key="e" :value="e">{{ EFFORT_LABELS[e] }}</option>
-              </select>
-              <p class="m-0 text-xs text-fg-muted">Quanto mais leve, menos da assinatura cada leitura gasta.</p>
-            </div>
-          </div>
-        </section>
+          </PreferenceRow>
+        </PreferenceSection>
 
-        <section class="flex flex-col" aria-labelledby="digest-when-title">
-          <h2 id="digest-when-title" :class="[label, 'm-0 flex h-7 items-center border-b border-line-strong']">Quando ele lê</h2>
+        <PreferenceSection title="Como ele lê">
+          <PreferenceRow label="Modelo" control-id="digest-model">
+            <select id="digest-model" v-model="form.model" :disabled="!ready" class="field h-10 w-auto! max-w-full text-sm">
+              <option v-for="m in modelOptions" :key="m.value" :value="m.value">{{ m.label }}</option>
+            </select>
+          </PreferenceRow>
+          <PreferenceRow label="Raciocínio" hint="Quanto mais leve, menos da assinatura cada leitura gasta." stack>
+            <ChoiceList v-model="form.effort" data-test="digest-effort" label="Raciocínio" hide-label :options="effortChoices" :disabled="!ready" test="digest-effort-option" />
+          </PreferenceRow>
+          <TextField
+            v-model="form.extra_instructions"
+            class="pt-3.5"
+            label="Instruções extras"
+            hint="Somadas às regras fixas do agente. Por exemplo: cite sempre o número da tarefa."
+            multiline
+            :rows="3"
+            :max="MAX_INSTRUCTIONS"
+            :disabled="!ready"
+            test="digest-instructions"
+          />
+        </PreferenceSection>
+
+        <PreferenceSection title="Quando ele lê">
           <div data-test="digest-rule" :class="rule">
             Passa a cada
             <input id="digest-interval" v-model="form.interval_minutes" aria-label="Intervalo em minutos" type="number" inputmode="numeric" min="2" max="240" step="1" :disabled="!ready" :class="num" />
@@ -219,75 +234,36 @@ const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text
             <input id="digest-window" v-model="form.window_days" aria-label="Janela em dias" type="number" inputmode="numeric" min="1" max="30" step="1" :disabled="!ready" :class="num" />
             dias.
           </div>
-        </section>
+        </PreferenceSection>
+      </PreferencePage>
 
-        <div class="flex flex-col gap-2">
-          <label for="digest-instructions" :class="label">Instruções extras</label>
-          <textarea
-            id="digest-instructions"
-            v-model="form.extra_instructions"
-            rows="4"
-            :maxlength="MAX_INSTRUCTIONS"
-            :disabled="!ready"
-            aria-describedby="digest-instructions-help"
-            class="rounded-lg border border-line-strong bg-elevated px-3.5 py-2.5 text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40"
-          />
-          <p id="digest-instructions-help" class="m-0 flex justify-between text-xs text-fg-muted">
-            <span>Somadas às regras fixas do agente. Ex.: "cite sempre o número da tarefa".</span>
-            <span>{{ form.extra_instructions.length }}/{{ MAX_INSTRUCTIONS }}</span>
-          </p>
-        </div>
-      </div>
-
-      <p v-if="error" role="alert" class="mx-7 mb-4 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ error }}</p>
-
-      <footer class="flex items-center justify-end gap-3 border-t border-line px-7 pt-4 pb-5">
-        <p v-if="saved" data-test="digest-saved" role="status" class="m-0 text-sm text-ok-soft">Configuração salva</p>
-        <button
-          type="submit"
-          data-test="digest-save"
-          class="h-11 rounded-lg bg-primary px-[18px] font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="!ready || saving"
-        >{{ saving ? 'Salvando…' : 'Salvar' }}</button>
-      </footer>
+      <PreferenceSaveBar :dirty="dirty" :saving="saving" :saved="saved" :error="error" saved-text="Configuração salva" saved-test="digest-saved" @save="save" @discard="drop" />
     </form>
 
-    <section aria-labelledby="digest-runs-title" class="flex flex-col gap-2 border-t border-line px-7 py-6">
-      <h2 id="digest-runs-title" class="m-0 text-xs text-fg-subtle">Últimas passadas</h2>
-      <p v-if="runsError" role="alert" class="m-0 text-sm text-diff-del-fg">{{ runsError }}</p>
-      <p v-else-if="runs.length === 0" class="m-0 text-sm text-fg-muted">Nenhuma passada ainda.</p>
-      <table v-else data-test="digest-runs" class="w-full text-left text-sm">
-        <thead class="text-xs text-fg-subtle">
-          <tr><th class="py-1 font-normal">Quando</th><th class="font-normal">Origem</th><th class="font-normal">Lidas</th><th class="font-normal">Puladas</th><th class="font-normal">Erros</th></tr>
-        </thead>
-        <tbody>
-          <template v-for="run in runs" :key="run.id">
-            <tr data-test="digest-run-row" class="border-t border-line">
-              <td class="py-1.5">{{ formatActivity(run.started_at) }}</td>
-              <td>{{ TRIGGER_LABELS[run.trigger] }}</td>
-              <td>{{ run.read_count }}</td>
-              <td>{{ run.skipped_count }}</td>
-              <td>
-                <button
-                  v-if="run.errors.length || run.stopped"
-                  type="button"
-                  data-test="digest-run-toggle"
-                  :aria-expanded="!!open[run.id]"
-                  class="rounded px-1 text-diff-del-fg hover:bg-card"
-                  @click="open = { ...open, [run.id]: !open[run.id] }"
-                >{{ run.errors.length }}{{ run.stopped ? ', parou' : '' }}</button>
-                <span v-else class="text-fg-muted">0</span>
-              </td>
-            </tr>
-            <tr v-if="open[run.id]" data-test="digest-run-details">
-              <td colspan="5" class="pb-2 text-xs text-fg-muted">
-                <p v-if="run.stopped" class="m-0">Parou: {{ run.stopped }}</p>
-                <p v-for="e in run.errors" :key="e.session_id" class="m-0">{{ e.title }}: {{ e.message }}</p>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-    </section>
+    <PreferenceSection title="Últimas passadas" class="max-w-3xl">
+      <p v-if="runsError" role="alert" :class="ERROR" class="pt-3">{{ runsError }}</p>
+      <p v-else-if="runs.length === 0" class="m-0 pt-3 text-sm text-fg-muted">Nenhuma passada ainda. Ligue o agente ou use Rodar agora.</p>
+      <ul v-else data-test="digest-runs" class="m-0 list-none p-0">
+        <li v-for="run in runs" :key="run.id" class="border-b border-line">
+          <div data-test="digest-run-row" class="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-0.5 py-2 text-sm">
+            <span class="w-24 shrink-0 text-fg">{{ formatActivity(run.started_at) }}</span>
+            <span class="min-w-32 flex-1 text-fg-muted">{{ TRIGGER_LABELS[run.trigger] }}</span>
+            <span class="text-fg-muted tabular-nums">{{ readText(run) }}</span>
+            <button
+              v-if="run.errors.length || run.stopped"
+              type="button"
+              data-test="digest-run-toggle"
+              :aria-expanded="!!open[run.id]"
+              class="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 text-sm text-diff-del-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11"
+              @click="open = { ...open, [run.id]: !open[run.id] }"
+            >{{ failureText(run) }}<IconChevron :size="12" :open="!!open[run.id]" /></button>
+          </div>
+          <div v-if="open[run.id]" data-test="digest-run-details" class="flex flex-col gap-1 pb-3 text-[0.8125rem] leading-relaxed text-fg-muted">
+            <p v-if="run.stopped" class="m-0">Parou: {{ run.stopped }}</p>
+            <p v-for="e in run.errors" :key="e.session_id" class="m-0 break-words"><span class="text-fg">{{ e.title }}</span>: {{ e.message }}</p>
+          </div>
+        </li>
+      </ul>
+    </PreferenceSection>
   </div>
 </template>

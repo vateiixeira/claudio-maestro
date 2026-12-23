@@ -7,6 +7,9 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import { useLabelUsage } from '../labels/useLabelUsage'
 import GroupHeader from '../ui/GroupHeader.vue'
 import LabelPalette from '../ui/LabelPalette.vue'
+import { BTN, BTN_DANGER, BTN_PRIMARY } from '../ui/buttonStyles'
+import PreferencePage from './PreferencePage.vue'
+import PreferenceSection from './PreferenceSection.vue'
 
 const labels = useLabelsStore()
 const usage = useLabelUsage()
@@ -270,21 +273,16 @@ function onCreateKeydown(event: KeyboardEvent): void {
   void create()
 }
 
-const ROW = 'grid grid-cols-[minmax(0,1fr)_3.75rem_8rem_6rem] items-center gap-x-4'
+// On a phone the name takes a line of its own, and the color, the use and the actions go below it.
+const ROW = 'grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_2.75rem_7.5rem_auto]'
 const ICON_BUTTON =
-  'inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary'
-const TEXT_BUTTON =
-  'h-8 cursor-pointer rounded-lg px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+  'inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary pointer-coarse:size-11'
 </script>
 
 <template>
-  <div class="flex flex-col gap-5 px-7 py-6">
-    <p class="m-0 text-fg-muted">
-      Etiquetas valem para todos os projetos. Aplique-as em cada conversa pelo painel de detalhes.
-    </p>
-
-    <div data-test="label-create-form" class="flex flex-col gap-1.5">
-      <div class="flex flex-wrap items-center gap-x-2.5 gap-y-3">
+  <PreferencePage title="Etiquetas" lead="Valem para todos os projetos e servem para achar e agrupar conversas. Aplique em cada conversa pelo painel de detalhes.">
+    <PreferenceSection title="Nova etiqueta" data-test="label-create-form">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-3 pt-3">
         <input
           v-model="createSlug"
           data-test="label-create-slug"
@@ -292,7 +290,7 @@ const TEXT_BUTTON =
           placeholder="nova-etiqueta"
           maxlength="32"
           autocomplete="off"
-          class="h-9 min-w-0 flex-1 basis-48 rounded-[0.625rem] border border-line-strong bg-elevated px-3 font-mono text-[0.8125rem] text-fg outline-none placeholder:text-fg-muted focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="field h-10 max-w-sm flex-1 basis-48 text-sm"
           @keydown="onCreateKeydown"
         />
         <LabelPalette v-model="createColor" />
@@ -300,37 +298,30 @@ const TEXT_BUTTON =
           type="button"
           data-test="label-create"
           :disabled="creating || !createSlug.trim()"
-          :class="TEXT_BUTTON"
-          class="border-0 bg-primary text-primary-fg hover:bg-primary-soft disabled:cursor-default disabled:opacity-50"
+          :class="BTN_PRIMARY"
           @click="create"
         >Criar</button>
       </div>
-      <p v-if="createError" data-test="label-error" role="alert" class="m-0 text-xs text-diff-del-fg">{{ createError }}</p>
-    </div>
+      <p v-if="createError" data-test="label-error" role="alert" class="m-0 pt-2 text-sm text-diff-del-fg">{{ createError }}</p>
+    </PreferenceSection>
 
-    <p v-if="!labels.labels.length" class="m-0 text-sm text-fg-subtle">
-      Nenhuma etiqueta ainda. Crie a primeira acima.
+    <p v-if="!labels.labels.length" class="m-0 text-sm text-fg-muted">
+      Nenhuma etiqueta ainda. Crie a primeira acima, como “urgente” ou “revisar”.
     </p>
 
     <template v-else>
-      <div :class="ROW" class="h-7 border-b border-line-strong text-xs font-semibold text-fg-subtle" aria-hidden="true">
-        <span>Etiqueta</span>
-        <span>Cor</span>
-        <span>Uso</span>
-        <span />
-      </div>
-
-      <div v-for="group in groups" :key="group.key" :data-test="group.key === 'unused' ? 'label-unused-group' : undefined" class="-mt-3">
-        <GroupHeader v-if="group.key === 'unused'" title="Sem uso" :count="group.rows.length" class="mb-1">
+      <div v-for="group in groups" :key="group.key" :data-test="group.key === 'unused' ? 'label-unused-group' : undefined" class="min-w-0">
+        <GroupHeader v-if="group.key !== 'unused'" :title="group.key === 'used' ? 'Em uso' : 'Suas etiquetas'" :count="group.rows.length" />
+        <GroupHeader v-else title="Sem uso" :count="group.rows.length">
           <button
             type="button"
             data-test="label-delete-unused"
             :disabled="bulkBusy || !usage.ready.value"
-            class="h-7 cursor-pointer rounded-lg border border-line-strong bg-transparent px-2.5 text-xs font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+            :class="BTN"
             @click="confirmingUnused = true"
           >{{ group.rows.length === 1 ? 'Apagar a 1 sem uso' : `Apagar as ${group.rows.length} sem uso` }}</button>
         </GroupHeader>
-        <p v-if="group.key === 'unused' && bulkError" data-test="label-error" role="alert" class="m-0 py-1.5 text-xs text-diff-del-fg">{{ bulkError }}</p>
+        <p v-if="group.key === 'unused' && bulkError" data-test="label-error" role="alert" class="m-0 py-2 text-sm text-diff-del-fg">{{ bulkError }}</p>
 
         <ul class="m-0 flex list-none flex-col p-0">
           <li
@@ -338,10 +329,10 @@ const TEXT_BUTTON =
             :key="label.id"
             data-test="label-row"
             :data-slug="label.slug"
-            class="flex flex-col border-b border-line text-[0.8125rem]"
+            class="flex flex-col border-b border-line text-sm"
           >
-            <div :class="ROW" class="min-h-[2.875rem]">
-              <span class="relative flex min-w-0 items-center">
+            <div :class="ROW" class="min-h-12 py-1.5">
+              <span class="relative flex min-w-0 items-center max-sm:col-span-full">
                 <span
                   aria-hidden="true"
                   class="pointer-events-none absolute left-2.5 size-2 rounded-full border border-fg-subtle"
@@ -355,8 +346,8 @@ const TEXT_BUTTON =
                   maxlength="32"
                   autocomplete="off"
                   spellcheck="false"
-                  :style="{ backgroundColor: labelStyle(chosen[label.id] ?? label.color).backgroundColor, width: `min(100%, calc(${Math.max(draftOf(label.id).length, 4)}ch + 2.75rem))` }"
-                  class="h-[1.625rem] max-w-full rounded-full border border-transparent py-0 pr-3 pl-6 font-mono text-xs text-fg outline-none hover:border-line-strong focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  :style="{ backgroundColor: labelStyle(chosen[label.id] ?? label.color).backgroundColor, width: `min(100%, calc(${Math.max(draftOf(label.id).length, 4)}ch + 3rem))` }"
+                  class="h-8 max-w-full rounded-full border border-transparent py-0 pr-3 pl-6 text-sm text-fg pointer-coarse:h-11 pointer-coarse:text-base outline-none hover:border-line-strong focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   @input="onInput(label.id, $event)"
                   @blur="commitName(label.id)"
                   @keydown="onNameKeydown(label.id, $event)"
@@ -370,7 +361,7 @@ const TEXT_BUTTON =
                   :aria-label="`Trocar a cor de ${label.slug}`"
                   :aria-expanded="paletteFor === label.id ? 'true' : 'false'"
                   :style="{ backgroundColor: chosen[label.id] ?? label.color }"
-                  class="block size-5 cursor-pointer rounded-full border-0 p-0 shadow-[0_0_0_1px_var(--color-fg-subtle)] hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  class="relative block size-5 cursor-pointer rounded-full border-0 p-0 shadow-[0_0_0_1px_var(--color-fg-subtle)] before:absolute before:-inset-3 before:content-[''] hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   @click="paletteFor = paletteFor === label.id ? null : label.id"
                 />
               </span>
@@ -402,13 +393,12 @@ const TEXT_BUTTON =
                 type="button"
                 data-test="label-delete-confirm"
                 :disabled="busy[label.id]"
-                :class="TEXT_BUTTON"
-                class="border border-diff-del-fg/45 bg-transparent text-diff-del-fg hover:bg-diff-del-bg disabled:opacity-60"
+                :class="BTN_DANGER"
                 @click="remove(label.id)"
-              >Apagar mesmo</button>
-              <button type="button" :class="TEXT_BUTTON" class="border border-line-strong bg-transparent font-medium text-fg hover:bg-card" @click="confirming = null">Cancelar</button>
+              >Apagar etiqueta</button>
+              <button type="button" :class="BTN" @click="confirming = null">Cancelar</button>
             </div>
-            <p v-if="errors[label.id]" data-test="label-error" role="alert" class="m-0 pb-2 text-xs text-diff-del-fg">{{ errors[label.id] }}</p>
+            <p v-if="errors[label.id]" data-test="label-error" role="alert" class="m-0 pb-2 text-sm text-diff-del-fg">{{ errors[label.id] }}</p>
           </li>
         </ul>
       </div>
@@ -417,7 +407,7 @@ const TEXT_BUTTON =
     <ConfirmDialog
       v-if="confirmingUnused"
       :title="unused.length === 1 ? 'Apagar 1 etiqueta sem uso?' : `Apagar ${unused.length} etiquetas sem uso?`"
-      confirm-label="Apagar"
+      :confirm-label="unused.length === 1 ? 'Apagar etiqueta' : 'Apagar etiquetas'"
       tone="danger"
       :confirm-disabled="bulkBusy"
       @confirm="removeUnused"
@@ -425,8 +415,8 @@ const TEXT_BUTTON =
     >
       <p class="m-0 text-sm text-fg-muted">Nenhuma conversa usa {{ unused.length === 1 ? 'esta etiqueta' : 'estas etiquetas' }}. Não dá para desfazer.</p>
       <ul data-test="label-delete-unused-list" class="m-0 flex max-h-48 list-none flex-wrap gap-1.5 overflow-y-auto p-0">
-        <li v-for="label in unused" :key="label.id" class="rounded-full bg-elevated px-2 py-0.5 font-mono text-xs break-all">{{ label.slug }}</li>
+        <li v-for="label in unused" :key="label.id" class="rounded-full bg-elevated px-2.5 py-0.5 text-[0.8125rem] break-all">{{ label.slug }}</li>
       </ul>
     </ConfirmDialog>
-  </div>
+  </PreferencePage>
 </template>

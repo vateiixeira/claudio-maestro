@@ -18,8 +18,8 @@ const REPLY = [
   '```ts',
   '// volta para a tela que o usuário pediu',
   'export function redirectAfterLogin(next?: string): string {',
-  '  const target = next ?? "/inbox"',
-  '  return isSafe(target) ? target : "/inbox"',
+  '  const target = next ?? "/caixa"',
+  '  return isSafe(target) ? target : "/caixa"',
   '}',
   '```',
 ].join('\n')
@@ -28,9 +28,9 @@ const html = renderMarkdown(REPLY)
 
 const DIFF: DiffLine[] = [
   { kind: 'context', oldNo: 41, newNo: 41, text: 'export function redirectAfterLogin(next?: string): string {' },
-  { kind: 'del', oldNo: 42, newNo: null, text: '  return "/inbox"' },
-  { kind: 'add', oldNo: null, newNo: 42, text: '  const target = next ?? "/inbox"' },
-  { kind: 'add', oldNo: null, newNo: 43, text: '  return isSafe(target) ? target : "/inbox"' },
+  { kind: 'del', oldNo: 42, newNo: null, text: '  return "/caixa"' },
+  { kind: 'add', oldNo: null, newNo: 42, text: '  const target = next ?? "/caixa"' },
+  { kind: 'add', oldNo: null, newNo: 43, text: '  return isSafe(target) ? target : "/caixa"' },
   { kind: 'context', oldNo: 43, newNo: 44, text: '}' },
 ]
 </script>
@@ -55,7 +55,7 @@ const DIFF: DiffLine[] = [
 
     <div class="flex w-full justify-end pl-10">
       <div class="max-w-[72ch] rounded-2xl rounded-br-md border border-primary/25 bg-primary-tint px-3.5 py-2.5 text-sm leading-[1.55] text-fg">
-        Depois do login o app sempre volta para a Inbox. Corrige para voltar à tela que eu abri.
+        Depois do login o app sempre volta para a Caixa. Corrige para voltar à tela que eu abri.
       </div>
     </div>
 
@@ -74,7 +74,7 @@ const DIFF: DiffLine[] = [
       <div class="flex items-center gap-2">
         <IconFermata :size="16" class="shrink-0 text-secondary" />
         <span class="font-semibold text-secondary-soft">Permissão para rodar</span>
-        <span class="ml-auto font-mono text-xs text-secondary-soft">Bash</span>
+        <span class="ml-auto text-xs text-fg-muted">Comando</span>
       </div>
       <pre class="m-0 rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-xs leading-relaxed text-fg">pnpm --dir frontend test</pre>
       <div class="flex gap-2">

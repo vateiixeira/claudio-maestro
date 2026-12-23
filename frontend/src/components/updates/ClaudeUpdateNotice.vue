@@ -38,7 +38,7 @@ const showButton = computed(() => store.busy || (!store.result && available.valu
 </script>
 
 <template>
-  <div v-if="visible" class="flex min-w-0 shrink-0 items-center px-4 pb-2 font-mono text-xs text-fg-subtle">
+  <div v-if="visible" class="flex min-w-0 shrink-0 items-center px-4 pb-2 text-xs text-fg-muted">
     <button
       v-if="showButton"
       type="button"
@@ -46,7 +46,7 @@ const showButton = computed(() => store.busy || (!store.result && available.valu
       :aria-disabled="store.busy"
       :aria-label="store.busy ? undefined : label"
       :title="store.busy ? undefined : label"
-      class="min-w-0 truncate rounded-sm border-none bg-transparent p-0 text-left font-mono text-xs text-fg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg-muted"
+      class="min-w-0 truncate rounded-sm border-none bg-transparent p-0 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11"
       :class="store.busy ? 'cursor-default' : 'cursor-pointer hover:text-fg'"
       @click="onUpdate"
     >

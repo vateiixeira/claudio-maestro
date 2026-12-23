@@ -20,15 +20,15 @@ test('a aba aparece no grupo Agente e mostra os padrões', async ({ page }) => {
   await expect(tab).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('heading', { name: 'Orquestração de agentes' })).toBeVisible()
   await expect(page.locator('#orch-depth')).toHaveValue('4')
-  await expect(page.getByRole('switch', { name: 'Fechar workers que terminaram' })).toHaveAttribute('aria-checked', 'true')
-  await expect(page.getByRole('switch', { name: 'Deixar o coordenador aprovar permissões dos workers' })).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByRole('switch', { name: 'Fechar ajudantes que terminaram' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('switch', { name: 'Deixar quem coordena aprovar permissões' })).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByText('Numa conversa de projeto, peça ao Claude para orquestrar a tarefa.')).toBeVisible()
 })
 
 test('mudar as opções grava na hora e continua depois de recarregar', async ({ page }) => {
   await page.goto('/preferencias?aba=orquestracao')
-  const autoRelease = page.getByRole('switch', { name: 'Fechar workers que terminaram' })
-  const approvals = page.getByRole('switch', { name: 'Deixar o coordenador aprovar permissões dos workers' })
+  const autoRelease = page.getByRole('switch', { name: 'Fechar ajudantes que terminaram' })
+  const approvals = page.getByRole('switch', { name: 'Deixar quem coordena aprovar permissões' })
   await expect(autoRelease).toBeEnabled()
 
   await autoRelease.click()
@@ -44,8 +44,8 @@ test('mudar as opções grava na hora e continua depois de recarregar', async ({
 
   await page.reload()
   await expect(page.locator('#orch-depth')).toHaveValue('7')
-  await expect(page.getByRole('switch', { name: 'Fechar workers que terminaram' })).toHaveAttribute('aria-checked', 'false')
-  await expect(page.getByRole('switch', { name: 'Deixar o coordenador aprovar permissões dos workers' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('switch', { name: 'Fechar ajudantes que terminaram' })).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByRole('switch', { name: 'Deixar quem coordena aprovar permissões' })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('uma profundidade fora do intervalo mostra o aviso e não grava', async ({ page }) => {

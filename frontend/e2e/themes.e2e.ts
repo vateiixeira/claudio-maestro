@@ -9,9 +9,9 @@ test('trocar o tema muda as cores do app e a escolha sobrevive ao recarregar', a
   await page.goto('/preferencias?aba=aparencia')
   await expect(page.getByRole('heading', { name: 'Preferências', level: 1 })).toBeVisible()
 
-  // Maestro (padrão): fundo #0b0b0c e nenhum data-theme.
+  // Maestro (padrão): fundo #160d12 e nenhum data-theme.
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/)
-  expect(await background(page)).toBe('rgb(11, 11, 12)')
+  expect(await background(page)).toBe('rgb(22, 13, 18)')
   await expect(option(page, 'Maestro').locator('input')).toBeChecked()
 
   // Dracula: fundo #21222c.
@@ -34,7 +34,7 @@ test('trocar o tema muda as cores do app e a escolha sobrevive ao recarregar', a
   // Voltar ao Maestro tira o data-theme.
   await option(page, 'Maestro').click()
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/)
-  expect(await background(page)).toBe('rgb(11, 11, 12)')
+  expect(await background(page)).toBe('rgb(22, 13, 18)')
 })
 
 test('um tema salvo que não existe mais abre o Maestro, sem erro', async ({ page }) => {
@@ -42,6 +42,6 @@ test('um tema salvo que não existe mais abre o Maestro, sem erro', async ({ pag
   await page.goto('/preferencias?aba=aparencia')
   await expect(page.getByRole('heading', { name: 'Preferências', level: 1 })).toBeVisible()
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/)
-  expect(await background(page)).toBe('rgb(11, 11, 12)')
+  expect(await background(page)).toBe('rgb(22, 13, 18)')
   await expect(option(page, 'Maestro').locator('input')).toBeChecked()
 })

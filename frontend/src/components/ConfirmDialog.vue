@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { BTN, BTN_DANGER, BTN_PRIMARY } from './ui/buttonStyles'
 
+// A direct question in the title, what happens next in one sentence, and a button with the verb of what it does.
 const props = withDefaults(
   defineProps<{ title: string; confirmLabel: string; tone?: 'danger' | 'warn' | 'primary'; confirmDisabled?: boolean; autofocus?: boolean }>(),
   { tone: 'primary', confirmDisabled: false, autofocus: true },
@@ -24,11 +26,8 @@ onBeforeUnmount(() => {
   previous?.focus()
 })
 
-const confirmClass = computed(() => ({
-  danger: 'border border-diff-del-fg/45 bg-transparent text-diff-del-fg hover:bg-diff-del-bg',
-  warn: 'border-0 bg-diff-del-fg text-bg hover:brightness-110',
-  primary: 'border-0 bg-primary text-primary-fg hover:bg-primary-soft',
-})[props.tone])
+// Ivory moves the task forward, red destroys: the filled one is the one that is wanted.
+const confirmClass = computed(() => (props.tone === 'primary' ? BTN_PRIMARY : props.tone === 'warn' ? BTN_DANGER.replace('bg-transparent', 'bg-diff-del-bg') : BTN_DANGER))
 
 // Keeps Tab inside the dialog.
 function onKeydown(event: KeyboardEvent): void {
@@ -62,14 +61,14 @@ function onKeydown(event: KeyboardEvent): void {
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      class="dialog-panel flex w-full max-w-[480px] flex-col gap-3.5 p-5"
+      class="dialog-panel flex w-full max-w-[480px] flex-col gap-4 p-5"
       :class="tone === 'warn' ? 'border-diff-del-fg/50' : 'border-line-strong'"
     >
-      <h2 :id="titleId" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
+      <h2 :id="titleId" class="m-0 text-lg leading-snug font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
       <slot />
       <div class="dialog-actions flex justify-end gap-2">
-        <button ref="cancelButton" type="button" data-test="confirm-cancel" class="h-9 rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary" @click="emit('cancel')">Cancelar</button>
-        <button type="button" data-test="confirm-ok" :disabled="confirmDisabled" class="h-9 rounded-lg px-3.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50" :class="confirmClass" @click="emit('confirm')">{{ confirmLabel }}</button>
+        <button ref="cancelButton" type="button" data-test="confirm-cancel" :class="BTN" @click="emit('cancel')">Cancelar</button>
+        <button type="button" data-test="confirm-ok" :disabled="confirmDisabled" :class="confirmClass" @click="emit('confirm')">{{ confirmLabel }}</button>
       </div>
     </section>
   </div>

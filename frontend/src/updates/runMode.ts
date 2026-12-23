@@ -28,8 +28,8 @@ export function runModeNotice(info: RunModeInfo): string | null {
       return null
     case 'systemd':
     case 'launchd': {
-      const killMode = info.kill_mode === 'control-group' ? ' Com KillMode=control-group, as sessões caem a cada reinício.' : ''
-      return `Você usa um serviço próprio (${info.unit ?? 'desconhecido'}).${killMode} O oficial já vem configurado para as sessões sobreviverem ao reinício:`
+      const killMode = info.kill_mode === 'control-group' ? ' Com KillMode=control-group, as conversas caem a cada reinício.' : ''
+      return `Você usa um serviço próprio (${info.unit ?? 'desconhecido'}).${killMode} O oficial já vem configurado para as conversas sobreviverem ao reinício:`
     }
     case 'terminal':
       return 'O Maestro está rodando num terminal: ele reinicia nesse mesmo terminal, não sobe sozinho quando o computador liga e para se o terminal for fechado. Para rodar como serviço:'

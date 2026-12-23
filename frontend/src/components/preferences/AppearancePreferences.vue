@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import GroupHeader from '../ui/GroupHeader.vue'
+import PreferencePage from './PreferencePage.vue'
+import PreferenceSection from './PreferenceSection.vue'
 import ThemePicker from './ThemePicker.vue'
 import { UI_SCALES, setUiScale, uiScale } from '../../uiScale'
 
@@ -7,22 +8,17 @@ const scaleLabel = (scale: number) => `${Math.floor(scale)}%`
 </script>
 
 <template>
-  <div class="flex flex-col gap-7 px-7 py-6" aria-label="Preferências de aparência" role="group">
-    <p class="m-0 text-xs text-fg-muted">Tudo aqui vale só neste navegador e muda na hora — não precisa salvar.</p>
+  <PreferencePage title="Aparência" lead="As cores e o tamanho do texto. Vale só neste navegador e muda na hora.">
+    <ThemePicker />
 
-    <section aria-label="Tema" class="flex flex-col gap-3">
-      <ThemePicker />
-    </section>
-
-    <section aria-describedby="pref-ui-scale-help" class="flex flex-col gap-2">
-      <GroupHeader title="Tamanho do texto" />
-      <div class="flex flex-wrap gap-1.5">
+    <PreferenceSection title="Tamanho do texto" hint="Aumenta ou diminui o app inteiro. Os maiores ajudam em telas 4K." hint-id="pref-ui-scale-help">
+      <div role="radiogroup" aria-label="Tamanho do texto" aria-describedby="pref-ui-scale-help" class="flex flex-wrap gap-2 pt-3">
         <label
           v-for="scale in UI_SCALES"
           :key="scale"
           data-test="ui-scale-option"
-          class="flex h-11 min-w-16 cursor-pointer items-center justify-center rounded-lg border px-3.5 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg-muted"
-          :class="uiScale === scale ? 'border-line-strong bg-card text-fg' : 'border-line text-fg-muted hover:bg-card hover:text-fg'"
+          class="flex h-10 min-w-16 cursor-pointer items-center justify-center rounded-lg border px-3 text-sm tabular-nums has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary pointer-coarse:h-11"
+          :class="uiScale === scale ? 'border-primary bg-card font-medium text-fg' : 'border-line-strong text-fg-muted hover:bg-panel hover:text-fg'"
         >
           <input
             type="radio"
@@ -35,9 +31,6 @@ const scaleLabel = (scale: number) => `${Math.floor(scale)}%`
           {{ scaleLabel(scale) }}
         </label>
       </div>
-      <p id="pref-ui-scale-help" class="m-0 text-xs text-fg-muted">
-        Útil em telas 4K. A escolha fica guardada neste navegador.
-      </p>
-    </section>
-  </div>
+    </PreferenceSection>
+  </PreferencePage>
 </template>

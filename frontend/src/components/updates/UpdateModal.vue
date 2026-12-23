@@ -5,9 +5,10 @@ import { useUpdatesStore } from '../../stores/updates'
 import type { UpdateStep } from '../../types/api'
 import IconCheck from '../icons/IconCheck.vue'
 import IconCircle from '../icons/IconCircle.vue'
-import IconCircleDot from '../icons/IconCircleDot.vue'
 import IconClose from '../icons/IconClose.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 import RunModeNotice from './RunModeNotice.vue'
+import { BTN, BTN_PRIMARY, BTN_QUIET, LINK } from '../ui/buttonStyles'
 
 const COMMANDS = 'git pull\nuv sync\npnpm --dir frontend install'
 const README_UPDATE = 'https://github.com/vateiixeira/claudio-maestro#atualizar'
@@ -15,12 +16,12 @@ const README_UPDATE = 'https://github.com/vateiixeira/claudio-maestro#atualizar'
 const STEPS: { id: UpdateStep; label: string }[] = [
   { id: 'check', label: 'Verificando' },
   { id: 'fetch', label: 'Baixando' },
-  { id: 'python', label: 'Dependências do Python' },
-  { id: 'frontend-deps', label: 'Dependências do frontend' },
-  { id: 'build', label: 'Compilando' },
+  { id: 'python', label: 'Instalando as dependências do servidor' },
+  { id: 'frontend-deps', label: 'Instalando as dependências da tela' },
+  { id: 'build', label: 'Montando a tela' },
   { id: 'restart', label: 'Reiniciando' },
 ]
-const STATUS_ICON = { pending: IconCircle, running: IconCircleDot, done: IconCheck, failed: IconClose } as const
+const STATUS_ICON = { pending: IconCircle, running: IconPendulum, done: IconCheck, failed: IconClose } as const
 const STATUS_TEXT = { pending: 'pendente', running: 'em andamento', done: 'concluído', failed: 'falhou' } as const
 
 const updates = useUpdatesStore()
@@ -42,6 +43,12 @@ const showSteps = computed(() => running.value || failed.value)
 const showManual = computed(() => !job.value || failed.value)
 const foldManual = computed(() => !job.value && !!selfUpdate.value?.can)
 const canApply = computed(() => !!selfUpdate.value?.can && (!job.value || failed.value || upToDate.value))
+// The title asks what the main button answers; without a button it only says what there is.
+const heading = computed(() => {
+  const version = latest.value?.version
+  if (running.value) return `Atualizando para a versão ${version}`
+  return canApply.value ? `Atualizar para a versão ${version}?` : `Versão ${version} disponível`
+})
 const commands = computed(() =>
   selfUpdate.value?.mode === 'tag'
     ? `git fetch --tags\ngit checkout --detach v${latest.value?.version}\nuv sync\npnpm --dir frontend install`
@@ -155,23 +162,31 @@ function onKeydown(event: KeyboardEvent): void {
       aria-labelledby="update-heading"
       class="dialog-panel flex max-h-[85vh] w-full max-w-xl flex-col"
     >
-      <header class="flex items-start gap-3 border-b border-line px-6 py-4">
+      <header class="flex items-start gap-3 border-b border-line px-5 py-4 sm:px-6">
         <div class="flex min-w-0 grow flex-col gap-0.5">
-          <h2 id="update-heading" class="m-0 text-base font-semibold text-fg">Versão {{ latest.version }} disponível</h2>
-          <p class="m-0 text-xs text-fg-muted">
-            Você está na {{ updates.state?.current }}<template v-if="published">, publicada em {{ published }}</template>
+          <h2 id="update-heading" class="m-0 text-lg leading-snug font-semibold text-fg">{{ heading }}</h2>
+          <p class="m-0 text-sm text-fg-muted">
+            Você está na {{ updates.state?.current }}.<template v-if="canApply"> No fim o app reinicia e esta página volta sozinha.</template>
           </p>
         </div>
-        <button ref="closeEl" type="button" data-test="update-close" aria-label="Fechar" class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-none bg-transparent text-fg-muted hover:bg-card" @click="close">
+        <button ref="closeEl" type="button" data-test="update-close" aria-label="Fechar" class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:size-11" @click="close">
           <IconClose :size="14" />
         </button>
       </header>
 
-      <div class="flex min-h-0 flex-col gap-5 overflow-y-auto px-6 py-5">
-        <div data-test="update-notes" class="markdown text-sm leading-[1.6]" v-html="notesHtml" />
+      <div class="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-5 sm:px-6">
+        <section class="flex flex-col gap-2.5" aria-label="O que mudou">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-strong pb-2">
+            <span class="text-[0.9375rem] font-semibold text-fg">O que mudou</span>
+            <span v-if="published" class="text-[0.8125rem] text-fg-muted">publicada em {{ published }}</span>
+            <span class="grow" />
+            <a data-test="update-github" :href="latest.url" target="_blank" rel="noopener noreferrer" :class="LINK">Ver no GitHub</a>
+          </div>
+          <div data-test="update-notes" class="markdown text-sm leading-[1.6]" v-html="notesHtml" />
+        </section>
 
         <section v-if="showSteps" class="flex flex-col gap-3" aria-labelledby="update-progress">
-          <h3 id="update-progress" class="m-0 text-xs text-fg-muted">
+          <h3 id="update-progress" class="m-0 border-b border-line-strong pb-2 text-[0.9375rem] font-semibold text-fg">
             {{ job?.rolling_back ? 'Desfazendo…' : failed ? 'Atualização interrompida' : 'Atualizando' }}
           </h3>
           <ol data-test="update-steps" class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
@@ -185,13 +200,13 @@ function onKeydown(event: KeyboardEvent): void {
             >
               <span
                 class="flex w-4 shrink-0 justify-center"
-                :class="[stepStatus(s.id) === 'running' && 'motion-safe:animate-pulse', stepStatus(s.id) === 'done' && 'text-ok', stepStatus(s.id) === 'failed' && 'text-diff-del-fg']"
+                :class="[(stepStatus(s.id) === 'running' || stepStatus(s.id) === 'done') && 'text-ok', stepStatus(s.id) === 'failed' && 'text-diff-del-fg']"
               ><component :is="STATUS_ICON[stepStatus(s.id)]" :size="14" /></span>
               <span>{{ s.label }}</span>
               <span class="sr-only">({{ STATUS_TEXT[stepStatus(s.id)] }})</span>
             </li>
           </ol>
-          <pre v-if="job?.lines.length" data-test="update-output" class="scroll-thin m-0 max-h-40 overflow-y-auto rounded-lg border border-line bg-elevated px-3.5 py-3 tabular-nums text-xs whitespace-pre-wrap text-fg-muted">{{ job.lines.join('\n') }}</pre>
+          <pre v-if="job?.lines.length" data-test="update-output" class="scroll-thin m-0 max-h-40 overflow-y-auto rounded-lg border border-line bg-elevated px-3.5 py-3 font-mono text-xs whitespace-pre-wrap text-fg-muted">{{ job.lines.join('\n') }}</pre>
         </section>
 
         <div v-if="failed" data-test="update-failed" role="alert" class="flex flex-col gap-1.5 rounded-lg border border-diff-del-fg/50 bg-diff-del-bg px-3.5 py-3 text-sm text-fg">
@@ -200,50 +215,47 @@ function onKeydown(event: KeyboardEvent): void {
             <template v-if="job?.state === 'rolled-back-failed'">Não foi possível desfazer. Rode os comandos abaixo.</template>
             <template v-else>A atualização foi desfeita; o app continua na versão {{ updates.state?.current }}.</template>
           </p>
-          <p class="m-0 text-xs text-fg-muted">Log completo: {{ job?.log_path }}</p>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">Registro completo: <span class="font-mono text-xs break-all">{{ job?.log_path }}</span></p>
         </div>
 
         <template v-if="job?.state === 'restarting'">
           <p data-test="update-restarting" role="status" class="m-0 text-sm text-fg">Reiniciando… a página recarrega sozinha quando o app voltar.</p>
           <p v-if="updates.restartTimedOut" data-test="update-timeout" role="alert" class="m-0 rounded-lg border border-diff-del-fg/50 bg-diff-del-bg px-3.5 py-3 text-sm text-fg">
-            O app não voltou. Veja o log: {{ job.log_path }}
+            O app não voltou. Veja o que aconteceu em <span class="font-mono text-xs break-all">{{ job.log_path }}</span> e inicie o Maestro de novo.
           </p>
         </template>
 
-        <p v-if="upToDate" role="status" class="m-0 text-sm text-fg">O clone já está na versão mais nova. Reinicie o app para ver a versão {{ latest.version }}.</p>
+        <p v-if="upToDate" role="status" class="m-0 text-sm text-fg">A pasta do Maestro já está na versão mais nova. Reinicie o app para ver a versão {{ latest.version }}.</p>
 
         <template v-if="showManual">
           <p v-if="!selfUpdate?.can && !failed" data-test="update-unavailable" class="m-0 text-sm text-fg-muted">Atualização automática indisponível: {{ selfUpdate?.reason ?? 'esta instalação não informou o motivo' }}.</p>
           <RunModeNotice v-if="selfUpdate?.can && !job && updates.state?.run_mode" :run-mode="updates.state.run_mode" :port="updates.state.port" />
           <component :is="foldManual ? 'details' : 'div'" data-test="update-manual" class="flex flex-col gap-2">
-            <summary v-if="foldManual" class="cursor-pointer text-xs text-fg-muted hover:text-fg">Atualizar à mão</summary>
-            <h3 v-else id="update-how" class="m-0 text-xs text-fg-muted">Para atualizar</h3>
+            <summary v-if="foldManual" class="cursor-pointer text-sm text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:min-h-11 pointer-coarse:content-center">Atualizar à mão</summary>
+            <h3 v-else id="update-how" class="m-0 text-sm font-medium text-fg">Rode estes comandos na pasta do Maestro</h3>
             <div class="relative mt-2 rounded-lg border border-line bg-elevated">
-              <pre data-test="update-commands" class="m-0 overflow-x-auto px-3.5 py-3 font-mono text-xs text-fg">{{ commands }}</pre>
-              <button type="button" data-test="update-copy" class="absolute top-2 right-2 h-7 cursor-pointer rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-card hover:text-fg" @click="copyCommands">
+              <pre data-test="update-commands" class="m-0 overflow-x-auto px-3.5 py-3 pr-24 font-mono text-xs leading-relaxed text-fg">{{ commands }}</pre>
+              <button type="button" data-test="update-copy" :class="BTN" class="absolute top-1.5 right-1.5 bg-elevated!" @click="copyCommands">
                 {{ copied ? 'Copiado' : 'Copiar' }}
               </button>
             </div>
-            <p v-if="!selfUpdate?.can" class="m-0 text-xs text-fg-muted">
-              Depois, reinicie o Cláudio Maestro. Se as notas falarem do agentd, encerre-o também (as sessões em andamento caem).
-              <a :href="README_UPDATE" target="_blank" rel="noopener noreferrer" class="text-fg-muted underline hover:text-fg">Como atualizar</a>
+            <p v-if="!selfUpdate?.can" class="m-0 text-[0.8125rem] leading-relaxed text-fg-muted">
+              Depois, reinicie o Cláudio Maestro. Se as notas falarem do agentd, o processo que mantém as conversas abertas, encerre-o também; as conversas em andamento param.
+              <a :href="README_UPDATE" target="_blank" rel="noopener noreferrer" class="text-fg-muted underline underline-offset-4 hover:text-fg">Como atualizar</a>
             </p>
           </component>
         </template>
       </div>
 
-      <p v-if="updates.applyError" data-test="update-apply-error" role="alert" class="m-0 border-t border-line px-6 py-2 text-xs text-diff-del-fg">{{ updates.applyError }}</p>
+      <p v-if="updates.applyError" data-test="update-apply-error" role="alert" class="m-0 border-t border-line px-6 py-3 text-sm text-diff-del-fg">{{ updates.applyError }}</p>
+      <p v-if="canApply && confirming" role="status" class="m-0 border-t border-line px-6 py-3 text-sm text-fg">{{ dropCount === 1 ? '1 conversa em andamento será encerrada.' : `${dropCount} conversas em andamento serão encerradas.` }}</p>
 
       <footer class="dialog-actions flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-3">
-        <button type="button" data-test="update-dismiss" :disabled="running" class="h-9 cursor-pointer rounded-lg border-none bg-transparent px-3.5 text-sm text-fg-muted hover:bg-card hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted" @click="updates.dismiss()">Dispensar</button>
+        <button type="button" data-test="update-dismiss" :disabled="running" :class="BTN_QUIET" @click="updates.dismiss()">Pular esta versão</button>
         <template v-if="canApply">
-          <template v-if="confirming">
-            <span class="text-xs text-fg-muted">{{ dropCount === 1 ? '1 sessão em andamento será encerrada.' : `${dropCount} sessões em andamento serão encerradas.` }}</span>
-            <button ref="confirmEl" type="button" data-test="update-confirm-drop" :disabled="updates.applying" class="h-9 cursor-pointer rounded-lg border-none bg-diff-del-fg px-3.5 text-sm font-semibold text-bg disabled:cursor-default disabled:opacity-60" @click="startUpdate">Atualizar mesmo assim</button>
-          </template>
-          <button v-else type="button" data-test="update-apply" :disabled="updates.applying" class="h-9 cursor-pointer rounded-lg border-none bg-primary px-3.5 text-sm font-semibold text-primary-fg hover:bg-primary-soft disabled:cursor-default disabled:opacity-60 disabled:hover:bg-primary" @click="startUpdate">{{ failed ? 'Tentar de novo' : 'Atualizar agora' }}</button>
+          <button v-if="confirming" ref="confirmEl" type="button" data-test="update-confirm-drop" :disabled="updates.applying" class="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-diff-del-fg px-3.5 text-sm font-semibold text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60" @click="startUpdate">Encerrar e atualizar</button>
+          <button v-else type="button" data-test="update-apply" :disabled="updates.applying" :class="BTN_PRIMARY" @click="startUpdate">{{ failed ? 'Tentar de novo' : 'Atualizar agora' }}</button>
         </template>
-        <a data-test="update-github" :href="latest.url" target="_blank" rel="noopener noreferrer" class="flex h-9 items-center rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg no-underline hover:bg-card">Ver no GitHub</a>
       </footer>
     </div>
   </div>

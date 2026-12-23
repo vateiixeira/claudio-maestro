@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { REQUEST_EXAMPLES } from '../conversation/requestExamples'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import MentionMirror from './conversation/MentionMirror.vue'
@@ -24,6 +25,11 @@ import { useNewConversationStore } from '../stores/newConversation'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import type { AgentProvider, Effort, PermissionMode, ProviderInfo, SessionUpdate } from '../types/api'
+import { agentIdentity } from '../identity'
+import KindMark from './ui/KindMark.vue'
+import ProjectMark from './ui/ProjectMark.vue'
+import { BTN_PRIMARY, BTN_QUIET } from './ui/buttonStyles'
+import IconChevron from './icons/IconChevron.vue'
 import IconClose from './icons/IconClose.vue'
 import IconExpand from './icons/IconExpand.vue'
 
@@ -169,6 +175,20 @@ watch(
     if (groups.loaded && draft.value.groupId != null && !ids.includes(draft.value.groupId)) draft.value.groupId = null
   },
 )
+
+// The name and the group are rarely chosen: they stay folded until asked for, or when the draft (or who opened this
+// window) already has one of them.
+const moreOpen = ref(draft.value.title.trim() !== '')
+watch(() => draft.value.groupId, (id) => { if (id != null) moreOpen.value = true }, { immediate: true })
+
+// The ways to start show while the field is empty: choosing one only writes it, so the person can finish the sentence.
+const showExamples = computed(() => draft.value.prompt === '' && images.value.length === 0 && !dictation.recording.value)
+async function useExample(prompt: string) {
+  draft.value.prompt = prompt
+  await nextTick()
+  promptEl.value?.focus()
+  promptEl.value?.setSelectionRange(prompt.length, prompt.length)
+}
 
 const INHERIT = 'inherit-default'
 const savedModel = computed(() => ({ claude: prefModel.value, kimi: prefKimiModel.value, codex: prefCodexModel.value })[provider.value])
@@ -501,6 +521,8 @@ function onKeydown(event: KeyboardEvent) {
     first.focus()
   }
 }
+
+const SELECT = 'h-full min-w-0 flex-1 cursor-pointer truncate rounded-r-lg border-0 bg-transparent pr-2 text-sm text-fg outline-none [&>option]:bg-panel disabled:cursor-default disabled:opacity-60 pointer-coarse:text-base'
 </script>
 
 <template>
@@ -512,43 +534,21 @@ function onKeydown(event: KeyboardEvent) {
       aria-modal="true"
       aria-labelledby="nc-heading"
       class="dialog-panel flex max-h-full w-full flex-col"
-      :class="fullscreen ? 'h-full max-w-none' : 'max-w-2xl'"
+      :class="fullscreen ? 'sm:h-full sm:max-w-none' : 'sm:max-w-2xl'"
     >
-      <header class="flex items-center gap-2 px-5 pt-4 pb-2">
+      <header class="flex shrink-0 items-center gap-1 pt-3.5 pr-3 pb-1 pl-4 sm:pl-5">
         <h2 id="nc-heading" class="m-0 grow text-lg font-semibold">Nova conversa</h2>
-        <button type="button" :aria-label="fullscreen ? 'Sair da tela cheia' : 'Tela cheia'" class="flex size-8 items-center justify-center rounded-md text-fg-muted hover:bg-card focus-visible:outline-2 focus-visible:outline-primary" @click="fullscreen = !fullscreen"><IconExpand :size="14" /></button>
-        <button type="button" data-test="nc-close" aria-label="Fechar" :disabled="submitting" class="flex size-8 items-center justify-center rounded-md text-fg-muted hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40" @click="close"><IconClose :size="14" /></button>
+        <button type="button" :aria-label="fullscreen ? 'Sair da tela cheia' : 'Tela cheia'" class="flex size-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary max-sm:hidden pointer-coarse:size-11" @click="fullscreen = !fullscreen"><IconExpand :size="14" /></button>
+        <button type="button" data-test="nc-close" aria-label="Fechar" :disabled="submitting" class="flex size-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 pointer-coarse:size-11" @click="close"><IconClose :size="14" /></button>
       </header>
 
-      <div v-if="available.length === 0" data-test="nc-no-projects" class="flex flex-col gap-3 px-5 py-6">
-        <p class="m-0">Cadastre um projeto antes de iniciar uma conversa.</p>
-        <RouterLink to="/projects/new" class="text-info-soft" @click="close">Cadastrar projeto</RouterLink>
+      <div v-if="available.length === 0" data-test="nc-no-projects" class="flex flex-col items-start gap-4 px-5 pt-2 pb-6">
+        <p class="m-0 text-sm leading-relaxed text-fg-muted">Uma conversa acontece dentro da pasta de um projeto. Cadastre o primeiro para começar.</p>
+        <RouterLink to="/projects/new" :class="BTN_PRIMARY" @click="close">Cadastrar projeto</RouterLink>
       </div>
       <template v-else>
-        <div class="flex min-h-0 grow flex-col gap-3 overflow-y-auto px-5 py-4" @scroll="suggestions.isOpen.value && placeMenu()">
-          <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
-            <label class="flex items-center gap-2 text-sm text-fg-muted">
-              Em
-              <select v-model.number="draft.projectId" data-test="nc-project" :disabled="createdId !== null" @change="draft.groupId = null" :title="createdId !== null ? 'A conversa já foi criada neste projeto.' : undefined" class="h-9 cursor-pointer rounded-md border border-line-strong bg-elevated px-2 text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60">
-                <option v-for="p in available" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select>
-            </label>
-            <span v-if="branch" data-test="nc-branch" :title="`Branch: ${branch}`" class="max-w-48 truncate font-mono text-xs text-fg-subtle">{{ branch }}</span>
-            <span class="grow" />
-            <label v-if="providerOptions.length > 1" class="flex items-center gap-2 text-sm text-fg-muted">
-              Agente
-              <select :value="provider" data-test="nc-provider" aria-label="Agente" :disabled="createdId !== null || submitting" class="h-9 cursor-pointer rounded-md border border-line-strong bg-elevated px-2 text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60" @change="selectProvider(($event.target as HTMLSelectElement).value as AgentProvider)">
-                <option v-for="id in providerOptions" :key="id" :value="id">{{ PROVIDER_NAMES[id] }}</option>
-              </select>
-            </label>
-            <label v-if="projectGroups.length" class="flex items-center gap-2 text-sm text-fg-muted">
-              <select v-model="draft.groupId" data-test="nc-group" aria-label="Agrupador" :disabled="createdId !== null" class="h-9 cursor-pointer rounded-md border border-line-strong bg-elevated px-2 text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60">
-                <option :value="null">Nenhum</option>
-                <option v-for="g in projectGroups" :key="g.id" :value="g.id">{{ groupOptionLabel(g, draft.projectId!, projects.projects) }}</option>
-              </select>
-            </label>
-          </div>
-          <div data-test="nc-frame" class="flex min-h-48 grow flex-col rounded-2xl border border-line-strong bg-card focus-within:border-fg-muted focus-within:ring-1 focus-within:ring-fg-muted">
+        <div class="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-4 pt-2 pb-4 sm:px-5" @scroll="suggestions.isOpen.value && placeMenu()">
+          <div data-test="nc-frame" class="flex min-h-44 shrink-0 grow flex-col rounded-2xl border border-line-strong bg-card focus-within:border-fg-muted focus-within:ring-1 focus-within:ring-fg-muted">
             <div class="relative flex min-h-32 grow flex-col">
               <MentionMirror
                 :text="draft.prompt"
@@ -561,8 +561,8 @@ function onKeydown(event: KeyboardEvent) {
                 ref="promptEl"
                 v-model="draft.prompt"
                 data-test="nc-prompt"
-                aria-label="Prompt"
-                placeholder="O que você quer fazer? (Ctrl+V cola imagens)"
+                aria-label="Mensagem"
+                placeholder="O que você quer fazer? Use / para comandos e @ para citar arquivos."
                 role="combobox"
                 aria-autocomplete="list"
                 :aria-expanded="suggestions.isOpen.value"
@@ -596,10 +596,10 @@ function onKeydown(event: KeyboardEvent) {
             </div>
             <div
               data-test="nc-toolbar"
-              class="flex flex-wrap items-center gap-0.5 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-8 [&_[aria-haspopup=menu]:not(.bg-secondary-tint)]:border-transparent [&_[aria-haspopup=menu]:not(.bg-secondary-tint):hover]:bg-card"
+              class="flex flex-wrap items-center gap-0.5 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-9 pointer-coarse:[&_[aria-haspopup=menu]]:h-11 [&_[aria-haspopup=menu]:not(.text-warning-soft)]:border-transparent [&_[aria-haspopup=menu]:not(.text-warning-soft):hover]:bg-card"
             >
               <input ref="fileInput" type="file" data-test="nc-file-input" :accept="IMAGE_TYPES.join(',')" multiple tabindex="-1" class="hidden" @change="onPick" />
-              <button type="button" data-test="nc-attach" aria-label="Anexar imagem" title="Anexar imagem" class="flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary" @click="fileInput?.click()">
+              <button type="button" data-test="nc-attach" aria-label="Anexar imagem" title="Anexar imagem" class="flex size-9 cursor-pointer items-center justify-center rounded-lg pointer-coarse:size-11 border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary" @click="fileInput?.click()">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3" /></svg>
               </button>
               <button
@@ -609,7 +609,7 @@ function onKeydown(event: KeyboardEvent) {
                 :aria-label="dictation.recording.value ? 'Parar ditado' : 'Ditar mensagem'"
                 :aria-pressed="dictation.recording.value"
                 :title="dictation.recording.value ? 'Parar ditado' : 'Ditar mensagem'"
-                class="flex size-8 cursor-pointer items-center justify-center rounded-lg border-none focus-visible:outline-2 focus-visible:outline-primary"
+                class="flex size-9 cursor-pointer items-center justify-center rounded-lg pointer-coarse:size-11 border-none focus-visible:outline-2 focus-visible:outline-primary"
                 :class="dictation.recording.value ? 'bg-diff-del-bg text-diff-del-fg' : 'bg-transparent text-fg-muted hover:bg-elevated hover:text-fg'"
                 @click="dictation.toggle"
               >
@@ -636,23 +636,58 @@ function onKeydown(event: KeyboardEvent) {
               </button>
             </div>
           </div>
-          <p v-if="images.length" data-test="nc-images-note" class="m-0 text-xs text-fg-muted">As imagens não ficam guardadas no rascunho: se você fechar o modal, elas se perdem.</p>
-          <span v-if="dictation.recording.value" data-test="nc-recording" role="status" class="flex items-center gap-1.5 text-xs text-diff-del-fg">
-            <span class="size-2 animate-pulse rounded-full bg-secondary" aria-hidden="true" />Gravando… clique no microfone para parar
+          <p v-if="images.length" data-test="nc-images-note" class="m-0 text-[0.8125rem] text-fg-muted">As imagens não ficam guardadas no rascunho: se você fechar esta janela, elas se perdem.</p>
+          <span v-if="dictation.recording.value" data-test="nc-recording" role="status" class="flex items-center gap-1.5 text-sm text-diff-del-fg">
+            <span class="size-2 animate-pulse rounded-full bg-diff-del-fg motion-reduce:animate-none" aria-hidden="true" />Gravando… clique no microfone para parar
           </span>
           <p v-else-if="dictation.error.value" role="alert" class="m-0 text-sm text-diff-del-fg">{{ dictation.error.value }}</p>
-          <div class="flex items-center gap-2.5">
-            <label for="nc-title" class="text-xs text-fg-muted">Título</label>
-            <input id="nc-title" v-model="draft.title" data-test="nc-title" placeholder="Opcional" aria-label="Título (opcional)" maxlength="200" class="h-9 min-w-0 grow rounded-md border border-line-strong bg-transparent px-3 text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-fg-muted focus-visible:ring-1 focus-visible:ring-fg-muted" />
+          <ul v-if="showExamples" data-test="nc-examples" aria-label="Sugestões para começar" class="m-0 flex list-none flex-wrap gap-2 p-0">
+            <li v-for="example in REQUEST_EXAMPLES" :key="example.title">
+              <button type="button" data-test="nc-example" :title="example.text" class="h-8 cursor-pointer rounded-full border border-line-strong bg-transparent px-3 text-[0.8125rem] text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11" @click="useExample(example.text)">{{ example.title }}</button>
+            </li>
+          </ul>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong pl-2.5 focus-within:outline-2 focus-within:outline-primary hover:bg-card max-sm:flex-1 max-sm:basis-full pointer-coarse:h-11">
+              <ProjectMark :project-id="draft.projectId" :size="20" />
+              <select v-model.number="draft.projectId" data-test="nc-project" aria-label="Projeto" :disabled="createdId !== null" :title="createdId !== null ? 'A conversa já foi criada neste projeto.' : undefined" :class="SELECT" @change="draft.groupId = null">
+                <option v-for="p in available" :key="p.id" :value="p.id">{{ p.name }}</option>
+              </select>
+            </label>
+            <label v-if="providerOptions.length > 1" class="flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong pl-2.5 focus-within:outline-2 focus-within:outline-primary hover:bg-card max-sm:flex-1 max-sm:basis-full pointer-coarse:h-11">
+              <KindMark :identity="agentIdentity(provider)" :size="20" />
+              <select :value="provider" data-test="nc-provider" aria-label="Agente" :disabled="createdId !== null || submitting" :class="SELECT" @change="selectProvider(($event.target as HTMLSelectElement).value as AgentProvider)">
+                <option v-for="id in providerOptions" :key="id" :value="id">{{ PROVIDER_NAMES[id] }}</option>
+              </select>
+            </label>
+            <span v-else data-test="nc-agent" class="flex h-10 items-center gap-2 px-1 text-sm text-fg"><KindMark :identity="agentIdentity(provider)" :size="20" />{{ agentIdentity(provider).name }}</span>
+            <span v-if="branch" data-test="nc-branch" :title="`Branch: ${branch}`" class="max-w-48 truncate px-1 font-mono text-xs text-fg-muted">{{ branch }}</span>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <button type="button" data-test="nc-more" :aria-expanded="moreOpen" aria-controls="nc-more-options" class="-ml-1 flex h-8 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-sm text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11" @click="moreOpen = !moreOpen"><IconChevron :size="14" :open="moreOpen" />Mais opções</button>
+            <div v-show="moreOpen" id="nc-more-options" class="grid gap-3 sm:grid-cols-2">
+              <div class="flex min-w-0 flex-col gap-1.5">
+                <label for="nc-title" class="text-sm font-medium text-fg">Título</label>
+                <input id="nc-title" v-model="draft.title" data-test="nc-title" placeholder="Sem título, o primeiro pedido dá o nome" aria-label="Título (opcional)" maxlength="200" class="field h-10 text-sm" />
+              </div>
+              <div v-if="projectGroups.length" class="flex min-w-0 flex-col gap-1.5">
+                <label for="nc-group" class="text-sm font-medium text-fg">Agrupador</label>
+                <select id="nc-group" v-model="draft.groupId" data-test="nc-group" :disabled="createdId !== null" class="field h-10 cursor-pointer text-sm pointer-coarse:h-11">
+                  <option :value="null">Nenhum</option>
+                  <option v-for="g in projectGroups" :key="g.id" :value="g.id">{{ groupOptionLabel(g, draft.projectId!, projects.projects) }}</option>
+                </select>
+              </div>
+            </div>
           </div>
           <p v-if="error" data-test="nc-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
         </div>
-        <footer class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-5 py-3">
-          <span class="text-xs text-fg-subtle">O rascunho fica guardado ao fechar.</span>
-          <button type="button" data-test="nc-discard" aria-label="Descartar rascunho" :disabled="submitting" class="h-9 rounded-md px-1 text-xs text-fg-muted underline underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40" @click="discard">Descartar</button>
-          <span class="grow" />
-          <span data-test="nc-hint" class="font-mono text-xs text-fg-subtle">Enter envia, Ctrl+Enter quebra linha</span>
-          <button type="button" data-test="nc-submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40" :disabled="!canSubmit" @click="submit">{{ submitting ? 'Iniciando…' : 'Iniciar conversa' }}</button>
+        <footer class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-t border-line px-4 py-3 sm:px-5">
+          <span class="text-[0.8125rem] text-fg-muted max-sm:grow">O rascunho fica guardado ao fechar.</span>
+          <button type="button" data-test="nc-discard" aria-label="Descartar rascunho" :disabled="submitting" :class="BTN_QUIET" @click="discard">Descartar</button>
+          <span class="grow max-sm:hidden" />
+          <span data-test="nc-hint" class="text-[0.8125rem] text-fg-subtle max-sm:hidden pointer-coarse:hidden">Enter envia, Ctrl+Enter quebra linha</span>
+          <button type="button" data-test="nc-submit" :class="BTN_PRIMARY" class="max-sm:h-11 max-sm:w-full" :disabled="!canSubmit" @click="submit">{{ submitting ? 'Iniciando…' : 'Iniciar conversa' }}</button>
         </footer>
       </template>
     </div>

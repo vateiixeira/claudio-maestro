@@ -28,7 +28,7 @@ describe('modo de execução', () => {
   it('serviço próprio menciona a unit e o KillMode', () => {
     const text = runModeNotice(info('systemd', 'meu.service', 'control-group'))!
     expect(text).toContain('Você usa um serviço próprio (meu.service).')
-    expect(text).toContain('Com KillMode=control-group, as sessões caem a cada reinício.')
+    expect(text).toContain('Com KillMode=control-group, as conversas caem a cada reinício.')
     expect(runModeNotice(info('systemd', 'meu.service', 'process'))).not.toContain('KillMode')
   })
 

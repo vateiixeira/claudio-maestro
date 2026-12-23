@@ -15,7 +15,7 @@ const text = computed(() => (count.value === 0 ? 'agendamento' : `${count.value}
 const label = computed(() => (count.value === 0 ? 'Tem agendamento' : text.value))
 const hint = computed(() =>
   count.value === 0
-    ? 'Agendamento criado nesta sessão'
+    ? 'Agendamento criado nesta conversa'
     : props.session.crons!.map((cron) => `${cron.schedule}, ${clip(cron.prompt)}`).join('\n'),
 )
 </script>
@@ -28,9 +28,9 @@ const hint = computed(() =>
     :title="hint"
     :aria-label="label"
     class="flex shrink-0 items-center gap-1 text-fg-muted"
-    :class="compact ? '' : 'rounded-full border border-line-strong px-1.5 font-mono text-[0.6875rem]'"
+    :class="compact ? '' : 'rounded-md border border-line-strong px-1.5 text-xs'"
   >
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5" /><path d="M5 3 2 6" /><path d="m22 6-3-3" />
     </svg>
     <span v-if="!compact">{{ text }}</span>

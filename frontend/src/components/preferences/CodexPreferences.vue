@@ -7,6 +7,10 @@ import type { Effort, PermissionMode } from '../../types/api'
 import BypassConfirmDialog from '../session/BypassConfirmDialog.vue'
 import CodexCliFooter from '../session/CodexCliFooter.vue'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
+import KindMark from '../ui/KindMark.vue'
+import { AGENTS } from '../../identity'
+import PreferenceRow from './PreferenceRow.vue'
+import PreferenceSection from './PreferenceSection.vue'
 
 defineProps<{ disabled: boolean; installed: boolean | null }>()
 const enabled = defineModel<boolean>('enabled', { required: true })
@@ -66,17 +70,25 @@ function selectModel(value: string) {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col items-start gap-2 border-t border-line pt-3">
-    <label class="flex cursor-pointer items-center gap-2.5 text-sm text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg-muted">
-      <input v-model="enabled" type="checkbox" data-test="pref-codex" aria-describedby="pref-codex-help" class="size-4 accent-primary" :disabled="disabled" />
-      Codex
-    </label>
-    <p id="pref-codex-help" class="m-0 text-xs text-fg-muted">
-      Oferece o Codex como agente para novas conversas. Precisa do <code>codex</code> instalado nesta máquina.
-      <template v-if="installed === false && !cli.info?.installed">O comando ainda não foi encontrado.</template>
-    </p>
+  <PreferenceSection title="Codex">
+    <template #icon><KindMark :identity="AGENTS.codex" /></template>
+    <PreferenceRow label="Oferecer o Codex nas conversas novas" control-id="pref-codex" hint-id="pref-codex-help">
+      <template #hint>
+        Precisa do comando <code class="font-mono text-xs text-fg">codex</code> instalado nesta máquina.
+        <template v-if="installed === false && !cli.info?.installed">O comando ainda não foi encontrado.</template>
+      </template>
+      <input
+        id="pref-codex"
+        v-model="enabled"
+        type="checkbox"
+        data-test="pref-codex"
+        aria-describedby="pref-codex-help"
+        class="size-5 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default"
+        :disabled="disabled"
+      />
+    </PreferenceRow>
     <template v-if="enabled">
-      <div class="flex flex-wrap items-center gap-2">
+      <PreferenceRow label="Modelo" hint="“Padrão” segue o que está configurado no Codex.">
         <OptionMenu
           data-test="pref-codex-model"
           name="Modelo padrão do Codex"
@@ -86,6 +98,8 @@ function selectModel(value: string) {
           :disabled="disabled"
           @select="selectModel"
         />
+      </PreferenceRow>
+      <PreferenceRow label="Raciocínio">
         <OptionMenu
           data-test="pref-codex-effort"
           name="Raciocínio padrão do Codex"
@@ -95,6 +109,8 @@ function selectModel(value: string) {
           :disabled="disabled"
           @select="(value) => (effort = value === INHERIT ? null : (value as Effort))"
         />
+      </PreferenceRow>
+      <PreferenceRow label="Permissões" hint="O que ele pode fazer sem perguntar a você.">
         <OptionMenu
           data-test="pref-codex-mode"
           name="Modo padrão do Codex"
@@ -105,9 +121,8 @@ function selectModel(value: string) {
           :disabled="disabled"
           @select="selectMode"
         />
-      </div>
-      <p class="m-0 text-xs text-fg-muted">O modelo e o raciocínio padrão seguem a configuração do Codex CLI.</p>
-      <CodexCliFooter class="w-full max-w-xs" />
+      </PreferenceRow>
+      <PreferenceRow label="Conta e consumo" stack><CodexCliFooter class="w-full max-w-sm" /></PreferenceRow>
       <BypassConfirmDialog
         v-if="confirmingBypass"
         provider-name="Codex"
@@ -115,5 +130,5 @@ function selectModel(value: string) {
         @confirm="confirmBypass"
       />
     </template>
-  </div>
+  </PreferenceSection>
 </template>

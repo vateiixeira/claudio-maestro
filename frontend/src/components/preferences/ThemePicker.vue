@@ -14,8 +14,8 @@ const SWATCH_TOKENS = ['bg', 'elevated', 'primary', 'secondary', 'info', 'diff-d
 </script>
 
 <template>
-  <fieldset class="@container m-0 flex min-w-0 flex-col gap-2 border-0 p-0" aria-describedby="pref-theme-help">
-    <legend class="mb-2 p-0 text-xs text-fg-muted">Tema</legend>
+  <fieldset class="@container m-0 flex min-w-0 flex-col gap-3 border-0 p-0" aria-describedby="pref-theme-help">
+    <legend class="mb-3 flex min-h-10 w-full items-center border-b border-line-strong p-0 pb-1 text-[0.9375rem] font-semibold text-fg">Tema</legend>
     <div class="grid grid-cols-1 gap-2.5 @xs:grid-cols-2 @3xl:grid-cols-4">
       <!-- Each card is painted with its own theme (data-theme scopes the variables to the card). -->
       <label
@@ -23,8 +23,8 @@ const SWATCH_TOKENS = ['bg', 'elevated', 'primary', 'secondary', 'info', 'diff-d
         :key="item.id"
         data-test="theme-option"
         :data-theme="item.id"
-        class="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl border bg-panel px-3 py-2.5 text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg-muted"
-        :class="theme === item.id ? 'border-fg ring-1 ring-fg' : 'border-line hover:border-line-strong'"
+        class="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-xl border bg-panel px-3 py-2.5 text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary"
+        :class="theme === item.id ? 'border-primary ring-1 ring-primary' : 'border-line hover:border-line-strong'"
         @mouseenter="hovered = item.id"
         @mouseleave="hovered = null"
         @focusin="focused = item.id"
@@ -43,7 +43,7 @@ const SWATCH_TOKENS = ['bg', 'elevated', 'primary', 'secondary', 'info', 'diff-d
           <span
             v-if="theme === item.id"
             data-test="theme-active"
-            class="shrink-0 rounded-full bg-primary px-2 py-px text-[0.6875rem] font-semibold text-primary-fg"
+            class="shrink-0 rounded-full bg-primary px-2 py-px text-xs font-semibold text-primary-fg"
           >Ativo</span>
         </span>
         <span class="flex gap-1.5" aria-hidden="true">
@@ -59,11 +59,11 @@ const SWATCH_TOKENS = ['bg', 'elevated', 'primary', 'secondary', 'info', 'diff-d
       </label>
     </div>
     <div class="mt-1 flex flex-col gap-2">
-      <p data-test="theme-preview-caption" class="m-0 text-xs text-fg-muted">Prévia: {{ previewLabel }}</p>
+      <p data-test="theme-preview-caption" class="m-0 text-sm font-medium text-fg">Prévia: {{ previewLabel }}</p>
       <ThemePreview :theme-id="previewId" />
     </div>
-    <p id="pref-theme-help" class="m-0 text-xs text-fg-muted">
-      Passe o mouse ou use as setas para ver cada tema na prévia. A escolha vale só neste navegador e muda na hora. As cores de cada tema são, na ordem: fundo, campos, ação, o que espera você, links e erro.
+    <p id="pref-theme-help" class="m-0 max-w-[68ch] text-[0.8125rem] leading-relaxed text-fg-muted">
+      <span class="pointer-coarse:hidden">Passe o mouse ou use as setas para ver cada tema na prévia. </span>As amostras são, na ordem: fundo, campos, ação, o que espera você, links e erro.
     </p>
   </fieldset>
 </template>

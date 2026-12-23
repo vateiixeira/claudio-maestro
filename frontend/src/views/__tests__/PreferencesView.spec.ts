@@ -229,8 +229,28 @@ describe('tela de preferências', () => {
     expect(router.currentRoute.value.query.aba).toBe('aparencia')
     await w.find('[role="tablist"]').trigger('keydown', { key: 'ArrowLeft' })
     await flushPromises()
-    expect(router.currentRoute.value.query.aba).toBeUndefined()
+    expect(router.currentRoute.value.query.aba).toBe('geral')
     expect(w.find('#pref-editor').exists()).toBe(true)
+  })
+
+  it('no celular, sem assunto no endereço aparece a lista; com um assunto, o link que volta a ela', async () => {
+    stub({ preferences: {} })
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/preferencias')
+    const w = mount(PreferencesView, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+    // The two are in the page; which one a narrow screen shows follows the address.
+    expect(w.find('[role="tablist"]').classes()).not.toContain('max-lg:hidden')
+    expect(w.find('[role="tabpanel"]').classes()).toContain('max-lg:hidden')
+    expect(w.find('[data-test="preferences-back"]').exists()).toBe(false)
+    await w.find('[data-test="tab-general"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ aba: 'geral' })
+    expect(w.find('[role="tablist"]').classes()).toContain('max-lg:hidden')
+    expect(w.find('[role="tabpanel"]').classes()).not.toContain('max-lg:hidden')
+    await w.find('[data-test="preferences-back"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
   })
 
   it('mostra os valores salvos e explica como o comando é usado', async () => {
@@ -262,6 +282,22 @@ describe('tela de preferências', () => {
     expect(w.find('[data-test="saved"]').text()).toContain('Preferências salvas')
     expect(w.find('[role="alert"]').exists()).toBe(false)
     expect(useLayoutStore(pinia).finishedAfterDays).toBe(10)
+  })
+
+  it('a barra de salvar só aparece depois de uma mudança, e Descartar volta ao que estava salvo', async () => {
+    stub({ preferences: { editor_command: ['code'], finished_after_days: 3 } })
+    const w = await mountView()
+    expect(w.find('[data-test="save-bar"]').exists()).toBe(false)
+    await days(w).setValue('8')
+    expect(w.find('[data-test="save-bar"]').exists()).toBe(true)
+    await w.find('[data-test="save-discard"]').trigger('click')
+    expect(days(w).element.value).toBe('3')
+    expect(w.find('[data-test="save-bar"]').exists()).toBe(false)
+    await days(w).setValue('8')
+    await w.find('[data-test="save"]').trigger('click')
+    await flushPromises()
+    expect(saved).toEqual([{ editor_command: ['code'], finished_after_days: 8 }])
+    expect(w.find('[data-test="save-bar"]').exists()).toBe(false)
   })
 
   it('campo do editor vazio remove a chave e volta ao padrão', async () => {
@@ -322,7 +358,8 @@ describe('tela de preferências', () => {
     }))
     const w = await mountView()
     expect(w.find('[role="alert"]').text()).toContain('Banco indisponível.')
-    expect(w.find('[data-test="save"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="save"]').exists()).toBe(false)
+    expect(editor(w).element.disabled).toBe(true)
     ok = true
     await w.find('[data-test="retry"]').trigger('click')
     await flushPromises()

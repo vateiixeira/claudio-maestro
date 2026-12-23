@@ -111,6 +111,7 @@ describe('atualizar pelo app', () => {
     setState({ self_update: CAN, run_mode: { kind: 'terminal', unit: null, kill_mode: null } })
     const w = mountModal()
     expect(w.get('[data-test="update-apply"]').text()).toBe('Atualizar agora')
+    expect(w.get('#update-heading').text()).toBe('Atualizar para a versão 0.2.0?')
     expect(w.get('[data-test="run-mode-notice"]').text()).toContain('rodando num terminal')
     expect(w.get('[data-test="update-manual"]').element.tagName).toBe('DETAILS')
   })
@@ -142,7 +143,7 @@ describe('atualizar pelo app', () => {
     const w = mountModal()
     await w.get('[data-test="update-apply"]').trigger('click')
     expect(spy).not.toHaveBeenCalled()
-    expect(w.text()).toContain('2 sessões em andamento serão encerradas')
+    expect(w.text()).toContain('2 conversas em andamento serão encerradas')
     await w.get('[data-test="update-confirm-drop"]').trigger('click')
     expect(spy).toHaveBeenCalledWith('0.2.0', true)
   })
@@ -158,11 +159,11 @@ describe('atualizar pelo app', () => {
     await flushPromises()
     await w.get('[data-test="update-apply"]').trigger('click')
     expect(applyUpdate).not.toHaveBeenCalled()
-    expect(w.text()).toContain('2 sessões em andamento serão encerradas')
+    expect(w.text()).toContain('2 conversas em andamento serão encerradas')
   })
 
   it('contagem velha: o 409 estruturado mostra a confirmação e confirmar manda a confirmação', async () => {
-    const detail = { code: 'sessions_drop', sessions: 2, message: '2 sessões em andamento serão encerradas; confirme para continuar' }
+    const detail = { code: 'sessions_drop', sessions: 2, message: '2 conversas em andamento serão encerradas; confirme para continuar' }
     applyUpdate.mockRejectedValueOnce(new ApiError(409, detail.message, 'x', detail))
     applyUpdate.mockResolvedValueOnce({ job: job() as never })
     setState({ self_update: CAN, agentd: { enabled: false, live_children: null }, live_sessions: 0 })
@@ -171,7 +172,7 @@ describe('atualizar pelo app', () => {
     await flushPromises()
     expect(applyUpdate).toHaveBeenCalledWith('0.2.0', false)
     expect(w.find('[data-test="update-apply-error"]').exists()).toBe(false)
-    expect(w.text()).toContain('2 sessões em andamento serão encerradas.')
+    expect(w.text()).toContain('2 conversas em andamento serão encerradas.')
     expect(document.activeElement).toBe(w.get('[data-test="update-confirm-drop"]').element)
     await w.get('[data-test="update-confirm-drop"]').trigger('click')
     await flushPromises()
@@ -185,14 +186,14 @@ describe('atualizar pelo app', () => {
     const w = mountModal()
     await w.get('[data-test="update-apply"]').trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('1 sessão em andamento será encerrada.')
+    expect(w.text()).toContain('1 conversa em andamento será encerrada.')
   })
 
   it('com uma sessão, usa o singular', async () => {
     setState({ self_update: CAN, agentd: { enabled: false, live_children: null }, live_sessions: 1 })
     const w = mountModal()
     await w.get('[data-test="update-apply"]').trigger('click')
-    expect(w.text()).toContain('1 sessão em andamento será encerrada.')
+    expect(w.text()).toContain('1 conversa em andamento será encerrada.')
   })
 
   it('mostra os passos e a saída durante a atualização', () => {
@@ -262,7 +263,7 @@ describe('atualizar pelo app', () => {
 
   it('já está na versão mais nova', () => {
     setState({ self_update: CAN, job: job({ state: 'up-to-date', step: 'fetch' }) })
-    expect(mountModal().text()).toContain('O clone já está na versão mais nova')
+    expect(mountModal().text()).toContain('A pasta do Maestro já está na versão mais nova')
   })
 
   it('mostra erro ao iniciar', async () => {

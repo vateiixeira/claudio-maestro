@@ -9,7 +9,12 @@ import {
   type OrchestrationSettings,
   type OrchestrationSkill,
 } from '../../api/orchestration'
+import { BTN, ERROR } from '../ui/buttonStyles'
+import IconCheck from '../icons/IconCheck.vue'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
+import PreferencePage from './PreferencePage.vue'
+import PreferenceRow from './PreferenceRow.vue'
+import PreferenceSection from './PreferenceSection.vue'
 
 const MIN_DEPTH = 1
 const MAX_DEPTH = 99
@@ -119,94 +124,53 @@ async function installSkill() {
     installing.value = false
   }
 }
-
-const label = ' text-xs text-fg-subtle'
-const row = 'flex items-center gap-4 border-b border-line py-3'
-const num = 'h-[30px] w-16 rounded-lg border border-line-strong bg-elevated px-2 text-center font-mono text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40'
 </script>
 
 <template>
-  <div class="flex flex-col">
-    <div v-if="loadError" data-test="orch-load-error" class="flex flex-col items-start gap-3 px-7 pt-6">
-      <p role="alert" class="m-0 w-full rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">
-        Não foi possível ler as configurações da orquestração. {{ loadError }}
-      </p>
-      <button type="button" data-test="orch-retry" class="h-11 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" @click="load">Tentar de novo</button>
-    </div>
+  <PreferencePage
+    title="Orquestração de agentes"
+    lead="Uma conversa divide um trabalho grande e abre outras conversas, os ajudantes, para fazer as partes. O que você mudar aqui vale na hora."
+    :load-error="loadError && `Não foi possível ler as configurações da orquestração. ${loadError}`"
+    error-test="orch-load-error"
+    retry-test="orch-retry"
+    :aria-busy="loading"
+    @retry="load"
+  >
+    <PreferenceSection title="Regras">
+      <PreferenceRow label="Quantos níveis de ajudantes" control-id="orch-depth" hint="Quantas vezes um ajudante pode abrir os próprios ajudantes. Com 1, só a conversa que coordena abre outras.">
+        <input
+          id="orch-depth"
+          :value="depthText"
+          data-test="orch-depth"
+          type="number"
+          inputmode="numeric"
+          :min="MIN_DEPTH"
+          :max="MAX_DEPTH"
+          step="1"
+          :disabled="!ready"
+          class="field h-10 w-20! text-center text-sm tabular-nums"
+          @input="depthText = ($event.target as HTMLInputElement).value"
+          @change="commitDepth"
+        />
+      </PreferenceRow>
+      <PreferenceRow label="Fechar ajudantes que terminaram" hint="Fecha a conversa 2 minutos depois que ela termina, a menos que você escolha Manter aberta. Se ela voltar a trabalhar, os 2 minutos recomeçam.">
+        <ToggleSwitch id="orch-auto-release" :model-value="form.worker_auto_release" label="Fechar ajudantes que terminaram" :disabled="!ready" @update:model-value="toggle('worker_auto_release', $event)" />
+      </PreferenceRow>
+      <PreferenceRow label="Deixar quem coordena aprovar permissões" hint="A conversa que coordena pode permitir o pedido de um ajudante, com um motivo. Você continua vendo Permitir e Negar, e vale a primeira resposta.">
+        <ToggleSwitch id="orch-approvals" :model-value="form.coordinator_approvals" label="Deixar quem coordena aprovar permissões" :disabled="!ready" @update:model-value="toggle('coordinator_approvals', $event)" />
+      </PreferenceRow>
+      <p v-if="error" role="alert" :class="ERROR" class="pt-3">{{ error }}</p>
+    </PreferenceSection>
 
-    <div class="flex flex-col gap-6 px-7 py-6" :aria-busy="loading">
-      <div class="flex flex-col gap-1">
-        <h2 class="m-0 text-base font-semibold text-fg">Orquestração de agentes</h2>
-        <p class="m-0 text-xs text-fg-muted">
-          Coordene vários agentes pelo Maestro: uma conversa divide o trabalho e outras conversas, os workers, fazem as partes.
-        </p>
-      </div>
-
-      <section class="flex flex-col" aria-labelledby="orch-options-title">
-        <h2 id="orch-options-title" :class="[label, 'm-0 flex h-7 items-center border-b border-line-strong']">Opções</h2>
-        <div :class="row">
-          <div class="flex-1">
-            <label for="orch-depth" class="text-sm font-medium text-fg">Profundidade de workers aninhados</label>
-            <p class="m-0 text-xs text-fg-muted">Quantas gerações de workers podem abrir os próprios workers. 1 deixa a árvore de agentes plana.</p>
-          </div>
-          <input
-            id="orch-depth"
-            :value="depthText"
-            data-test="orch-depth"
-            type="number"
-            inputmode="numeric"
-            :min="MIN_DEPTH"
-            :max="MAX_DEPTH"
-            step="1"
-            :disabled="!ready"
-            :class="num"
-            @input="depthText = ($event.target as HTMLInputElement).value"
-            @change="commitDepth"
-          />
-        </div>
-        <div :class="row">
-          <div class="flex-1">
-            <div class="text-sm font-medium text-fg">Fechar workers que terminaram</div>
-            <p class="m-0 text-xs text-fg-muted">Fecha a conversa de um worker 2 minutos depois que ele termina, a menos que você escolha Manter aberta. Se ele voltar a trabalhar, os 2 minutos recomeçam quando terminar.</p>
-          </div>
-          <ToggleSwitch id="orch-auto-release" :model-value="form.worker_auto_release" label="Fechar workers que terminaram" :disabled="!ready" @update:model-value="toggle('worker_auto_release', $event)" />
-        </div>
-        <div :class="row">
-          <div class="flex-1">
-            <div class="text-sm font-medium text-fg">Deixar o coordenador aprovar permissões dos workers</div>
-            <p class="m-0 text-xs text-fg-muted">Um agente coordenador pode permitir um pedido de permissão de um worker, com um motivo. Você continua vendo Permitir e Negar, e vale a primeira resposta.</p>
-          </div>
-          <ToggleSwitch id="orch-approvals" :model-value="form.coordinator_approvals" label="Deixar o coordenador aprovar permissões dos workers" :disabled="!ready" @update:model-value="toggle('coordinator_approvals', $event)" />
-        </div>
-        <p v-if="error" role="alert" class="mt-3 mb-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ error }}</p>
-      </section>
-
-      <section class="flex flex-col" aria-labelledby="orch-skill-title">
-        <h2 id="orch-skill-title" :class="[label, 'm-0 flex h-7 items-center border-b border-line-strong']">Skill de orquestração</h2>
-        <div :class="[row, 'flex-wrap']">
-          <div class="min-w-48 flex-1">
-            <p class="m-0 text-xs text-fg-muted">
-              Ensina o Claude a usar <code class="font-mono">maestro orchestration</code>.<template v-if="skill"> Fica em <span data-test="orch-skill-path" class="font-mono break-all">{{ skill.path }}</span>.</template>
-            </p>
-          </div>
-          <span v-if="skillCurrent || justInstalled && skillInstalled" data-test="orch-skill-status" role="status" class="font-mono text-xs text-ok-soft">Instalada.</span>
-          <button
-            type="button"
-            data-test="orch-skill-install"
-            class="h-9 rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="installing"
-            @click="installSkill"
-          >{{ skillInstalled ? 'Reinstalar' : 'Instalar a skill' }}</button>
-        </div>
-        <p v-if="skillError" data-test="orch-skill-error" role="alert" class="mt-3 mb-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ skillError }}</p>
-      </section>
-
-      <section class="flex flex-col gap-1" aria-labelledby="orch-how-title">
-        <h2 id="orch-how-title" :class="[label, 'm-0 flex h-7 items-center border-b border-line-strong']">Como usar</h2>
-        <p class="m-0 pt-2 text-xs text-fg-muted">
-          Numa conversa de projeto, peça ao Claude para orquestrar a tarefa. Ele cria um Run, divide em Tasks e abre workers; você acompanha tudo pela pílula acima do campo de digitação e responde às permissões ali mesmo.
-        </p>
-      </section>
-    </div>
-  </div>
+    <PreferenceSection title="Como usar" hint="Numa conversa de projeto, peça ao Claude para orquestrar a tarefa. Ele divide em partes e abre os ajudantes; você acompanha tudo na faixa acima do campo de mensagem e responde às permissões ali mesmo.">
+      <PreferenceRow label="Instruções de orquestração">
+        <template #hint>
+          Uma skill que ensina o Claude a usar <code class="font-mono text-xs text-fg">maestro orchestration</code>.<template v-if="skill"> Fica em <span data-test="orch-skill-path" class="font-mono text-xs break-all">{{ skill.path }}</span>.</template>
+        </template>
+        <span v-if="skillCurrent || justInstalled && skillInstalled" data-test="orch-skill-status" role="status" class="inline-flex items-center gap-1 text-sm text-ok-soft"><IconCheck :size="14" />Instalada.</span>
+        <button type="button" data-test="orch-skill-install" :class="BTN" :disabled="installing" @click="installSkill">{{ skillInstalled ? 'Reinstalar' : 'Instalar' }}</button>
+      </PreferenceRow>
+      <p v-if="skillError" data-test="orch-skill-error" role="alert" :class="ERROR" class="pt-3">{{ skillError }}</p>
+    </PreferenceSection>
+  </PreferencePage>
 </template>
