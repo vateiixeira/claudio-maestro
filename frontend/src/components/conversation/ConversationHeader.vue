@@ -20,7 +20,7 @@ import { finishWithUndo, markWithUndo } from '../marks/undo'
 import { errorMessage, openInEditor } from '../../api/http'
 import { behindCount, behindTitle } from '../../gitSync'
 import { isDiscarded, markChipText } from '../../conversation/marks'
-import { needsYou } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import { useMinuteClock } from '../../minuteClock'
 import { useConversationStore } from '../../stores/conversation'
 import { repoLabel, useGitStore } from '../../stores/git'
@@ -68,7 +68,7 @@ const stateLabel = computed(() => {
   if (!listed.value) return ''
   const state = listed.value.state
   if (state === 'error') return 'Erro'
-  if (state === 'awaiting_decision') return 'Aguardando você'
+  if (state === 'awaiting_decision') return 'Espera você'
   return displayStateLabel(listed.value)
 })
 const showProject = computed(() => props.showPath && !!project.value)
@@ -225,7 +225,7 @@ async function openProject() {
     <span data-test="state-live" role="status" aria-live="polite" class="sr-only">{{ stateLabel }}</span>
     <div data-test="header-strip" class="flex min-h-10 items-center gap-2">
       <MobileNavigationButton v-if="showPath" />
-      <DisplayStateIcon v-if="listed" :display="listed.display_state" :size="18" :quiet="!needsYou(listed)" />
+      <DisplayStateIcon v-if="listed" :display="listed.display_state" :size="18" :quiet="!waitsForYou(listed)" />
       <div data-test="header-title" class="flex min-w-0 grow items-center gap-1">
         <input
           v-if="editing"

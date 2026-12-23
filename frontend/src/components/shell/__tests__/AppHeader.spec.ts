@@ -107,7 +107,7 @@ describe('cabeçalho', () => {
     ])
     const wrapper = mountHeader()
     expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('2')
-    expect(wrapper.find('[data-test="nav-inbox"] .sr-only').text()).toContain('aguardando você')
+    expect(wrapper.find('[data-test="nav-inbox"] .sr-only').text()).toMatch(/^esperam? você$/)
   })
 
   it('soma na Caixa os itens que esperam você de todos os bots às conversas que aguardam você', () => {
@@ -137,7 +137,7 @@ describe('cabeçalho', () => {
     expect(mountHeader().find('[data-test="inbox-count"]').exists()).toBe(false)
   })
 
-  it('com o selo de aguardando você, a Caixa abre direto nessa aba; sem selo, abre sem aba', async () => {
+  it('com o selo de quem espera você, a Caixa abre direto nessa aba; sem selo, abre sem aba', async () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', display_state: 'running' })])
     const wrapper = mountHeader()

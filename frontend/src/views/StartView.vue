@@ -7,8 +7,10 @@ import ProjectMark from '../components/ui/ProjectMark.vue'
 import { deliveryTitle, formatDayLong, formatTime, localDay } from '../deliveries'
 import { useDeliveriesStore } from '../stores/deliveries'
 import { useSessionsStore } from '../stores/sessions'
-import { isRestingWorker, needsYou } from '../conversation/needsYou'
-import { isDiscarded, markLane } from '../conversation/marks'
+import { waitsForYou } from '../conversation/needsYou'
+import { matchesConversationsState } from '../conversationList'
+import { useWaitingItems } from '../shellNav'
+import { isDiscarded } from '../conversation/marks'
 import { useMinuteClock } from '../minuteClock'
 import StartSessionRow from '../components/start/StartSessionRow.vue'
 import ClaudeAuthStatus from '../components/start/ClaudeAuthStatus.vue'
@@ -16,20 +18,20 @@ import { BTN, ERROR } from '../components/ui/buttonStyles'
 import { isWorking } from '../sessionState'
 
 const COLUMN_ROWS = 8
+const ANSWERED_ROWS = 3
 const DELIVERED_ROWS = 4
 
 const sessions = useSessionsStore()
 const deliveries = useDeliveriesStore()
 
-// "Com você": the conversations waiting for the user (the ones that ask first).
-const waiting = computed(() =>
-  sessions.withBots
-    .filter((s) => s.display_state === 'waiting' && !isRestingWorker(s) && markLane(s) === 'now')
-    .sort((a, b) => Number(needsYou(b)) - Number(needsYou(a))),
-)
-// "Mais N conversas" leads to the list of Conversas, which leaves the bots' conversations out: only the project ones past the rows count.
-const waitingMore = computed(() => waiting.value.slice(COLUMN_ROWS).filter((s) => !s.bot).length)
-const withYouText = computed(() => (waiting.value.length ? `${waiting.value.length} ${waiting.value.length === 1 ? 'conversa' : 'conversas'}` : ''))
+// "Espera você": the one rule of the app, the same number as the Caixa. The items of the bots are part of it.
+const waiting = computed(() => sessions.withBots.filter(waitsForYou))
+const items = useWaitingItems()
+const many = (n: number, one: string, other: string) => `${n} ${n === 1 ? one : other}`
+const waitingTotal = computed(() => waiting.value.length + items.value)
+// "Já responderam": stopped after an answer that was read. Nobody asks for anything, so it is another list, with another sign.
+const answered = computed(() => sessions.withBots.filter((s) => matchesConversationsState(s, 'ja-responderam')))
+const answeredShown = computed(() => answered.value.slice(0, Math.max(ANSWERED_ROWS, COLUMN_ROWS - waiting.value.length)))
 
 const running = computed(() => sessions.withBots.filter((s) => isWorking(s) && !isDiscarded(s)))
 
@@ -47,17 +49,19 @@ const deliveredText = computed(() => {
 const allDelivered = computed(() => delivered.value ?? [])
 const seconds = computed(() => Math.floor(clock.value / 1000))
 
-// The headline answers first: how many conversations ask for you. The rest of the day is one line under it.
-const asking = computed(() => waiting.value.filter(needsYou).length)
+// The headline answers first: how many things wait for you. The rest of the day is one line under it.
 const headline = computed(() => {
   if (!sessions.loaded) return 'Início'
-  if (asking.value) return `${asking.value} ${asking.value === 1 ? 'conversa espera' : 'conversas esperam'} você`
+  if (waitingTotal.value) {
+    const parts = [waiting.value.length ? many(waiting.value.length, 'conversa', 'conversas') : '', items.value ? many(items.value, 'item', 'itens') : ''].filter(Boolean)
+    return `${parts.join(' e ')} ${waitingTotal.value === 1 ? 'espera' : 'esperam'} você`
+  }
   const n = running.value.length
   return n ? `${n} ${n === 1 ? 'conversa' : 'conversas'} em andamento` : 'Nada espera você agora'
 })
 const dayLine = computed(() => {
   const parts = [formatDayLong(today.value)]
-  if (asking.value && running.value.length) parts.push(`${running.value.length} em andamento`)
+  if (waitingTotal.value && running.value.length) parts.push(`${running.value.length} em andamento`)
   if (delivered.value?.length) parts.push(`${delivered.value.length} ${delivered.value.length === 1 ? 'entrega' : 'entregas'}`)
   return parts.join(', ')
 })
@@ -81,7 +85,7 @@ const EMPTY = 'm-0 py-5 text-sm leading-relaxed text-fg-muted'
       <header class="flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
           <h1 data-test="start-headline" class="m-0 flex items-center gap-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.025em] text-balance [font-stretch:88%] lg:text-[2.25rem]">
-            <IconFermata v-if="asking" :size="34" class="text-secondary" />{{ headline }}
+            <IconFermata v-if="waitingTotal" :size="34" class="text-secondary" />{{ headline }}
           </h1>
           <p data-test="start-day" class="m-0 mt-1.5 text-[0.9375rem] text-fg-muted">{{ dayLine }}</p>
         </div>
@@ -91,15 +95,32 @@ const EMPTY = 'm-0 py-5 text-sm leading-relaxed text-fg-muted'
       <DayScore :sessions="sessions.withBots" :deliveries="allDelivered" :now="seconds" />
 
       <div class="grid min-w-0 items-start gap-x-10 gap-y-9 lg:grid-cols-3">
-        <section data-test="start-with-you" aria-labelledby="with-you-title" :class="SECTION">
-          <div :class="SECTION_HEAD">
-            <h2 id="with-you-title" :class="SECTION_TITLE">Com você</h2>
-            <span v-if="withYouText" :class="SECTION_COUNT">{{ withYouText }}</span>
-          </div>
-          <StartSessionRow v-for="session in waiting.slice(0, COLUMN_ROWS)" :key="session.session_id" data-test="start-waiting" :session="session" />
-          <RouterLink v-if="waitingMore > 0" data-test="start-waiting-more" to="/sessions?estado=sua-vez" :class="[LINK, 'pt-3']">Mais {{ waitingMore }} {{ waitingMore === 1 ? 'conversa' : 'conversas' }}</RouterLink>
-          <p v-if="!waiting.length" :class="EMPTY">Nada espera você agora.</p>
-        </section>
+        <div class="flex min-w-0 flex-col gap-9">
+          <section data-test="start-with-you" aria-labelledby="with-you-title" :class="SECTION">
+            <div :class="SECTION_HEAD">
+              <h2 id="with-you-title" :class="SECTION_TITLE">Espera você</h2>
+              <span v-if="waitingTotal" data-test="start-waiting-count" :class="SECTION_COUNT">{{ waitingTotal }}</span>
+              <span class="flex-1" />
+              <RouterLink v-if="waitingTotal" to="/inbox?aba=pede-voce" :class="LINK">Ver na Caixa</RouterLink>
+            </div>
+            <StartSessionRow v-for="session in waiting.slice(0, COLUMN_ROWS)" :key="session.session_id" data-test="start-waiting" :session="session" />
+            <RouterLink v-if="items" data-test="start-waiting-items" to="/inbox?aba=pede-voce" class="flex min-w-0 items-center gap-3 border-b border-line px-1 py-3 text-fg no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              <IconFermata :size="16" class="text-secondary" />
+              <span class="text-[0.9375rem] leading-snug">{{ many(items, 'item de bot para responder', 'itens de bots para responder') }}</span>
+            </RouterLink>
+            <RouterLink v-if="waiting.length > COLUMN_ROWS" data-test="start-waiting-more" to="/inbox?aba=pede-voce" :class="[LINK, 'pt-3']">Mais {{ many(waiting.length - COLUMN_ROWS, 'conversa', 'conversas') }}</RouterLink>
+            <p v-if="!waitingTotal" :class="EMPTY">Nada espera você agora.</p>
+          </section>
+
+          <section v-if="answered.length" data-test="start-answered" aria-labelledby="answered-title" :class="SECTION">
+            <div :class="SECTION_HEAD">
+              <h2 id="answered-title" :class="SECTION_TITLE">Já responderam</h2>
+              <span data-test="start-answered-count" :class="SECTION_COUNT">{{ answered.length }}</span>
+            </div>
+            <StartSessionRow v-for="session in answeredShown" :key="session.session_id" data-test="start-answered-row" :session="session" />
+            <RouterLink v-if="answered.length > answeredShown.length" data-test="start-answered-more" to="/sessions?estado=ja-responderam" :class="[LINK, 'pt-3']">Mais {{ many(answered.length - answeredShown.length, 'conversa', 'conversas') }}</RouterLink>
+          </section>
+        </div>
 
         <section data-test="start-running-section" aria-labelledby="running-title" :class="SECTION">
           <div :class="SECTION_HEAD">

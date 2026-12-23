@@ -176,7 +176,7 @@ describe('página do bot: a pílula do cabeçalho', () => {
     expect(state().text()).toBe('Disponível')
     store.overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 2 }) }
     await flushPromises()
-    expect(state().text()).toBe('2 precisam de você')
+    expect(state().text()).toBe('2 esperam você')
     expect(wrapper.get('[data-test="bot-pill"]').attributes('aria-describedby')).toBe(state().attributes('id'))
   })
 })
@@ -800,7 +800,7 @@ describe('página do bot: painel lateral', () => {
     overviewBody = [makeBotOverview({ botId: 'b1', needsYou: 2 })]
     const { wrapper } = await open('/bots/b1')
     await wrapper.get('[data-test="panel-toggle"]').trigger('click')
-    expect(wrapper.get('[data-test="panel-toggle"]').attributes('aria-label')).toBe('Mostrar painel, 2 precisam de você')
+    expect(wrapper.get('[data-test="panel-toggle"]').attributes('aria-label')).toBe('Mostrar painel, 2 esperam você')
   })
 })
 

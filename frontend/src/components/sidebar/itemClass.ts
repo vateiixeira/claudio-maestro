@@ -1,4 +1,5 @@
-import { needsYou, type NeedsYouFields } from '../../conversation/needsYou'
+import { waitsForYou, type NeedsYouFields } from '../../conversation/needsYou'
+import type { Session } from '../../types/api'
 
 /** Classes of a sidebar entry; `active` marks the page being shown. */
 export function sidebarItemClass(active: boolean): string[] {
@@ -16,7 +17,7 @@ export function sidebarNestedItemClass(active: boolean, prominent: boolean): str
   ]
 }
 
-/** A waiting session is quiet (outline triangle, no orange) when `needsYou` is false. */
-export function isQuietSession(s: NeedsYouFields): boolean {
-  return !needsYou(s)
+/** A stopped session is quiet (the rest, no amber) when it does not wait for the person. */
+export function isQuietSession(s: NeedsYouFields & { display_state: Session['display_state'] }): boolean {
+  return !waitsForYou(s)
 }

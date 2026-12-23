@@ -22,5 +22,5 @@ it('nas abas a fermata cheia é só da conversa que pede algo', () => {
     props: { bot: makeBot(), chats: [chat('rest'), chat('ask')], activeChat: null, panelOpen: false },
     global: { plugins: [pinia, createAppRouter(createMemoryHistory())] },
   })
-  expect(w.findAll('[data-test="chat-tab-state"]').map((icon) => icon.attributes('data-shape'))).toEqual(['fermata-quiet', 'fermata'])
+  expect(w.findAll('[data-test="chat-tab-state"]').map((icon) => icon.attributes('data-shape'))).toEqual(['rest', 'fermata'])
 })

@@ -18,6 +18,7 @@ import { openSessions } from '../sidebar/openList'
 import { deleteBotAndForget } from '../../bots/botActions'
 import { botSearch } from '../../bots/botSearch'
 import { BOT_SORT_MODES, botSort, type BotSortMode } from '../../bots/botSort'
+import { useBotOverview, useChatRests } from '../../bots/botWaiting'
 import { botRoute } from '../../bots/routes'
 import { startedByBot } from '../../bots/startedByBot'
 import { readBotsPrefs, readEmptySkipped, writeBotsPrefs, writeEmptySkipped } from '../../bots/sidebarPrefs'
@@ -32,7 +33,7 @@ import {
   SECTION_TITLE, SECTION_TOTAL_ONE, SECTION_TOTAL_OTHER, SECTION_UNREAD_ONE, SECTION_UNREAD_OTHER,
 } from '../../bots/textsSidebar'
 import { hasRequest } from '../../conversation/marks'
-import { needsYou } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import { formatElapsedShort } from '../../format'
 import { useMinuteClock } from '../../minuteClock'
 import { isBotUnfolded, isSectionCollapsed, setBotUnfolded, setSectionCollapsed } from '../../sidebarCollapse'
@@ -53,6 +54,10 @@ const now = useMinuteClock()
 const STRIP_MAX = 8
 const CHATS_SHOWN = 5
 
+// What waits for you in each bot counts its items, its chats and what it started, the same as the page of the bot.
+const overviewOf = useBotOverview()
+const overviews = computed(() => Object.fromEntries(bots.bots.flatMap((bot) => { const own = overviewOf(bot.id); return own ? [[bot.id, own]] : [] })))
+
 const prefs = ref(readBotsPrefs())
 const emptySkipped = ref(readEmptySkipped())
 const folded = computed(() => isSectionCollapsed('bots'))
@@ -64,7 +69,7 @@ const searchOpen = ref(false)
 // "Mostrar" on the paused matches of a search: for this search only.
 const showPausedFound = ref(false)
 const hidingPaused = computed(() => prefs.value.hidePaused && !showPausedFound.value)
-const sorted = computed(() => botSort(bots.bots, bots.overview, prefs.value.sort, { hidePaused: hidingPaused.value }))
+const sorted = computed(() => botSort(bots.bots, overviews.value, prefs.value.sort, { hidePaused: hidingPaused.value }))
 const shown = computed(() => botSearch(sorted.value, query.value))
 const searching = computed(() => query.value.trim() !== '')
 const pausedFound = computed(() =>
@@ -84,7 +89,7 @@ const announcement = computed(() =>
 const showEmptyCard = computed(() => bots.bots.length === 0 && !emptySkipped.value)
 
 const summary = computed(() => {
-  const overview = bots.overview
+  const overview = overviews.value
   const count = (test: (id: string) => boolean) => bots.bots.filter((bot) => test(bot.id)).length
   const many = (n: number, one: string, other: string) => fill(n === 1 ? one : other, { count: n })
   const attention = count((id) => (overview[id]?.needsYou ?? 0) > 0)
@@ -105,7 +110,7 @@ function toggleSection() {
 // --- The folded strip ------------------------------------------------------------------------------------
 
 function urgency(bot: Bot): number {
-  const overview = bots.overview[bot.id]
+  const overview = overviews.value[bot.id]
   if ((overview?.needsYou ?? 0) > 0) return 0
   if (overview?.replying) return 1
   if (overview?.unread) return 2
@@ -116,14 +121,14 @@ const strip = computed(() => {
   return { faces: ranked.slice(0, STRIP_MAX), more: Math.max(0, ranked.length - STRIP_MAX) }
 })
 function badgeOf(bot: Bot): BotBadge | null {
-  const overview = bots.overview[bot.id]
+  const overview = overviews.value[bot.id]
   if ((overview?.needsYou ?? 0) > 0) return 'needs_you'
   if (overview?.replying) return 'replying'
   if (overview?.unread) return 'unread'
   return bot.paused ? 'paused' : null
 }
 function faceTip(bot: Bot): string {
-  const overview = bots.overview[bot.id]
+  const overview = overviews.value[bot.id]
   const state = bot.paused
     ? ROW_PAUSED
     : (overview?.needsYou ?? 0) > 0
@@ -248,6 +253,7 @@ function chatTitle(chat: BotChat): string {
   // The backend calls the main chat "Home Chat"; on the screen it has one name everywhere.
   return chat.home ? CHATS_HOME : chat.title || CHATS_UNTITLED
 }
+const chatRests = useChatRests()
 function chatActive(bot: Bot, chat: BotChat): boolean {
   if (route.name !== 'bot' || route.params.id !== bot.id) return false
   const open = route.query.chat
@@ -258,7 +264,8 @@ function chatActive(bot: Bot, chat: BotChat): boolean {
 // workers no listed chat shows (kept open after their work ended, or of a chat out of the list), and what asks for the
 // person even with the bot folded.
 const startedOpen = computed(() => openSessions(sessions.withBots.filter(startedByBot)))
-const asksForYou = (s: Session) => s.display_state === 'waiting' && (s.bot ? hasRequest(s) : needsYou(s))
+// A round that only has news is already in the count of its bot; one that asks for something gets its row.
+const asksForYou = (s: Session) => waitsForYou(s) && (!s.bot || hasRequest(s))
 function alsoStarted(bot: Bot): Session[] {
   const unfolded = isBotUnfolded(bot.id)
   const visible = new Set(unfolded ? chatsOf(bot).shown.flatMap((chat) => [chat.sessionId, ...chat.workers.map((w) => w.sessionId)]) : [])
@@ -614,7 +621,7 @@ function skipEmpty() {
       <template v-for="bot in shown" :key="bot.id">
         <SidebarBotRow
           :bot="bot"
-          :overview="bots.overview[bot.id]"
+          :overview="overviews[bot.id]"
           :active="route.name === 'bot' && route.params.id === bot.id"
           :unfolded="isBotUnfolded(bot.id)"
           :renaming="renamingId === bot.id"
@@ -637,7 +644,7 @@ function skipEmpty() {
               :class="[sidebarNestedItemClass(chatActive(bot, chat), chat.unread || chat.state === 'running'), 'min-w-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary']"
               :aria-current="chatActive(bot, chat) ? 'page' : undefined"
             >
-              <span v-if="chat.state" class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="chat.state" :size="10" /></span>
+              <span v-if="chat.state" class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="chat.state" :size="10" :quiet="chatRests(chat)" /></span>
               <span
                 data-test="bot-chat-title"
                 :title="chatTitle(chat)"

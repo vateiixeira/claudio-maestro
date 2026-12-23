@@ -223,7 +223,7 @@ describe('painel Detalhes', () => {
   it('mostra as propriedades da conversa', async () => {
     const wrapper = await mountPanel()
 
-    expect(wrapper.find('[data-test="prop-state"]').text()).toContain('Sua vez')
+    expect(wrapper.find('[data-test="prop-state"]').text()).toContain('Já respondeu')
     expect(wrapper.find('[data-test="prop-project"] a').attributes('href')).toBe('/projects/1')
     expect(wrapper.find('[data-test="prop-branch"]').text()).toContain('main')
     expect(wrapper.find('[data-test="prop-context"]').text()).toContain('42%')

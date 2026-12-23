@@ -556,7 +556,7 @@ describe('página da conversa', () => {
       expect(live().attributes('role')).toBe('status')
       expect(live().attributes('aria-live')).toBe('polite')
       expect(live().classes()).toContain('sr-only')
-      expect(live().text()).toBe('Sua vez')
+      expect(live().text()).toBe('Já respondeu')
 
       const sessions = useSessionsStore(pinia)
       sessions.setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', display_state: 'running', state: 'running' })])
@@ -565,7 +565,7 @@ describe('página da conversa', () => {
 
       sessions.setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', display_state: 'waiting', state: 'awaiting_decision', awaiting_decision: true })])
       await flushPromises()
-      expect(live().text()).toBe('Aguardando você')
+      expect(live().text()).toBe('Espera você')
 
       sessions.setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', display_state: 'waiting', state: 'error' })])
       await flushPromises()
@@ -600,8 +600,8 @@ describe('página da conversa', () => {
     })
 
     it('Fechar preserva a aba do projeto e os outros filtros do endereço', async () => {
-      const wrapper = await mountEmbedded({}, {}, '&visao=conversas&estado=sua-vez')
-      expect(wrapper.get('[data-test="embedded-close"]').attributes('href')).toBe('/projects/1?visao=conversas&estado=sua-vez')
+      const wrapper = await mountEmbedded({}, {}, '&visao=conversas&estado=finalizadas')
+      expect(wrapper.get('[data-test="embedded-close"]').attributes('href')).toBe('/projects/1?visao=conversas&estado=finalizadas')
     })
 
     it('o painel Detalhes é sempre gaveta, mesmo em tela larga e com a preferência aberta', async () => {

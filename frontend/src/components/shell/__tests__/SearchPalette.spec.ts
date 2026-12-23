@@ -67,7 +67,7 @@ describe('busca geral: conversas', () => {
     expect(result.text()).toContain('Finalizada')
   })
 
-  it('resultados em espera comum têm o arco discreto, e o que precisa de você o laranja', async () => {
+  it('resultados em espera comum têm o arco discreto, e o que espera você o laranja', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([
       makeSession({ session_id: 'a', title: 'Calma', display_state: 'waiting', unread: false }),
       makeSession({ session_id: 'b', title: 'Pede', display_state: 'waiting', unread: true }),
@@ -77,7 +77,7 @@ describe('busca geral: conversas', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     const shapes = w.findAll('[data-test="search-result"]').map((r) => r.find('[data-shape]').attributes('data-shape'))
-    expect(shapes).toEqual(['fermata-quiet', 'fermata'])
+    expect(shapes).toEqual(['rest', 'fermata'])
   })
 
   it('o ícone de estado tem 11 px e o rótulo diferencia espera comum de espera que pede você', async () => {
@@ -91,8 +91,8 @@ describe('busca geral: conversas', () => {
     await flushPromises()
     const results = w.findAll('[data-test="search-result"]')
     expect(results[0]!.get('[data-shape] svg').attributes('width')).toBe('11')
-    expect(results[0]!.text()).toContain('Sua vez')
-    expect(results[1]!.text()).toContain('Aguardando você')
+    expect(results[0]!.text()).toContain('Já respondeu')
+    expect(results[1]!.text()).toContain('Espera você')
   })
 
   it('cada resultado mostra as etiquetas da sessão', async () => {

@@ -12,7 +12,7 @@ import ProjectMark from '../components/ui/ProjectMark.vue'
 import TextField from '../components/ui/TextField.vue'
 import { errorMessage } from '../api/http'
 import { isDiscarded } from '../conversation/marks'
-import { needsYou } from '../conversation/needsYou'
+import { waitsForYou } from '../conversation/needsYou'
 import { useMinuteClock } from '../minuteClock'
 import { activityText, isActiveToday, shortPath, staleDays } from '../projectsList'
 import { changedCount, repoLabel, useGitStore } from '../stores/git'
@@ -38,7 +38,7 @@ const activity = computed(() => Object.fromEntries(projects.regular.map(project 
   const running = list.filter(isWorking).length
   const open = list.filter(s => s.display_state !== 'finished').length
   // The same rule as the count of the Início: what stopped for the person, never an idle worker.
-  const waiting = list.filter(s => s.display_state === 'waiting' && needsYou(s)).length
+  const waiting = list.filter(waitsForYou).length
   const latest = Math.max(0, ...list.map(s => s.last_activity_at))
   return [project.id, { running, open, waiting, latest }]
 })))

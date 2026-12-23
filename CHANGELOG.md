@@ -40,6 +40,8 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Cor e emoji do projeto mudam pela marca no cabeçalho dele.
 - Preferências ficam em nove assuntos, e a barra de salvar só aparece quando algo mudou.
 - Na interface, Inbox vira Caixa, Home Chat vira Conversa principal, worker vira ajudante e Look around vira Ronda.
+- "Espera você" passa a contar o mesmo em todas as telas: pedido, erro ou resposta que você ainda não viu, com os bots incluídos. O que só terminou de responder aparece como "Já respondeu", com outro sinal, no lugar de "Sua vez".
+- No fechamento, "Falta ação sua" vira "Passo seu para fechar", sem a cor de quem espera você.
 
 ### Removido
 
@@ -52,6 +54,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - O menu `/` das conversas do Claude agora sugere `/goal` quando o CLI instalado oferece o comando.
 - As alterações de um arquivo continuam abertas quando o app relê o estado do Git. Antes, a janela podia fechar sozinha.
 - Subir na conversa enquanto o agente trabalha não puxa mais de volta ao fim, e a barra de pedidos mantém o pedido que você escolheu.
+- No celular, o nome do modelo e as outras opções da conversa aparecem inteiros ao lado do campo, e os textos de exemplo das buscas cabem na tela.
 - O menu `/` do Codex agora sugere `/goal`, `/plan`, `/review` e `/compact` em conversas novas e abertas. Use `/goal <objetivo>` para definir uma meta, `/goal` para consultar e `/goal pause`, `/goal resume` ou `/goal clear` para pausar, retomar ou remover.
 
 ## [0.14.0] - 2026-12-14

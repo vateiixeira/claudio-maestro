@@ -50,7 +50,12 @@ describe('conversa esperando', () => {
 
   it('o ícone avisa quando pede você e fica quieto quando só espera', () => {
     expect(row({ unread: true }).get('[data-shape]').attributes('data-shape')).toBe('fermata')
-    expect(row({ unread: false }).get('[data-shape]').attributes('data-shape')).toBe('fermata-quiet')
+    expect(row({ unread: false }).get('[data-shape]').attributes('data-shape')).toBe('rest')
+  })
+
+  it('diz o motivo só quando espera você', () => {
+    expect(row({ pending_kind: 'question', state: 'awaiting_decision' }).get('[data-test="start-row-reason"]').text()).toBe('Fez uma pergunta')
+    expect(row({ unread: false }).find('[data-test="start-row-reason"]').exists()).toBe(false)
   })
 
   it('sem resumo nem projeto conhecido não quebra', () => {

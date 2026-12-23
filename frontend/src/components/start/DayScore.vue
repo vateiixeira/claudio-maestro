@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import BotAvatar from '../bots/BotAvatar.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import ProjectMark from '../ui/ProjectMark.vue'
-import { botRoute } from '../../bots/routes'
+import { sessionRoute } from '../../bots/routes'
 import { waitingReason } from '../../conversationList'
 import { dayScore, placeOf, type ScoreLine } from '../../dayScore'
 import { formatTime } from '../../deliveries'
@@ -27,9 +27,8 @@ const x = (at: number) => `${placeOf(score.value, at)}%`
 const hours = computed(() => score.value.ticks.filter((t) => placeOf(score.value, t) < 93))
 const crowded = (t: number) => (placeOf(score.value, t) > 88 ? '@max-3xl:hidden' : placeOf(score.value, t) > 81 ? '@max-lg:hidden' : '')
 
-const target = (s: Session) => (s.bot ? botRoute(s.bot.id, s.session_id) : { name: 'session', params: { id: s.session_id } })
 function state(line: ScoreLine): string {
-  if (line.kind === 'needs-you') return waitingReason(line.session) ?? 'Sua vez'
+  if (line.kind === 'needs-you') return waitingReason(line.session) ?? 'Espera você'
   if (line.kind === 'working') return line.session.display_state === 'background' ? 'Em segundo plano' : 'Rodando'
   return formatTime(line.to)
 }
@@ -53,7 +52,7 @@ const color = (s: Session) => s.bot?.color ?? projects.byId(s.project_id)?.color
     <ul class="m-0 list-none border-b border-line p-0">
       <li v-for="line in lines" :key="line.session.session_id">
         <RouterLink
-          :to="target(line.session)"
+          :to="sessionRoute(line.session)"
           data-test="score-line"
           :data-kind="line.kind"
           :title="describe(line)"

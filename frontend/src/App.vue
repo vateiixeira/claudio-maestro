@@ -10,18 +10,19 @@ import SearchPalette from './components/shell/SearchPalette.vue'
 import AppSidebar from './components/sidebar/AppSidebar.vue'
 import { loadEverything } from './stores/realtime'
 import { useLayoutStore } from './stores/layout'
-import { isDiscarded } from './conversation/marks'
-import { needsYou } from './conversation/needsYou'
 import { documentTitle } from './documentTitle'
+import { useWaitingCount } from './shellNav'
 import { useSessionsStore } from './stores/sessions'
 import NewBotDialog from './components/bots/NewBotDialog.vue'
 import NewConversationModal from './components/NewConversationModal.vue'
 import NoticeBar from './components/ui/NoticeBar.vue'
 import UpdateModal from './components/updates/UpdateModal.vue'
+import { sessionRoute } from './bots/routes'
 import { useCurrentPlace } from './currentPlace'
 import { shouldOpenNewConversation } from './newConversationShortcut'
 import { nextNeedsYou } from './nextNeedsYou'
 import { shouldGoToNextNeedsYou } from './nextNeedsYouShortcut'
+import { useBotsStore } from './stores/bots'
 import { useNewBotStore } from './stores/newBot'
 import { useNewConversationStore } from './stores/newConversation'
 import { useSearchStore } from './stores/search'
@@ -30,7 +31,7 @@ import { useUpdatesStore } from './stores/updates'
 const layout = useLayoutStore()
 const sessions = useSessionsStore()
 
-const waiting = computed(() => sessions.withBots.filter((s) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)).length)
+const waiting = useWaitingCount()
 const route = useRoute()
 const router = useRouter()
 const compactViewport = ref(window.innerWidth < 1024)
@@ -67,9 +68,10 @@ const newBot = useNewBotStore()
 const updates = useUpdatesStore()
 const search = useSearchStore()
 const place = useCurrentPlace()
-// The conversation in view, full screen or beside its project (`?sessao=`): the "next" one is never it.
+// The conversation in view, full screen, beside its project (`?sessao=`) or on the page of its bot: the "next" one is never it.
 function currentSessionId(): string | null {
   if (route.name === 'session') return String(route.params.id)
+  if (route.name === 'bot') return typeof route.query.chat === 'string' ? route.query.chat : useBotsStore().byId(String(route.params.id))?.chat_session_id ?? null
   if (route.name === 'project' && typeof route.query.sessao === 'string') return route.query.sessao
   return null
 }
@@ -82,10 +84,10 @@ function onKey(event: KeyboardEvent) {
     return
   }
   if (!shouldGoToNextNeedsYou(event)) return
-  const next = nextNeedsYou(sessions.all, currentSessionId())
+  const next = nextNeedsYou(sessions.withBots, currentSessionId())
   if (!next) return
   event.preventDefault()
-  void router.push({ name: 'session', params: { id: next.session_id } })
+  void router.push(sessionRoute(next))
 }
 onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))

@@ -4,6 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { createBotChat, newHomeChat, putBotsSettings, resumeBot } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
+import { panelWaiting, useBotOverview, useChatRests } from '../../bots/botWaiting'
 import { pageBadge } from '../../bots/pageBadge'
 import { botRoute } from '../../bots/routes'
 import { type SecondLine, secondLine } from '../../bots/secondLine'
@@ -13,9 +14,7 @@ import {
   PLUS_NEW_CHAT_WITH, PLUS_NEW_HOME_CHAT, PLUS_NEW_HOME_CHAT_HINT, PLUS_SIDE_CHATS_WITH, ROW_IDLE, TAB_HOME, TAB_HOME_DETAIL, TAB_SIDE_DETAIL,
 } from '../../bots/textsPage'
 import { fill } from '../../bots/texts'
-import { needsYou as sessionNeedsYou } from '../../conversation/needsYou'
 import { useBotsStore } from '../../stores/bots'
-import { useSessionsStore } from '../../stores/sessions'
 import type { Bot, BotChat, BotOverview } from '../../types/api'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
@@ -43,10 +42,12 @@ const store = useBotsStore()
 const error = ref<string | null>(null)
 const sideChats = computed(() => props.chats.filter((chat) => !chat.home && !chat.closed))
 const homeActive = computed(() => props.activeChat === props.bot.chat_session_id)
-const needsYou = computed(() => props.overview?.needsYou ?? 0)
-const badge = computed(() => pageBadge(props.bot, props.overview))
+const needsYou = computed(() => panelWaiting(props.overview))
+const overviewOf = useBotOverview()
+const whole = computed(() => overviewOf(props.bot.id) ?? props.overview)
+const badge = computed(() => pageBadge(props.bot, whole.value))
 /** What the bot is doing, in words, under its name. The badge of the face says the same with its shape. */
-const state = computed(() => secondLine({ paused: props.bot.paused, description: null }, props.overview))
+const state = computed(() => secondLine({ paused: props.bot.paused, description: null }, whole.value))
 const STATE_COLORS: Partial<Record<NonNullable<SecondLine['kind']>, string>> = { needs_you: 'text-secondary-soft', replying: 'text-ok', working: 'text-ok' }
 const stateColor = computed(() => (state.value.kind && STATE_COLORS[state.value.kind]) || 'text-fg-muted')
 
@@ -60,12 +61,7 @@ function stateOf(chat: BotChat) {
   return chat.state && chat.state !== 'finished' ? chat.state : null
 }
 
-const sessions = useSessionsStore()
-/** Whether a chat only rests: the fermata is for the one that asks something or has news. */
-function rests(chat: BotChat): boolean {
-  const session = sessions.find(chat.sessionId)
-  return session ? !sessionNeedsYou(session) : !chat.unread
-}
+const rests = useChatRests()
 
 // --- "+" menu ------------------------------------------------------------------------------------------
 

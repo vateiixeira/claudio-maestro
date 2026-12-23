@@ -68,16 +68,16 @@ const titles = (w: Awaited<ReturnType<typeof mountInbox>>['wrapper']) =>
   w.findAll('[data-test="row-link"]').map((r) => r.text())
 
 describe('Caixa', () => {
-  it('abre na aba Aguardando você, agrupada por data', async () => {
+  it('abre na aba Espera você, agrupada por data', async () => {
     const { wrapper } = await mountInbox()
     expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
     expect(wrapper.findAll('[data-test="date-group"]').map((g) => g.text())).toEqual(['Hoje', 'Antes'])
   })
 
-  it('a primeira aba chama-se "Aguardando você" e mantém o slug pede-voce na URL', async () => {
+  it('a primeira aba chama-se "Espera você" e mantém o slug pede-voce na URL', async () => {
     const { wrapper } = await mountInbox()
     const first = wrapper.findAll('[data-test="inbox-tab"]')[0]!
-    expect(first.text()).toContain('Aguardando você')
+    expect(first.text()).toContain('Espera você')
     expect(first.text()).not.toContain('Pede')
     expect(wrapper.text()).not.toContain('Pede você')
   })
@@ -154,7 +154,7 @@ describe('Caixa', () => {
     useSessionsStore(pinia).setForProject(1, [])
     useSessionsStore(pinia).setForProject(2, [])
     const { wrapper } = await mountInbox()
-    expect(wrapper.find('[data-test="empty"]').text()).toContain('Nada aguardando você agora.')
+    expect(wrapper.find('[data-test="empty"]').text()).toContain('Nada espera você agora.')
     await wrapper.get('[data-tab="depois"]').trigger('click')
     expect(wrapper.find('[data-test="empty"]').text()).toContain('Nada guardado para depois.')
   })
@@ -278,7 +278,7 @@ describe('Caixa: triagem pelo teclado', () => {
       : undefined
   const posts = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST')
 
-  it('a lista da aba Aguardando você é um listbox focável com uma opção por conversa', async () => {
+  it('a lista da aba Espera você é um listbox focável com uma opção por conversa', async () => {
     const { wrapper } = await mountAttached()
     const box = listbox(wrapper)
     expect(box.attributes('tabindex')).toBe('0')
@@ -579,7 +579,7 @@ describe('etiquetas na Caixa', () => {
 })
 
 describe('Caixa: só conversas', () => {
-  it('abre na aba Aguardando você, sem a navegação de Novidades nem o feed de avisos', async () => {
+  it('abre na aba Espera você, sem a navegação de Novidades nem o feed de avisos', async () => {
     const { wrapper } = await mountInbox()
     expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
     expect(wrapper.find('nav[aria-label="Seções da Inbox"]').exists()).toBe(false)
@@ -591,11 +591,11 @@ describe('Caixa: só conversas', () => {
     expect(wrapper.find('[data-test="decision-card"]').exists()).toBe(false)
   })
 
-  it('?aba=novidades já não existe: cai na aba Aguardando você', async () => {
+  it('?aba=novidades já não existe: cai na aba Espera você', async () => {
     const { wrapper } = await mountInbox('/inbox?aba=novidades')
     expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
     const tabs = wrapper.findAll('[data-test="inbox-tab"]')
-    expect(tabs.find((t) => t.attributes('aria-selected') === 'true')?.text()).toContain('Aguardando você')
+    expect(tabs.find((t) => t.attributes('aria-selected') === 'true')?.text()).toContain('Espera você')
   })
 
   it('não chama os endpoints de avisos nem de decisões de agente', async () => {
@@ -666,7 +666,7 @@ describe('Caixa: itens dos bots que esperam você', () => {
   }
   const focusedRow = (w: Mounted) => (w.find('[data-focused="true"]').exists() ? w.get('[data-focused="true"]').attributes('id') : undefined)
 
-  it('mostra uma linha por item Needs you nas abas Aguardando você e Todas, e em nenhuma outra', async () => {
+  it('mostra uma linha por item Needs you nas abas Espera você e Todas, e em nenhuma outra', async () => {
     for (const aba of ['pede-voce', 'todas']) {
       const { wrapper } = await mountAttached(`/inbox?aba=${aba}`)
       expect(itemTitles(wrapper)).toEqual(['Publicar a versão', 'Revisar o orçamento'])
@@ -679,14 +679,14 @@ describe('Caixa: itens dos bots que esperam você', () => {
     }
   })
 
-  it('a linha tem o bot, o título, o contexto com a pergunta ou "Precisa de você" e a hora', async () => {
+  it('a linha tem o bot, o título, o contexto com a pergunta ou "Espera você" e a hora', async () => {
     const { wrapper } = await mountAttached()
     const [first, second] = itemRows(wrapper)
     expect(first!.get('[data-test="inbox-item-bot"]').text()).toBe('Ana')
     expect(first!.get('[data-test="inbox-item-context"]').text()).toBe('#1, Posso publicar?')
     expect(first!.get('[data-test="inbox-item-time"]').text()).toBe('há 5 min')
     expect(second!.get('[data-test="inbox-item-bot"]').text()).toBe('Caio')
-    expect(second!.get('[data-test="inbox-item-context"]').text()).toBe('#2, Precisa de você')
+    expect(second!.get('[data-test="inbox-item-context"]').text()).toBe('#2, Espera você')
     expect(first!.get('[data-test="inbox-item-open"]').attributes('aria-label')).toBe('Ana: item 1, Publicar a versão')
   })
 

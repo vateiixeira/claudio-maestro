@@ -93,7 +93,7 @@ describe('worker de orquestração', () => {
 
   it('só o pedido de permissão avisa', () => {
     expect(transitionKind(snapshotOf(running(worker)), snapshotOf(asking(worker)))).toBe('permission')
-    // Mesmo sem a transição de "precisa de você": o pedido chega depois do estado.
+    // Mesmo sem a transição de "espera você": o pedido chega depois do estado.
     const early = idle({ ...worker, state: 'awaiting_decision', pending_kind: null, unread: false })
     expect(transitionKind(snapshotOf(early), snapshotOf(asking(worker)))).toBe('permission')
   })
@@ -312,7 +312,7 @@ describe('bindNotifications', () => {
     expect(fake.instances).toHaveLength(0)
   })
 
-  it('avisa quando uma conversa entra em "precisa de você" e não repete', async () => {
+  it('avisa quando uma conversa entra em "espera você" e não repete', async () => {
     const fake = installFakeNotification('granted')
     put(running({ session_id: 'a', title: 'Loja' }))
     sessions.loaded = true

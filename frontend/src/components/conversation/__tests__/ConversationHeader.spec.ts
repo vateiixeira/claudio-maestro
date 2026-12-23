@@ -61,10 +61,10 @@ describe('chip do agrupador no cabeçalho', () => {
 })
 
 describe('ícone de estado no cabeçalho', () => {
-  it('é discreto numa espera comum e laranja quando precisa de você', () => {
+  it('é discreto numa espera comum e laranja quando espera você', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', display_state: 'waiting', unread: false })])
     const calm = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    expect(calm.find('[data-shape]').attributes('data-shape')).toBe('fermata-quiet')
+    expect(calm.find('[data-shape]').attributes('data-shape')).toBe('rest')
 
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', display_state: 'waiting', unread: true })])
     const loud = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
@@ -157,10 +157,10 @@ describe('linha de projeto, agrupador, branch e worktree', () => {
 })
 
 describe('rótulo de estado', () => {
-  it('"Aguardando você" quando pede decisão', () => {
+  it('"Espera você" quando pede decisão', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', state: 'awaiting_decision', display_state: 'waiting' })])
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    expect(wrapper.get('[data-test="state-live"]').text()).toBe('Aguardando você')
+    expect(wrapper.get('[data-test="state-live"]').text()).toBe('Espera você')
   })
 })
 

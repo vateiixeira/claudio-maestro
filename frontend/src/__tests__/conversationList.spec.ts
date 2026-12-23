@@ -10,7 +10,7 @@ describe('motivo da espera', () => {
     expect(waitingReason(makeSession({ display_state: 'finished' }))).toBeNull()
   })
 
-  it('mostra erro, permissão, pergunta, plano ou sua vez', () => {
+  it('mostra erro, permissão, pergunta, plano, ou que já respondeu', () => {
     expect(waitingReason(makeSession({ display_state: 'waiting', state: 'error' }))).toBe('Parou com erro')
     expect(waitingReason(makeSession({
       display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'tool',
@@ -18,7 +18,7 @@ describe('motivo da espera', () => {
     }))).toBe('Pede permissão: Bash')
     expect(waitingReason(makeSession({ display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'question' }))).toBe('Fez uma pergunta')
     expect(waitingReason(makeSession({ display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'plan' }))).toBe('Plano para aprovar')
-    expect(waitingReason(makeSession({ display_state: 'waiting', state: 'idle' }))).toBe('Sua vez')
+    expect(waitingReason(makeSession({ display_state: 'waiting', state: 'idle' }))).toBe('Já respondeu')
   })
 })
 
@@ -33,8 +33,8 @@ describe('abas da Inbox', () => {
   const all = [waiting, plainWait, errored, running, unreadOpen, finishedUnread, finishedRead]
   const ids = (tab: Parameters<typeof inInbox>[1]) => all.filter((s) => inInbox(s, tab)).map((s) => s.session_id)
 
-  it('a aba pede-voce mantém o id e se chama "Aguardando você"', () => {
-    expect(INBOX_TABS[0]).toEqual({ id: 'pede-voce', label: 'Aguardando você' })
+  it('a aba pede-voce mantém o id e se chama "Espera você"', () => {
+    expect(INBOX_TABS[0]).toEqual({ id: 'pede-voce', label: 'Espera você' })
   })
 
   it('separa por aba e nunca mostra finalizadas', () => {
@@ -90,12 +90,12 @@ describe('grupos por data', () => {
 
 describe('Inbox com marcações', () => {
   const waitingUnread = { display_state: 'waiting' as const, unread: true }
-  it('Aguardando você deixa de fora em espera, bloqueada e para revisar sem pedido', () => {
+  it('Espera você deixa de fora em espera, bloqueada e para revisar sem pedido', () => {
     expect(inInbox(makeSession({ ...waitingUnread, mark: 'on_hold' }), 'pede-voce')).toBe(false)
     expect(inInbox(makeSession({ ...waitingUnread, mark: 'blocked' }), 'pede-voce')).toBe(false)
     expect(inInbox(makeSession({ ...waitingUnread, mark: 'review' }), 'pede-voce')).toBe(false)
   })
-  it('pedido do Claude volta para Aguardando você mesmo marcada', () => {
+  it('pedido do Claude volta para Espera você mesmo marcada', () => {
     expect(inInbox(makeSession({ display_state: 'waiting', mark: 'on_hold', pending_kind: 'question' }), 'pede-voce')).toBe(true)
   })
   it('Não lidas deixa de fora só o que está em Depois', () => {
@@ -113,7 +113,7 @@ describe('Inbox com marcações', () => {
     expect(inInbox(makeSession({ display_state: 'waiting', mark: 'on_hold' }), 'todas')).toBe(true)
   })
   it('a ordem das abas', () => {
-    expect(INBOX_TABS.map((t) => t.label)).toEqual(['Aguardando você', 'Não lidas', 'Em execução', 'Para revisar', 'Pode fechar', 'Depois', 'Todas'])
+    expect(INBOX_TABS.map((t) => t.label)).toEqual(['Espera você', 'Não lidas', 'Em execução', 'Para revisar', 'Pode fechar', 'Depois', 'Todas'])
   })
 })
 
@@ -147,8 +147,12 @@ describe('estados da tela Conversas', () => {
     expect(ids('em-execucao')).toEqual(['r', 'u', 'h', 'b', 'v', 'p'])
   })
 
-  it('sua-vez são as que esperam você e não estão marcadas para depois', () => {
-    expect(ids('sua-vez')).toEqual(['y'])
+  it('espera-voce são as que têm pedido ou novidade, como na aba da Caixa', () => {
+    expect(ids('espera-voce')).toEqual(all.filter((s) => inInbox(s, 'pede-voce')).map((s) => s.session_id))
+  })
+
+  it('ja-responderam são as que só pararam e não estão marcadas para depois', () => {
+    expect(ids('ja-responderam')).toEqual(['y'])
   })
 
   it('nao-lidas ignora as finalizadas', () => {
@@ -176,7 +180,7 @@ describe('estados da tela Conversas', () => {
 describe('em segundo plano nas listas', () => {
   const background = makeSession({ session_id: 'bg', display_state: 'background', state: 'idle' })
 
-  it('entra em "Em execução" e em "Todas" da Inbox, nunca em "Aguardando você"', () => {
+  it('entra em "Em execução" e em "Todas" da Inbox, nunca em "Espera você"', () => {
     expect(inInbox(background, 'em-execucao')).toBe(true)
     expect(inInbox(background, 'todas')).toBe(true)
     expect(inInbox(background, 'pede-voce')).toBe(false)
@@ -184,7 +188,7 @@ describe('em segundo plano nas listas', () => {
 
   it('entra em "Em execução" das Conversas', () => {
     expect(matchesConversationsState(background, 'em-execucao')).toBe(true)
-    expect(matchesConversationsState(background, 'sua-vez')).toBe(false)
+    expect(matchesConversationsState(background, 'ja-responderam')).toBe(false)
   })
 })
 
@@ -192,18 +196,19 @@ describe('worker em repouso nas listas', () => {
   const resting = makeSession({ session_id: 'wr', orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false })
   const asking = makeSession({ session_id: 'wt', orchestration_role: 'worker', display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'tool', unread: false })
 
-  it('não entra em "Em execução", em "Sua vez" nem em "Aguardando você"', () => {
+  it('não entra em "Em execução", em "Já respondeu" nem em "Espera você"', () => {
     expect(inInbox(resting, 'em-execucao')).toBe(false)
     expect(inInbox(resting, 'pede-voce')).toBe(false)
     expect(inInbox(resting, 'todas')).toBe(false)
     expect(matchesConversationsState(resting, 'em-execucao')).toBe(false)
-    expect(matchesConversationsState(resting, 'sua-vez')).toBe(false)
+    expect(matchesConversationsState(resting, 'ja-responderam')).toBe(false)
     expect(waitingReason(resting)).toBeNull()
   })
 
   it('o pedido de ferramenta do worker continua pedindo você', () => {
     expect(inInbox(asking, 'pede-voce')).toBe(true)
-    expect(matchesConversationsState(asking, 'sua-vez')).toBe(true)
+    expect(matchesConversationsState(asking, 'espera-voce')).toBe(true)
+    expect(matchesConversationsState(asking, 'ja-responderam')).toBe(false)
     expect(waitingReason(asking)).toBe('Pede permissão: ferramenta')
   })
 })

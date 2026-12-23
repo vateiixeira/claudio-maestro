@@ -73,8 +73,17 @@ describe('aba Conversas', () => {
     const { wrapper } = await mountTab()
     const rows = wrapper.findAll('[data-test="chat-row"]')
     expect(rows[0]!.get('[data-test="chat-preview"]').text()).toBe('Bom dia!')
-    expect(rows[0]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('fermata')
+    expect(rows[0]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('rest')
     expect(rows[1]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('pendulum')
+  })
+
+  it('a fermata é só do chat com novidade ou pedido; o que já respondeu fica com a pausa', async () => {
+    chatsOpen = [
+      makeBotChat({ id: 'chat:home1', sessionId: 'home1', home: true, state: 'waiting', unread: true }),
+      makeBotChat({ id: 'chat:side1', sessionId: 'side1', home: false, title: 'Lida', state: 'waiting', unread: false }),
+    ]
+    const { wrapper } = await mountTab()
+    expect(wrapper.findAll('[data-test="chat-state"]').map((el) => el.attributes('data-shape'))).toEqual(['fermata', 'rest'])
   })
 
   it('abre o chat na página do bot', async () => {

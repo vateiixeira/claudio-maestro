@@ -28,7 +28,7 @@ function seed(...sessions: ReturnType<typeof makeSession>[]) {
 }
 
 describe('botão "Próxima"', () => {
-  it('não aparece sem outra conversa aguardando você', async () => {
+  it('não aparece sem outra conversa esperando você', async () => {
     seed(
       makeSession({ session_id: 's1', display_state: 'waiting', unread: true }),
       makeSession({ session_id: 's2', display_state: 'waiting', unread: false }),
@@ -51,7 +51,7 @@ describe('botão "Próxima"', () => {
     expect(button.attributes('title')).toContain('(n)')
     expect(button.attributes('title')).toContain('sem contar esta')
     expect(button.attributes('aria-keyshortcuts')).toBe('n')
-    expect(button.attributes('aria-label')).toBe('Próxima conversa que aguarda você, 2 outras')
+    expect(button.attributes('aria-label')).toBe('Próxima conversa que espera você, 2 outras')
     expect(button.find('svg[aria-hidden="true"]').exists()).toBe(true)
   })
 

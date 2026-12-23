@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
-// The seeded conversations are all closed, read and "Sua vez", so every chip would show the same list. The lists of
+// The seeded conversations are all closed, read and "Já respondeu", so every chip would show the same list. The lists of
 // each project that reach the page are patched on the way in (nothing is written to the server) so the chips differ:
 // one conversation runs, one has news, one is finished and one is marked "Para revisar".
 const RUNNING = 'Liste as tarefas pendentes'
@@ -54,14 +54,23 @@ test('cada chip muda o ?estado= e a lista de conversas', async ({ page }) => {
   await expect(rows(page)).toHaveCount(1)
   await expect(row(page, FINISHED)).toBeVisible()
 
-  // "Sua vez" keeps what waits for you now: not the running one, the finished one nor the one marked for review.
-  await chip(page, 'sua-vez').click()
-  await expect(page).toHaveURL(/estado=sua-vez/)
+  // "Espera você" is what asks for something or has news, the same as the Caixa; the fermata is only its.
+  await chip(page, 'espera-voce').click()
+  await expect(page).toHaveURL(/estado=espera-voce/)
+  await expect(rows(page)).toHaveCount(1)
+  await expect(row(page, UNREAD)).toBeVisible()
+  await expect(row(page, UNREAD).locator('[data-shape="fermata"]')).toBeVisible()
+
+  // "Já responderam" only stopped: not the unread, the running, the finished one nor the one marked for review.
+  await chip(page, 'ja-responderam').click()
+  await expect(page).toHaveURL(/estado=ja-responderam/)
   await expect(row(page, PLAIN)).toBeVisible()
+  await expect(row(page, UNREAD)).toHaveCount(0)
+  await expect(page.getByRole('main').locator('[data-shape="fermata"]')).toHaveCount(1) // the chip of "Espera você"
   await expect(row(page, RUNNING)).toHaveCount(0)
   await expect(row(page, FINISHED)).toHaveCount(0)
   await expect(row(page, REVIEW)).toHaveCount(0)
-  const waiting = Number(await chip(page, 'sua-vez').getByTestId('filter-chip-count').innerText())
+  const waiting = Number(await chip(page, 'ja-responderam').getByTestId('filter-chip-count').innerText())
   await expect(rows(page)).toHaveCount(waiting)
 
   // "Todas" takes the state out of the address and brings everything back.
@@ -81,7 +90,7 @@ test('"Mais filtros" leva a "Para revisar" e a opção Nenhum tira o estado', as
   await expect(rows(page)).toHaveCount(1)
   await expect(row(page, REVIEW)).toBeVisible()
   // None of the chips is the one in use, and the select shows the choice.
-  for (const state of ['todas', 'em-execucao', 'sua-vez', 'nao-lidas', 'finalizadas']) {
+  for (const state of ['todas', 'espera-voce', 'em-execucao', 'ja-responderam', 'nao-lidas', 'finalizadas']) {
     await expect(chip(page, state)).toHaveAttribute('aria-pressed', 'false')
   }
   await expect(more).toHaveValue('para-revisar')

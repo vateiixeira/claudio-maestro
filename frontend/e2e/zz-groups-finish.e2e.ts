@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
-// Finishing a seeded conversation is not fully undone by reopening it (it leaves the "Sua vez"
+// Finishing a seeded conversation is not fully undone by reopening it (it leaves the "Já responderam"
 // lists), so this spec runs last (the "zz-" prefix) and no other spec reads that conversation
 // afterwards. The groups it makes are deleted in afterEach.
 const A = 'Loja Demo'

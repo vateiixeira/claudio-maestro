@@ -6,6 +6,7 @@ import { ApiError, errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
 import { headerLine } from '../../automations/rows'
 import { HEADER_IDLE, HEADER_IDLE_NEXT, HEADER_RUNNING } from '../../automations/textsPanel'
+import { asksPerson, useBotOverview } from '../../bots/botWaiting'
 import { pageBadge } from '../../bots/pageBadge'
 import { botRoute } from '../../bots/routes'
 import { secondLine } from '../../bots/secondLine'
@@ -43,7 +44,11 @@ const clock = useMinuteClock()
 // What the screen knows of the bot now: a change the backend just confirmed shows before the next reading.
 const current = computed(() => store.byId(props.bot.id) ?? props.bot)
 const overview = computed(() => store.overview[props.bot.id] ?? null)
-const badge = computed(() => pageBadge(current.value, overview.value))
+// What is asked of the person here; the face and the line under the name count the whole bot, as the sidebar does.
+const asked = computed(() => overview.value?.pending.filter(asksPerson) ?? [])
+const overviewOf = useBotOverview()
+const whole = computed(() => overviewOf(props.bot.id))
+const badge = computed(() => pageBadge(current.value, whole.value))
 
 const error = ref<string | null>(null)
 const status = ref<string | null>(null)
@@ -78,7 +83,7 @@ const lookForHeader = computed(() => {
 })
 
 const stateLine = computed(() => {
-  const line = secondLine({ paused: current.value.paused, description: null }, overview.value)
+  const line = secondLine({ paused: current.value.paused, description: null }, whole.value)
   const mine = automations.forBot(props.bot.id)
   const look = lookForHeader.value
   if ((mine.length === 0 && !look) || line.kind === 'paused' || line.kind === 'needs_you') return line.kind ? line : { kind: 'idle' as const, text: ROW_IDLE }
@@ -279,16 +284,16 @@ function openLabel(item: BotPending): string {
     <p v-if="error" data-test="bot-start-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
     <p v-if="status" data-test="bot-start-status" role="status" class="m-0 text-sm text-fg-muted">{{ status }}</p>
 
-    <BotItemsBoard :bot="current" :pending-count="overview ? overview.pending.length : null">
+    <BotItemsBoard :bot="current" :pending-count="overview ? asked.length : null">
       <template #pending>
-        <section v-if="overview && overview.pending.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col">
+        <section v-if="asked.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col">
           <div class="flex min-h-9 items-center gap-2 border-b border-line-strong px-1">
             <IconFermata :size="16" class="text-secondary" />
             <h3 id="bot-needs-title" class="m-0 text-[0.9375rem] font-semibold">{{ NEEDS_TITLE }}</h3>
           </div>
           <ul class="m-0 flex list-none flex-col p-0">
             <li
-              v-for="(item, index) in overview.pending"
+              v-for="(item, index) in asked"
               :key="`${item.sessionId}-${item.kind}-${index}`"
               data-test="needs-row"
               class="flex items-center gap-3 border-b border-line px-1 py-2.5"

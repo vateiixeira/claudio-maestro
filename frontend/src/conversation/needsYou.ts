@@ -1,5 +1,5 @@
 import type { Session } from '../types/api'
-import { hasRequest } from './marks'
+import { hasRequest, isDiscarded } from './marks'
 
 /** What decides whether a session wants the user: a pending decision, an error, or news not yet seen. */
 export type NeedsYouFields = Pick<Session, 'unread' | 'state'> & { pending_kind?: string | null; mark?: Session['mark']; orchestration_role?: Session['orchestration_role'] }
@@ -18,8 +18,22 @@ export function needsYou(s: NeedsYouFields): boolean {
 }
 
 /**
+ * "Espera você": the one count of the app. The conversation stopped, and it stopped for the person. The start screen, the
+ * Inbox, the panel, the lists, the column and the title of the tab all count and draw (fermata, amber) with this. A
+ * conversation that only answered and was read is not here: it is "Já respondeu", with the sign of a rest.
+ */
+export function waitsForYou(s: NeedsYouFields & { display_state: Session['display_state'] }): boolean {
+  return s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)
+}
+
+/** It answered, was read and nobody asked for anything: stopped, and not one of the "Espera você". */
+export function hasAnswered(s: NeedsYouFields & { display_state: Session['display_state'] }): boolean {
+  return s.display_state === 'waiting' && !needsYou(s) && !isRestingWorker(s) && !isDiscarded(s)
+}
+
+/**
  * An idle worker of the orchestration: its display state is the plain `waiting` of any read conversation, but it does
- * not wait for the person (it reports to its coordinator), so no list counts it as "Sua vez" and it is not work either.
+ * not wait for the person (it reports to its coordinator), so no list counts it as "Já respondeu" and it is not work either.
  * Only a tool permission calls the person, and then `needsYou` is true.
  */
 export function isRestingWorker(s: NeedsYouFields & { display_state: Session['display_state'] }): boolean {

@@ -14,7 +14,7 @@ const panel = (page: Page) => page.getByTestId('inbox-item-panel')
 test.describe('itens dos bots na Caixa', () => {
   test.use({ viewport: { width: 1500, height: 900 } })
 
-  test('linha só nas abas Aguardando você e Todas, com bot, título e pergunta', async ({ page, baseURL }) => {
+  test('linha só nas abas Espera você e Todas, com bot, título e pergunta', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Inbox Linha')
     try {
       const item = await seed(page, baseURL, bot, { title: 'Escolher cor', status: 'needs_you', question: { text: 'Qual cor?\nSegunda linha', ask: ask('Qual cor?') } })
@@ -53,7 +53,7 @@ test.describe('itens dos bots na Caixa', () => {
       await page.waitForLoadState('networkidle')
 
       // j/k chegam à linha do item: o cursor passa por todas até ela ficar marcada; Enter abre o painel.
-      await page.getByRole('listbox', { name: 'Conversas aguardando você' }).focus()
+      await page.getByRole('listbox', { name: 'Conversas e itens que esperam você' }).focus()
       for (let i = 0; i < before + 2; i++) {
         if (await row.getAttribute('data-focused') === 'true') break
         await page.keyboard.press('j')
@@ -83,7 +83,7 @@ test.describe('itens dos bots na Caixa', () => {
       // A linha sai da Caixa e o contador desce; o painel continua aberto.
       await expect(row).toHaveCount(0)
       // O que sobra no contador são só as conversas (o bot respondeu na Home Chat): igual às linhas de sessão da aba.
-      await expect.poll(() => count(page)).toBe(await page.getByRole('listbox', { name: 'Conversas aguardando você' }).getByRole('option').count())
+      await expect.poll(() => count(page)).toBe(await page.getByRole('listbox', { name: 'Conversas e itens que esperam você' }).getByRole('option').count())
       await expect(panel(page)).toBeVisible()
       await panel(page).getByTestId('inbox-panel-close').click()
       await expect(panel(page)).toHaveCount(0)

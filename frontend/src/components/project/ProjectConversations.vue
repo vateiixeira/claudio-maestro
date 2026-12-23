@@ -10,7 +10,7 @@ import FilterChip from '../ui/FilterChip.vue'
 import TextField from '../ui/TextField.vue'
 import { errorMessage } from '../../api/http'
 import { isDiscarded } from '../../conversation/marks'
-import { isRestingWorker, needsYou } from '../../conversation/needsYou'
+import { isRestingWorker, waitsForYou } from '../../conversation/needsYou'
 import { groupOptionLabel, sortGroups } from '../../groupList'
 import { useGroupsStore } from '../../stores/groups'
 import { useNewConversationStore } from '../../stores/newConversation'
@@ -74,20 +74,18 @@ const matching = computed(() => {
 })
 const openCount = computed(() => matching.value.filter(session => session.display_state !== 'finished').length)
 const filtered = computed(() => matching.value.filter(session => stateFilter.value === 'all' || (session.display_state === 'finished') === (stateFilter.value === 'finished')))
-type SectionId = 'running' | 'waiting' | 'recent'
-const SECTION_TITLES: Record<SectionId, string> = { running: 'Em execução', waiting: 'Sua vez', recent: 'Recentes' }
-const SECTION_ICONS = { running: 'running', waiting: 'waiting', recent: 'finished' } as const
-// Finished ones are "Recentes"; of the rest, anything that wants you goes to "Sua vez" (first), even if still running.
+type SectionId = 'waiting' | 'running' | 'answered' | 'recent'
+const SECTION_ORDER: SectionId[] = ['waiting', 'running', 'answered', 'recent']
+const SECTION_TITLES: Record<SectionId, string> = { waiting: 'Espera você', running: 'Em execução', answered: 'Já responderam', recent: 'Recentes' }
+const SECTION_ICONS = { waiting: 'waiting', running: 'running', answered: 'waiting', recent: 'finished' } as const
+// What waits for you comes first, by the one rule of the app. The ones that only answered have a list of their own.
 const sections = computed(() => {
-  const buckets: Record<SectionId, Session[]> = { running: [], waiting: [], recent: [] }
+  const buckets: Record<SectionId, Session[]> = { waiting: [], running: [], answered: [], recent: [] }
   for (const session of filtered.value) {
-    const wants = needsYou(session)
-    const bucket: SectionId = session.display_state === 'finished' || isRestingWorker(session) ? 'recent' : wants || !isWorking(session) ? 'waiting' : 'running'
+    const bucket: SectionId = session.display_state === 'finished' || isRestingWorker(session) ? 'recent' : waitsForYou(session) ? 'waiting' : isWorking(session) ? 'running' : 'answered'
     buckets[bucket].push(session)
   }
-  // Stable sort: keeps the last-activity order inside each half.
-  buckets.waiting.sort((a, b) => Number(needsYou(b)) - Number(needsYou(a)))
-  return (['running', 'waiting', 'recent'] as const)
+  return SECTION_ORDER
     .map(id => ({ id, title: SECTION_TITLES[id], icon: SECTION_ICONS[id], sessions: buckets[id] }))
     .filter(section => section.sessions.length)
 })
@@ -242,7 +240,7 @@ async function remove() {
     <p v-if="loading && !filtered.length" data-test="conversations-loading" role="status" class="m-0 text-sm text-fg-muted">Carregando conversas…</p>
     <section v-for="section in sections" :key="section.id" data-test="conversation-section" :data-section="section.id" :aria-labelledby="`conversations-${projectId}-${section.id}`" class="min-w-0">
       <div class="flex min-h-10 items-center gap-2 border-b border-line-strong">
-        <h2 :id="`conversations-${projectId}-${section.id}`" data-test="conversation-section-title" class="m-0 flex items-center gap-2 text-[0.9375rem] font-semibold text-fg"><DisplayStateIcon :display="section.icon" :size="14" />{{ section.title }}</h2>
+        <h2 :id="`conversations-${projectId}-${section.id}`" data-test="conversation-section-title" class="m-0 flex items-center gap-2 text-[0.9375rem] font-semibold text-fg"><DisplayStateIcon :display="section.icon" :quiet="section.id === 'answered'" :size="14" />{{ section.title }}</h2>
         <span data-test="conversation-section-count" class="text-[0.8125rem] text-fg-subtle tabular-nums">{{ section.sessions.length }}</span>
       </div>
       <ConversationRow v-for="session in section.sessions" :key="session.session_id" :session="session" :project-context-id="projectId" :to="rowTarget?.(session.session_id)" :active="activeId === session.session_id" @error="emit('error', $event)" />

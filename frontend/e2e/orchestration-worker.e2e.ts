@@ -128,7 +128,7 @@ test('um prazo que já passou antes de abrir a conversa mostra 0:00, nunca negat
   await expect(banner(page).getByTestId('worker-lifetime-text')).toHaveText(/fecha em 0:00$/)
 })
 
-test('o worker ocioso e não lido não entra no contador "aguardando você", ao contrário de uma conversa comum', async ({ page }) => {
+test('o worker ocioso e não lido não entra no contador "espera você", ao contrário de uma conversa comum', async ({ page }) => {
   const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   // Control: the same unread, idle conversation, not a worker, asks for the person.
   await stageWorker(page, null, { state: 'idle', unread: true, role: null })

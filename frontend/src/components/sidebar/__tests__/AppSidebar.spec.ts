@@ -96,7 +96,7 @@ describe('menu lateral', () => {
     expect(project.find('[data-test="project-name"]').text()).toBe('loja-online')
     expect(project.find('[data-test="project-branch"]').text()).toContain('develop')
     expect(project.find('[data-test="project-waiting"]').text()).toContain('1')
-    expect(project.find('[data-test="project-waiting"] .sr-only').text()).toContain('aguardando você')
+    expect(project.find('[data-test="project-waiting"] .sr-only').text()).toMatch(/^esperam? você$/)
   })
 
   it('o projeto embutido "Sem projeto" não mostra branch nem commits atrás', () => {
@@ -705,7 +705,7 @@ describe('menu lateral: filtros e contagens', () => {
     for (const id of [1, 2]) setCollapsed('group', id, false)
   })
 
-  // 2 rodando, 1 aguardando você, 3 não lidas (a aguardando e duas marcadas, que não pedem você)
+  // 2 rodando, 1 esperando você, 3 não lidas (a que espera e duas marcadas, que não pedem você)
   function seed() {
     useProjectsStore(pinia).projects = [makeProject({ id: 1, name: 'alfa' }), makeProject({ id: 2, name: 'beta' }), makeProject({ id: 3, name: 'gama' })]
     const sessions = useSessionsStore(pinia)
@@ -728,7 +728,7 @@ describe('menu lateral: filtros e contagens', () => {
   it('mostra um chip por filtro, com a contagem, acima dos projetos', () => {
     seed()
     const w = mountSidebar()
-    expect(chips(w).map((c) => c.attributes('aria-label'))).toEqual(['2 rodando', '1 aguardando você', '3 não lidas'])
+    expect(chips(w).map((c) => c.attributes('aria-label'))).toEqual(['2 rodando', '1 conversa aberta espera você', '3 não lidas'])
     expect(chips(w).every((c) => c.attributes('aria-pressed') === 'false')).toBe(true)
     const box = w.get('[data-test="sidebar-filters"]').element
     expect(Boolean(box.compareDocumentPosition(w.get('[data-test="project"]').element) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
@@ -757,7 +757,7 @@ describe('menu lateral: filtros e contagens', () => {
     expect(chips(w).map((c) => c.attributes('aria-label'))).toEqual(['1 rodando'])
   })
 
-  it('ligar "aguardando você" mostra só as que esperam e esconde os projetos sem nenhuma', async () => {
+  it('ligar "espera você" mostra só as que esperam e esconde os projetos sem nenhuma', async () => {
     seed()
     const w = mountSidebar()
     await chip(w, 'waiting').trigger('click')

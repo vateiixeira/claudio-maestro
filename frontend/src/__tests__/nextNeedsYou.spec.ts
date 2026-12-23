@@ -3,7 +3,7 @@ import { needsYouQueue, nextNeedsYou } from '../nextNeedsYou'
 import { makeSession } from '../test/factories'
 
 describe('fila de conversas que aguardam você', () => {
-  it('só entra espera que precisa de você, na ordem da aba da Inbox', () => {
+  it('só entra espera que espera você, na ordem da aba da Inbox', () => {
     const all = [
       makeSession({ session_id: 'a', display_state: 'waiting', unread: true, last_activity_at: 30 }),
       makeSession({ session_id: 'b', display_state: 'waiting', unread: false, last_activity_at: 25 }),
@@ -32,7 +32,7 @@ describe('fila de conversas que aguardam você', () => {
   })
 })
 
-describe('próxima conversa que aguarda você', () => {
+describe('próxima conversa que espera você', () => {
   const waiting = (id: string, at: number) => makeSession({ session_id: id, display_state: 'waiting', unread: true, last_activity_at: at })
 
   it('percorre a fila em ordem e volta ao início: A→B, B→C, C→A', () => {
@@ -54,7 +54,7 @@ describe('próxima conversa que aguarda você', () => {
     expect(nextNeedsYou(all, 'b')?.session_id).toBe('c')
   })
 
-  it('devolve nada sem outra conversa aguardando você', () => {
+  it('devolve nada sem outra conversa esperando você', () => {
     expect(nextNeedsYou([waiting('a', 1)], 'a')).toBeNull()
     expect(nextNeedsYou([], 'a')).toBeNull()
   })

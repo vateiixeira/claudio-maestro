@@ -6,22 +6,23 @@ import ClosureBadge from '../ClosureBadge.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import ProjectTag from '../conversation/ProjectTag.vue'
 import SessionActivity from '../conversation/SessionActivity.vue'
-import { botRoute } from '../../bots/routes'
-import { needsYou } from '../../conversation/needsYou'
+import { sessionRoute } from '../../bots/routes'
+import { waitingReason } from '../../conversationList'
+import { waitsForYou } from '../../conversation/needsYou'
 import { formatActivity } from '../../format'
 import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
 import { isWorking } from '../../sessionState'
 
 // One conversation in the columns of the start screen: the state, the title and one line under it with what
-// stands out (closure or finished plan), the project, and the activity (running) or the short summary (waiting).
+// stands out (what it asks for, closure or finished plan), the project, and the activity (running) or the short summary (waiting).
 // The whole row opens the conversation.
 const props = defineProps<{ session: Session }>()
 
 const running = computed(() => isWorking(props.session))
-const wantsYou = computed(() => needsYou(props.session))
+const wantsYou = computed(() => waitsForYou(props.session))
 // A bot's conversation opens on the bot's page, and the bot takes the place of the project.
-const target = computed(() => (props.session.bot ? botRoute(props.session.bot.id, props.session.session_id) : { name: 'session', params: { id: props.session.session_id } }))
+const target = computed(() => sessionRoute(props.session))
 </script>
 
 <template>
@@ -33,6 +34,7 @@ const target = computed(() => (props.session.bot ? botRoute(props.session.bot.id
     <span class="flex min-w-0 grow flex-col gap-0.5">
       <span class="line-clamp-2 text-[0.9375rem] leading-snug" :class="session.unread ? 'font-semibold' : 'font-normal'">{{ sessionTitle(session) }}</span>
       <span class="flex min-w-0 items-center gap-2 text-xs text-fg-muted">
+        <span v-if="wantsYou" data-test="start-row-reason" class="shrink-0 font-medium text-secondary-soft">{{ waitingReason(session) }}</span>
         <ClosureBadge :session="session" />
         <span
           v-if="session.plan_done"

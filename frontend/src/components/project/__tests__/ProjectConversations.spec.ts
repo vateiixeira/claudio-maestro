@@ -43,7 +43,7 @@ async function at(address: string) {
 const titles = (w: ReturnType<typeof show>) => w.findAll('[data-test="row-link"]').map(row => row.text())
 
 describe('conversas do projeto', () => {
-  it('worker em repouso não entra em "Sua vez" nem em "Em execução"', () => {
+  it('worker em repouso não entra em "Espera você", em "Já responderam" nem em "Em execução"', () => {
     useSessionsStore().setForProject(1, [
       makeSession({ session_id: 'wr', title: 'Worker parado', orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false, last_activity_at: 60 }),
     ])
@@ -54,23 +54,23 @@ describe('conversas do projeto', () => {
 
   it('mostra uma lista única por prioridade, incluindo membros dos grupos visíveis', () => {
     const w = show()
-    expect(titles(w)).toEqual(['Ajustar agenda', 'Revisar cadastro', 'Contrato externo', 'Página de vendas'])
-    expect(w.findAll('[data-test="conversation-section-title"]').map(el => el.text())).toEqual(['Em execução', 'Sua vez'])
-    expect(w.findAll('[data-test="conversation-section"]').map(el => el.attributes('data-section'))).toEqual(['running', 'waiting'])
+    expect(titles(w)).toEqual(['Revisar cadastro', 'Ajustar agenda', 'Contrato externo', 'Página de vendas'])
+    expect(w.findAll('[data-test="conversation-section-title"]').map(el => el.text())).toEqual(['Espera você', 'Em execução', 'Já responderam'])
+    expect(w.findAll('[data-test="conversation-section"]').map(el => el.attributes('data-section'))).toEqual(['waiting', 'running', 'answered'])
     expect(w.findAll('[data-test="row-details"] [data-test="project-tag"]').map(el => el.text())).toEqual(['API externa'])
   })
 
-  it('agrupa em Em execução, Sua vez e Recentes, com as que pedem você primeiro, ícone e contagem', async () => {
+  it('agrupa em Espera você, Em execução, Já responderam e Recentes, com ícone e contagem', async () => {
     const w = show()
     await w.get('[data-test="filter-all"]').trigger('click')
     const sections = w.findAll('[data-test="conversation-section"]')
-    expect(sections.map(el => el.attributes('data-section'))).toEqual(['running', 'waiting', 'recent'])
-    expect(sections.map(el => el.get('[data-test="conversation-section-title"]').text())).toEqual(['Em execução', 'Sua vez', 'Recentes'])
-    expect(sections.map(el => el.get('[data-test="conversation-section-count"]').text())).toEqual(['1', '3', '1'])
-    expect(sections[0]!.find('[data-test="conversation-section-title"] [data-shape="pendulum"]').exists()).toBe(true)
-    expect(sections[1]!.find('[data-test="conversation-section-title"] [data-shape="fermata"]').exists()).toBe(true)
-    expect(sections[1]!.findAll('[data-test="row-link"]').map(row => row.text())).toEqual(['Revisar cadastro', 'Contrato externo', 'Página de vendas'])
-    expect(sections[1]!.findAll('[data-test="conversation-row"]').every(row => row.find('[data-test="row-project"]').exists() === false)).toBe(true)
+    expect(sections.map(el => el.attributes('data-section'))).toEqual(['waiting', 'running', 'answered', 'recent'])
+    expect(sections.map(el => el.get('[data-test="conversation-section-title"]').text())).toEqual(['Espera você', 'Em execução', 'Já responderam', 'Recentes'])
+    expect(sections.map(el => el.get('[data-test="conversation-section-count"]').text())).toEqual(['1', '1', '2', '1'])
+    expect(sections.map(el => el.get('[data-test="conversation-section-title"] [data-shape]').attributes('data-shape'))).toEqual(['fermata', 'pendulum', 'rest', 'check'])
+    expect(sections[0]!.findAll('[data-test="row-link"]').map(row => row.text())).toEqual(['Revisar cadastro'])
+    expect(sections[2]!.findAll('[data-test="row-link"]').map(row => row.text())).toEqual(['Contrato externo', 'Página de vendas'])
+    expect(sections[2]!.findAll('[data-test="conversation-row"]').every(row => row.find('[data-test="row-project"]').exists() === false)).toBe(true)
   })
 
   it('os filtros de estado são FilterChip e o Em aberto leva a contagem', async () => {

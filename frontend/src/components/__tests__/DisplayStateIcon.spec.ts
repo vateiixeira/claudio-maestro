@@ -26,12 +26,19 @@ describe('DisplayStateIcon', () => {
     expect(waiting.find('.pendulum').exists()).toBe(false)
   })
 
-  it('espera sem novidade: só o arco, sem o ponto e sem o âmbar', () => {
+  it('já respondeu, sem pedir nada: a pausa, outra forma, sem o âmbar', () => {
     const quiet = icon({ display: 'waiting', quiet: true })
-    expect(quiet.attributes('data-shape')).toBe('fermata-quiet')
+    expect(quiet.attributes('data-shape')).toBe('rest')
     expect(quiet.classes()).toContain('text-fg-subtle')
     expect(quiet.classes()).not.toContain('text-secondary')
     expect(quiet.find('circle').exists()).toBe(false)
+  })
+
+  it('contagem zero de quem espera: a fermata sem o ponto e sem o âmbar', () => {
+    const none = icon({ display: 'waiting', none: true })
+    expect(none.attributes('data-shape')).toBe('fermata-none')
+    expect(none.classes()).toContain('text-fg-subtle')
+    expect(none.find('circle').exists()).toBe(false)
   })
 
   it('contagem zero de rodando: o pêndulo para e perde a cor', () => {

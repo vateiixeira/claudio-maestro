@@ -65,7 +65,7 @@ describe('estrutura do app', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/bots/b1?item=item_b'))
   })
 
-  it('o título da aba conta só as esperas que precisam de você', async () => {
+  it('o título da aba conta só as esperas que esperam você', async () => {
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'a', display_state: 'waiting', unread: false }),
       makeSession({ session_id: 'b', display_state: 'waiting', unread: true }),

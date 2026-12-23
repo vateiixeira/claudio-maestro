@@ -5,7 +5,7 @@ export const sessionStateLabels: Record<SessionState, string> = {
   closed: 'Fechada',
   connecting: 'Conectando',
   running: 'Rodando',
-  awaiting_decision: 'Aguardando você',
+  awaiting_decision: 'Espera você',
   idle: 'Parada',
   error: 'Erro',
 }
@@ -13,17 +13,17 @@ export const sessionStateLabels: Record<SessionState, string> = {
 export const displayStateLabels: Record<DisplayState, string> = {
   running: 'Em execução',
   background: 'Em segundo plano',
-  waiting: 'Aguardando você',
+  waiting: 'Espera você',
   finished: 'Finalizada',
 }
 
-/** Spoken/written label of a session's display state: a plain wait is "Sua vez", one that needs the user "Aguardando você". */
+/** Spoken/written label of a session's display state: one that needs the user is "Espera você", one that answered and was read "Já respondeu". */
 export function displayStateLabel(
   session: Pick<Session, 'display_state' | 'unread' | 'state'> & { pending_kind?: string | null; interrupted?: boolean; mark?: Session['mark']; orchestration_role?: Session['orchestration_role'] },
 ): string {
   if (session.interrupted && !isWorking(session)) return 'Interrompida'
   if (isRestingWorker(session)) return 'Em repouso'
-  if (session.display_state === 'waiting' && !needsYou(session)) return 'Sua vez'
+  if (session.display_state === 'waiting' && !needsYou(session)) return 'Já respondeu'
   return displayStateLabels[session.display_state]
 }
 

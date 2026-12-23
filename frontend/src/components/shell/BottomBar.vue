@@ -26,7 +26,7 @@ const ITEM = 'relative flex min-h-14 min-w-0 flex-1 cursor-pointer flex-col item
       <span class="relative">
         <IconNav :id="entry.id" />
         <span v-if="entry.waiting" class="absolute -top-1.5 left-3.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-secondary px-1 text-[0.6875rem] leading-none font-bold text-secondary-fg tabular-nums">
-          <span data-test="inbox-count">{{ entry.waiting }}</span><span class="sr-only"> aguardando você</span>
+          <span data-test="inbox-count">{{ entry.waiting }}</span><span class="sr-only"> {{ entry.waiting === 1 ? 'espera' : 'esperam' }} você</span>
         </span>
       </span>
       {{ entry.label }}

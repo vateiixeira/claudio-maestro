@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import ConversationRow from '../components/conversation/ConversationRow.vue'
 import DisplayStateIcon from '../components/DisplayStateIcon.vue'
 import LoadStatus from '../components/LoadStatus.vue'
 import IconPlus from '../components/icons/IconPlus.vue'
 import FilterChip from '../components/ui/FilterChip.vue'
 import PageFrame from '../components/ui/PageFrame.vue'
-import { BTN, BTN_QUIET, ERROR, FILTER_FIELD } from '../components/ui/buttonStyles'
+import { BTN, BTN_QUIET, ERROR, FILTER_FIELD, LINK } from '../components/ui/buttonStyles'
 import { groupByDate, matchesConversationsState, type ConversationsState } from '../conversationList'
 import { sortGroups } from '../groupList'
 import { useLoadState } from '../loadState'
@@ -15,14 +16,17 @@ import { useGroupsStore } from '../stores/groups'
 import { useNewConversationStore } from '../stores/newConversation'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
+import { useWaitingItems } from '../shellNav'
+import type { Session } from '../types/api'
 import { useUrlFilter } from '../urlFilter'
 
 const PAGE = 100
 // The states with a chip. The rest sit in the "Mais filtros" select.
 const CHIPS: { id: ConversationsState; label: string }[] = [
   { id: 'todas', label: 'Todas' },
+  { id: 'espera-voce', label: 'Espera você' },
   { id: 'em-execucao', label: 'Em execução' },
-  { id: 'sua-vez', label: 'Sua vez' },
+  { id: 'ja-responderam', label: 'Já responderam' },
   { id: 'nao-lidas', label: 'Não lidas' },
   { id: 'finalizadas', label: 'Finalizadas' },
 ]
@@ -89,20 +93,26 @@ const error = ref<string | null>(null)
 const limit = ref(PAGE)
 watch([state, projectId, groupFilter, search], () => { limit.value = PAGE })
 
+// This list is of the projects' conversations. What stopped is the exception: it is a count the whole app shows, so the ones of
+// the bots are in it too and the number is the same as in the Caixa and in the Início.
+const WITH_BOTS: ConversationsState[] = ['espera-voce', 'ja-responderam']
+const matchesState = (s: Session, id: ConversationsState) => (!s.bot || WITH_BOTS.includes(id)) && matchesConversationsState(s, id)
+const waitingItems = useWaitingItems()
+
 // The project and group in force, before the state and the search: the scope the counts are taken in.
-const inScope = computed(() => sessions.all.filter((s) => {
+const inScope = computed(() => sessions.withBots.filter((s) => {
   if (projectId.value && s.project_id !== Number(projectId.value)) return false
   if (groupFilter.value === 'sem' && s.group_id != null) return false
   if (groupFilter.value && groupFilter.value !== 'sem' && String(s.group_id) !== groupFilter.value) return false
   return true
 }))
 const counts = computed(() => Object.fromEntries(
-  STATES.map(({ id }) => [id, inScope.value.filter((s) => matchesConversationsState(s, id)).length]),
+  STATES.map(({ id }) => [id, inScope.value.filter((s) => matchesState(s, id)).length]),
 ) as Record<ConversationsState, number>)
 const filtered = computed(() => {
   const q = search.value.trim().toLocaleLowerCase('pt-BR')
   return inScope.value.filter((s) => {
-    if (!matchesConversationsState(s, state.value)) return false
+    if (!matchesState(s, state.value)) return false
     if (!q) return true
     const groupName = s.group_id != null ? groupStore.byId(s.group_id)?.name ?? '' : ''
     return s.title.toLocaleLowerCase('pt-BR').includes(q) || groupName.toLocaleLowerCase('pt-BR').includes(q)
@@ -131,7 +141,8 @@ watch(() => projects.projects.map((p) => p.id), (ids) => ids.forEach((id) => git
           @toggle="stateFilter = c.id"
         >
           <template v-if="c.id === 'em-execucao'" #icon><DisplayStateIcon display="running" :none="counts['em-execucao'] === 0" /></template>
-          <template v-else-if="c.id === 'sua-vez'" #icon><DisplayStateIcon display="waiting" :quiet="counts['sua-vez'] === 0" /></template>
+          <template v-else-if="c.id === 'espera-voce'" #icon><DisplayStateIcon display="waiting" :none="counts['espera-voce'] === 0" /></template>
+          <template v-else-if="c.id === 'ja-responderam'" #icon><DisplayStateIcon display="waiting" quiet /></template>
           <template v-else-if="c.id === 'nao-lidas'" #icon><span class="size-[0.4375rem] shrink-0 rounded-full bg-info" aria-hidden="true" /></template>
           <template v-else-if="c.id === 'finalizadas'" #icon><DisplayStateIcon display="finished" /></template>
         </FilterChip>
@@ -165,6 +176,9 @@ watch(() => projects.projects.map((p) => p.id), (ids) => ids.forEach((id) => git
         </div>
         <button v-if="isFiltered" type="button" data-test="conversations-clear" :class="BTN_QUIET" @click="clearFilters">Limpar filtros</button>
       </div>
+      <p v-if="state === 'espera-voce' && waitingItems" data-test="conversations-items" class="m-0 text-sm text-fg-muted">
+        Esta lista é só de conversas. <RouterLink to="/inbox?aba=pede-voce" :class="LINK">{{ waitingItems === 1 ? 'Mais 1 item de bot espera você na Caixa' : `Mais ${waitingItems} itens de bots esperam você na Caixa` }}</RouterLink>
+      </p>
       <p v-if="error" role="alert" :class="ERROR">{{ error }}</p>
       <LoadStatus v-if="loadState !== 'ready'" :state="loadState" />
       <div v-else-if="dateGroups.length === 0" data-test="empty" class="py-8 text-sm text-fg-muted">

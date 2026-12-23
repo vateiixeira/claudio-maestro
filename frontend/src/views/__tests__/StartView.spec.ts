@@ -6,10 +6,11 @@ import StartView from '../StartView.vue'
 import { createAppRouter } from '../../router'
 import { localDay } from '../../deliveries'
 import { clockNow } from '../../minuteClock'
+import { useBotsStore } from '../../stores/bots'
 import { useDeliveriesStore } from '../../stores/deliveries'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
-import { jsonResponse, makeDelivery, makeProject, makeSession, routeFetch } from '../../test/factories'
+import { jsonResponse, makeBotOverview, makeDelivery, makeProject, makeSession, routeFetch } from '../../test/factories'
 import type { DeliveriesDay, Delivery } from '../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -74,39 +75,36 @@ describe('cabeçalho', () => {
   })
 })
 
-describe('Com você', () => {
-  it('worker em repouso não conta como "sua vez"', async () => {
+describe('Espera você', () => {
+  it('worker em repouso não entra em nenhuma das duas listas', async () => {
     useSessionsStore(pinia).setForProject(2, [
       makeSession({ session_id: 'wr', project_id: 2, orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false }),
       makeSession({ session_id: 'a', project_id: 2, unread: true }),
     ])
     vi.stubGlobal('fetch', routes())
     const { wrapper } = await mountStart()
-    expect(wrapper.get('[data-test="start-with-you"]').text()).toContain('1 conversa')
-    expect(wrapper.get('[data-test="start-with-you"]').text()).not.toContain('2 conversas')
+    expect(wrapper.get('[data-test="start-waiting-count"]').text()).toBe('1')
+    expect(wrapper.find('[data-test="start-answered"]').exists()).toBe(false)
   })
 
-  it('resume as conversas na sua vez, sem novidades nem decisões de agente', async () => {
+  it('o título e a seção contam o mesmo: só o que pede algo ou tem novidade', async () => {
     useSessionsStore(pinia).setForProject(2, [
       makeSession({ session_id: 'a', project_id: 2, unread: true }),
       makeSession({ session_id: 'b', project_id: 2 }),
     ])
+    useSessionsStore(pinia).loaded = true
     vi.stubGlobal('fetch', routes())
     const { wrapper } = await mountStart()
+    expect(wrapper.get('[data-test="start-headline"]').text()).toBe('1 conversa espera você')
     const section = wrapper.get('[data-test="start-with-you"]')
-    expect(section.get('h2').text()).toBe('Com você')
-    expect(section.text()).toContain('2 conversas')
-    expect(section.text()).not.toContain('novidade')
-    expect(section.text()).not.toContain('decis')
-    expect(wrapper.find('[data-test="start-notices"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="start-decisions"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="decision-card"]').exists()).toBe(false)
+    expect(section.get('h2').text()).toBe('Espera você')
+    expect(section.get('[data-test="start-waiting-count"]').text()).toBe('1')
+    expect(section.get('[data-test="start-row-reason"]').text()).toBe('Resposta nova')
   })
 
-
-  it('lista as conversas esperando, as que pedem você primeiro, sem as marcadas nem as descartadas', async () => {
+  it('as que só responderam ficam em "Já responderam", com a pausa e a contagem própria', async () => {
     useSessionsStore(pinia).setForProject(2, [
-      makeSession({ session_id: 'quiet', project_id: 2, title: 'Só espera', last_activity_at: NOW - 60, closure_verdict: 'incomplete' }),
+      makeSession({ session_id: 'quiet', project_id: 2, title: 'Só parou', last_activity_at: NOW - 60, closure_verdict: 'user_action' }),
       makeSession({ session_id: 'asks', project_id: 2, title: 'Pede você', last_activity_at: NOW - 3000, unread: true }),
       makeSession({ session_id: 'rev', project_id: 2, title: 'Para revisar', mark: 'review' }),
       makeSession({ session_id: 'hold', project_id: 2, title: 'Em espera', mark: 'on_hold' }),
@@ -115,43 +113,52 @@ describe('Com você', () => {
     ])
     vi.stubGlobal('fetch', routes())
     const { wrapper } = await mountStart()
-    const rows = wrapper.findAll('[data-test="start-waiting"]')
-    expect(rows.map((r) => r.attributes('href'))).toEqual(['/sessions/asks', '/sessions/quiet'])
-    expect(rows[1]!.text()).toContain('Entrega incompleta')
-    expect(wrapper.get('[data-test="start-with-you"]').text()).not.toContain('Rodando')
+    expect(wrapper.findAll('[data-test="start-waiting"]').map((r) => r.attributes('href'))).toEqual(['/sessions/asks'])
+    const answered = wrapper.get('[data-test="start-answered"]')
+    expect(answered.get('h2').text()).toBe('Já responderam')
+    expect(answered.get('[data-test="start-answered-count"]').text()).toBe('1')
+    const rows = answered.findAll('[data-test="start-answered-row"]')
+    expect(rows.map((r) => r.attributes('href'))).toEqual(['/sessions/quiet'])
+    expect(rows[0]!.text()).toContain('Passo seu para fechar')
+    expect(rows[0]!.get('[data-shape]').attributes('data-shape')).toBe('rest')
+    expect(answered.find('.text-secondary, .text-secondary-soft').exists()).toBe(false)
   })
 
-  it('mostra no máximo 8 conversas e um link para o resto', async () => {
-    useSessionsStore(pinia).setForProject(2, Array.from({ length: 10 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, title: `Conversa ${i}`, last_activity_at: NOW - i * 60 })))
+  it('conta os itens de bots no título e na seção, com um link para a Caixa', async () => {
+    const bots = useBotsStore(pinia)
+    bots.settings.enabled = true
+    bots.overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 1 }) }
+    useSessionsStore(pinia).setForProject(2, [makeSession({ session_id: 'a', project_id: 2, unread: true }), makeSession({ session_id: 'b', project_id: 2, pending_kind: 'question', state: 'awaiting_decision' })])
+    useSessionsStore(pinia).loaded = true
+    vi.stubGlobal('fetch', routes())
+    const { wrapper } = await mountStart()
+    expect(wrapper.get('[data-test="start-headline"]').text()).toBe('2 conversas e 1 item esperam você')
+    expect(wrapper.get('[data-test="start-waiting-count"]').text()).toBe('3')
+    const items = wrapper.get('[data-test="start-waiting-items"]')
+    expect(items.text()).toBe('1 item de bot para responder')
+    expect(items.attributes('href')).toBe('/inbox?aba=pede-voce')
+  })
+
+  it('mostra no máximo 8 e leva à Caixa para o resto', async () => {
+    useSessionsStore(pinia).setForProject(2, Array.from({ length: 10 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, unread: true, title: `Conversa ${i}`, last_activity_at: NOW - i * 60 })))
     vi.stubGlobal('fetch', routes())
     const { wrapper } = await mountStart()
     expect(wrapper.findAll('[data-test="start-waiting"]')).toHaveLength(8)
     const more = wrapper.get('[data-test="start-waiting-more"]')
     expect(more.text()).toBe('Mais 2 conversas')
-    expect(more.attributes('href')).toBe('/sessions?estado=sua-vez')
+    expect(more.attributes('href')).toBe('/inbox?aba=pede-voce')
   })
 
-  it('o "Mais N conversas" não conta as de bot, que a lista de Conversas não mostra', async () => {
-    const bot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true }
-    const sessions = useSessionsStore(pinia)
-    // Dez conversas: as 8 mais recentes são de projeto; duas de bot vêm depois e ficam fora das 8 linhas.
-    sessions.setForProject(2, Array.from({ length: 9 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, title: `Conversa ${i}`, last_activity_at: NOW - i * 60 })))
-    sessions.upsert(makeSession({ session_id: 'bot1', project_id: 90, title: 'Home Chat', bot, last_activity_at: NOW - 5000 }))
-    sessions.upsert(makeSession({ session_id: 'bot2', project_id: 90, title: 'Lateral', bot: { ...bot, home: false }, last_activity_at: NOW - 6000 }))
+  it('"Já responderam" encolhe quando há o que responder e leva ao mesmo filtro em Conversas', async () => {
+    const answered = Array.from({ length: 10 }, (_, i) => makeSession({ session_id: `q${i}`, project_id: 2, last_activity_at: NOW - i * 60 }))
+    const asking = Array.from({ length: 6 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, unread: true, last_activity_at: NOW - i * 60 }))
+    useSessionsStore(pinia).setForProject(2, [...answered, ...asking])
     vi.stubGlobal('fetch', routes())
     const { wrapper } = await mountStart()
-    expect(wrapper.findAll('[data-test="start-waiting"]')).toHaveLength(8)
-    expect(wrapper.get('[data-test="start-waiting-more"]').text()).toBe('Mais 1 conversa')
-  })
-
-  it('sem conversa de projeto sobrando, não oferece o link, mesmo com bots sobrando', async () => {
-    const bot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true }
-    const sessions = useSessionsStore(pinia)
-    sessions.setForProject(2, Array.from({ length: 8 }, (_, i) => makeSession({ session_id: `w${i}`, project_id: 2, last_activity_at: NOW - i * 60 })))
-    sessions.upsert(makeSession({ session_id: 'bot1', project_id: 90, title: 'Home Chat', bot, last_activity_at: NOW - 5000 }))
-    vi.stubGlobal('fetch', routes())
-    const { wrapper } = await mountStart()
-    expect(wrapper.find('[data-test="start-waiting-more"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="start-answered-row"]')).toHaveLength(3)
+    const more = wrapper.get('[data-test="start-answered-more"]')
+    expect(more.text()).toBe('Mais 7 conversas')
+    expect(more.attributes('href')).toBe('/sessions?estado=ja-responderam')
   })
 
   it('sem nada esperando, diz isso em vez de ficar vazia', async () => {

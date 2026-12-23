@@ -340,7 +340,8 @@ describe('Conversas: chips de estado', () => {
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'run', title: 'Rodando', display_state: 'running', last_activity_at: now }),
       makeSession({ session_id: 'run2', title: 'Rodando também', display_state: 'running', unread: true, last_activity_at: now - 1 }),
-      makeSession({ session_id: 'turn', title: 'Sua vez aqui', display_state: 'waiting', state: 'idle', last_activity_at: now - 2 }),
+      makeSession({ session_id: 'ask', title: 'Pergunta', display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'question', last_activity_at: now - 2 }),
+      makeSession({ session_id: 'turn', title: 'Só respondeu', display_state: 'waiting', state: 'idle', last_activity_at: now - 2 }),
       makeSession({ session_id: 'hold', title: 'Parada', display_state: 'waiting', state: 'idle', mark: 'on_hold', last_activity_at: now - 3 }),
       makeSession({ session_id: 'fin', title: 'Feita', display_state: 'finished', unread: true, last_activity_at: now - 4 }),
       makeSession({ session_id: 'disc', title: 'Jogada fora', display_state: 'running', mark: 'discarded', last_activity_at: now - 5 }),
@@ -350,13 +351,14 @@ describe('Conversas: chips de estado', () => {
     ])
   })
 
-  it('são cinco, na ordem, todos com contagem (a descartada fica fora)', async () => {
+  it('são seis, na ordem, todos com contagem (a descartada fica fora)', async () => {
     const { wrapper } = await mountList()
-    expect(chips(wrapper).map((c) => c.attributes('data-state'))).toEqual(['todas', 'em-execucao', 'sua-vez', 'nao-lidas', 'finalizadas'])
+    expect(chips(wrapper).map((c) => c.attributes('data-state'))).toEqual(['todas', 'espera-voce', 'em-execucao', 'ja-responderam', 'nao-lidas', 'finalizadas'])
     const text = (state: string) => chip(wrapper, state).text()
-    expect(text('todas')).toBe('Todas6')
+    expect(text('todas')).toBe('Todas7')
     expect(text('em-execucao')).toBe('Em execução3')
-    expect(text('sua-vez')).toBe('Sua vez1')
+    expect(text('espera-voce')).toBe('Espera você1')
+    expect(text('ja-responderam')).toBe('Já responderam1')
     expect(text('nao-lidas')).toBe('Não lidas1')
     expect(text('finalizadas')).toBe('Finalizadas1')
   })
@@ -377,6 +379,13 @@ describe('Conversas: chips de estado', () => {
     expect(icon.classes()).toContain('text-ok')
   })
 
+  it('a fermata é só do chip "Espera você"; "Já responderam" tem a pausa', async () => {
+    const { wrapper } = await mountList()
+    expect(chip(wrapper, 'espera-voce').get('[data-shape]').attributes('data-shape')).toBe('fermata')
+    expect(chip(wrapper, 'ja-responderam').get('[data-shape]').attributes('data-shape')).toBe('rest')
+    expect(wrapper.findAll('[data-test="conversations-chip"] .text-secondary')).toHaveLength(1)
+  })
+
   it('clicar num chip guarda o estado na URL e filtra; Todas tira o estado', async () => {
     const { wrapper, router } = await mountList()
     await chip(wrapper, 'em-execucao').trigger('click')
@@ -392,7 +401,8 @@ describe('Conversas: chips de estado', () => {
   })
 
   it.each([
-    ['sua-vez', ['Sua vez aqui']],
+    ['espera-voce', ['Pergunta']],
+    ['ja-responderam', ['Só respondeu']],
     ['nao-lidas', ['Rodando também']],
     ['finalizadas', ['Feita']],
   ])('?estado=%s lista só as conversas desse estado', async (estado, expected) => {
@@ -404,7 +414,8 @@ describe('Conversas: chips de estado', () => {
   it('as contagens respeitam o projeto e o agrupador, não a busca nem o estado', async () => {
     const { wrapper } = await mountList('/sessions?projeto=1&busca=zzz&estado=finalizadas')
     expect(chip(wrapper, 'em-execucao').text()).toBe('Em execução2')
-    expect(chip(wrapper, 'sua-vez').text()).toBe('Sua vez1')
+    expect(chip(wrapper, 'espera-voce').text()).toBe('Espera você1')
+    expect(chip(wrapper, 'ja-responderam').text()).toBe('Já responderam1')
     expect(chip(wrapper, 'nao-lidas').text()).toBe('Não lidas1')
   })
 
@@ -430,7 +441,7 @@ describe('Conversas: Mais filtros', () => {
   })
 
   it('com um chip ligado continua em "Nenhum"', async () => {
-    const { wrapper } = await mountList('/sessions?estado=sua-vez')
+    const { wrapper } = await mountList('/sessions?estado=ja-responderam')
     expect((select(wrapper).element as HTMLSelectElement).value).toBe('')
   })
 

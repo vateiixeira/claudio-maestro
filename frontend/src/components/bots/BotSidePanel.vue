@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { DETAILS_DEFAULT_WIDTH, DETAILS_KEY_STEP, DETAILS_MIN_WIDTH, clampDetailsWidth, detailsMaxWidth } from '../../detailsWidthPref'
 import { readPanelWidth, writePanelWidth, type BotPanelTab } from '../../bots/botPanelPref'
+import { panelWaiting } from '../../bots/botWaiting'
 import { ROW_NEEDS_YOU_ONE, ROW_NEEDS_YOU_OTHER, fill } from '../../bots/texts'
 import { PANEL_BACK_TO_CHAT, PANEL_HIDE, PANEL_RESIZE, PANEL_RESIZE_HINT, PANEL_SETTINGS_TITLE, PANEL_TAB_CHATS, PANEL_TAB_HOME } from '../../bots/textsPage'
 import { useBotsStore } from '../../stores/bots'
@@ -36,10 +37,7 @@ function closeItem() {
 }
 
 // What waits on the person: the pending approvals and questions of the bot's chats and workers, and its Needs you items.
-const waiting = computed(() => {
-  const overview = bots.overview[props.bot.id]
-  return overview ? overview.pending.length + overview.needsYou : 0
-})
+const waiting = computed(() => panelWaiting(bots.overview[props.bot.id]))
 
 type Tab = BotPanelTab | 'settings'
 const TABS: Array<{ id: Tab; label: string }> = [

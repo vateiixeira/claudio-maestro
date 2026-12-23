@@ -17,7 +17,7 @@ import { sidebarItemClass } from './itemClass'
 import { withoutBotStarted } from '../../bots/startedByBot'
 import { isActive } from '../../groupList'
 import { isDiscarded } from '../../conversation/marks'
-import { needsYou } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import { useEventSocket } from '../../api/socket'
 import { isCollapsed, isSectionOpened, setCollapsed, setSectionOpened } from '../../sidebarCollapse'
 import { behindCount, behindSrText, behindTitle } from '../../gitSync'
@@ -81,15 +81,13 @@ function resetResize() {
   writeSidebarWidth(sidebarWidth.value)
 }
 
-// Only the waits that need you count; an ordinary wait with nothing new is not a reason to look.
-const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)
 const bots = useBotsStore()
 // What a bot started on its own stays in the "Bots" section: "Conversas abertas", its counts and its filters leave it out.
 const listed = computed(() => withoutBotStarted(sessions.all, bots.settings.enabled))
 const listedWithBots = computed(() => withoutBotStarted(sessions.withBots, bots.settings.enabled))
 const listedIn = (projectId: number) => withoutBotStarted(sessions.forProject(projectId), bots.settings.enabled)
 function waitingIn(projectId: number): number {
-  return listedIn(projectId).filter(isWaitingOnYou).length
+  return listedIn(projectId).filter(waitsForYou).length
 }
 function runningIn(projectId: number): number {
   return listedIn(projectId).filter((s) => isWorking(s) && !isDiscarded(s)).length
@@ -259,7 +257,7 @@ const itemClass = sidebarItemClass
                   <DisplayStateIcon display="running" :size="11" /><span data-test="project-running-count">{{ runningIn(project.id) }}</span><span class="sr-only"> em execução</span>
                 </span>
                 <span v-if="waitingIn(project.id)" data-test="project-waiting" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
-                  <DisplayStateIcon display="waiting" :size="11" />{{ waitingIn(project.id) }}<span class="sr-only"> aguardando você</span>
+                  <DisplayStateIcon display="waiting" :size="11" />{{ waitingIn(project.id) }}<span class="sr-only"> {{ waitingIn(project.id) === 1 ? 'espera' : 'esperam' }} você</span>
                 </span>
               </RouterLink>
               <button

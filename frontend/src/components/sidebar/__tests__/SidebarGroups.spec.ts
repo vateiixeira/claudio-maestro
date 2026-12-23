@@ -92,7 +92,7 @@ describe('agrupadores no menu', () => {
     expect(rows[1]!.attributes('aria-current')).toBeUndefined()
   })
 
-  it('deixa o triângulo de "Sua vez" discreto quando a conversa não tem novidade', async () => {
+  it('deixa o triângulo de "Espera você" discreto quando a conversa não tem novidade', async () => {
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'q1', group_id: 1, title: 'Lida', display_state: 'waiting', unread: false }),
       makeSession({ session_id: 'q2', group_id: 1, title: 'Nova', display_state: 'waiting', unread: true }),
@@ -139,7 +139,7 @@ describe('agrupadores no menu', () => {
     const wrapper = await mountGroups()
     const row = wrapper.get('[data-test="sidebar-session"]')
     expect(row.get('[data-test="row-title"]').text()).toBe('Plano')
-    expect(row.get('[data-test="row-status"]').text()).toBe('Sua vez')
+    expect(row.get('[data-test="row-status"]').text()).toBe('Espera você')
     expect(row.find('[data-test="row-activity"]').exists()).toBe(false)
     expect(row.get('[data-test="row-title"]').classes()).toContain('font-medium')
   })

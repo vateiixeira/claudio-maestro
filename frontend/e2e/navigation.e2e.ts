@@ -52,7 +52,7 @@ test('no celular a barra de baixo leva às telas principais e "Mais" sobe com o 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/inicio')
   const bar = page.getByTestId('bottom-bar')
-  await expect(bar.getByRole('link')).toHaveText(['Início', /^\s*(\d+ aguardando você\s*)?Caixa\s*$/, 'Conversas', 'Projetos'])
+  await expect(bar.getByRole('link')).toHaveText(['Início', /^\s*(\d+ esperam? você\s*)?Caixa\s*$/, 'Conversas', 'Projetos'])
   // Every target of the bar has the height of a thumb.
   for (const item of await bar.locator('a, button').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   await bar.getByRole('link', { name: 'Projetos', exact: true }).click()

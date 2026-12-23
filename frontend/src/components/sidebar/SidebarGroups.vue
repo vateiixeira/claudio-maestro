@@ -4,7 +4,7 @@ import DisplayStateIcon from '../DisplayStateIcon.vue'
 import SidebarSessionRow from './SidebarSessionRow.vue'
 import { errorMessage } from '../../api/http'
 import { withoutBotStarted } from '../../bots/startedByBot'
-import { needsYou } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import { isCollapsed, setCollapsed } from '../../sidebarCollapse'
 import { sidebarFilter } from '../../sidebarFilter'
 import { filteredProjectTree } from '../../sidebarTree'
@@ -32,7 +32,7 @@ const tree = computed(() => {
   return filteredProjectTree(groups.visibleIn(props.projectId, sessions.all), listed, filter).map((item) => ({
     ...item,
     // The badge counts what the group shows.
-    waiting: item.sessions.filter((s) => s.display_state === 'waiting' && needsYou(s)).length,
+    waiting: item.sessions.filter(waitsForYou).length,
   }))
 })
 // Nothing is lost with a group, so it goes at once and the notice offers "Desfazer".

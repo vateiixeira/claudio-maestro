@@ -196,7 +196,7 @@ describe('Painel: números', () => {
     expect(icon.classes()).toContain('text-ok')
   })
 
-  it('"Aguardando você" conta só as esperas que precisam de você', async () => {
+  it('"Espera você" conta só o que pede algo ou tem novidade', async () => {
     const waitingSession = (id: number, over: Record<string, unknown> = {}) =>
       makeSession({ session_id: `x${id}`, title: `Espera ${id}`, display_state: 'waiting', state: 'closed', last_activity_at: now - id, ...over })
     useSessionsStore(pinia).setForProject(1, [
@@ -220,7 +220,7 @@ describe('Painel: números', () => {
     expect(wrapper.findAll('[data-test="finished-row"]')).toHaveLength(1)
   })
 
-  it('"Aguardando você" ignora em espera e bloqueada sem pedido, e há número Para revisar', async () => {
+  it('"Espera você" ignora em espera e bloqueada sem pedido, e há número Para revisar', async () => {
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'livre', unread: true, last_activity_at: now }),
       makeSession({ session_id: 'espera', unread: true, mark: 'on_hold', last_activity_at: now }),
@@ -263,16 +263,16 @@ describe('Painel: Agora', () => {
     expect(wrapper.find('[data-test="now-more"]').exists()).toBe(false)
   })
 
-  it('ordena: pedido pendente, depois em execução, depois "Sua vez"; cada grupo do mais novo ao mais antigo', async () => {
+  it('ordena: pedido pendente, depois em execução, depois a que já respondeu; cada grupo do mais novo ao mais antigo', async () => {
     useSessionsStore(pinia).setForProject(1, [
-      waitingSession(1, { session_id: 'vez', title: 'Sua vez', last_activity_at: now }),
+      waitingSession(1, { session_id: 'vez', title: 'Já respondeu', last_activity_at: now }),
       makeSession({ session_id: 'run-old', title: 'Rodando antiga', display_state: 'running', state: 'running', last_activity_at: now - 50 }),
       makeSession({ session_id: 'run-new', title: 'Rodando nova', display_state: 'running', state: 'running', last_activity_at: now - 5 }),
       waitingSession(2, { session_id: 'ask-old', title: 'Pede antiga', awaiting_decision: true, pending_kind: 'tool', last_activity_at: now - 1000 }),
       waitingSession(3, { session_id: 'ask-kind', title: 'Pede pergunta', pending_kind: 'question', last_activity_at: now - 2000 }),
     ])
     const { wrapper } = await mountDashboard()
-    expect(nowTitles(wrapper)).toEqual(['Pede antiga', 'Pede pergunta', 'Rodando nova', 'Rodando antiga', 'Sua vez'])
+    expect(nowTitles(wrapper)).toEqual(['Pede antiga', 'Pede pergunta', 'Rodando nova', 'Rodando antiga', 'Já respondeu'])
   })
 
   it('não mostra conversas em Depois nem descartadas, mas as em Depois contam como em execução', async () => {

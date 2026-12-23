@@ -20,7 +20,7 @@ import { errorMessage, markSessionSeen } from '../../api/http'
 import { botRoute } from '../../bots/routes'
 import { isDiscarded, markChipText, markLabels } from '../../conversation/marks'
 import { waitingReason } from '../../conversationList'
-import { needsYou } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import { attentionActivity } from '../../conversation/rowActivity'
 import { useMinuteClock } from '../../minuteClock'
 import { formatActivity } from '../../format'
@@ -58,7 +58,7 @@ const finished = computed(() => props.session.display_state === 'finished')
 const planShown = computed(() => planVisible(props.session))
 const branchText = computed(() => worktree.value ?? (repo.value ? repoLabel(repo.value) : null))
 const reason = computed(() => waitingReason(props.session))
-const wantsYou = computed(() => needsYou(props.session))
+const wantsYou = computed(() => waitsForYou(props.session))
 const now = useMinuteClock()
 // A session that looks stalled, a long command, or what runs in the background after the turn.
 const attention = computed(() => attentionActivity(props.session, now.value / 1000))

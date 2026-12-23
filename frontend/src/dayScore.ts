@@ -1,5 +1,5 @@
 import { isDiscarded } from './conversation/marks'
-import { isRestingWorker, needsYou } from './conversation/needsYou'
+import { waitsForYou } from './conversation/needsYou'
 import { isWorking } from './sessionState'
 import type { Delivery, Session } from './types/api'
 
@@ -56,7 +56,7 @@ export function dayScore(sessions: Session[], deliveries: Pick<Delivery, 'sessio
         from: session.created_at >= midnight ? session.created_at : null,
         to: Math.min(now, working ? now : Math.max(session.last_activity_at, own.at(-1) ?? 0)),
         notes: own,
-        kind: session.display_state === 'waiting' && !isRestingWorker(session) && needsYou(session) ? 'needs-you' as const : working ? 'working' as const : 'rest' as const,
+        kind: waitsForYou(session) ? 'needs-you' as const : working ? 'working' as const : 'rest' as const,
       }
     })
     .sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.to - a.to)

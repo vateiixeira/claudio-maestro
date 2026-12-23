@@ -7,7 +7,7 @@ import { botRoute } from '../../bots/routes'
 import { usePendingDecision } from '../../conversation/pendingDecision'
 import type { Session } from '../../types/api'
 
-// A row of the "Aguardando você" list of the Caixa: an option of the listbox. A pending tool permission is answered right
+// A row of the "Espera você" list of the Caixa: an option of the listbox. A pending tool permission is answered right
 // here, under the command it asks to run; a question or a plan is answered in the conversation, so it gets the way there.
 const props = defineProps<{ session: Session; focused: boolean }>()
 const emit = defineEmits<{ error: [message: string] }>()

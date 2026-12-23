@@ -1,9 +1,9 @@
 import { isDiscarded, markLane } from '../../conversation/marks'
-import { needsYou } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import type { Session } from '../../types/api'
 
 function band(s: Session): number {
-  if (s.display_state === 'waiting' && needsYou(s)) return 0
+  if (waitsForYou(s)) return 0
   if (s.priority) return 1
   if (s.display_state === 'running') return 2
   if (s.display_state === 'background') return 3

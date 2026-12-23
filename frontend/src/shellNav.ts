@@ -3,8 +3,7 @@ import { useRoute, type RouteLocationRaw } from 'vue-router'
 import { AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_ROUTE, automationsRoute } from './automations/routes'
 import { NAV_AUTOMATIONS } from './automations/textsPage'
 import { SECTION_TITLE as NAV_BOTS } from './bots/textsSidebar'
-import { isDiscarded } from './conversation/marks'
-import { needsYou } from './conversation/needsYou'
+import { waitsForYou } from './conversation/needsYou'
 import { useBotsStore } from './stores/bots'
 import { useSessionsStore } from './stores/sessions'
 
@@ -20,15 +19,17 @@ export interface NavEntry {
   primary: boolean
 }
 
-/** Conversations and items that wait for you, wherever they are: the count of "Caixa". */
+/** The items of the bots that wait for you. With the bots off there are none. */
+export function useWaitingItems(): ComputedRef<number> {
+  const bots = useBotsStore()
+  return computed(() => (bots.settings.enabled ? Object.values(bots.overview).reduce((sum, entry) => sum + entry.needsYou, 0) : 0))
+}
+
+/** Conversations and items that wait for you, wherever they are: the count of "Caixa", of the panel and of the title of the tab. */
 export function useWaitingCount(): ComputedRef<number> {
   const sessions = useSessionsStore()
-  const bots = useBotsStore()
-  return computed(() => {
-    // With the bots off there are no items.
-    const items = bots.settings.enabled ? Object.values(bots.overview).reduce((sum, entry) => sum + entry.needsYou, 0) : 0
-    return sessions.withBots.filter((s) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)).length + items
-  })
+  const items = useWaitingItems()
+  return computed(() => sessions.withBots.filter(waitsForYou).length + items.value)
 }
 
 const AUTOMATION_ROUTES = [AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE]

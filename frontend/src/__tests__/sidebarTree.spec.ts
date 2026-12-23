@@ -26,7 +26,7 @@ describe('árvore do menu', () => {
     expect(tree[0]!.sessions.map((s) => s.session_id).sort()).toEqual(['a', 'b'])
   })
 
-  it('conta como aguardando só quem precisa de você', () => {
+  it('conta como aguardando só quem espera você', () => {
     const sessions = [
       makeSession({ session_id: 'q', group_id: 1, display_state: 'waiting', unread: false }),
       makeSession({ session_id: 'u', group_id: 1, display_state: 'waiting', unread: true }),

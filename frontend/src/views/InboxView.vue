@@ -44,7 +44,7 @@ const LEADS: Record<InboxTab, string> = {
   todas: 'Tudo o que espera, está em execução ou tem novidade.',
 }
 const EMPTY: Record<InboxTab, { title: string; text: string }> = {
-  'pede-voce': { title: 'Nada aguardando você agora.', text: 'Um pedido de permissão, uma pergunta ou uma resposta nova aparece aqui na hora.' },
+  'pede-voce': { title: 'Nada espera você agora.', text: 'Um pedido de permissão, uma pergunta ou uma resposta nova aparece aqui na hora.' },
   'nao-lidas': { title: 'Você está em dia.', text: 'Não há novidade em nenhuma conversa.' },
   'em-execucao': { title: 'Nada em execução.', text: 'Uma conversa que está trabalhando aparece aqui.' },
   'para-revisar': { title: 'Nada para revisar.', text: 'Para guardar uma conversa aqui, clique nela com o botão direito e escolha "Para revisar". No celular, use o menu da linha.' },
@@ -100,7 +100,7 @@ const rows = computed<Row[]>(() => [
 const groups = computed(() => groupRowsByDate(rows.value, (row) => row.at, new Date(), false))
 watch(() => projects.projects.map((p) => p.id), (ids) => ids.forEach((id) => git.ensure(id)), { immediate: true })
 
-// Keyboard triage of "Aguardando você": a listbox with a cursor (`focusedId`) that j/k and the arrows move.
+// Keyboard triage of "Espera você": a listbox with a cursor (`focusedId`) that j/k and the arrows move.
 // Nothing is under the cursor until the first move, so a stray `a` never answers a row nobody looked at.
 const triage = computed(() => tab.value === 'pede-voce')
 const flat = computed(() => groups.value.flatMap((g) => g.rows))
@@ -321,7 +321,7 @@ async function markAll() {
             ref="listEl"
             :role="triage ? 'listbox' : undefined"
             :tabindex="triage ? 0 : undefined"
-            :aria-label="triage ? 'Conversas aguardando você' : undefined"
+            :aria-label="triage ? 'Conversas e itens que esperam você' : undefined"
             :aria-activedescendant="triage && focusedId ? `inbox-option-${focusedId}` : undefined"
             class="group/list flex flex-col gap-6 outline-none"
           >

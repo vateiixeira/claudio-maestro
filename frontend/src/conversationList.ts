@@ -1,23 +1,25 @@
 import { shownVerdict } from './closure'
 import { isDiscarded, markLane } from './conversation/marks'
-import { isRestingWorker, needsYou } from './conversation/needsYou'
+import { hasAnswered, isRestingWorker, waitsForYou } from './conversation/needsYou'
 import type { Session } from './types/api'
-import { isWorking } from './sessionState'
+import { displayStateLabel, isWorking } from './sessionState'
 
-/** Why a session waits for the user, or null when it does not wait. */
+/** Why a stopped session is stopped, or null when it is not: what it asks for, that there is a new answer, or that it answered. */
 export function waitingReason(session: Session): string | null {
   if (session.display_state !== 'waiting' || isRestingWorker(session)) return null
   if (session.state === 'error') return 'Parou com erro'
   if (session.pending_kind === 'tool') return `Pede permissão: ${session.pending_permission?.tool_name ?? 'ferramenta'}`
   if (session.pending_kind === 'question') return 'Fez uma pergunta'
   if (session.pending_kind === 'plan') return 'Plano para aprovar'
-  return 'Sua vez'
+  if (session.state === 'awaiting_decision') return 'Espera sua decisão'
+  if (session.interrupted) return 'Interrompida'
+  return waitsForYou(session) ? 'Resposta nova' : displayStateLabel(session)
 }
 
 export type InboxTab = 'pede-voce' | 'nao-lidas' | 'em-execucao' | 'para-revisar' | 'pode-fechar' | 'depois' | 'todas'
 
 export const INBOX_TABS: { id: InboxTab; label: string }[] = [
-  { id: 'pede-voce', label: 'Aguardando você' },
+  { id: 'pede-voce', label: 'Espera você' },
   { id: 'nao-lidas', label: 'Não lidas' },
   { id: 'em-execucao', label: 'Em execução' },
   { id: 'para-revisar', label: 'Para revisar' },
@@ -38,7 +40,7 @@ export function inInbox(session: Session, tab: InboxTab): boolean {
   const open = session.display_state !== 'finished'
   const unread = session.unread && open
   const lane = markLane(session)
-  if (tab === 'pede-voce') return waiting && needsYou(session) && lane === 'now'
+  if (tab === 'pede-voce') return waitsForYou(session)
   if (tab === 'nao-lidas') return unread && lane !== 'later'
   if (tab === 'em-execucao') return running
   if (tab === 'para-revisar') return open && lane === 'review'
@@ -48,7 +50,7 @@ export function inInbox(session: Session, tab: InboxTab): boolean {
 }
 
 export type ConversationsState =
-  | 'todas' | 'em-execucao' | 'sua-vez' | 'nao-lidas' | 'finalizadas'
+  | 'todas' | 'em-execucao' | 'espera-voce' | 'ja-responderam' | 'nao-lidas' | 'finalizadas'
   | 'ativas' | 'em-espera' | 'bloqueadas' | 'para-revisar' | 'prioridade' | 'descartadas'
 
 /** Whether a session shows in a state of the Conversas screen. Discarded ones only show in `descartadas`. */
@@ -57,7 +59,8 @@ export function matchesConversationsState(session: Session, state: Conversations
   if (isDiscarded(session)) return false
   const finished = session.display_state === 'finished'
   if (state === 'em-execucao') return isWorking(session)
-  if (state === 'sua-vez') return session.display_state === 'waiting' && !isRestingWorker(session) && markLane(session) === 'now'
+  if (state === 'espera-voce') return waitsForYou(session)
+  if (state === 'ja-responderam') return hasAnswered(session) && markLane(session) === 'now'
   if (state === 'nao-lidas') return session.unread && !finished
   if (state === 'finalizadas') return finished
   if (state === 'ativas') return !finished

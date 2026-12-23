@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { createBotChat } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { CHAT_KIND_AUTOMATION } from '../../automations/textsLinks'
+import { asksPerson, useChatRests } from '../../bots/botWaiting'
 import { botRoute } from '../../bots/routes'
 import { ROW_UNREAD, fill } from '../../bots/texts'
 import {
@@ -83,6 +84,8 @@ function titleOf(chat: BotChat): string {
   return chat.home ? CHATS_HOME : chat.title || CHATS_UNTITLED
 }
 
+const rests = useChatRests()
+
 interface Row {
   chat: BotChat
   workers: BotChatWorker[]
@@ -113,7 +116,7 @@ const hasSideChats = computed(() => (chats.value ?? []).some((chat) => !chat.hom
 // --- Rows ----------------------------------------------------------------------------------------------
 
 function needsYou(worker: BotChatWorker): boolean {
-  return !!worker.sessionId && !!overview.value?.pending.some((item) => item.sessionId === worker.sessionId)
+  return !!worker.sessionId && !!overview.value?.pending.some((item) => asksPerson(item) && item.sessionId === worker.sessionId)
 }
 
 const WORKER_LABELS: Record<string, string> = {
@@ -203,7 +206,7 @@ async function createChat() {
             :class="activeChat === row.chat.sessionId ? 'bg-card' : ''"
           >
             <span class="flex items-center gap-1.5">
-              <DisplayStateIcon v-if="row.chat.state" :display="row.chat.state" :size="12" data-test="chat-state" />
+              <DisplayStateIcon v-if="row.chat.state" :display="row.chat.state" :quiet="rests(row.chat)" :size="12" data-test="chat-state" />
               <span data-test="chat-title" class="min-w-0 grow truncate text-sm font-semibold">{{ titleOf(row.chat) }}</span>
               <span v-if="row.chat.unread" data-test="chat-unread" class="size-2 shrink-0 rounded-full bg-info" role="img" :aria-label="ROW_UNREAD" />
               <span class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ formatElapsedShort(row.chat.lastActivityAt) }}</span>

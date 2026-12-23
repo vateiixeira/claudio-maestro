@@ -14,8 +14,8 @@ test('a conversa de um bot aparece no Início com o nome do bot e abre a tela do
 
     // Início: a linha mostra o nome do bot e leva a /bots/:id?chat=...
     await page.goto('/')
-    // A barra lateral também lista o chat do bot: a linha do Início é a do bloco "Com você".
-    const row = page.getByTestId('start-with-you').locator(`a[href="/bots/${bot.id}?chat=${chatId}"]`)
+    // A barra lateral também lista o chat do bot: a linha do Início é a dos blocos de conversas paradas.
+    const row = page.locator('[data-test="start-waiting"], [data-test="start-answered-row"], [data-test="start-running"]').and(page.locator(`a[href="/bots/${bot.id}?chat=${chatId}"]`))
     await expect(row).toBeVisible()
     await expect(row).toContainText('Bot de Teste Base')
     // O mascote fica escondido dos leitores de tela (o nome ao lado já o diz): confere pelo atributo de teste.

@@ -11,7 +11,7 @@ import MarkPopover from '../marks/MarkPopover.vue'
 import { contextPoint } from '../marks/menuPoint'
 import { isQuietSession, sidebarItemClass, sidebarNestedItemClass } from './itemClass'
 import { hasRequest, markChipText, markLabels, untilShort } from '../../conversation/marks'
-import { isRestingWorker } from '../../conversation/needsYou'
+import { waitsForYou } from '../../conversation/needsYou'
 import { waitingReason } from '../../conversationList'
 import { attentionActivity } from '../../conversation/rowActivity'
 import { isWorking } from '../../sessionState'
@@ -45,7 +45,7 @@ const active = computed(() => {
   const open = route.query.chat
   return open === props.session.session_id || (!open && props.session.bot?.home === true)
 })
-const prominent = computed(() => isWorking(props.session) || (props.session.display_state === 'waiting' && !isQuietSession(props.session)))
+const prominent = computed(() => isWorking(props.session) || waitsForYou(props.session))
 const now = useMinuteClock()
 const age = computed(() => formatElapsedShort(props.session.last_activity_at, now.value))
 const lastInteraction = computed(() => `Última interação ${formatActivity(props.session.last_activity_at)}`)
@@ -54,14 +54,14 @@ const status = computed(() => {
   if (session.display_state === 'running' && session.stalled_since != null) return { label: 'Parece parada', tone: 'text-warning-soft' }
   if (session.display_state === 'running') return { label: 'Rodando', tone: 'text-ok-soft' }
   if (session.display_state === 'background') return { label: 'Em segundo plano', tone: 'text-ok-soft' }
-  if (session.display_state === 'waiting' && hasRequest(session) && !isRestingWorker(session)) return { label: 'Sua vez', tone: 'text-secondary-soft' }
+  if (waitsForYou(session)) return { label: hasRequest(session) ? 'Espera você' : session.interrupted ? 'Interrompida' : 'Resposta nova', tone: 'text-secondary-soft' }
   if (session.interrupted) return { label: 'Interrompida', tone: 'text-fg-muted' }
   if (session.unread) return { label: 'Não lida', tone: 'text-info-soft' }
   return null
 })
 const statusHint = computed(() => {
   const attention = isWorking(props.session) ? attentionActivity(props.session, now.value / 1000) : null
-  const reason = status.value?.label === 'Sua vez' ? waitingReason(props.session) : attention?.text ?? null
+  const reason = waitsForYou(props.session) ? waitingReason(props.session) : attention?.text ?? null
   return reason ? `${reason}, ${lastInteraction.value}` : lastInteraction.value
 })
 const markTitle = computed(() => markChipText(props.session, new Date(now.value)) ?? undefined)

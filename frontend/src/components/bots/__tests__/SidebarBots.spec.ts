@@ -140,7 +140,7 @@ describe('seção Bots: linhas', () => {
     expect(row.get('[data-test="bot-name"]').text()).toBe('Ana')
     expect(row.get('[data-test="bot-avatar"]').attributes('style')).toContain('width: 32px')
     expect(row.get('[data-test="bot-time"]').text()).toBe('5 min')
-    expect(row.get('[data-test="bot-second-line"]').text()).toBe('2 precisam de você')
+    expect(row.get('[data-test="bot-second-line"]').text()).toBe('2 esperam você')
     expect(rows(wrapper)[1]!.get('[data-test="bot-second-line"]').text()).toBe('Revisa código')
   })
 
@@ -149,7 +149,7 @@ describe('seção Bots: linhas', () => {
     expect(rows(wrapper)[0]!.find('[data-test="bot-second-line"]').exists()).toBe(false)
   })
 
-  it('o selo segue a prioridade: precisa de você, respondendo, não lido, pausado', async () => {
+  it('o selo segue a prioridade: espera você, respondendo, não lido, pausado', async () => {
     const { wrapper } = await mountBots({
       bots: [ana, caio, nina, makeBot({ id: 'dora', name: 'Dora', created_at: 50 })],
       overview: [
@@ -190,7 +190,7 @@ describe('seção Bots: linhas', () => {
     expect(names(wrapper)).toEqual(['Ana', 'Caio'])
   })
 
-  it('ordenando por atividade, quem precisa de você vem primeiro', async () => {
+  it('ordenando por atividade, quem espera você vem primeiro', async () => {
     localStorage.setItem('maestro:sidebar-bots', JSON.stringify({ sort: 'activity', hidePaused: false }))
     const { wrapper } = await mountBots({
       overview: [{ botId: 'ana', lastActivityAt: NOW - 10 }, { botId: 'caio', lastActivityAt: NOW - 1000, needsYou: 1 }],
@@ -321,7 +321,7 @@ describe('seção Bots: dobrada', () => {
     })
     await wrapper.get('[data-test="bots-toggle"]').trigger('click')
     const tip = (id: string) => wrapper.get(`[data-test="bots-strip-face"][data-bot-id="${id}"]`).attributes('title')
-    expect(tip('ana')).toBe('Ana, Precisa de você, Não lido')
+    expect(tip('ana')).toBe('Ana, Espera você, Não lido')
     expect(tip('caio')).toBe('Caio, Trabalhando')
     expect(tip('nina')).toBe('Nina, Pausado')
     expect(tip('dora')).toBe('Dora, Disponível')
@@ -340,14 +340,14 @@ describe('seção Bots: dobrada', () => {
 
   it('o botão de dobrar descreve o resumo para o leitor de tela', async () => {
     const { wrapper } = await mountBots({ overview: [{ botId: 'ana', needsYou: 1 }, { botId: 'caio', unread: true, working: 1 }] })
-    expect(wrapper.get('[data-test="bots-toggle"]').attributes('aria-label')).toBe('Dobrar Bots, 2 bots, 1 precisa de você, 1 não lido, 1 trabalhando')
+    expect(wrapper.get('[data-test="bots-toggle"]').attributes('aria-label')).toBe('Dobrar Bots, 2 bots, 1 espera você, 1 não lido, 1 trabalhando')
   })
 })
 
 describe('seção Bots: acessibilidade e foco', () => {
   it('o rótulo da seção usa o singular com um bot só', async () => {
     const { wrapper } = await mountBots({ bots: [ana], overview: [{ botId: 'ana', needsYou: 1, unread: true }] })
-    expect(wrapper.get('[data-test="bots-toggle"]').attributes('aria-label')).toBe('Dobrar Bots, 1 bot, 1 precisa de você, 1 não lido, 0 trabalhando')
+    expect(wrapper.get('[data-test="bots-toggle"]').attributes('aria-label')).toBe('Dobrar Bots, 1 bot, 1 espera você, 1 não lido, 0 trabalhando')
   })
 
   it('o mascote da linha é decorativo: o nome já está ao lado', async () => {
@@ -668,7 +668,7 @@ describe('seção Bots: o que o bot iniciou', () => {
     expect(workers(wrapper).map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Mantido aberto'])
   })
 
-  it('com o bot dobrado, só aparece o worker que precisa de você', async () => {
+  it('com o bot dobrado, só aparece o worker que espera você', async () => {
     useSessionsStore().setForProject(1, [
       worker(),
       worker({ session_id: 'w2', title: 'Pede permissão', display_state: 'waiting', pending_kind: 'tool', orchestration_role: 'worker' }),

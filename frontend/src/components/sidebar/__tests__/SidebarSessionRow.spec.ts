@@ -270,27 +270,27 @@ describe('marca de worker de orquestração', () => {
     expect(row.get('[data-test="row-details"]').attributes('title')).toContain('Ajudante de outra conversa')
   })
 
-  it('worker parado não aparece como "Não lida", "Sua vez" nem "Em segundo plano"', async () => {
+  it('worker parado não aparece como "Não lida", "Espera você" nem "Em segundo plano"', async () => {
     const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'idle', unread: false })
     expect(row.find('[data-test="row-status"]').exists()).toBe(false)
   })
 
-  it('worker em erro não vira "Sua vez" (não chama a pessoa)', async () => {
+  it('worker em erro não vira "Espera você" (não chama a pessoa)', async () => {
     const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'error', unread: false })
     expect(row.find('[data-test="row-status"]').exists()).toBe(false)
   })
 
-  it('worker no pedido de ferramenta mostra "Sua vez"', async () => {
+  it('worker no pedido de ferramenta mostra "Espera você"', async () => {
     const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'tool', unread: false })
-    expect(row.get('[data-test="row-status"]').text()).toBe('Sua vez')
+    expect(row.get('[data-test="row-status"]').text()).toBe('Espera você')
   })
 })
 
 describe('título e estado da conversa', () => {
-  it('conversa que pede um plano mostra Sua vez no canto, com o motivo na dica', async () => {
+  it('conversa que pede um plano mostra Espera você no canto, com o motivo na dica', async () => {
     const row = await mountRow({ display_state: 'waiting', unread: true, pending_kind: 'plan' })
     const status = row.get('[data-test="row-status"]')
-    expect(status.text()).toBe('Sua vez')
+    expect(status.text()).toBe('Espera você')
     expect(status.attributes('title')).toContain('Plano para aprovar')
     expect(status.element.parentElement).toBe(row.get('[data-test="row-line"]').element)
     expect(row.find('[data-test="row-activity"]').exists()).toBe(false)
@@ -315,7 +315,7 @@ describe('título e estado da conversa', () => {
     const unread = await mountRow({ display_state: 'waiting', unread: true })
     expect(unread.get('[data-test="row-title"]').classes()).toContain('text-fg')
     expect(unread.get('[data-test="row-title"]').classes()).toContain('font-medium')
-    expect(unread.get('[data-test="row-status"]').text()).toBe('Não lida')
+    expect(unread.get('[data-test="row-status"]').text()).toBe('Resposta nova')
     const read = await mountRow({ display_state: 'waiting', unread: false })
     expect(read.get('[data-test="row-title"]').classes()).not.toContain('text-fg')
     expect(read.get('[data-test="row-title"]').classes()).not.toContain('font-medium')

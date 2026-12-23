@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import BotTag from '../bots/BotTag.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import ProjectTag from '../conversation/ProjectTag.vue'
 import SessionActivity from '../conversation/SessionActivity.vue'
 import { BTN, BTN_QUIET } from '../ui/buttonStyles'
-import { needsYou } from '../../conversation/needsYou'
+import { sessionRoute } from '../../bots/routes'
+import { waitsForYou } from '../../conversation/needsYou'
 import { usePendingDecision } from '../../conversation/pendingDecision'
 import { formatActivity } from '../../format'
 import { sessionTitle } from '../../sessionTitle'
@@ -23,15 +25,15 @@ const decision = usePendingDecision(() => props.session)
       data-test="now-row-grid"
       class="grid min-h-11 grid-cols-[0.875rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-2.5 py-2.5 @3xl:grid-cols-[0.875rem_minmax(0,1.1fr)_10rem_minmax(0,1fr)_4.25rem] @3xl:items-center @3xl:gap-x-4 @3xl:py-2"
     >
-      <DisplayStateIcon class="mt-1 @3xl:mt-0" :display="session.display_state" :size="13" :quiet="!needsYou(session)" />
+      <DisplayStateIcon class="mt-1 @3xl:mt-0" :display="session.display_state" :size="13" :quiet="!waitsForYou(session)" />
       <RouterLink
         data-test="now-row-link"
-        :to="{ name: 'session', params: { id: session.session_id } }"
+        :to="sessionRoute(session)"
         class="line-clamp-2 min-w-0 text-sm font-medium text-fg no-underline after:absolute after:inset-0 focus-visible:outline-none! focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset @3xl:block @3xl:truncate"
       >{{ sessionTitle(session) }}</RouterLink>
       <!-- Narrow: the project and what it is doing share one line under the title. Wide: `contents` hands each its column. -->
       <div data-test="now-row-meta" class="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @3xl:contents">
-        <span data-test="now-row-project" class="flex min-w-0"><ProjectTag :project-id="session.project_id" /></span>
+        <span data-test="now-row-project" class="flex min-w-0"><BotTag v-if="session.bot" :bot="session.bot" /><ProjectTag v-else :project-id="session.project_id" /></span>
         <span data-test="now-row-activity" class="flex max-w-full min-w-0 empty:hidden @3xl:empty:flex"><SessionActivity :session="session" /></span>
       </div>
       <span data-test="now-row-time" class="col-start-3 row-start-1 pt-0.5 text-right text-xs whitespace-nowrap text-fg-subtle tabular-nums @3xl:col-start-auto @3xl:row-start-auto @3xl:pt-0">{{ formatActivity(session.last_activity_at) }}</span>

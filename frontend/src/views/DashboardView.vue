@@ -11,8 +11,8 @@ import BarRows, { type BarRow } from '../components/ui/BarRows.vue'
 import FigureStrip, { type Figure } from '../components/ui/FigureStrip.vue'
 import PageFrame from '../components/ui/PageFrame.vue'
 import { LINK } from '../components/ui/buttonStyles'
-import { isDiscarded, markLane } from '../conversation/marks'
-import { isRestingWorker, needsYou } from '../conversation/needsYou'
+import { hasRequest, isDiscarded, markLane } from '../conversation/marks'
+import { isRestingWorker, waitsForYou } from '../conversation/needsYou'
 import { formatActivity } from '../format'
 import { useLoadState } from '../loadState'
 import { useMinuteClock } from '../minuteClock'
@@ -20,6 +20,7 @@ import { changedCount, useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import { useUsageStore } from '../stores/usage'
+import { useWaitingCount, useWaitingItems } from '../shellNav'
 import type { Session } from '../types/api'
 import { isWorking } from '../sessionState'
 import { sessionTitle } from '../sessionTitle'
@@ -50,21 +51,21 @@ const usageRows = computed<BarRow[]>(() =>
   }),
 )
 
-// Only what is for now or for review gets a row; sessions on hold or blocked stay out.
-const active = computed(() => sessions.all.filter((s) => (isWorking(s) || (s.display_state === 'waiting' && !isRestingWorker(s))) && markLane(s) !== 'later' && !isDiscarded(s)))
-// Pending requests first, then running, then the rest of the waiting ones; newest first inside each group.
-const nowRank = (s: Session) => (s.awaiting_decision || s.pending_kind != null ? 0 : s.display_state === 'running' ? 1 : s.display_state === 'background' ? 2 : 3)
+// Only what is for now or for review gets a row; sessions on hold or blocked stay out. The bots' conversations count here as in the Caixa.
+const active = computed(() => sessions.withBots.filter((s) => (isWorking(s) || (s.display_state === 'waiting' && !isRestingWorker(s))) && markLane(s) !== 'later' && !isDiscarded(s)))
+// What waits for you first (a request before news), then running, then the ones that only answered; newest first inside each group.
+const nowRank = (s: Session) => (waitsForYou(s) ? (hasRequest(s) ? 0 : 1) : s.display_state === 'running' ? 2 : s.display_state === 'background' ? 3 : 4)
 const nowRows = computed(() =>
   [...active.value]
     .sort((a, b) => nowRank(a) - nowRank(b) || b.last_activity_at - a.last_activity_at)
     .slice(0, NOW_LIMIT),
 )
 // "Running" is a fact, not a queue: it counts the ones on hold too.
-const running = computed(() => sessions.all.filter((s) => isWorking(s) && !isDiscarded(s)).length)
-// Only the waits that need you count, the same rule as the sidebar.
-const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && markLane(s) === 'now'
-const waiting = computed(() => active.value.filter(isWaitingOnYou).length)
-const toReview = computed(() => sessions.all.filter((s) => s.display_state !== 'finished' && markLane(s) === 'review').length)
+const running = computed(() => sessions.withBots.filter((s) => isWorking(s) && !isDiscarded(s)).length)
+// The count of the Caixa, items of the bots included.
+const waiting = useWaitingCount()
+const waitingItems = useWaitingItems()
+const toReview = computed(() => sessions.withBots.filter((s) => s.display_state !== 'finished' && markLane(s) === 'review').length)
 
 const startOfToday = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000 }
 const finishedToday = computed(() => {
@@ -104,7 +105,7 @@ onMounted(() => projects.regular.forEach((p) => git.ensure(p.id)))
 
 const figures = computed<Figure[]>(() => [
   { id: 'running', value: running.value, label: 'Em execução', to: '/inbox?aba=em-execucao' },
-  { id: 'waiting', value: waiting.value, label: 'Aguardando você', to: '/inbox?aba=pede-voce' },
+  { id: 'waiting', value: waiting.value, label: 'Espera você', detail: waitingItems.value ? `${waitingItems.value} ${waitingItems.value === 1 ? 'é item de bot' : 'são itens de bots'}` : undefined, to: '/inbox?aba=pede-voce' },
   { id: 'review', value: toReview.value, label: 'Para revisar', to: '/inbox?aba=para-revisar' },
   { id: 'finished-today', value: finishedToday.value.length, label: 'Finalizadas hoje', to: '/entregas' },
   {
@@ -134,7 +135,7 @@ const EMPTY = 'm-0 py-4 text-sm leading-relaxed text-fg-muted'
       <div @click="onFigureClick">
         <FigureStrip :figures="figures" label="Números de agora">
           <template #icon-running><DisplayStateIcon display="running" :size="18" :none="running === 0" /></template>
-          <template #icon-waiting><DisplayStateIcon display="waiting" :size="18" :quiet="waiting === 0" /></template>
+          <template #icon-waiting><DisplayStateIcon display="waiting" :size="18" :none="waiting === 0" /></template>
           <template #icon-review><MarkIcon mark="review" class="text-fg-subtle" /></template>
           <template #icon-finished-today><DisplayStateIcon display="finished" :size="18" /></template>
         </FigureStrip>

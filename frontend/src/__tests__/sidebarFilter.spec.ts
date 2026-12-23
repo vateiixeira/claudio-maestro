@@ -5,7 +5,7 @@ import { makeSession } from '../test/factories'
 describe('sidebarFilterLabel', () => {
   it('escreve a contagem e o nome do filtro', () => {
     expect(sidebarFilterLabel('running', 4)).toBe('4 rodando')
-    expect(sidebarFilterLabel('waiting', 2)).toBe('2 aguardando você')
+    expect(sidebarFilterLabel('waiting', 2)).toBe('2 conversas abertas esperam você')
     expect(sidebarFilterLabel('unread', 1)).toBe('1 não lida')
     expect(sidebarFilterLabel('unread', 5)).toBe('5 não lidas')
   })
@@ -28,7 +28,7 @@ describe('matchesSidebarFilter', () => {
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', state: 'idle', unread: false, orchestration_role: 'worker' }), 'waiting')).toBe(false)
   })
 
-  it('aguardando você: só a espera que pede você, não a comum', () => {
+  it('espera você: só a espera que pede você, não a comum', () => {
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: true }), 'waiting')).toBe(true)
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: false, pending_kind: 'plan' }), 'waiting')).toBe(true)
     expect(matchesSidebarFilter(makeSession({ display_state: 'waiting', unread: false }), 'waiting')).toBe(false)

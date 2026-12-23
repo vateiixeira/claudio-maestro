@@ -114,7 +114,7 @@ test('"Próxima" mostra a quantidade de conversas aguardando numa bolinha', asyn
     await route.fulfill({ response, json: list.map((s) => ({ ...s, unread: true })) })
   })
   await openWithDetails(page)
-  const next = page.getByRole('button', { name: /^Próxima conversa que aguarda você/ })
+  const next = page.getByRole('button', { name: /^Próxima conversa que espera você/ })
   await expect(next).toBeVisible()
   await expect(next).toContainText('Próxima')
   const count = next.getByTestId('next-count')

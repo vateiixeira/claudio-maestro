@@ -1,4 +1,4 @@
-import { needsYou } from './conversation/needsYou'
+import { waitsForYou } from './conversation/needsYou'
 import { isActive, sessionsOf, sortGroups } from './groupList'
 import { matchesSidebarFilter, type SidebarFilter } from './sidebarFilter'
 import type { Project, Session, SessionGroup } from './types/api'
@@ -14,7 +14,7 @@ export function projectTree(groups: SessionGroup[], sessions: Session[]): Active
   const active: ActiveGroup[] = []
   for (const group of sortGroups(groups, sessions)) {
     const open = sessionsOf(group.id, sessions).filter((s) => isActive(s))
-    if (open.length > 0) active.push({ group, sessions: open, waiting: open.filter((s) => s.display_state === 'waiting' && needsYou(s)).length })
+    if (open.length > 0) active.push({ group, sessions: open, waiting: open.filter(waitsForYou).length })
   }
   return active
 }

@@ -93,11 +93,11 @@ describe('linha de conversa', () => {
     expect(wrapper.find('[data-test="project-tag-branch"]').text()).not.toContain('develop')
   })
 
-  it('marcada e não lida, sem pedido real: triângulo discreto e "Sua vez"', () => {
+  it('marcada e não lida, sem pedido real: triângulo discreto e "Já respondeu"', () => {
     const wrapper = mountRow(makeSession({ display_state: 'waiting', state: 'idle', unread: true, mark: 'on_hold' }))
 
     expect(wrapper.find('[data-shape]').classes()).toContain('text-fg-subtle')
-    expect(wrapper.find('[data-test="waiting-reason"]').text()).toBe('Sua vez')
+    expect(wrapper.find('[data-test="waiting-reason"]').text()).toBe('Já respondeu')
   })
 
   it('mostra o motivo da espera na coluna Situação, sem bolinha de não lida', () => {
@@ -122,7 +122,7 @@ describe('linha de conversa', () => {
     const wrapper = mountRow(makeSession({ display_state: 'waiting', state: 'idle', unread: false }))
 
     expect(wrapper.find('[data-shape]').classes()).toContain('text-fg-subtle')
-    expect(wrapper.find('[data-test="waiting-reason"]').text()).toBe('Sua vez')
+    expect(wrapper.find('[data-test="waiting-reason"]').text()).toBe('Já respondeu')
     expect(wrapper.find('[data-test="waiting-reason"]').classes()).toContain('text-fg-muted')
     expect(wrapper.find('[data-test="waiting-reason"]').classes()).not.toContain('text-secondary-soft')
   })
@@ -131,7 +131,7 @@ describe('linha de conversa', () => {
     ['não lida', { unread: true }],
     ['com plano pendente', { pending_kind: 'plan' as const }],
     ['com erro', { state: 'error' as const }],
-  ])('espera que precisa de você (%s): triângulo e motivo laranja', (_, extra) => {
+  ])('espera que espera você (%s): triângulo e motivo laranja', (_, extra) => {
     const wrapper = mountRow(makeSession({ display_state: 'waiting', state: 'idle', unread: false, ...extra }))
 
     expect(wrapper.find('[data-shape]').classes()).toContain('text-secondary')
@@ -141,13 +141,13 @@ describe('linha de conversa', () => {
   it('no projeto o leitor de tela não repete o motivo da espera, que já está visível', () => {
     const row = mountRow(makeSession({ display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'question' }), undefined, { projectContextId: 1 })
     expect(row.get('[data-test="waiting-reason"]').text()).toBe('Fez uma pergunta')
-    expect(row.get('.sr-only').text()).toBe('Aguardando você')
+    expect(row.get('.sr-only').text()).toBe('Espera você')
   })
 
-  it('leitor de tela: espera comum é "Sua vez" e a que pede você é "Aguardando você"', () => {
+  it('leitor de tela: espera comum é "Já respondeu" e a que pede você é "Espera você"', () => {
     const sr = (w: ReturnType<typeof mountRow>) => w.find('.sr-only').text()
-    expect(sr(mountRow(makeSession({ display_state: 'waiting', state: 'idle' })))).toBe('Sua vez')
-    expect(sr(mountRow(makeSession({ display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'question' })))).toBe('Aguardando você')
+    expect(sr(mountRow(makeSession({ display_state: 'waiting', state: 'idle' })))).toBe('Já respondeu')
+    expect(sr(mountRow(makeSession({ display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'question' })))).toBe('Espera você')
     expect(sr(mountRow(makeSession({ display_state: 'running', state: 'running' })))).toBe('Em execução')
   })
 

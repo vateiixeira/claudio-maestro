@@ -35,10 +35,10 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
 
-test('ligar e desligar "aguardando você" muda as conversas do menu', async ({ page }) => {
+test('ligar e desligar "espera você" muda as conversas do menu', async ({ page }) => {
   await patchSessions(page)
   await page.goto('/inicio')
-  const waiting = await chipCount(page, 'waiting', /^\d+ aguardando você$/)
+  const waiting = await chipCount(page, 'waiting', /^\d+ conversas? abertas? esperam? você$/)
   expect(waiting).toBeGreaterThanOrEqual(UNREAD.length)
   await expect(chip(page, 'waiting')).toHaveAttribute('aria-pressed', 'false')
   await expect(rows(page).filter({ hasText: QUIET })).toBeVisible()
@@ -62,7 +62,7 @@ test('ligar e desligar "rodando" muda as conversas do menu, e um filtro troca pe
   await patchSessions(page)
   await page.goto('/inicio')
   const running = await chipCount(page, 'running', /^\d+ rodando$/)
-  const waiting = await chipCount(page, 'waiting', /^\d+ aguardando você$/)
+  const waiting = await chipCount(page, 'waiting', /^\d+ conversas? abertas? esperam? você$/)
   const all = await rows(page).count()
 
   await chip(page, 'running').click()

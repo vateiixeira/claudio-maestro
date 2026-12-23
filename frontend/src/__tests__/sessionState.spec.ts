@@ -28,19 +28,19 @@ describe('deriveDisplay', () => {
     expect(deriveDisplay('idle', true, 'finished', false, false, false).display_state).toBe('finished')
   })
 
-  it('o rótulo de um worker em repouso é "Em repouso", e não "Sua vez" nem "Em segundo plano"', () => {
+  it('o rótulo de um worker em repouso é "Em repouso", e não "Já respondeu" nem "Em segundo plano"', () => {
     const worker = { orchestration_role: 'worker' as const, display_state: 'waiting' as const, unread: false, state: 'idle' as const }
     expect(displayStateLabel(worker)).toBe('Em repouso')
     expect(displayStateLabel({ ...worker, state: 'error' })).toBe('Em repouso')
     expect(isWorking(worker)).toBe(false)
     // O pedido de ferramenta continua chamando a pessoa.
-    expect(displayStateLabel({ ...worker, state: 'awaiting_decision', pending_kind: 'tool' })).toBe('Aguardando você')
+    expect(displayStateLabel({ ...worker, state: 'awaiting_decision', pending_kind: 'tool' })).toBe('Espera você')
   })
 
-  it('o rótulo falado de uma marcada não lida, sem pedido real, é "Sua vez"', () => {
-    expect(displayStateLabel({ display_state: 'waiting', unread: true, state: 'idle', mark: 'blocked' })).toBe('Sua vez')
-    expect(displayStateLabel({ display_state: 'waiting', unread: true, state: 'idle' })).toBe('Aguardando você')
-    expect(displayStateLabel({ display_state: 'waiting', unread: false, state: 'idle', mark: 'blocked', pending_kind: 'tool' })).toBe('Aguardando você')
+  it('o rótulo falado de uma marcada não lida, sem pedido real, é "Já respondeu"', () => {
+    expect(displayStateLabel({ display_state: 'waiting', unread: true, state: 'idle', mark: 'blocked' })).toBe('Já respondeu')
+    expect(displayStateLabel({ display_state: 'waiting', unread: true, state: 'idle' })).toBe('Espera você')
+    expect(displayStateLabel({ display_state: 'waiting', unread: false, state: 'idle', mark: 'blocked', pending_kind: 'tool' })).toBe('Espera você')
   })
 })
 

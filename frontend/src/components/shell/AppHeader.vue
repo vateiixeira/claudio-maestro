@@ -33,7 +33,7 @@ const route = useRoute()
       >
         {{ entry.label }}
         <span v-if="entry.waiting" class="flex items-center gap-1 font-semibold text-secondary">
-          <IconFermata :size="13" /><span data-test="inbox-count" class="tabular-nums">{{ entry.waiting }}</span><span class="sr-only"> aguardando você</span>
+          <IconFermata :size="13" /><span data-test="inbox-count" class="tabular-nums">{{ entry.waiting }}</span><span class="sr-only"> {{ entry.waiting === 1 ? 'espera' : 'esperam' }} você</span>
         </span>
       </RouterLink>
     </nav>

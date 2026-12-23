@@ -181,7 +181,7 @@ describe('filtro', () => {
     expect(store.filtered('b1').needs_you.count).toBe(2)
   })
 
-  it('"Só precisa de você": só o status needs_you, mesmo dentro de Parados; os fechados somem', async () => {
+  it('"Só espera você": só o status needs_you, mesmo dentro de Parados; os fechados somem', async () => {
     const store = await ready()
     store.setFilter('b1', { needsYou: true })
     const out = store.filtered('b1')

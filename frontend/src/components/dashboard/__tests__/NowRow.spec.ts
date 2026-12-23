@@ -51,7 +51,7 @@ describe('linha de Agora', () => {
     expect(wrapper.get('[data-test="session-activity"]').text()).toContain('Criar o selo')
   })
 
-  it('espera que precisa de você mostra o motivo em laranja', () => {
+  it('espera que espera você mostra o motivo em laranja', () => {
     const wrapper = mountRow({ display_state: 'waiting', state: 'awaiting_decision', awaiting_decision: true, pending_kind: 'question' })
     expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('fermata')
     expect(wrapper.get('[data-test="session-activity"]').classes()).toContain('text-secondary-soft')

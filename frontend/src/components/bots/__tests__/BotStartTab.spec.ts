@@ -207,14 +207,14 @@ describe('painel Início: cabeçalho', () => {
     expect(wrapper.find('[data-test="bot-name-input"]').exists()).toBe(true)
   })
 
-  it('a linha de estado segue a prioridade: pausado, precisa de você, respondendo, trabalhando, disponível', async () => {
+  it('a linha de estado segue a prioridade: pausado, espera você, respondendo, trabalhando, disponível', async () => {
     const lineOf = async (overview: ReturnType<typeof makeBotOverview>, paused = false) => {
       bot = makeBot({ id: 'b1', name: 'Ana', paused, description: 'Cuida da loja.' })
       const { wrapper } = await mountTab(overview)
       return wrapper.get('[data-test="bot-state-line"]').text()
     }
     expect(await lineOf(makeBotOverview({ botId: 'b1', needsYou: 3 }), true)).toBe('Pausado')
-    expect(await lineOf(makeBotOverview({ botId: 'b1', needsYou: 3 }))).toBe('3 precisam de você')
+    expect(await lineOf(makeBotOverview({ botId: 'b1', needsYou: 3 }))).toBe('3 esperam você')
     expect(await lineOf(makeBotOverview({ botId: 'b1', replying: true }))).toBe('Respondendo')
     expect(await lineOf(makeBotOverview({ botId: 'b1', working: 2 }))).toBe('2 trabalhando')
     expect(await lineOf(makeBotOverview({ botId: 'b1' }))).toBe('Disponível')
@@ -272,10 +272,10 @@ describe('painel Início: cabeçalho', () => {
       expect(await lineWith([makeAutomation({ bot: { botId: 'b2', runsIn: 'new', resultsTo: 'chat' } })])).toBe('Disponível')
     })
 
-    it('pausado e "precisa de você" continuam na frente', async () => {
+    it('pausado e "espera você" continuam na frente', async () => {
       const running = makeAutomation({ lastRun: makeAutomationRun({ status: 'dispatched' }) })
       expect(await lineWith([running], makeBotOverview({ botId: 'b1' }), true)).toBe('Pausado')
-      expect(await lineWith([running], makeBotOverview({ botId: 'b1', needsYou: 2 }))).toBe('2 precisam de você')
+      expect(await lineWith([running], makeBotOverview({ botId: 'b1', needsYou: 2 }))).toBe('2 esperam você')
     })
 
     it('o grupo Automações aparece depois do quadro dos itens', async () => {
