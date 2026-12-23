@@ -60,6 +60,21 @@ def save(conn: sqlite3.Connection, session_id: str, note: dict[str, Any], *, now
     return found
 
 
+def only_followups(note: dict[str, Any]) -> bool:
+    """Whether the note holds only what later turns of the round of the run said, or how they broke: nothing
+    of the run's own prompt, so it is no sign that the run ended or that its result arrived."""
+    return note.get("followupsOnly") is True
+
+
+def renew(conn: sqlite3.Connection, run_id: str, session_id: str) -> None:
+    """The note of the run is news again (words were added to it): not read, not left behind, and of the chat
+    that is told now."""
+    conn.execute(
+        "UPDATE bot_automation_notes SET session_id = ?, read_with = NULL, cleared_at = NULL WHERE run_id = ?",
+        (session_id, run_id),
+    )
+
+
 def get(conn: sqlite3.Connection, run_id: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM bot_automation_notes WHERE run_id = ?", (run_id,)).fetchone()
     return _note(row) if row is not None else None

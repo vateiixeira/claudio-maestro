@@ -702,7 +702,7 @@ async def test_the_requests_of_the_turn_are_settled_after_the_memory(bot_env, mo
     seen = []
     monkeypatch.setattr(
         env.service, "_settle_requests",
-        lambda session_id, turn_id: seen.append((session_id, memory_text(env, bot))),
+        lambda session_id, turn_id, *_: seen.append((session_id, memory_text(env, bot))),
     )
     set_script(env, writing(env, bot, memory_with(FACT)))
     await mail_turn(env, bot)
@@ -718,3 +718,43 @@ async def test_the_forgotten_lines_are_kept_for_the_turn(bot_env):
     env.service.note_forgotten(chat, "- 2026-12-08 y")
     with closing(env.conn()) as conn:
         assert turn_context.load_given(conn, chat)["forgotten"] == [FACT, "- 2026-12-08 y"]
+
+
+# --- A turn of a round that is not the run's own prompt ----------------------------------------------------
+
+
+async def test_the_end_of_a_later_turn_of_a_round_is_told_while_its_row_is_still_there(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = await chats.start_side_chat(env.service, bot, title="Ronda", first_message=None, automation_run_id="run-1")
+    told: list[tuple] = []
+
+    def hook(turn_id, session_id, text):
+        told.append((session_id, text, env.rows("SELECT state FROM bot_turns WHERE id = ?", turn_id)))
+
+    env.service.on_round_turn_end = hook
+    set_script(env, lambda content: text_turn("s", "O PR está pronto"))
+    await env.sessions.send_mail(chat, "oi", operation_id="op-1")
+    await wait_idle(env, chat)
+    assert told == [(chat, "O PR está pronto", [{"state": "ended"}])]
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+@pytest.mark.parametrize("how", ["owner", "home", "side", "run"])
+async def test_the_other_turns_tell_nothing_of_a_round(bot_env, how):
+    env = bot_env
+    bot = await ready_bot(env)
+    ronda = await chats.start_side_chat(env.service, bot, title="Ronda", first_message=None, automation_run_id="run-1")
+    told: list[tuple] = []
+    env.service.on_round_turn_end = lambda *args: told.append(args)
+    if how == "owner":
+        await env.sessions.send(ronda, "e o PR?")
+        chat = ronda
+    elif how == "run":
+        await env.service.run_send(ronda, "revise", run_id="run-1")
+        chat = ronda
+    else:
+        chat = bot.chat_session_id if how == "home" else side_chat(env, bot)
+        await env.sessions.send_mail(chat, "oi", operation_id="op-1")
+    await wait_idle(env, chat)
+    assert told == []

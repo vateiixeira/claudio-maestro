@@ -56,6 +56,10 @@ def _automation_message_ids(conn: sqlite3.Connection, session_id: str) -> set[st
         ids.update((turns.run_message_id(row["id"]), turns.result_message_id(row["id"])))
         if row["message_id"]:
             ids.add(row["message_id"])
+    # What the rounds told this conversation: their runs ran elsewhere.
+    ids.update(row["message_id"] for row in conn.execute(
+        "SELECT message_id FROM automation_run_messages WHERE session_id = ? AND message_id IS NOT NULL", (session_id,)
+    ))
     return ids
 
 

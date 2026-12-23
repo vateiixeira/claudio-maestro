@@ -6,6 +6,7 @@ the automation; the result of the turn names the messages it answered. Real conv
 import asyncio
 import itertools
 import time
+import uuid
 from contextlib import closing
 
 import pytest
@@ -24,6 +25,7 @@ from bots.test_turn_end import FACT, memory_text, memory_with, writing
 from claudio_maestro import db
 from claudio_maestro.agent.base import AgentError
 from claudio_maestro.agent.fake import FailStep, FakeAgentClient, text_turn
+from claudio_maestro.automations import chat_rows
 from claudio_maestro.automations import store as automations
 from claudio_maestro.bots import service as service_module
 from claudio_maestro.bots import turns
@@ -570,3 +572,112 @@ async def test_a_withdrawn_message_does_not_reopen_a_finished_home_chat(bot_env)
     await env.service.run_send(chat, "agora sim", run_id=new_run(env, bot)["id"], still_wanted=Wanted())
     assert not env.sessions.loaded_record(chat).finished
     await wait_idle(env, chat)
+
+
+# --- A later turn of a round, told to the Home Chat (`followup`) ------------------------------------------
+
+
+def recorded(env, chat: str, run: dict, message_id: str) -> None:
+    """The message as the ledger keeps it once the agent was given it."""
+    with closing(env.conn()) as conn, db.transaction(conn):
+        chat_rows.note_run_message(
+            conn, chat, run["id"], message_id, "já foi", 1, chat_rows.run_facts(conn, run["id"]), kind="followup"
+        )
+
+
+def test_the_ref_of_a_later_turn():
+    message_id = turns.followup_message_id("turn_1")
+    assert message_id == turns.followup_message_id("turn_1") != turns.followup_message_id("turn_2")
+    assert str(uuid.UUID(message_id)) == message_id
+    ref = f"{service_module.FOLLOWUP_REF}{message_id}:run-1"
+    assert ref == f"followup:{message_id}:run-1"
+    assert service_module.run_ref_parts(ref) == ("run-1", message_id, "followup")
+
+
+async def test_a_later_turn_is_queued_once_and_goes_with_its_id(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    message_id = turns.followup_message_id("turn_1")
+    gate = await hold_a_turn(env, bot)
+
+    for _ in range(2):
+        result = await env.service.run_send(chat, "o PR", run_id=run["id"], followup=message_id)
+        assert result == {"queued": True, "message_id": message_id}
+    assert [row["automation_run_id"] for row in pending_rows(env, chat)] == [f"followup:{message_id}:{run['id']}"]
+    assert [i.text for i in env.sessions.get(chat).builder.items if getattr(i, "pending", False)] == ["o PR"]
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+    assert results_of(env, chat)[-1]["message_ids"] == [message_id]
+    # Sent and gone from the queue: asked again, it is not sent again.
+    await env.service.run_send(chat, "o PR", run_id=run["id"], followup=message_id)
+    await wait_idle(env, chat)
+    assert pending_rows(env, chat) == [] and len(await env.sent(chat, 1)) == 3
+
+
+async def test_a_later_turn_goes_at_once_when_the_chat_is_idle(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    message_id = turns.followup_message_id("turn_1")
+    await env.service.run_send(chat, "o PR", run_id=run["id"], followup=message_id)
+    await wait_idle(env, chat)
+    assert (await env.sent(chat, 2))[-1].endswith("o PR") and pending_rows(env, chat) == []
+
+
+@pytest.mark.parametrize("kind", ["followup", "result"])
+async def test_a_queued_message_the_agent_was_already_given_is_not_sent_again(bot_env, kind):
+    """A backend that stopped between handing the message to the agent and taking its row off the queue."""
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    message_id = turns.followup_message_id("turn_1") if kind == "followup" else turns.result_message_id(run["id"])
+    ref = f"followup:{message_id}:{run['id']}" if kind == "followup" else f"result:{run['id']}"
+    recorded(env, chat, run, message_id)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_pending_sends (session_id, text, images, created_at, automation_run_id)"
+            " VALUES (?, 'já foi', '[]', 1, ?)", (chat, ref),
+        )
+    sent = await env.sent(chat, 1)
+
+    await env.service.requeue(chat)
+    await wait_idle(env, chat)
+
+    assert await env.sent(chat, 1) == sent and pending_rows(env, chat) == []
+    assert all(not getattr(i, "pending", False) for i in env.sessions.get(chat).builder.items)
+
+
+async def test_the_message_is_recorded_before_the_agent_is_given_it(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    message_id = turns.followup_message_id("turn_1")
+    seen: list[list] = []
+    real = FakeAgentClient.send
+
+    async def send(self, content, *, message_id=None):
+        seen.append(env.rows("SELECT message_id, kind FROM automation_run_messages"))
+        await real(self, content, message_id=message_id)
+
+    monkeypatch.setattr(FakeAgentClient, "send", send)
+    await env.service.run_send(chat, "o PR", run_id=run["id"], followup=message_id)
+    await wait_idle(env, chat)
+    assert seen == [[{"message_id": message_id, "kind": "followup"}]]
+
+
+async def test_a_later_turn_given_up_by_the_queue_loses_no_run(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    run = new_run(env, bot)
+    lost: list[str] = []
+    env.service.on_run_turn_end = lambda run_id, *args, **kwargs: lost.append(run_id)
+    env.service._lose_run_message({"automation_run_id": f"followup:m-1:{run['id']}"})
+    assert lost == []

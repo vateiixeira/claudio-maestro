@@ -389,26 +389,45 @@ async def test_a_message_without_a_run_has_no_origin_row(bot_env):
     assert user_items(env, chat)[-1].origin is None
 
 
-async def test_result_message_is_not_a_run_prompt(bot_env):
+@pytest.mark.parametrize("extra", [{"result": True}, {"followup": turns.followup_message_id("turn_1")}])
+async def test_what_a_round_tells_is_a_result_live_and_after_reload(bot_env, extra):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = new_run(env, bot)
+    message_id = extra.get("followup") or turns.result_message_id(run["id"])
+    text = "Resultado de Revisão: tudo certo"
+
+    await send_prompt(env, chat, run, text, **extra)
+
+    live = user_items(env, chat)[-1].origin
+    assert live == {
+        "kind": "automation_result", "runId": run["id"], "automationId": run["automation_id"], "name": "Revisão diária",
+        "trigger": "manual", "scheduledFor": run["scheduled_for"], "dispatchedAt": live["dispatchedAt"],
+    }
+    [again] = reread(env, chat, (text, message_id))
+    assert again.origin == live
+    # Only its own message: the same words with another id are the person's.
+    assert [i.origin for i in reread(env, chat, (text, "u-1"))] == [None]
+    assert [(r["message_id"], r["kind"]) for r in env.rows("SELECT message_id, kind FROM automation_run_messages")] == [
+        (message_id, "followup" if "followup" in extra else "result")
+    ]
+
+
+async def test_the_prompt_of_a_run_stays_a_run_message(bot_env):
     env = bot_env
     bot = await ready_bot(env)
     chat = bot.chat_session_id
     run = new_run(env, bot)
 
-    await send_prompt(env, chat, run, "Resultado de Revisão: tudo certo", result=True)
-
-    assert env.rows("SELECT * FROM automation_run_messages") == []
-    assert user_items(env, chat)[-1].origin is None
-    assert [i.origin for i in reread(env, chat, ("Resultado de Revisão: tudo certo", turns.result_message_id(run["id"])))] == [None]
-
-    # The prompt of the same run, and its "Enviar de novo", are the run's: each message has its own row.
+    # The prompt of the run, and its "Enviar de novo", are the run's: each message has its own row.
     await send_prompt(env, chat, run)
     assert user_items(env, chat)[-1].origin["kind"] == "automation_run"
     await send_prompt(env, chat, run, again_id="outro-id-0000")
     assert user_items(env, chat)[-1].origin["runId"] == run["id"]
-    assert len(env.rows("SELECT * FROM automation_run_messages")) == 2
+    assert [row["kind"] for row in env.rows("SELECT kind FROM automation_run_messages")] == [None, None]
     items = reread(env, chat, ("revise os PRs", prompt_of(run)), ("revise os PRs", "outro-id-0000"))
-    assert [i.origin["runId"] for i in items] == [run["id"], run["id"]]
+    assert [(i.origin["kind"], i.origin["runId"]) for i in items] == [("automation_run", run["id"])] * 2
 
 
 async def test_run_origin_survives_deleting_the_automation(bot_env):

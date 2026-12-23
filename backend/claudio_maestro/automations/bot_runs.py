@@ -51,7 +51,7 @@ from claudio_maestro.bots import automation_notes, chats, items_store, quiet, tu
 from claudio_maestro.bots import items_texts as item_texts
 from claudio_maestro.bots import store as bot_store
 from claudio_maestro.bots.errors import BotError
-from claudio_maestro.bots.service import BotService
+from claudio_maestro.bots.service import BotService, followup_told
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.sessions import SendWithdrawnError
 
@@ -197,6 +197,7 @@ class BotRunner:
         # One lock per run for "Enviar de novo", with who uses it counted, so it is dropped only when nobody does.
         self._again_locks: dict[str, tuple[asyncio.Lock, int]] = {}
         service.on_run_turn_end = self.on_run_turn_end
+        service.on_round_turn_end = self.on_round_turn_end
 
     # --- the target ---------------------------------------------------------------------------------
 
@@ -346,6 +347,74 @@ class BotRunner:
         task = self._service.spawn(self._deliver_safely(run_id, outcome, text, message_ids, unavailable, error))
         self._deliveries.add(task)
         task.add_done_callback(self._deliveries.discard)
+
+    # --- what a round says later --------------------------------------------------------------------
+
+    def on_round_turn_end(self, turn_id: str, session_id: str, text: str | None) -> None:
+        """A turn of a round that is not the prompt of its run, and that the owner did not open, ended saying
+        `text` (`BotService._tell_round`): usually a helper it started finished. The service keeps the row of the
+        turn until the delivery is done."""
+        task = self._service.hold_turn(turn_id, self.deliver_round(turn_id, session_id, text))
+        self._deliveries.add(task)
+        task.add_done_callback(self._deliveries.discard)
+
+    async def deliver_round(self, turn_id: str, session_id: str, text: str | None) -> None:
+        """Tell the Home Chat what a later turn of a round said, as the result of the run is told: a message that
+        opens a turn (`letBotReact`), else the note of the run, which also takes the words of a message the chat
+        refused. A turn that did not finish is always a note, with the agent's error (or the standard text) when
+        it said nothing or only `NO_REPLY`. Nothing for a good turn with no words or `NO_REPLY`, nor for an
+        automation that is gone or (as it is now) tells the Home Chat nothing. The run is not touched. Once per
+        turn (`followup_told`). Raises when nothing could be recorded: the service tries again."""
+        found = await asyncio.to_thread(self._read_round, turn_id, session_id)
+        if found is None:
+            return
+        bot, automation, run, turn = found
+        words = (text or "").strip()
+        if not words or quiet.is_quiet(words):
+            if not turn.failed:
+                return
+            words = (turn.reason or "").strip() or texts.TURN_ENDED_UNFINISHED.format(outcome="failure")
+        message_id = turns.followup_message_id(turn_id)
+        _, _, react = self._target(automation)
+        if turn.failed:
+            await self._add_note(bot, automation, run, "couldNotFinish", words, followup=message_id)
+            return
+        if react:
+            try:
+                home = await chats.ensure_home_chat(self._service, bot)
+                await self._service.run_send(
+                    home, texts.RESULT_MESSAGE.format(automation=automation["name"], message=words),
+                    run_id=run["id"], followup=message_id,
+                )
+                return
+            except sqlite3.OperationalError:
+                raise  # a database in use is no refusal: the service tries again
+            except Exception:
+                # Refused (a paused bot, the bots off, a chat that takes nothing): the note keeps the words. A
+                # send that failed after the queue took them leaves none (`followup_told`).
+                logger.warning("A conversa principal não recebeu o turno da sessão %s", session_id, exc_info=True)
+        await self._add_note(bot, automation, run, "finished", words, followup=message_id)
+
+    def _read_round(self, turn_id: str, session_id: str) -> tuple[Bot, dict, dict, turns.Turn] | None:
+        """`(bot, automation, run, turn)` of the turn of a round, None when there is nobody to tell. A run the
+        history of its automation no longer keeps is known by the messages it sent."""
+        with closing(db.connect(self._service.db_path)) as conn:
+            turn = turns.get(conn, turn_id)
+            row = conn.execute(
+                "SELECT automation_run_id FROM sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            run_id = row["automation_run_id"] if row is not None else None
+            if turn is None or run_id is None:
+                return None
+            run = store.get_run(conn, run_id)
+            facts = run if run is not None else chat_rows.run_facts(conn, run_id)
+            automation = store.get_automation(conn, facts["automation_id"]) if facts is not None else None
+            if automation is None or not tells_home(automation.get("bot_target")):
+                return None
+            bot = bot_store.get_bot(conn, automation["bot_id"]) if automation["bot_id"] else None
+        if bot is None:
+            return None
+        return bot, automation, {**(run or {"id": run_id}), "session_id": session_id}, turn
 
     async def settled(self, timeout: float | None = None) -> None:
         """Wait for the deliveries of this runner in flight, and for nothing else of the service (its queue of
@@ -590,16 +659,22 @@ class BotRunner:
         return await asyncio.to_thread(write)
 
     def _noted(self, run_id: str) -> bool:
+        """The Home Chat already has the note of the run's own turn."""
         with closing(db.connect(self._service.db_path)) as conn:
-            return automation_notes.get(conn, run_id) is not None
+            note = automation_notes.get(conn, run_id)
+        return note is not None and not automation_notes.only_followups(note)
 
     def _bot_or_none(self, bot_id: str | None) -> Bot | None:
         with closing(db.connect(self._service.db_path)) as conn:
             return bot_store.get_bot(conn, bot_id) if bot_id else None
 
-    async def _add_note(self, bot: Bot, automation: dict, run: dict, outcome: str, result: str) -> None:
+    async def _add_note(
+        self, bot: Bot, automation: dict, run: dict, outcome: str, result: str, *, followup: str | None = None,
+    ) -> None:
         """The note of the run in the bot's Home Chat: saved (the agent reads it with the person's next message) and
-        shown in the chat if it is open."""
+        shown in the chat if it is open. `followup` (its message id) is a later turn of its round: the words go at
+        the end of the note of the run, which is news again, once (the note keeps the ids it took). The note of the
+        run's own turn that comes after one of those goes ahead of its words."""
         service = self._service
         home = await chats.ensure_home_chat(service, bot)
         note = {
@@ -611,8 +686,25 @@ class BotRunner:
         if note["sessionId"] is None:
             del note["sessionId"]
 
-        def write() -> tuple[dict, bool]:
+        def write() -> tuple[dict, bool] | None:
             with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
+                if followup is not None and followup_told(conn, run["id"], followup):
+                    return None
+                old = automation_notes.get(conn, run["id"])
+                if followup is not None:
+                    note["followups"] = [*((old or {}).get("followups") or []), followup]
+                    if old is None or automation_notes.only_followups(old):
+                        note["followupsOnly"] = True
+                    if old is not None:
+                        note["result"] = _appended(str(old.get("result") or ""), result)
+                        if outcome != "couldNotFinish":
+                            note["outcome"] = old["outcome"]
+                        automation_notes.renew(conn, run["id"], home)
+                elif old is not None and old.get("followups"):
+                    note["followups"] = old["followups"]
+                    if automation_notes.only_followups(old):
+                        note["result"] = _both(result, str(old.get("result") or ""))
+                        automation_notes.renew(conn, run["id"], home)
                 kept = automation_notes.save(conn, home, note, now=note["at"])
                 # The line of the chat is kept with the note, before the chat shows it (it comes back on a reload).
                 try:
@@ -625,7 +717,10 @@ class BotRunner:
                 # What the database says now (a /clear may have left the note behind): that is what the chat shows.
                 return automation_notes.get(conn, run["id"]) or kept, True
 
-        saved, kept_line = await asyncio.to_thread(write)
+        written = await asyncio.to_thread(write)
+        if written is None:
+            return
+        saved, kept_line = written
         try:
             # Read again with nothing awaited before the note is shown: a /clear that was saved after the write above
             # is told here, and one that is saved from now on finds the line in the chat and rewrites it. A read that
@@ -714,6 +809,25 @@ class BotRunner:
             if open_chat is not None:
                 return open_chat
         return await chats.ensure_home_chat(self._service, bot)
+
+
+def _appended(old: str, new: str) -> str:
+    """`new` after the words a note already has, apart by a blank line. When both do not fit a note, the old
+    words are the ones cut."""
+    room = automation_notes.MAX_RESULT_CHARS - len(new) - 2
+    if len(old) > room:
+        old = automation_notes.clip(old, room) if room > 1 else ""
+    return f"{old}\n\n{new}" if old else new
+
+
+def _both(first: str, then: str) -> str:
+    """Two texts of a note, apart by a blank line. When both do not fit, the one that is longer than half is the
+    one cut."""
+    room = automation_notes.MAX_RESULT_CHARS - 2
+    if len(first) + len(then) > room:
+        first = automation_notes.clip(first, max(room // 2, room - len(then)))
+        then = automation_notes.clip(then, room - len(first))
+    return f"{first}\n\n{then}"
 
 
 # --- Where a result goes -------------------------------------------------------------------------------

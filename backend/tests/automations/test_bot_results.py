@@ -5,25 +5,41 @@ reasons a result cannot be read, a turn that stands at a question. Real bot serv
 
 import asyncio
 import itertools
+import sqlite3
 from contextlib import closing
 
 import pytest
 from bots.conftest import bot_env  # noqa: F401
+from bots.test_chats import side_chat
 from bots.test_pending_sends import (
+    Gate,
     hold_a_turn,
     pending_rows,
     ready_bot,
     set_script,
     wait_idle,
 )
+from bots.test_turn_breaks import wait_state
+from claude_agent_sdk import RateLimitEvent, RateLimitInfo, TextBlock, ThinkingBlock
 
 from automations.test_bot_target import make
 from claudio_maestro import db
-from claudio_maestro.agent.fake import FailStep, text_turn
-from claudio_maestro.automations import bot_runs, store, texts
+from claudio_maestro.agent.base import AgentError
+from claudio_maestro.agent.fake import (
+    FailStep,
+    FakeAgentClient,
+    PauseStep,
+    init_message,
+    response_messages,
+    result_message,
+    text_turn,
+)
+from claudio_maestro.automations import bot_runs, chat_rows, store, texts
 from claudio_maestro.automations.bot_runs import BotRunner
-from claudio_maestro.bots import automation_notes, turns
+from claudio_maestro.bots import BotService, automation_notes, chats, turns
+from claudio_maestro.bots import service as service_module
 from claudio_maestro.bots import store as bot_store
+from claudio_maestro.bots.errors import BotError
 
 pytestmark = pytest.mark.anyio
 
@@ -694,3 +710,1048 @@ async def test_a_prompt_given_up_by_the_queue_is_reported_removed(bot_env, monke
     final = run_row(env, run["id"])
     assert (final["status"], final["error"]) == ("dispatch_failed", texts.UNAVAILABLE_REMOVED)
     assert bot_store.get_bot  # (the bot is still there)
+
+
+# --- What a round says later (a helper it started finished) ----------------------------------------------
+
+WOKE = "O ajudante terminou."
+PR_READY = "O PR está pronto"
+NOTE_ONLY = {"runsIn": "new", "resultsTo": "chat", "letBotReact": False}
+
+
+def answers(env, reply: str = PR_READY, *, is_error: bool = False) -> None:
+    """The round answers `reply` when its helper wakes it; any other turn says it understood."""
+
+    def script(content):
+        if WOKE not in content:
+            return text_turn("s", "Entendi.")
+        steps = text_turn("s", reply)
+        return [*steps[:-1], result_message("s", is_error=True, subtype="error_during_execution")] if is_error else steps
+
+    set_script(env, script)
+
+
+async def round_of(
+    env, bot, *, target: dict | None = REACT, name: str = "Varredura diária", status: str = "completed",
+) -> tuple[dict, dict, str]:
+    """An automation, a run of it whose first turn is over, and the round (the conversation the run opened)."""
+    automation, run = dispatched_run(env, bot, target=target, name=name, session_id=None)
+    chat = await chats.start_side_chat(
+        env.service, bot, title="Ronda", first_message=None, automation_run_id=run["id"]
+    )
+    with closing(env.conn()) as conn, db.transaction(conn):
+        run = store.update_run(conn, run["id"], {"status": status, "session_id": chat}, now=T0 + 3_000)
+    return automation, run, chat
+
+
+async def wake(env, chat: str, operation_id: str = "helper-1") -> None:
+    """The mail of a helper wakes the round, and everything that follows its turn happens."""
+    assert await env.sessions.send_mail(chat, WOKE, operation_id=operation_id) == "started"
+    await wait_idle(env, chat)
+
+
+async def home_messages(env, bot) -> list[str]:
+    """What the Home Chat was sent after the kickoff, once nothing is on its way."""
+    home = fresh_bot(env, bot).chat_session_id
+    await wait_idle(env, home)
+    return [m for c in env.clients(home) for m in c.sent][1:]
+
+
+def fresh_bot(env, bot):
+    with closing(env.conn()) as conn:
+        return bot_store.get_bot(conn, bot.id)
+
+
+def result_of(text: str, name: str = "Varredura diária") -> str:
+    return texts.RESULT_MESSAGE.format(automation=name, message=text)
+
+
+def watch_runs(env, runner: BotRunner) -> list[tuple]:
+    ended: list[tuple] = []
+    real = runner.on_run_turn_end
+    env.service.on_run_turn_end = lambda *args, **kwargs: (ended.append(args), real(*args, **kwargs))[1]
+    return ended
+
+
+def note_of(env, run: dict) -> dict | None:
+    with closing(env.conn()) as conn:
+        return automation_notes.get(conn, run["id"])
+
+
+async def restart(env) -> BotRunner:
+    """The backend comes back: a new service and runner over the same database and conversations."""
+    await env.service.aclose()
+    env.service = BotService(
+        env.db_path, env.data_dir, env.sessions, env.orchestration, on_changed=env._changed
+    )
+    runner = BotRunner(env.service)
+    await env.service.start()
+    await env.service.settled()
+    return runner
+
+
+def stop_in_delivery(runner: BotRunner, *, after: bool) -> asyncio.Event:
+    """The backend stops with the delivery of a later turn under way: before it recorded anything, or right
+    after (`after`), in both cases with the row of the turn still there."""
+    real = runner.deliver_round
+    reached = asyncio.Event()
+
+    async def hang(*args):
+        if after:
+            await real(*args)
+        reached.set()
+        await asyncio.Event().wait()
+
+    runner.deliver_round = hang  # type: ignore[method-assign]
+    return reached
+
+
+def ended_turns(env, chat: str) -> list[dict]:
+    return env.rows("SELECT * FROM bot_turns WHERE session_id = ? AND state = 'ended'", chat)
+
+
+async def test_a_later_turn_of_a_round_reaches_the_home_chat(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    ended = watch_runs(env, runner)
+    _, run, chat = await round_of(env, bot, status="dispatched")
+    before = run_row(env, run["id"])
+    answers(env)
+
+    await wake(env, chat)
+
+    assert [m.endswith(result_of(PR_READY)) for m in await home_messages(env, bot)] == [True]
+    assert note_rows(env) == [] and pending_rows(env, bot.chat_session_id) == []
+    # The turn it opens in the Home Chat is the bot's reaction: the run does not move.
+    result = [e["data"] for e in env.events if e["type"] == "turn.result" and e["session_id"] == bot.chat_session_id][-1]
+    assert len(result["message_ids"]) == 1 and result["message_ids"][0] not in (
+        turns.run_message_id(run["id"]), turns.result_message_id(run["id"]),
+    )
+    assert ended == [] and run_row(env, run["id"]) == before
+
+
+async def test_each_later_turn_is_told_once_even_with_the_same_words(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    answers(env)
+    await wake(env, chat, "helper-1")
+    await home_messages(env, bot)
+    await wake(env, chat, "helper-2")
+    assert len(await home_messages(env, bot)) == 2
+
+
+@pytest.mark.parametrize("reply", ["NO_REPLY", "Nada novo.\n\nNO_REPLY"])
+@pytest.mark.parametrize("target", [REACT, NOTE_ONLY])
+async def test_a_quiet_later_turn_tells_nothing(bot_env, reply, target):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot, target=target)
+    answers(env, reply)
+    await wake(env, chat)
+    assert await home_messages(env, bot) == [] and note_rows(env) == []
+
+
+async def test_a_later_turn_with_no_words_tells_nothing(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    set_script(env, lambda content: [init_message("s"), result_message("s")])
+    await wake(env, chat)
+    assert await home_messages(env, bot) == [] and note_rows(env) == []
+
+
+async def test_a_turn_with_no_words_does_not_repeat_what_the_turn_before_said(bot_env):
+    """A turn the CLI opens by itself has no message ahead of it: the words of the turn before are not its own."""
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    answers(env)
+    await wake(env, chat)
+    assert len(await home_messages(env, bot)) == 1
+    ran = len([e for e in env.events if e["type"] == "turn.result" and e["session_id"] == chat])
+    env.clients(chat)[-1].push([
+        *response_messages("s", [ThinkingBlock(thinking="nada a dizer", signature="sig")]), result_message("s"),
+    ])
+    async with asyncio.timeout(5):
+        while len([e for e in env.events if e["type"] == "turn.result" and e["session_id"] == chat]) == ran:
+            await asyncio.sleep(0.02)
+    await wait_idle(env, chat)
+    assert len(await home_messages(env, bot)) == 1
+
+
+@pytest.mark.parametrize("target", [
+    {"runsIn": "new", "resultsTo": "none"}, {"runsIn": "chat", "resultsTo": "chat", "letBotReact": True},
+])
+async def test_an_automation_that_tells_the_home_chat_nothing_keeps_the_words_in_the_round(bot_env, target):
+    """The target at the moment of the delivery counts (the automation may have been edited after the run)."""
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot, target=target)
+    answers(env)
+    await wake(env, chat)
+    assert await home_messages(env, bot) == [] and note_rows(env) == []
+
+
+async def test_a_turn_the_owner_opened_in_a_round_stays_there(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    set_script(env, lambda content: text_turn("s", PR_READY))
+    await env.sessions.send(chat, "e o PR?")
+    await wait_idle(env, chat)
+    assert await home_messages(env, bot) == [] and note_rows(env) == []
+
+
+async def test_a_side_chat_is_no_round(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    chat = side_chat(env, bot)
+    answers(env)
+    await wake(env, chat)
+    assert await home_messages(env, bot) == [] and note_rows(env) == []
+
+
+async def test_a_round_whose_run_left_the_history_is_still_told(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    automation, run, chat = await round_of(env, bot)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        chat_rows.note_run_message(
+            conn, chat, run["id"], turns.run_message_id(run["id"]), "revise", 1, chat_rows.run_facts(conn, run["id"])
+        )
+        conn.execute("DELETE FROM automation_runs WHERE id = ?", (run["id"],))
+    answers(env)
+    await wake(env, chat)
+    assert [m.endswith(result_of(PR_READY)) for m in await home_messages(env, bot)] == [True]
+
+
+async def test_an_automation_deleted_before_the_delivery_sends_nothing(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    automation, _, chat = await round_of(env, bot)
+    real = runner.deliver_round
+
+    async def delete_first(*args):
+        with closing(env.conn()) as conn, db.transaction(conn):
+            store.delete_automation(conn, automation["id"])
+        await real(*args)
+
+    runner.deliver_round = delete_first
+    answers(env)
+    await wake(env, chat)
+    assert await home_messages(env, bot) == [] and note_rows(env) == []
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_paused_bot_keeps_the_later_turn_in_the_note_once(bot_env):
+    """The message is refused while the bot is paused: the note of the run keeps the words."""
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    real = runner.deliver_round
+
+    async def pause_first(*args):
+        await env.service.set_paused(bot.id, True)  # paused after the round was woken: its mail is held otherwise
+        await real(*args)
+
+    runner.deliver_round = pause_first
+    answers(env)
+    await wake(env, chat)
+
+    saved = note_of(env, run)
+    assert (saved["result"], saved["outcome"]) == (PR_READY, "finished")
+    assert await home_messages(env, bot) == [] and pending_rows(env, bot.chat_session_id) == []
+    assert env.rows("SELECT * FROM bot_turns") == []
+    await restart(env)
+    assert note_of(env, run)["result"] == PR_READY
+
+
+async def test_a_send_that_is_refused_keeps_the_words_in_the_note(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+
+    async def refuse(*args, **kwargs):
+        raise BotError("bots_disabled", "Os bots estão desligados.")
+
+    monkeypatch.setattr(env.service, "run_send", refuse)
+    answers(env)
+    await wake(env, chat)
+
+    assert note_of(env, run)["result"] == PR_READY
+    assert await home_messages(env, bot) == [] and env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_send_that_fails_after_the_queue_took_it_leaves_no_note(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    real = env.service.run_send
+
+    async def fail_after(*args, **kwargs):
+        await real(*args, **kwargs)
+        raise RuntimeError("falha depois de enfileirar")
+
+    monkeypatch.setattr(env.service, "run_send", fail_after)
+    answers(env)
+    await wake(env, chat)
+
+    assert [m.endswith(result_of(PR_READY)) for m in await home_messages(env, bot)] == [True]
+    assert note_rows(env) == []
+
+
+async def test_a_busy_home_chat_takes_the_later_turn_in_a_turn_of_its_own(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    gate = Gate(env)
+
+    def script(content):
+        return text_turn("s", PR_READY) if WOKE in content else gate(content)
+
+    set_script(env, script)
+    await env.sessions.send(home, "primeira")
+    await gate.reached(1)
+    await wake(env, chat)
+    [row] = pending_rows(env, home)
+    kind, message_id, run_id = row["automation_run_id"].split(":")
+    assert (kind, run_id) == ("followup", run["id"]) and row["text"] == result_of(PR_READY)
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    assert (await env.sent(home, 3))[-1].endswith(result_of(PR_READY))
+    gate.steps[1].release.set()
+    await wait_idle(env, home)
+    result = [e["data"] for e in env.events if e["type"] == "turn.result" and e["session_id"] == home][-1]
+    assert result["message_ids"] == [message_id]
+    assert pending_rows(env, home) == []
+
+
+async def test_a_bot_with_no_home_chat_gets_one(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        bot_store.update_bot(conn, bot.id, chat_session_id=None)
+    answers(env)
+    await wake(env, chat)
+    home = fresh_bot(env, bot).chat_session_id
+    assert home not in (None, bot.chat_session_id, chat)
+    assert (await env.sent(home))[0].endswith(result_of(PR_READY))
+
+
+# --- A later turn that is a note -------------------------------------------------------------------------
+
+
+async def test_without_the_bot_reacting_the_note_of_the_run_gets_the_new_words(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service, clock=lambda: T0 + 5_000)
+    automation, run, chat = await round_of(env, bot, target=NOTE_ONLY)
+    await runner._add_note(bot, automation, run, "finished", "Abri o PR.")
+    with closing(env.conn()) as conn, db.transaction(conn):
+        automation_notes.mark_read(conn, bot.chat_session_id, [run["id"]], "m-read")
+    runner._clock = lambda: T0 + 9_000
+    answers(env)
+
+    await wake(env, chat)
+
+    saved = note_of(env, run)
+    assert (saved["result"], saved["outcome"], saved["at"]) == (f"Abri o PR.\n\n{PR_READY}", "finished", T0 + 9_000)
+    # It is news again: the agent is told with the next message of the person.
+    assert "readWith" not in saved
+    assert len(note_rows(env)) == 1
+    [item] = home_notes(env, bot)
+    assert item.automation_result == saved
+    assert await home_messages(env, bot) == []
+
+
+async def test_a_later_turn_of_a_run_with_no_note_makes_one(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service, clock=lambda: T0 + 9_000)
+    _, run, chat = await round_of(env, bot, target=NOTE_ONLY)
+    answers(env)
+    await wake(env, chat)
+    saved = note_of(env, run)
+    assert (saved["result"], saved["outcome"], saved["runId"], saved["sessionId"]) == (
+        PR_READY, "finished", run["id"], chat,
+    )
+    [item] = home_notes(env, bot)
+    assert item.automation_result == saved
+
+
+@pytest.mark.parametrize("target", [REACT, NOTE_ONLY])
+async def test_a_later_turn_that_failed_is_a_note_that_says_so(bot_env, target):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    ended = watch_runs(env, runner)
+    automation, run, chat = await round_of(env, bot, target=target)
+    await runner._add_note(bot, automation, run, "finished", "Abri o PR.")
+    answers(env, "O deploy quebrou.", is_error=True)
+
+    await wake(env, chat)
+
+    saved = note_of(env, run)
+    assert (saved["result"], saved["outcome"]) == ("Abri o PR.\n\nO deploy quebrou.", "couldNotFinish")
+    assert await home_messages(env, bot) == [] and ended == []
+
+
+async def test_a_long_note_keeps_the_new_words(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    automation, run, chat = await round_of(env, bot, target=NOTE_ONLY)
+    await runner._add_note(bot, automation, run, "finished", "x" * 9_000)
+    answers(env)
+    await wake(env, chat)
+    result = note_of(env, run)["result"]
+    assert len(result) <= automation_notes.MAX_RESULT_CHARS and result.endswith(f"…\n\n{PR_READY}")
+
+
+# --- A restart between the end of a later turn and its delivery ------------------------------------------
+
+
+async def test_a_restart_before_the_delivery_delivers_once(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    reached = stop_in_delivery(BotRunner(env.service), after=False)
+    _, _, chat = await round_of(env, bot)
+    answers(env)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await reached.wait()
+    # The row of the turn stays while the delivery is under way, however long it takes.
+    await asyncio.sleep(0.3)
+    assert len(ended_turns(env, chat)) == 1
+
+    await restart(env)
+
+    assert [m.endswith(result_of(PR_READY)) for m in await home_messages(env, bot)] == [True]
+    assert env.rows("SELECT * FROM bot_turns") == []
+    await restart(env)
+    assert len(await home_messages(env, bot)) == 1
+
+
+async def test_a_restart_with_the_message_in_the_queue_does_not_queue_it_again(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    reached = stop_in_delivery(BotRunner(env.service), after=True)
+    _, _, chat = await round_of(env, bot)
+    gate = Gate(env)
+    set_script(env, lambda content: text_turn("s", PR_READY) if WOKE in content else gate(content))
+    await env.sessions.send(home, "primeira")
+    await gate.reached(1)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await reached.wait()
+    assert len(pending_rows(env, home)) == 1 and len(ended_turns(env, chat)) == 1
+    await env.service.aclose()
+    env.service = BotService(env.db_path, env.data_dir, env.sessions, env.orchestration, on_changed=env._changed)
+    BotRunner(env.service)
+    await env.service.start()
+    async with asyncio.timeout(5):
+        while ended_turns(env, chat):
+            await asyncio.sleep(0.02)
+    assert len(pending_rows(env, home)) == 1
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    assert len(await home_messages(env, bot)) == 2  # "primeira" and the later turn, once
+
+
+async def test_a_restart_with_the_message_already_sent_does_not_send_it_again(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    reached = stop_in_delivery(BotRunner(env.service), after=True)
+    _, _, chat = await round_of(env, bot)
+    answers(env)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await reached.wait()
+    await env.sent(home, 2)
+    async with asyncio.timeout(5):
+        while pending_rows(env, home) or env.sessions.get(home).state != "idle":
+            await asyncio.sleep(0.02)
+    assert len(ended_turns(env, chat)) == 1
+
+    await restart(env)
+
+    assert len(await home_messages(env, bot)) == 1
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_restart_does_not_add_the_words_to_the_note_twice(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    reached = stop_in_delivery(BotRunner(env.service), after=True)
+    _, run, chat = await round_of(env, bot, target=NOTE_ONLY)
+    answers(env)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await reached.wait()
+    assert note_of(env, run)["result"] == PR_READY
+
+    await restart(env)
+
+    assert note_of(env, run)["result"] == PR_READY
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_words_put_in_a_note_are_not_sent_as_a_message_by_the_restart(bot_env):
+    """The automation is edited (the bot reacts now) between the note and the restart."""
+    env = bot_env
+    bot = await ready_bot(env)
+    reached = stop_in_delivery(BotRunner(env.service), after=True)
+    automation, run, chat = await round_of(env, bot, target=NOTE_ONLY)
+    answers(env)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await reached.wait()
+    with closing(env.conn()) as conn, db.transaction(conn):
+        store.update_automation(conn, automation["id"], {"bot_target": REACT}, now=T0 + 8_000)
+
+    await restart(env)
+
+    assert await home_messages(env, bot) == []
+
+
+async def test_a_later_turn_that_ends_after_the_backend_came_back_is_delivered(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    pause = PauseStep()
+
+    def script(content):
+        if WOKE not in content:
+            return text_turn("s", "Entendi.")
+        steps = text_turn("s", PR_READY)
+        return [*steps[:-1], pause, steps[-1]]
+
+    set_script(env, script)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await pause.reached.wait()
+    await restart(env)
+    pause.release.set()
+    await wait_idle(env, chat)
+    assert [m.endswith(result_of(PR_READY)) for m in await home_messages(env, bot)] == [True]
+
+
+async def test_a_turn_of_a_reaction_never_closes_a_run_after_a_restart(bot_env):
+    """After a restart the end names no message: the Home Chat only got the reaction, never the prompt."""
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot, status="dispatched")
+    pause = PauseStep()
+
+    def script(content):
+        if WOKE in content:
+            return text_turn("s", PR_READY)
+        steps = text_turn("s", "Entendi.")
+        return [*steps[:-1], pause, steps[-1]]
+
+    set_script(env, script)
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await pause.reached.wait()
+    seen: list[tuple] = []
+    await env.service.aclose()
+    env.service = BotService(env.db_path, env.data_dir, env.sessions, env.orchestration, on_changed=env._changed)
+    BotRunner(env.service)
+    env.service.on_run_turn_end = lambda *args, **kwargs: seen.append(args)
+    with closing(env.conn()) as conn:
+        assert [t.automation_run_id for t in turns.every(conn, turns.OPEN)] == [run["id"]]
+    await env.service.start()
+    pause.release.set()
+    await wait_idle(env, home)
+    assert seen == [] and run_row(env, run["id"])["status"] == "dispatched"
+
+
+# --- A later turn that did not finish: the owner is told, words or none ----------------------------------
+
+UNFINISHED = texts.TURN_ENDED_UNFINISHED.format(outcome="failure")
+DIED = "O processo do agente caiu."
+
+
+def rate_limit() -> RateLimitEvent:
+    return RateLimitEvent(
+        rate_limit_info=RateLimitInfo(status="rejected", resets_at=1790000000, rate_limit_type="five_hour"),
+        uuid="limit-1", session_id="s",
+    )
+
+
+def on_wake(env, *steps) -> None:
+    """What the round does when its helper wakes it; any other turn says it understood."""
+    set_script(env, lambda content: list(steps) if WOKE in content else text_turn("s", "Entendi."))
+
+
+def failure_note(env, run: dict) -> tuple[str, str] | None:
+    saved = note_of(env, run)
+    return None if saved is None else (saved["outcome"], saved["result"])
+
+
+async def wait_broken(env, chat: str) -> None:
+    async with asyncio.timeout(5):
+        while env.sessions.get(chat).state not in ("error", "closed") or env.rows("SELECT * FROM bot_turns"):
+            await asyncio.sleep(0.02)
+    await env.service.settled()
+
+
+async def quiet_wake(env, chat: str) -> None:
+    """The round gets a process: its helper wakes it once, with nothing to tell."""
+    on_wake(env, *text_turn("s", "NO_REPLY"))
+    await wake(env, chat, "helper-0")
+
+
+async def assert_nothing_told(env, bot) -> None:
+    await env.service.settled()
+    assert note_rows(env) == [] and await home_messages(env, bot) == []
+
+
+@pytest.mark.parametrize(("subtype", "said"), [
+    ("error_max_turns", "O limite de turnos foi atingido."), ("error_unknown", UNFINISHED),
+])
+async def test_a_later_turn_that_failed_with_no_words_is_noted(bot_env, subtype, said):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    ended = watch_runs(env, runner)
+    _, run, chat = await round_of(env, bot)
+    on_wake(env, init_message("s"), result_message("s", is_error=True, subtype=subtype))
+
+    await wake(env, chat)
+
+    assert failure_note(env, run) == ("couldNotFinish", said)
+    assert await home_messages(env, bot) == [] and ended == []
+
+
+async def test_a_failure_whose_words_are_no_reply_is_noted_without_them(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    on_wake(
+        env, *text_turn("s", "Nada novo.\n\nNO_REPLY")[:-1],
+        result_message("s", is_error=True, subtype="error_max_turns"),
+    )
+
+    await wake(env, chat)
+
+    assert failure_note(env, run) == ("couldNotFinish", "O limite de turnos foi atingido.")
+
+
+async def test_a_process_that_dies_in_a_later_turn_is_noted_once(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    on_wake(env, init_message("s"), FailStep(DIED))
+
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    await wait_broken(env, chat)
+
+    outcome, said = failure_note(env, run)
+    assert outcome == "couldNotFinish" and DIED in said and "Entendi." not in said
+    assert await home_messages(env, bot) == []
+    await restart(env)
+    assert failure_note(env, run) == (outcome, said)
+
+
+async def test_a_process_that_dies_in_a_turn_it_opened_by_itself_is_noted(bot_env):
+    """A helper in the background wakes the round: no message of ours, so no row until the turn ends."""
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    await quiet_wake(env, chat)
+    # The CLI opens the turn by itself: it starts with the first message of an answer.
+    env.clients(chat)[-1].push([*response_messages("s", [TextBlock(text="vendo o PR")]), FailStep(DIED)])
+
+    await wait_broken(env, chat)
+
+    outcome, said = failure_note(env, run)
+    assert outcome == "couldNotFinish" and DIED in said
+
+
+async def test_a_later_turn_the_usage_limit_stopped_is_noted(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    on_wake(env, init_message("s"), rate_limit())
+
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    await wait_broken(env, chat)
+
+    outcome, said = failure_note(env, run)
+    assert outcome == "couldNotFinish" and "Limite da assinatura" in said
+
+
+async def test_a_process_that_dies_while_idle_is_no_failed_turn(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    await quiet_wake(env, chat)
+    env.clients(chat)[-1].die()
+    await wait_state(env, chat, "error")
+    await assert_nothing_told(env, bot)
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+@pytest.mark.parametrize("stop", ["button", "chat closed"])
+async def test_a_later_turn_stopped_on_purpose_tells_nothing(bot_env, stop):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    pause = PauseStep()
+    on_wake(env, *text_turn("s", "trabalhando")[:-1], pause, result_message("s"))
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await pause.reached.wait()
+
+    if stop == "button":
+        assert await env.sessions.interrupt_turn(chat)
+        await wait_idle(env, chat)
+    else:
+        await env.sessions.close_silently(chat)
+    await env.service.settled()
+
+    await assert_nothing_told(env, bot)
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_turn_of_the_owner_that_dies_in_a_round_tells_nothing(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    set_script(env, lambda content: [init_message("s"), FailStep(DIED)])
+    await env.sessions.send(chat, "e o PR?")
+    await wait_broken(env, chat)
+    await assert_nothing_told(env, bot)
+
+
+async def test_a_failed_later_turn_of_an_automation_with_no_results_tells_nothing(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot, target={"runsIn": "new", "resultsTo": "none"})
+    on_wake(env, init_message("s"), FailStep(DIED))
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    await wait_broken(env, chat)
+    await assert_nothing_told(env, bot)
+
+
+# --- A restart that finds a later turn over ---------------------------------------------------------------
+
+
+async def held_later_turn(env, *, last=None) -> tuple:
+    """A round woken by its helper, its turn held before the end (`last`)."""
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    pause = PauseStep()
+    on_wake(env, *text_turn("s", "trabalhando")[:-1], pause, last or result_message("s"))
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await pause.reached.wait()
+    return bot, run, chat, pause
+
+
+async def test_a_restart_that_finds_the_turn_dead_notes_it_once(bot_env):
+    env = bot_env
+    bot, run, chat, _ = await held_later_turn(env)
+    await env.service.aclose()
+    await env.sessions.get(chat).close()
+
+    await restart(env)
+
+    assert failure_note(env, run) == ("couldNotFinish", UNFINISHED)
+    assert env.rows("SELECT * FROM bot_turns") == []
+    await restart(env)
+    assert failure_note(env, run) == ("couldNotFinish", UNFINISHED)
+
+
+async def test_a_restart_leaves_a_turn_in_doubt_alone(bot_env):
+    env = bot_env
+    bot, run, chat, _ = await held_later_turn(env)
+    await env.service.aclose()
+    await env.sessions.get(chat).close()
+    env.service = BotService(env.db_path, env.data_dir, env.sessions, env.orchestration, on_changed=env._changed)
+    BotRunner(env.service)
+    await env.service.start(agentd_held={chat})
+    await env.service.settled()
+
+    assert failure_note(env, run) is None
+    assert len(env.rows("SELECT * FROM bot_turns WHERE state = 'open'")) == 1
+
+
+async def test_a_turn_that_failed_while_the_backend_was_away_is_noted(bot_env):
+    env = bot_env
+    bot, run, chat, pause = await held_later_turn(
+        env, last=result_message("s", is_error=True, subtype="error_max_turns")
+    )
+    await env.service.aclose()
+    pause.release.set()
+    await wait_idle(env, chat)
+
+    await restart(env)
+
+    outcome, said = failure_note(env, run)
+    assert outcome == "couldNotFinish" and said
+    assert await home_messages(env, bot) == []
+
+
+async def test_a_turn_stopped_while_the_backend_was_away_tells_nothing(bot_env):
+    env = bot_env
+    bot, _, chat, _ = await held_later_turn(env)
+    await env.service.aclose()
+    assert await env.sessions.interrupt_turn(chat)
+    await wait_idle(env, chat)
+
+    await restart(env)
+
+    await assert_nothing_told(env, bot)
+
+
+async def test_a_failure_already_noted_is_not_noted_again_by_the_restart(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    reached = stop_in_delivery(BotRunner(env.service), after=True)
+    _, run, chat = await round_of(env, bot)
+    on_wake(env, init_message("s"), FailStep(DIED))
+    await env.sessions.send_mail(chat, WOKE, operation_id="helper-1")
+    async with asyncio.timeout(5):
+        await reached.wait()
+    before = failure_note(env, run)
+    assert before is not None
+
+    await restart(env)
+
+    assert failure_note(env, run) == before
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+# --- A prompt the agent did not take, and a turn nobody was running ---------------------------------------
+
+
+def refuse_sends(monkeypatch) -> None:
+    async def refuse(self, *args, **kwargs):
+        raise AgentError("caiu no envio")
+
+    monkeypatch.setattr(FakeAgentClient, "send", refuse)
+
+
+async def test_a_run_prompt_the_agent_did_not_take_is_no_later_turn(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot, status="dispatched")
+    refuse_sends(monkeypatch)
+
+    await env.service.run_send(chat, "revise", run_id=run["id"])
+    await env.service.settled()
+
+    assert note_of(env, run) is None and env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_usage_limit_that_arrives_with_the_round_idle_is_no_failed_turn(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    await quiet_wake(env, chat)
+    env.clients(chat)[-1].push([rate_limit()])
+    await wait_state(env, chat, "error")
+    await assert_nothing_told(env, bot)
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+# --- A delivery that fails keeps what the turn said ------------------------------------------------------
+
+
+@pytest.fixture
+def quick_retries(monkeypatch) -> None:
+    monkeypatch.setattr(service_module, "ROUND_RETRY_SECONDS", (0.01, 0.01), raising=False)
+
+
+def failing_reads(runner: BotRunner, times: int = 10_000, error: Exception | None = None) -> list[int]:
+    """The delivery cannot read the database `times` times; what it was asked is counted."""
+    real = runner._read_round
+    calls: list[int] = []
+
+    def read(*args):
+        calls.append(1)
+        if len(calls) <= times:
+            raise error or sqlite3.OperationalError("database is locked")
+        return real(*args)
+
+    runner._read_round = read  # type: ignore[method-assign]
+    return calls
+
+
+async def test_a_delivery_that_fails_once_is_tried_again(bot_env, quick_retries):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    failing_reads(runner, times=1)
+    answers(env)
+
+    await wake(env, chat)
+
+    assert [m.endswith(result_of(PR_READY)) for m in await home_messages(env, bot)] == [True]
+    assert env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_delivery_that_keeps_failing_waits_for_the_next_start(bot_env, quick_retries):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    calls = failing_reads(runner)
+    answers(env)
+
+    await wake(env, chat)
+
+    assert len(calls) == 3 and await home_messages(env, bot) == []
+    [kept] = env.rows("SELECT * FROM bot_turns")
+    # It is nobody's turn now: the facts of the bot are not taken for another agent's because of it.
+    with closing(env.conn()) as conn:
+        assert turns.outside_beside(conn, bot.id, None) is False and turns.memory_floor(conn, bot.id) is None
+    # The round goes on: its next turn is told, and the one that waits stays.
+    set_script(env, lambda content: text_turn("s", "Publicado."))
+    runner._read_round = BotRunner._read_round.__get__(runner)  # type: ignore[method-assign]
+    await wake(env, chat, "helper-2")
+    assert [m.endswith(result_of("Publicado.")) for m in await home_messages(env, bot)] == [True]
+    assert [row["id"] for row in env.rows("SELECT * FROM bot_turns")] == [kept["id"]]
+
+    await restart(env)
+
+    told = await home_messages(env, bot)
+    assert len(told) == 2 and told[-1].endswith(result_of(PR_READY))
+    assert env.rows("SELECT * FROM bot_turns") == []
+    await restart(env)
+    assert len(await home_messages(env, bot)) == 2
+
+
+async def test_a_delivery_that_can_never_work_is_dropped_after_a_few_starts(bot_env, quick_retries, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    failing_reads(BotRunner(env.service), error=ValueError("linha inválida"))
+    _, _, chat = await round_of(env, bot)
+    answers(env)
+    await wake(env, chat)
+    tried: list[int] = []
+
+    async def fail(self, *args):
+        tried.append(1)
+        raise ValueError("linha inválida")
+
+    monkeypatch.setattr(BotRunner, "deliver_round", fail)
+    for _ in range(5):
+        await restart(env)
+
+    assert env.rows("SELECT * FROM bot_turns") == [] and len(tried) == 9  # three starts, three tries each
+
+
+# --- Turns nobody saw end ---------------------------------------------------------------------------------
+
+
+def insert_turn(env, bot, chat: str, turn_id: str, *, state: str = "ended", failed: bool = False, at: int = 1) -> None:
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_turns (id, session_id, bot_id, source, state, failed, reason, requests, ended_at,"
+            " created_at) VALUES (?, ?, ?, 'agent', ?, ?, ?, '[]', ?, ?)",
+            (turn_id, chat, bot.id, state, int(failed), "caiu" if failed else None, at, at),
+        )
+
+
+async def test_an_older_turn_that_failed_is_told_at_the_start(bot_env):
+    """Its words are those of the newer turn by now, but that it failed is in its row."""
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    await quiet_wake(env, chat)
+    await env.service.aclose()
+    insert_turn(env, bot, chat, "turn_1", failed=True, at=1)
+    insert_turn(env, bot, chat, "turn_2", at=2)
+
+    await restart(env)
+
+    assert failure_note(env, run) == ("couldNotFinish", "caiu")
+    assert await home_messages(env, bot) == [] and env.rows("SELECT * FROM bot_turns") == []
+
+
+async def test_a_turn_left_open_and_closed_by_the_next_message_is_told(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, run, chat = await round_of(env, bot)
+    await quiet_wake(env, chat)
+    insert_turn(env, bot, chat, "turn_stale", state="open")
+
+    await wake(env, chat, "helper-1")
+
+    assert failure_note(env, run) == ("couldNotFinish", UNFINISHED)
+
+
+# --- The note of a run and what its round said before it was written --------------------------------------
+
+
+async def test_the_note_of_the_run_keeps_what_a_later_turn_said_before_it(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    automation, run, _ = await round_of(env, bot, target=NOTE_ONLY)
+    later = turns.followup_message_id("turn_later")
+    await runner._add_note(bot, automation, run, "finished", "Deploy feito.", followup=later)
+    assert automation_notes.only_followups(note_of(env, run))
+
+    await runner._add_note(bot, automation, run, "finished", "Abri o PR.")
+
+    saved = note_of(env, run)
+    assert saved["result"] == "Abri o PR.\n\nDeploy feito." and saved["followups"] == [later]
+    assert not automation_notes.only_followups(saved)
+
+
+async def test_the_result_of_the_run_is_sent_though_a_later_turn_left_a_note(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    automation, run, _ = await round_of(env, bot, status="dispatched")
+    await runner._add_note(bot, automation, run, "couldNotFinish", "caiu", followup=turns.followup_message_id("t"))
+    set_script(env, lambda content: text_turn("s", "Entendi."))
+
+    runner.on_run_turn_end(run["id"], "success", "Abri o PR.", False)
+    await runner.settled()
+    await env.service.settled()
+
+    assert [m.endswith(result_of("Abri o PR.")) for m in await home_messages(env, bot)] == [True]

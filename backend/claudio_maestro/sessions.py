@@ -60,7 +60,6 @@ from claudio_maestro.authsettings import auxiliary_auth_settings
 from claudio_maestro.automations import chat_rows
 from claudio_maestro.bots import look_policy, tidy_texts
 from claudio_maestro.bots import titles as bot_titles
-from claudio_maestro.bots import turns as bot_turns
 from claudio_maestro.codexcli import CODEX_EFFORTS
 from claudio_maestro.config import claude_projects_dir, read_user_claude_settings
 from claudio_maestro.contextprobe import delete_fork_files, probe_context
@@ -1557,6 +1556,7 @@ class ActiveSession:
         # `connect` (it could not start), `error` (the turn failed) or `exited` (the process went
         # away with no turn running).
         self.error_kind: str | None = None
+        self.error_autonomous = False
         # The last turn stopped at the usage limit: orchestration mail waits until someone writes.
         self.usage_limited = False
         # When the usage limit lifts (epoch seconds), when the agent said.
@@ -1929,11 +1929,15 @@ class ActiveSession:
     def final_words(self) -> dict[str, Any]:
         """How the turn that just ended ended, as the run it answered needs it: `text`, the last words of
         the main agent in it, with `NO_REPLY` as the agent wrote it (None when it said nothing), `asked`,
-        whether it stands at a question to the person, and `interrupted`, whether it was cut short."""
+        whether it stands at a question to the person, and `interrupted`, whether it was cut short.
+        `turn_text` is `text` of the ended turn alone, known only of a turn that ended with a result;
+        `stopped`, whether the person stopped it (an interrupted turn that nobody stopped is a failed one)."""
         return {
             "text": self.builder.final_text(),
+            "turn_text": self.builder.last_turn_text,
             "asked": bool(self.prompts),
             "interrupted": self.builder.last_turn_failed,
+            "stopped": self.builder.last_turn_stopped,
         }
 
     def add_warning(self, text: str) -> None:
@@ -1984,13 +1988,14 @@ class ActiveSession:
             return None
 
     def _note_run_message(
-        self, run_id: str, message_id: str | None, text: str, at: int, facts: dict[str, Any]
+        self, run_id: str, message_id: str | None, text: str, at: int, facts: dict[str, Any],
+        kind: str | None = None,
     ) -> None:
         """Keep that the chat took `text` as the message the run `run_id` sent (`chat_rows.note_run_message`).
         Never fails the send: what could not be kept shows the message as the person's after a reload."""
         try:
             with closing(db.connect(self._db_path)) as conn, db.transaction(conn):
-                chat_rows.note_run_message(conn, self.session_id, run_id, message_id, text, at, facts)
+                chat_rows.note_run_message(conn, self.session_id, run_id, message_id, text, at, facts, kind)
         except Exception:
             logger.exception("Falha ao guardar a origem da mensagem do run %s na sessão %s", run_id, self.session_id)
 
@@ -2110,6 +2115,8 @@ class ActiveSession:
             data: dict[str, Any] = {"state": current[0], "error": current[1]}
             if current[0] == "error":
                 data["error_kind"] = self.error_kind
+                if self.error_autonomous:
+                    data["autonomous"] = True
                 if self.error_kind == "usage_limit":
                     data["resets_at"] = self.usage_resets_at
             self._emit("session.state", data)
@@ -2589,6 +2596,7 @@ class ActiveSession:
         dispatch_id: str | None = None, item_id: str | None = None, hold_if_busy: bool = False,
         carried: bool = True, automation_run_id: str | None = None,
         still_wanted: Callable[[], bool] | None = None, on_sent: Callable[[], None] | None = None,
+        run_message_kind: str | None = None,
     ) -> bool | None:
         """Send a message. `item_id` names the item of the message in the conversation (the one
         a pending message showed); `dispatch_id` is the id the agent is given for it (its `uuid`),
@@ -2612,6 +2620,7 @@ class ActiveSession:
             return await self._send_message(
                 text, images, dispatch_id=dispatch_id, item_id=item_id, carried=carried,
                 automation_run_id=automation_run_id, still_wanted=still_wanted, on_sent=on_sent,
+                run_message_kind=run_message_kind,
             )
 
     async def _send_message(
@@ -2619,6 +2628,7 @@ class ActiveSession:
         dispatch_id: str | None = None, reopen: bool = True, origin: dict[str, Any] | None = None,
         carried: bool = True, item_id: str | None = None, automation_run_id: str | None = None,
         still_wanted: Callable[[], bool] | None = None, on_sent: Callable[[], None] | None = None,
+        run_message_kind: str | None = None,
     ) -> bool:
         """Record the message, connect if needed and send it.
 
@@ -2627,8 +2637,10 @@ class ActiveSession:
         words of the person: a bot's turn notes then bring only the rules and the first run.
         `item_id` is the id of the item when the message was already shown as pending.
         `automation_run_id` says the message is the prompt of a run of an automation: the turn it
-        opens belongs to that run (a bot's turn notes record it). `still_wanted` and `on_sent`: see
-        `send`; a message that was recorded and is then no longer wanted is taken off the screen.
+        opens belongs to that run (a bot's turn notes record it). `run_message_kind` (`result`,
+        `followup`) says it is not the prompt of that run but what it, or its round, said: it shows as
+        a result, and is kept in the ledger before the agent is given it. `still_wanted` and `on_sent`:
+        see `send`; a message that was recorded and is then no longer wanted is taken off the screen.
 
         `images` are `{media_type, data}` in base64; they go as content blocks and
         the item keeps only markers. Agent failures do not raise: they move the
@@ -2657,12 +2669,12 @@ class ActiveSession:
             raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
         run_facts = None
         run_at = int(self._wall_clock())
-        if automation_run_id is not None and dispatch_id != bot_turns.result_message_id(automation_run_id):
-            # The prompt of a run (or its "Enviar de novo"; the result told to a bot has an id of its own and is
-            # no prompt): it shows who sent it, and is kept once the chat takes it (below).
+        if automation_run_id is not None:
+            # The prompt of a run (or its "Enviar de novo"), or what it said, told to a bot: it shows where it
+            # comes from, and is kept for the load (below).
             run_facts = await asyncio.to_thread(self._run_facts, automation_run_id)
             if run_facts is not None and origin is None:
-                origin = chat_rows.origin_of(automation_run_id, run_facts, run_at)
+                origin = chat_rows.origin_of(automation_run_id, run_facts, run_at, run_message_kind)
         # The user's message is recorded first so it is never lost.
         if dispatch_id is None and (
             self.record.provider == providers_module.CODEX or self._is_bot_conversation()
@@ -2735,6 +2747,12 @@ class ActiveSession:
                 if notes_asked:
                     await asyncio.shield(self._notes_settled(self._turn_notes_refused))
                 raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
+            if run_message_kind is not None and run_facts is not None and automation_run_id is not None:
+                # A result is never sent twice: the record goes before the agent is given it, so a backend that
+                # stops in between loses it at worst (`BotService._flush_one` reads the record).
+                await asyncio.to_thread(
+                    self._note_run_message, automation_run_id, dispatch_id, text, run_at, run_facts, run_message_kind
+                )
             agent_text = botnotes_module.wrap(notes, sent_text) if notes else sent_text
             if notes and user_item_id is not None:
                 # The words stay on the screen; the item says which notes went with them (as it
@@ -2810,7 +2828,7 @@ class ActiveSession:
             finally:
                 if not settled:
                     await asyncio.shield(self._notes_settled(self._turn_notes_refused))
-            if run_taken and run_facts is not None and automation_run_id is not None:
+            if run_taken and run_message_kind is None and run_facts is not None and automation_run_id is not None:
                 # The chat took it: the load tells it from the person's by the id the file keeps for it. Only a
                 # message that was taken leaves a row (a withdrawn one, or one the chat refused, leaves none). The
                 # write goes to a thread without holding the send: the turn it opened is already running.
@@ -4510,6 +4528,9 @@ class ActiveSession:
         self._reader = None
         self.error = message
         self.error_kind = kind or ("error" if working else "exited")
+        # The turn cut short is one the CLI had opened by itself: no message of ours, so a bot's chat has no record
+        # of it yet (`BotService._on_turn_broken`).
+        self.error_autonomous = self._autonomous_turn
         self.pending_turns = 0
         self._autonomous_turn = False
         self._clear_followup()
@@ -5756,6 +5777,7 @@ class SessionManager:
         *, dispatch_id: str | None = None, item_id: str | None = None, hold_if_busy: bool = False,
         carried: bool = True, automation_run_id: str | None = None,
         still_wanted: Callable[[], bool] | None = None, on_sent: Callable[[], None] | None = None,
+        run_message_kind: str | None = None,
     ) -> dict[str, Any]:
         """Send a message. `external_activity` tells whether the resumed history was
         modified in the last minute by another process. `hold_if_busy` (the queue of a bot's
@@ -5777,7 +5799,7 @@ class SessionManager:
                 send_started = await session.send(
                     text, images, dispatch_id=dispatch_id, item_id=item_id, hold_if_busy=hold_if_busy,
                     carried=carried, automation_run_id=automation_run_id,
-                    still_wanted=still_wanted, on_sent=on_sent,
+                    still_wanted=still_wanted, on_sent=on_sent, run_message_kind=run_message_kind,
                 )
             if send_started is None:
                 return {"state": session.state, "external_activity": external, "held": True}

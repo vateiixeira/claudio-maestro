@@ -49,6 +49,7 @@ from claudio_maestro.automations.bot_runs import (
 )
 from claudio_maestro.automations.changes import Changes
 from claudio_maestro.automations.dispatch import Notices
+from claudio_maestro.bots import automation_notes
 from claudio_maestro.bots.service import run_ref_parts
 
 logger = logging.getLogger(__name__)
@@ -202,7 +203,9 @@ class Recovery:
             note = json.loads(row["note"])
         except (TypeError, ValueError):
             return {}
-        return note if isinstance(note, dict) else {}
+        if not isinstance(note, dict):
+            return {}
+        return None if automation_notes.only_followups(note) else note
 
     def _left_of_the_turn(self, run: dict) -> bool:
         """The last process left something that will still end by itself: a turn of the run (open, or ended and
@@ -222,7 +225,8 @@ class Recovery:
                 "SELECT session_id, automation_run_id FROM bot_pending_sends WHERE automation_run_id IS NOT NULL"
             ).fetchall()
         for row in queued:
-            if run_ref_parts(row["automation_run_id"])[0] == run["id"]:
+            run_id, _, kind = run_ref_parts(row["automation_run_id"])
+            if run_id == run["id"] and kind != "followup":  # what its round said later is no prompt of it
                 return row["session_id"]
         return None
 

@@ -211,6 +211,23 @@ def test_the_prompt_of_an_automation_is_not_the_owner_and_its_turn_gives_nothing
     assert text == '## Chat "Release"\nDono: Agora minha fala\nVocê: Certo.'
 
 
+def test_what_a_round_told_the_chat_is_not_the_owner(conn):
+    """The run of a round ran in another conversation: the ledger of this one says which messages are its."""
+    world = World(conn)
+    chat = Chat()
+    chat.user('Resultado de "Ronda": o PR está pronto', uuid="m-followup")
+    chat.reply("Vi.")
+    chat.user("Agora minha fala")
+    chat.reply("Certo.")
+    world.chat("c1", chat)
+    conn.execute(
+        "INSERT INTO automation_run_messages (session_id, run_id, message_id, text_sha256, at, automation_id, name,"
+        " trigger, kind) VALUES ('c1', 'r9', 'm-followup', 'x', 1, 'a1', 'Ronda', 'scheduled', 'followup')"
+    )
+    text, _ = world.text()
+    assert text == '## Chat "Release"\nDono: Agora minha fala\nVocê: Certo.'
+
+
 def test_the_kickoff_of_the_maestro_is_not_a_line_of_the_owner(world):
     chat = Chat()
     chat.user(texts.KICKOFF)

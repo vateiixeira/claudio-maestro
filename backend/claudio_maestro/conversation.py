@@ -438,6 +438,10 @@ class ConversationBuilder:
         # The last turn ended with an error or an interruption: what still runs after it
         # is no longer the agent working, the person decides what comes next.
         self.last_turn_failed = False
+        # The person (or the app, for them) stopped that turn: not the same as one that failed.
+        self.last_turn_stopped = False
+        # The last words of the main agent in the turn that ended last, of that turn alone (None: it said none).
+        self.last_turn_text: str | None = None
         # Items before this index belong to turns that already ended.
         self._turn_floor = 0
         # The ids of the messages sent since the last result (see `TurnResult.message_ids`).
@@ -638,7 +642,11 @@ class ConversationBuilder:
     def final_text(self) -> str | None:
         """The last words of the main agent in the turn that just ended, with `NO_REPLY` as the agent wrote it (the
         item keeps what came before it, and says it is quiet). None when the turn said nothing."""
-        for item in reversed(self.items):
+        return self._last_words(self.items)
+
+    @staticmethod
+    def _last_words(items: list[Item]) -> str | None:
+        for item in reversed(items):
             if isinstance(item, UserItem):
                 if item.pending:
                     continue  # waiting in a bot's queue: it has not been sent, so it ends nothing
@@ -1053,6 +1061,11 @@ class ConversationBuilder:
                     texts.append(text)
             elif kind in ("image", "document"):
                 images.append(_media_marker(raw))
+        # A saved conversation has no result: the mark the CLI writes says the turn was stopped.
+        if INTERRUPTED_TEXT in notices:
+            self.last_turn_stopped = True
+        elif texts or notices:
+            self.last_turn_stopped = False
         item = UserItem(
             id=f"user-{entry_uuid or uuid.uuid4().hex}",
             text="\n".join(texts),
@@ -2053,6 +2066,10 @@ class ConversationBuilder:
         self.last_turn_failed = bool(
             message.is_error or message.terminal_reason in INTERRUPTED_REASONS
         )
+        self.last_turn_stopped = message.terminal_reason in INTERRUPTED_REASONS
+        # Unlike `final_text`, never the words of the turn before: one the CLI opens by itself has no message
+        # ahead of it to stop at.
+        self.last_turn_text = self._last_words(self.items[self._turn_floor:])
         self._turn_floor = len(self.items)
         message_ids, self._turn_message_ids = self._turn_message_ids, []
         self.last_result = TurnResult(

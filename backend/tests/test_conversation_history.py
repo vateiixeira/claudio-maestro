@@ -2,6 +2,7 @@
 
 from history_fakes import assistant_entry, user_entry
 
+from claudio_maestro.agent.fake import result_message
 from claudio_maestro.conversation import ConversationBuilder
 
 
@@ -371,3 +372,32 @@ def test_a_pending_message_can_be_taken_out():
     assert builder.remove_pending_message("queued-1") == []
     builder.add_user_message("enviada", message_id="queued-3")
     assert builder.remove_pending_message("queued-3") == []
+
+
+def test_the_words_of_a_turn_a_restart_caught_in_the_middle_are_its_own():
+    """A live load: what the turn had said is already on disk when the backend comes back, and only its end
+    arrives after."""
+    builder = ConversationBuilder()
+    builder.load_history(
+        [user_entry("o ajudante terminou"), assistant_entry({"type": "text", "text": "O PR está pronto"}, "m1")],
+        live=True,
+    )
+    builder.handle(result_message("s"))
+    assert builder.last_turn_text == "O PR está pronto"
+    # The turn after it that says nothing has no words of its own, with no message ahead of it either.
+    builder.handle(result_message("s"))
+    assert builder.last_turn_text is None
+
+
+def test_a_saved_turn_the_person_stopped_says_so():
+    stopped = user_entry([{"type": "text", "text": "[Request interrupted by user]"}])
+    builder = ConversationBuilder()
+    builder.load_history([user_entry("revise"), assistant_entry({"type": "text", "text": "começando"}, "m1"), stopped])
+    assert builder.last_turn_stopped is True
+
+    builder = ConversationBuilder()
+    builder.load_history([
+        user_entry("revise"), stopped, user_entry("de novo"),
+        assistant_entry({"type": "text", "text": "pronto"}, "m2"),
+    ])
+    assert builder.last_turn_stopped is False

@@ -750,3 +750,42 @@ async def test_a_turn_that_ended_in_failure_is_not_delivered_as_a_result_after_a
     assert json.loads(note["note"])["outcome"] == "couldNotFinish"
     assert "Erro de API" not in note["note"]
     assert [call[:2] for call in notices.could_not_finish_calls] == [(bot.id, automation["id"])]
+
+
+async def test_what_a_round_said_later_waiting_in_the_queue_is_no_receipt_of_the_prompt(bot_env):
+    """A `followup` row of the queue is in the Home Chat and says nothing of where the prompt went."""
+    env = bot_env
+    bot = await ready_bot(env)
+    notices = Notices()
+    runner = BotRunner(env.service, notices, lambda: T0 + 10_000)
+    run = run_of(env, make(env, bot, target=NEW_CHAT))
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_pending_sends (session_id, text, images, created_at, automation_run_id)"
+            " VALUES (?, 'x', '[]', 1, ?)", (bot.chat_session_id, f"followup:m-1:{run['id']}"),
+        )
+    await recovery_of(env, runner, notices).reconcile()
+    assert run_row(env, run["id"])["error_code"] == "strandedBeforeStarted"
+
+
+async def test_a_note_of_later_turns_alone_is_not_the_end_of_the_run(bot_env):
+    """What the round said or how it broke says nothing of the run's own prompt: it did not start."""
+    env = bot_env
+    bot = await ready_bot(env)
+    automation, run = dispatched_run(env, bot)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_automation_notes (run_id, session_id, note, created_at) VALUES (?, ?, ?, 1)",
+            (run["id"], bot.chat_session_id, json.dumps({
+                "runId": run["id"], "outcome": "couldNotFinish", "result": "caiu",
+                "followups": ["a"], "followupsOnly": True,
+            })),
+        )
+    notices = Notices()
+    runner = await restart(env, notices)
+
+    await recovery_of(env, runner, notices).reconcile()
+
+    row = run_row(env, run["id"])
+    assert (row["status"], row["error_code"]) == ("dispatch_failed", "restartUnconfirmed")
+    assert [call[0]["id"] for call in notices.not_launched_calls] == [automation["id"]]

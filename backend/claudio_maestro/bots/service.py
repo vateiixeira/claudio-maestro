@@ -82,19 +82,40 @@ RUN_NOT_TAKEN = "O chat não recebeu o prompt do run."
 RESULT_REF = "result:"
 # ... or the prompt of a run sent again (`again:<id the agent is given>:<run id>`): it has an id of its own.
 AGAIN_REF = "again:"
+# ... or what a later turn of the round of a run said (`followup:<id the agent is given>:<run id>`).
+FOLLOWUP_REF = "followup:"
+
+# What a later turn of a round said and could not be told is tried again after these waits (seconds)...
+ROUND_RETRY_SECONDS = (0.5, 2.0)
+# ... and then kept in the row of its turn for this many starts of the backend, no more: what can never be told
+# (a record that cannot be read) does not come back for ever.
+PARKED_STARTS = 3
 
 
 def run_ref_parts(ref: str) -> tuple[str, str, str]:
     """`(run id, the id the agent is given for the message, kind)` of what a row of the queue (or a send) says
-    about a run: `kind` is `prompt` (the id derived from the run), `result` (`letBotReact`) or `again` (a prompt
-    sent again, with an id of its own)."""
+    about a run: `kind` is `prompt` (the id derived from the run), `result` (`letBotReact`), `followup` (a later
+    turn of its round, `turns.followup_message_id`) or `again` (a prompt sent again, with an id of its own)."""
     if ref.startswith(RESULT_REF):
         run_id = ref.removeprefix(RESULT_REF)
         return run_id, turns.result_message_id(run_id), "result"
-    if ref.startswith(AGAIN_REF):
-        message_id, _, run_id = ref.removeprefix(AGAIN_REF).partition(":")
-        return run_id, message_id, "again"
+    for prefix, kind in ((AGAIN_REF, "again"), (FOLLOWUP_REF, "followup")):
+        if ref.startswith(prefix):
+            message_id, _, run_id = ref.removeprefix(prefix).partition(":")
+            return run_id, message_id, kind
     return ref, turns.run_message_id(ref), "prompt"
+
+
+def followup_told(conn: sqlite3.Connection, run_id: str, message_id: str) -> bool:
+    """Whether what a later turn of the round of the run said is already on its way or arrived, by any of its
+    ways: the queue of a chat, the ledger of the messages given to the agent, or the note of the run."""
+    if chat_rows.was_recorded(conn, run_id, message_id):
+        return True
+    ref = f"{FOLLOWUP_REF}{message_id}:{run_id}"
+    if conn.execute("SELECT 1 FROM bot_pending_sends WHERE automation_run_id = ?", (ref,)).fetchone() is not None:
+        return True
+    note = automation_notes.get(conn, run_id)
+    return note is not None and message_id in (note.get("followups") or [])
 
 
 # The queue of the person's messages (see `person_send`): the wait before it looks again at a chat
@@ -236,6 +257,10 @@ class _Ended:
     retries: bool  # the kickoff goes once more
     run_id: str | None = None  # the run of an automation the turn answered
     finish: _Finish | None = None
+    session_id: str = ""
+    # What a later turn of a round said, for the Home Chat to hear (`_round_words`): empty when it did not
+    # finish and said nothing, None when there is nothing to tell.
+    round_words: str | None = None
 
 
 class BotService:
@@ -262,6 +287,11 @@ class BotService:
         # Told how the turn of a run of an automation ended: `(run_id, outcome, text, asked, message_ids=,
         # unavailable=, error=)` (see `_run_ended`). The runner of the bots sets it. Never raises into the service.
         self.on_run_turn_end: Callable[..., None] | None = None
+        # Told what a turn of a round that is not the run's prompt said (empty: it did not finish and said
+        # nothing), when the owner did not open it: `(turn_id, session_id, text)`. The runner of the bots sets it
+        # and hands its delivery to `hold_turn`: the row of the turn stays until it is done.
+        self.on_round_turn_end: Callable[[str, str, str], None] | None = None
+        self._round_deliveries: dict[str, asyncio.Task[Any]] = {}
         # One run of the item mail at a time: two of them would write the same message twice.
         self._mail_lock = asyncio.Lock()
         # The bot of each hidden project, in memory: every listing of conversations asks it.
@@ -447,18 +477,31 @@ class BotService:
         except sqlite3.Error:
             logger.exception("Falha ao ler os turnos dos bots")
             return set(only or ())  # nothing was looked at: what was in doubt still is
+        # What a conversation says now is the words of its newest turn alone (`ended` is oldest first).
+        newest = {turn.session_id: turn.id for turn in ended if turn.source != turns.PARKED}
+        newest.update({turn.session_id: turn.id for turn in opened})
         for turn in ended:
             bot = bots.get(turn.session_id)
             if bot is None:
                 self._forget_turn(turn.id)
                 continue
-            self._close_turn(bot, turn.session_id, turn.id)
+            if turn.source == turns.PARKED:
+                self._spawn(self._tell_parked(turn))  # settled already: only its words are left
+                continue
+            if newest[turn.session_id] == turn.id:
+                words = await self._restart_words(turn, failed=turn.failed)
+            else:
+                # The words of the conversation are of a newer turn by now; that this one failed is in its row.
+                words = "" if turn.failed and self._later_round_turn(turn) else None
+            self._close_turn(bot, turn.session_id, turn.id, words)
             if turn.automation_run_id is not None:
                 # The end of the turn of a run was recorded but the run was never told (the backend stopped
                 # in between): tell it now. A run already closed ignores it.
                 finish = await self._restart_finish(turn, "failure" if turn.failed else "success", turn.reason)
                 if finish is not None:
-                    self._run_ended(_Ended(bot, turn.id, False, bot, False, turn.automation_run_id, finish))
+                    self._run_ended(_Ended(
+                        bot, turn.id, False, bot, False, turn.automation_run_id, finish, turn.session_id
+                    ))
         for turn in opened:
             facts = self.sessions.worker_facts(turn.session_id)
             state = facts["state"] if facts is not None else "closed"
@@ -470,16 +513,57 @@ class BotService:
                 continue
             try:
                 good = state == "idle"
+                if good and await self._failed_unheard(turn):
+                    good = False
+                    round_words = await self._restart_words(turn, failed=True)
+                elif good:
+                    round_words = await self._restart_words(turn, failed=False)
+                else:
+                    # A round's turn found dead is told with no words: nothing it said can be trusted.
+                    round_words = "" if self._later_round_turn(turn) else None
                 outcome = "success" if good else ("interrupted" if state == "closed" else "failure")
                 # A process that is gone left no result to read: the run says the Maestro stopped before it
                 # knew (spec 8.1), not that the turn ended badly. One that is idle says what it said.
                 self._end_turn(
                     turn.session_id, good=good, reason=None, require_open=True, mark_held=False,
-                    finish=await self._restart_finish(turn, outcome, None, gone=not good),
+                    finish=await self._restart_finish(turn, outcome, None, gone=state != "idle"),
+                    round_words=round_words,
                 )
             except Exception:
                 logger.exception("Falha ao fechar o turno deixado aberto na sessão %s", turn.session_id)
         return doubtful
+
+    def _later_round_turn(self, turn: turns.Turn) -> bool:
+        """Whether the row is of a turn the Home Chat may have to hear of: of a round, not the prompt of a run,
+        not opened by the owner. A failed read is a no: the start goes on with the other turns."""
+        if self.on_round_turn_end is None or turn.automation_run_id is not None or turn.source == turns.OWNER:
+            return False
+        try:
+            return self._is_round(turn.session_id)
+        except sqlite3.Error:
+            logger.exception("Falha ao ler se a sessão %s é uma ronda", turn.session_id)
+            return False
+
+    async def _failed_unheard(self, turn: turns.Turn) -> bool:
+        """Whether a turn left open whose process is idle now ended badly while nobody listened: only asked
+        of what a round's Home Chat may hear (a run's turn says it by `_restart_finish`)."""
+        if not self._later_round_turn(turn):
+            return False
+        words = await self.sessions.read_final_words(turn.session_id)
+        return words is not None and words["interrupted"] and not words.get("stopped")
+
+    async def _restart_words(self, turn: turns.Turn, *, failed: bool) -> str | None:
+        """`_round_words` for a turn that ended while the backend was away: its row says who opened it, and
+        its words are read from the saved conversation."""
+        if not self._later_round_turn(turn):
+            return None
+        words = await self.sessions.read_final_words(turn.session_id)
+        if words is None:
+            return "" if failed else None
+        if words.get("stopped") or (not failed and words["interrupted"]):
+            return None
+        said = words["text"] or ""
+        return said if said or failed else None
 
     async def _restart_finish(
         self, turn: turns.Turn, outcome: str, error: str | None, *, gone: bool = False,
@@ -606,7 +690,7 @@ class BotService:
             if kind == "turn.result":
                 self._on_turn_result(session_id, data)
             elif data.get("state") in ("error", "closed"):
-                self._on_turn_broken(session_id, data.get("error"), data.get("state"))
+                self._on_turn_broken(session_id, data.get("error"), data.get("state"), bool(data.get("autonomous")))
         except Exception:
             logger.exception("Falha ao registrar o turno da sessão %s do bot", session_id)
 
@@ -623,23 +707,30 @@ class BotService:
         good = not data.get("is_error")
         self._end_turn(
             session_id, good=good, reason=None if good else self._failure_reason(data),
-            finish=self._finish_of(session_id, data),
+            finish=self._finish_of(session_id, data), round_words=self._round_words(session_id, good),
         )
 
-    def _on_turn_broken(self, session_id: str, error: Any, state: Any = None) -> None:
+    def _on_turn_broken(self, session_id: str, error: Any, state: Any = None, autonomous: bool = False) -> None:
         """The conversation went to `error` or `closed`: the turn that was open, if any, ended with
-        no result. A turn whose result already closed it is not closed again."""
+        no result. A turn whose result already closed it is not closed again. In a round, one that broke
+        (`error`; `closed` is somebody's doing) is told to the Home Chat, also one the CLI had opened by
+        itself (`autonomous`), which has no row yet. Any other turn with no row never began (a message the agent
+        did not take), and a process that fails idle cuts no turn."""
         reason = texts.inline_untrusted(error, 300) if isinstance(error, str) and error else None
         # No result: the turn is over, and how it ended is what the conversation went to.
         outcome = "interrupted" if state == "closed" else "failure"
+        # No words: what the conversation shows last is of the turn before.
+        round_words = "" if state == "error" and self._is_others_round(session_id) else None
         self._end_turn(
-            session_id, good=False, reason=reason, require_open=True,
+            session_id, good=False, reason=reason,
+            require_open=round_words is None or not autonomous, round_words=round_words,
             finish=_Finish(outcome, None, False, None, error=reason) if self.on_run_turn_end is not None else None,
         )
 
     def _end_turn(
         self, session_id: str, *, good: bool, reason: str | None, require_open: bool = False,
         mark_held: bool = True, read_offered: bool = True, finish: "_Finish | None" = None,
+        round_words: str | None = None,
     ) -> None:
         """The end of a turn of a bot's conversation: it is counted (and may end the first run), its
         row ends with how it ended and the requests it read, then, in this order, the memory is
@@ -656,6 +747,7 @@ class BotService:
             return self._record_end(
                 session_id, busy_ms=busy_ms, good=good, reason=reason, require_open=require_open,
                 mark_held=mark_held, read_offered=read_offered, said_nothing=said_nothing, finish=finish,
+                round_words=round_words,
             )
 
         self._write_in_order(session_id, work, lambda ended: self._after_end(session_id, ended))
@@ -714,7 +806,7 @@ class BotService:
     def _record_end(
         self, session_id: str, *, good: bool, reason: str | None, require_open: bool,
         mark_held: bool, read_offered: bool, said_nothing: bool, busy_ms: int | None,
-        finish: "_Finish | None" = None,
+        finish: "_Finish | None" = None, round_words: str | None = None,
     ) -> "_Ended | None":
         """The writes of the end of a turn, in one transaction (None: there was nothing to end)."""
         with closing(db.connect(self.db_path)) as conn:
@@ -724,13 +816,13 @@ class BotService:
                 return self._end_in(
                     conn, session_id, good=good, reason=reason, require_open=require_open,
                     mark_held=mark_held, read_offered=read_offered, said_nothing=said_nothing,
-                    finish=finish,
+                    finish=finish, round_words=round_words,
                 )
 
     def _end_in(
         self, conn: sqlite3.Connection, session_id: str, *, good: bool, reason: str | None,
         require_open: bool, mark_held: bool, read_offered: bool, said_nothing: bool = False,
-        finish: "_Finish | None" = None,
+        finish: "_Finish | None" = None, round_words: str | None = None,
     ) -> "_Ended | None":
         """The end of a turn, inside the transaction of the caller: the turn that is open now (the
         writes before this one are in the database), or none. `said_nothing`: the turn had no words
@@ -764,7 +856,8 @@ class BotService:
             reason=reason, requests=requests.read_by_turn(conn, session_id, offered=read_offered),
             now=now,
         )
-        if turn.automation_run_id is not None:
+        ids = (finish.message_ids or []) if finish is not None else []
+        if turn.automation_run_id is not None and not self._is_reaction(conn, session_id, turn.automation_run_id, ids):
             # The row of this turn goes once it is settled, maybe before the run is closed: the run keeps that the turn
             # ended, so a start that finds it open with no turn left does not say it never began (`Recovery`).
             conn.execute(
@@ -772,7 +865,10 @@ class BotService:
                 " AND status IN ('dispatching', 'dispatched')",
                 (int(now * 1000), turn.automation_run_id),
             )
-        return _Ended(bot, turn.id, bool(changes), updated, bool(retries), turn.automation_run_id, finish)
+        return _Ended(
+            bot, turn.id, bool(changes), updated, bool(retries), turn.automation_run_id, finish, session_id,
+            round_words if turn.automation_run_id is None else None,  # the run's own turn goes by the run
+        )
 
     def _after_end(self, session_id: str, ended: "_Ended | None") -> None:
         """What follows the commit of the end of a turn, in the loop."""
@@ -783,7 +879,7 @@ class BotService:
             self.changed()
         if ended.retries:
             self._retry_kickoffs[session_id] = ended.updated
-        self._close_turn(ended.bot, session_id, ended.turn_id)
+        self._close_turn(ended.bot, session_id, ended.turn_id, ended.round_words)
         self._run_ended(ended)
 
     def _finish_of(self, session_id: str, data: dict) -> "_Finish | None":
@@ -809,6 +905,99 @@ class BotService:
         error = self._failure_reason(data) if outcome == "failure" else ""
         return _Finish(outcome, words["text"], words["asked"], message_ids, error=error or None)
 
+    def _is_others_round(self, session_id: str) -> bool:
+        """Whether the turn that just ended is one the Home Chat may have to hear of: of a round, and not
+        opened by the owner (they are there). Never raises."""
+        if self.on_round_turn_end is None:
+            return False
+        try:
+            return self._is_round(session_id) and not self.opened_by_owner(session_id)
+        except Exception:
+            logger.exception("Falha ao ler de quem é o turno da sessão %s", session_id)
+            return False
+
+    def _round_words(self, session_id: str, good: bool) -> str | None:
+        """What a turn of a round that ended with a result said that the Home Chat may have to hear, read now,
+        at the event: None when there is nothing to tell (`_is_others_round`, a turn somebody stopped, one that
+        ended well and said nothing). One that did not finish is told with no words too (empty). Whether it is
+        the run's own prompt is told by its row (`_end_in`)."""
+        if not self._is_others_round(session_id):
+            return None
+        try:
+            words = self.sessions.final_words(session_id)
+        except Exception:
+            logger.exception("Falha ao ler o que o turno da sessão %s disse", session_id)
+            words = None
+        if words is None:
+            return None if good else ""
+        if words.get("stopped") or (good and words["interrupted"]):
+            return None
+        said = words.get("turn_text") or ""
+        return said if said or not good else None
+
+    def hold_turn(self, turn_id: str, delivery: Any) -> asyncio.Task[Any]:
+        """The delivery of what the turn said (`on_round_turn_end`): the row of the turn goes after it. The task
+        gives the error of a delivery that failed (None: it is done)."""
+
+        async def deliver() -> Exception | None:
+            try:
+                await delivery
+            except Exception as error:
+                return error
+            return None
+
+        task = self._spawn(deliver())
+        self._round_deliveries[turn_id] = task
+        return task
+
+    async def _tell_round(self, turn_id: str, session_id: str, words: str) -> bool:
+        """Hand the words to the runner and wait until it recorded them, trying again a few times: a restart
+        finds the row of the turn (and tells again, which knows what was already recorded) or the record.
+        False: they could not be recorded."""
+        if self.on_round_turn_end is None:
+            return True
+        for wait in (*ROUND_RETRY_SECONDS, None):
+            try:
+                self.on_round_turn_end(turn_id, session_id, words)
+            except Exception:
+                logger.exception("Falha ao avisar o fim do turno da sessão %s", session_id)
+            delivery = self._round_deliveries.pop(turn_id, None)
+            if delivery is None:
+                return True
+            await asyncio.wait([delivery])
+            if delivery.cancelled():
+                raise asyncio.CancelledError  # the Maestro is closing: the row stays for the next start
+            error = delivery.result()
+            if error is None:
+                return True
+            logger.warning("Falha ao levar à conversa principal o turno da sessão %s", session_id, exc_info=error)
+            if wait is not None:
+                await asyncio.sleep(wait)
+        return False
+
+    async def _tell_parked(self, turn: turns.Turn) -> None:
+        """A start of the backend finds the row of a settled turn that could not be told: it is tried again,
+        and let go once told or after `PARKED_STARTS` starts."""
+        if self.on_round_turn_end is None:
+            return
+        kept = turns.parked(turn)
+        if kept is None or kept[1] >= PARKED_STARTS:
+            logger.error("O que o turno da sessão %s disse não chegou à conversa principal", turn.session_id)
+            self._forget_turn(turn.id)
+            return
+        words, starts = kept
+        # Counted before the try, so a start that dies in it counts too.
+        await asyncio.to_thread(self._park_turn, turn.id, words, starts + 1)
+        if await self._tell_round(turn.id, turn.session_id, words):
+            await asyncio.to_thread(self._forget_turn, turn.id)
+
+    def _park_turn(self, turn_id: str, words: str, starts: int) -> None:
+        try:
+            with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+                turns.park(conn, turn_id, words, starts)
+        except Exception:
+            logger.exception("Falha ao guardar o que o turno %s do bot disse", turn_id)
+
     def _run_ended(self, ended: "_Ended") -> None:
         """The turn of a run of an automation ended: tell the runner (after the end is recorded). A turn
         that answered the result of a run (`letBotReact`) is the bot's reaction, not the end of the run."""
@@ -820,12 +1009,33 @@ class BotService:
         if turns.result_message_id(run_id) in ids and turns.run_message_id(run_id) not in ids:
             return
         try:
+            with closing(db.connect(self.db_path)) as conn:
+                if self._is_reaction(conn, ended.session_id, run_id, ids):
+                    return
+        except sqlite3.Error:
+            logger.exception("Falha ao ler as mensagens do run %s", run_id)
+        try:
             hook(
                 run_id, finish.outcome, finish.text, finish.asked, message_ids=finish.message_ids,
                 unavailable=finish.unavailable, error=finish.error,
             )
         except Exception:
             logger.exception("Falha ao avisar o fim do turno do run %s", run_id)
+
+    @staticmethod
+    def _is_reaction(conn: sqlite3.Connection, session_id: str, run_id: str, message_ids: list[str]) -> bool:
+        """Whether the turn answered what a run told the conversation, not its prompt, by the ledger. With no
+        ids (an end read after a restart): the conversation was told of the run and never got its prompt."""
+        rows = conn.execute(
+            "SELECT message_id, kind FROM automation_run_messages WHERE session_id = ? AND run_id = ?",
+            (session_id, run_id),
+        ).fetchall()
+        told = {row["message_id"] for row in rows if row["kind"] is not None}
+        if not told:
+            return False
+        if message_ids:
+            return bool(told & set(message_ids)) and turns.run_message_id(run_id) not in message_ids
+        return all(row["kind"] is not None for row in rows)
 
     def run_message_lost(self, run_id: str, reason: str = "removed") -> None:
         """The prompt of a run will never reach the agent (its row of the queue was given up): the runner is told
@@ -872,11 +1082,12 @@ class BotService:
         )
 
     def _settle_requests(
-        self, session_id: str, turn_id: str
+        self, session_id: str, turn_id: str, untold: str | None = None
     ) -> tuple[list[dict[str, Any]], dict[str, tuple[str, str]]] | None:
         """The requests (mail between bots) the ended turn read are settled: a handoff it read and
         did not answer is left unanswered, a turn that failed fails them, and their senders are told
-        (`requests.settle_turn`). Its row goes then: the turn is over. Blocking: a few small writes,
+        (`requests.settle_turn`). Its row goes then: the turn is over (with `untold`, what it said and could
+        not be told, the row is parked instead). Blocking: a few small writes,
         so the loop runs it in a thread; the notices it wrote (and the cards of their mail) are
         returned, to be woken after the commit (`_wake_notices`)."""
         try:
@@ -889,11 +1100,17 @@ class BotService:
                     now=int(self.clock()), clock=self.clock, only=turn.requests,
                 )
                 cards = queue_cards(conn, written)
-                turns.delete(conn, turn_id)
+                if untold is None:
+                    turns.delete(conn, turn_id)
+                else:
+                    turns.park(conn, turn_id, untold, 0)
         except BaseException:
             # The row goes all the same: a turn left behind would mark every later fact of the bot
-            # as another agent's.
-            self._forget_turn(turn_id)
+            # as another agent's. One that holds words untold is parked, which marks nothing.
+            if untold is None:
+                self._forget_turn(turn_id)
+            else:
+                self._park_turn(turn_id, untold, 0)
             raise
         return written, cards
 
@@ -1052,7 +1269,8 @@ class BotService:
         )
         now = self.clock()
         for row in conn.execute(
-            "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ?", (bot.id,)
+            "SELECT DISTINCT session_id FROM bot_turns WHERE bot_id = ? AND source IS NOT ?",
+            (bot.id, turns.PARKED),
         ).fetchall():
             for line in found.removed:
                 turn_context.note_forgotten(conn, bot.id, row["session_id"], line, now)
@@ -1124,7 +1342,7 @@ class BotService:
         except Exception:
             logger.exception("Falha ao soltar o processo do chat %s do run", session_id)
 
-    def _close_turn(self, bot: Bot, session_id: str, turn_id: str) -> None:
+    def _close_turn(self, bot: Bot, session_id: str, turn_id: str, round_words: str | None = None) -> None:
         """The memory of the turn that ended is settled in a thread, then its card is shown and the
         requests it read are settled, in the loop. What the turn left (who opened it, the files as
         they were when it began) is in its row (`bot_turns`); until the task ends the next message,
@@ -1141,7 +1359,7 @@ class BotService:
             self._finish_turn(session_id, turn_id, self._settle_memory_safely(bot, session_id, turn_id))
             return
         previous = self._settling.get(session_id)
-        task = self._spawn(self._settle_turn(previous, bot, session_id, turn_id))
+        task = self._spawn(self._settle_turn(previous, bot, session_id, turn_id, round_words))
         self._settling[session_id] = task
         task.add_done_callback(lambda done, sid=session_id: self._settling_done(sid, done))
 
@@ -1155,12 +1373,13 @@ class BotService:
             self._schedule_release(session_id)
 
     async def _settle_turn(
-        self, previous: asyncio.Task[Any] | None, bot: Bot, session_id: str, turn_id: str
+        self, previous: asyncio.Task[Any] | None, bot: Bot, session_id: str, turn_id: str,
+        round_words: str | None = None,
     ) -> None:
         if previous is not None:
             await asyncio.wait([previous])  # one end of turn at a time per conversation
         published = await asyncio.to_thread(self._settle_memory_safely, bot, session_id, turn_id)
-        await self._finish_turn_in_loop(session_id, turn_id, published)
+        await self._finish_turn_in_loop(session_id, turn_id, published, round_words)
 
     def _show_card(self, session_id: str, published: tuple[memory.Change, list[str], int] | None) -> None:
         if published is None:
@@ -1186,15 +1405,19 @@ class BotService:
 
     async def _finish_turn_in_loop(
         self, session_id: str, turn_id: str,
-        published: tuple[memory.Change, list[str], int] | None,
+        published: tuple[memory.Change, list[str], int] | None, round_words: str | None = None,
     ) -> None:
         """The card is shown in the loop; the writes that settle the requests go to a thread (the
         write lock may be taken for a while, and the loop serves everyone), and the notices are
         woken back in the loop. The task of the turn waits for them, so the turns of a conversation
-        keep their order."""
+        keep their order. What a later turn of a round said is delivered first: the row of the turn goes
+        with the requests, or stays with the words when they could not be recorded (`_tell_parked`)."""
         self._show_card(session_id, published)
+        untold = None
+        if round_words is not None and not await self._tell_round(turn_id, session_id, round_words):
+            untold = round_words
         try:
-            settled = await asyncio.to_thread(self._settle_requests, session_id, turn_id)
+            settled = await asyncio.to_thread(self._settle_requests, session_id, turn_id, untold)
         except Exception:
             logger.exception("Falha ao fechar os pedidos do turno da sessão %s", session_id)
             return
@@ -1694,9 +1917,15 @@ class BotService:
             with db.transaction(conn):
                 ended = None
                 if close_stale:
+                    stale = turns.open_of(conn, session_id)
+                    # A round's later turn whose end nobody saw did not finish: the Home Chat hears of it.
+                    untold = (
+                        stale is not None and self.on_round_turn_end is not None and stale.source != turns.OWNER
+                        and chats.is_round(conn, session_id)
+                    )
                     ended = self._end_in(
                         conn, session_id, good=False, reason=None, require_open=True,
-                        mark_held=False, read_offered=False,
+                        mark_held=False, read_offered=False, round_words="" if untold else None,
                     )
                 start, read = turn_context.promote(conn, session_id, self.clock())
                 if start is not None:
@@ -2069,7 +2298,7 @@ class BotService:
         self, session_id: str, text: str, *, run_id: str,
         still_wanted: Callable[[], bool] | None = None,
         on_accepted: Callable[[str], None] | None = None,
-        result: bool = False, again_id: str | None = None,
+        result: bool = False, again_id: str | None = None, followup: str | None = None,
     ) -> dict[str, Any]:
         """The prompt of a run of an automation to a bot's chat, as `person_send` sends the person's
         message: at once when the chat is idle, else in the queue (`bot_pending_sends`), one per turn,
@@ -2092,7 +2321,10 @@ class BotService:
         memory facts, and the end of that turn is not the end of the run. It has no gate: the run is `dispatched`
         by then (or `dispatch_failed`, when it is sent again); only a send that has a `still_wanted` asks that the
         run be `dispatching`. `again_id` is the prompt sent again ("Enviar de novo"): it goes with an id of its own,
-        a new one, because the agent may take the id of the first send for a message it already has."""
+        a new one, because the agent may take the id of the first send for a message it already has.
+        `followup` (the message id, `turns.followup_message_id`) says the message is what a later turn of the
+        run's round said: it always goes by the queue, so it is recorded before anything is sent, and is left
+        out when it is already there or arrived (`followup_told`)."""
         self.require_enabled()
         session = self.sessions.get(session_id)
         bot = self._by_project.get(session.record.project_id)
@@ -2102,14 +2334,14 @@ class BotService:
             raise BotError("bot_paused", PAUSED_SEND.format(name=bot.name), {"bot": bot.id})
         if not text.strip():
             raise EmptyMessageError("A mensagem está vazia.")
-        if again_id is not None:
-            message_id = again_id
+        if again_id is not None or followup is not None:
+            message_id = followup or again_id
         else:
             message_id = turns.result_message_id(run_id) if result else turns.run_message_id(run_id)
         accepted = None if on_accepted is None else (lambda: on_accepted(message_id))
         outcome = await self._submit(
             session, session_id, text, [], run_id=run_id, still_wanted=still_wanted, on_accepted=accepted,
-            result=result, again_id=again_id,
+            result=result, again_id=again_id, followup=followup,
         )
         if outcome.get("queued"):
             return {"queued": True, "message_id": message_id}
@@ -2121,12 +2353,15 @@ class BotService:
         self, session: Any, session_id: str, text: str, images: list[dict[str, Any]],
         run_id: str | None = None, still_wanted: Callable[[], bool] | None = None,
         on_accepted: Callable[[], None] | None = None, result: bool = False, again_id: str | None = None,
+        followup: str | None = None,
     ) -> dict[str, Any]:
         """What `person_send` and `run_send` share: the message goes at once or waits in the queue.
-        `run_id`, `still_wanted`, `on_accepted` and `result` are for the prompt of a run (see `run_send`)."""
+        `run_id`, `still_wanted`, `on_accepted`, `result` and `followup` are for a run (see `run_send`)."""
         ref = f"{RESULT_REF}{run_id}" if result and run_id is not None else run_id
         if again_id is not None and run_id is not None:
             ref = f"{AGAIN_REF}{again_id}:{run_id}"
+        if followup is not None and run_id is not None:
+            ref = f"{FOLLOWUP_REF}{followup}:{run_id}"
         # The memory of the turn before is settled first: this one's notes start from it.
         await self._wait_settled(session_id)
         # From here until the row is in the queue the mail waits: the turn may end meanwhile.
@@ -2135,7 +2370,9 @@ class BotService:
         try:
             # A chat the usage limit holds takes the person's message at once, past a prompt of a run that
             # waits in its queue: the message is the retry that lifts the limit, and the run waits for it.
-            if session_id not in self._owed or (run_id is None and session.usage_hold_seconds() is not None):
+            if followup is None and (
+                session_id not in self._owed or (run_id is None and session.usage_hold_seconds() is not None)
+            ):
                 # The session decides, holding its own lock, whether the message would join a turn.
                 sent = await self.sessions.send(
                     session_id, text, images, hold_if_busy=True, still_wanted=still_wanted,
@@ -2155,7 +2392,9 @@ class BotService:
                     if not was_owed:
                         self._owed.discard(session_id)
                     raise
-                landed = True
+                if row_id is None and not was_owed:
+                    self._owed.discard(session_id)
+                landed = row_id is not None
         finally:
             count = self._reserved.get(session_id, 1) - 1
             if count > 0:
@@ -2166,6 +2405,8 @@ class BotService:
                     # The message did not go and nothing waits for it: the mail that was held
                     # back for it may go now.
                     self._release_mail(session_id)
+        if row_id is None:
+            return {"queued": True, "state": session.state}  # a later turn already told
         if on_accepted is not None:
             try:
                 on_accepted()
@@ -2184,8 +2425,11 @@ class BotService:
         id the agent is given for it, that it holds no words of the person, and the run its turn belongs to."""
         if ref is None:
             return {}
-        run_id, dispatch_id, _ = run_ref_parts(ref)
-        return {"dispatch_id": dispatch_id, "carried": False, "automation_run_id": run_id}
+        run_id, dispatch_id, kind = run_ref_parts(ref)
+        kwargs = {"dispatch_id": dispatch_id, "carried": False, "automation_run_id": run_id}
+        if kind in ("result", "followup"):
+            kwargs["run_message_kind"] = kind
+        return kwargs
 
     def _release_mail(self, session_id: str) -> None:
         """Nothing is owed to the person in the conversation any more (its queue is empty, or a
@@ -2204,7 +2448,8 @@ class BotService:
     def _insert_pending(
         self, session_id: str, text: str, images: list[dict[str, Any]], run_ref: str | None = None,
         still_wanted: Callable[[], bool] | None = None,
-    ) -> int:
+    ) -> int | None:
+        """The row of the queue, or None for a later turn of a round that was already told."""
         if still_wanted is not None and not still_wanted():
             raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
@@ -2214,6 +2459,10 @@ class BotService:
                 # The run stopped waiting on this launch (it failed, was cancelled, its automation went
                 # away) between the last look and the write: no row is left behind for it.
                 raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
+            if run_ref is not None and run_ref.startswith(FOLLOWUP_REF):
+                run_id, message_id, _ = run_ref_parts(run_ref)
+                if followup_told(conn, run_id, message_id):  # in the same transaction as the row
+                    return None
             return conn.execute(
                 "INSERT INTO bot_pending_sends (session_id, text, images, created_at, automation_run_id)"
                 " VALUES (?, ?, ?, ?, ?)",
@@ -2267,7 +2516,18 @@ class BotService:
         if bot is not None and bot.paused:
             return "done"  # `set_paused(False)` sends it
         item_id = self._item_id(row["id"])
-        run_id, _, kind = run_ref_parts(row["automation_run_id"]) if row["automation_run_id"] else (None, "", "")
+        run_id, message_id, kind = (
+            run_ref_parts(row["automation_run_id"]) if row["automation_run_id"] else (None, "", "")
+        )
+        if (
+            run_id and kind in ("result", "followup")
+            and await asyncio.to_thread(self._was_given, run_id, message_id)
+        ):
+            # A backend that stopped after handing it to the agent and before taking the row off: never twice.
+            await self._drop_row(row["id"], session_id)
+            self.sessions.remove_pending_message(session_id, item_id)
+            self._release_mail(session_id)
+            return "again"
         if kind == "prompt" and run_id and await asyncio.to_thread(self._run_is_over, run_id):
             # The prompt of a run that was cancelled, finished or deleted (its wait, its automation) while it waited:
             # it never goes (a result and a prompt sent again are the person's to have, whatever the run became).
@@ -2340,12 +2600,16 @@ class BotService:
             row = conn.execute("SELECT status FROM automation_runs WHERE id = ?", (run_id,)).fetchone()
         return row is None or row["status"] not in ("dispatching", "dispatched")
 
+    def _was_given(self, run_id: str, message_id: str) -> bool:
+        with closing(db.connect(self.db_path)) as conn:
+            return chat_rows.was_recorded(conn, run_id, message_id)
+
     def _lose_run_message(self, row: sqlite3.Row) -> None:
         """A row of the queue was given up: when it held the prompt of a run, the run is told it will not go."""
         ref = row["automation_run_id"]
         if ref:
             run_id, _, kind = run_ref_parts(ref)
-            if kind != "result":
+            if kind not in ("result", "followup"):  # not the run's prompt: its run has nothing to hear
                 self.run_message_lost(run_id)
 
     async def _count_failure(self, row_id: int) -> int:
@@ -2370,8 +2634,9 @@ class BotService:
             conn.execute("UPDATE bot_pending_sends SET failures = 0 WHERE id = ?", (row_id,))
 
     async def _drop_row(self, row_id: int, session_id: str) -> None:
-        # The row goes after the send, so a Maestro that falls between the two sends the message
-        # again at the next start: "at least once" is the choice (losing a message is worse).
+        # The row goes after the send, so a Maestro that falls between the two sends the person's message
+        # again at the next start: "at least once" is the choice for it (losing a message is worse). What a run
+        # or its round said (`result`, `followup`) is in the ledger before it goes, and is never sent twice.
         async with self._queue_lock:
             more = await asyncio.to_thread(self._delete_pending, row_id, session_id)
             if not more:

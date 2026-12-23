@@ -29,6 +29,9 @@ AUTOMATION = "automation"
 INSIDE = (OWNER, KICKOFF)
 # What a row of `bot_turns` may say it was opened by (`source` NULL: nobody recorded it).
 RECORDED = (OWNER, KICKOFF, AGENT, AUTOMATION)
+# The `source` of a row kept after its turn was settled, only because what it said could not be told (`park`).
+# It is no turn any more: it says nothing of who wrote a fact and holds no memory to settle.
+PARKED = "parked"
 
 # The namespace of the ids the agent is given for the prompts of the runs.
 _RUN_MESSAGE_NAMESPACE = uuid.UUID("6f1c2b0e-5a43-4d0b-9a57-3c1d8e7f2a10")
@@ -44,6 +47,12 @@ def result_message_id(run_id: str) -> str:
     """The id of the message that tells a bot the result of a run (`letBotReact`), apart from the id of the
     run's own prompt: the turn that answers it is the bot's reaction, not the end of the run."""
     return str(uuid.uuid5(_RUN_MESSAGE_NAMESPACE, f"result:{run_id}"))
+
+
+def followup_message_id(turn_id: str) -> str:
+    """The id of the message that tells the Home Chat what a later turn of a round said (not the prompt of the
+    run): the same every time for the same turn, so a turn is never told twice."""
+    return str(uuid.uuid5(_RUN_MESSAGE_NAMESPACE, f"followup:{turn_id}"))
 
 
 OPEN = "open"
@@ -223,12 +232,32 @@ def memory_floor(conn: sqlite3.Connection, bot_id: str) -> str | None:
 def outside_beside(conn: sqlite3.Connection, bot_id: str, turn_id: str | None) -> bool:
     """Whether a turn of the bot other than `turn_id` (open, or ended and not settled yet) came from
     outside: it may have written the facts the end of `turn_id` takes."""
-    marks = ",".join("?" for _ in INSIDE)
+    marks = ",".join("?" for _ in (*INSIDE, PARKED))
     return conn.execute(
         "SELECT 1 FROM bot_turns WHERE bot_id = ? AND id IS NOT ?"
         f" AND (source IS NULL OR source NOT IN ({marks})) LIMIT 1",
-        (bot_id, turn_id, *INSIDE),
+        (bot_id, turn_id, *INSIDE, PARKED),
     ).fetchone() is not None
+
+
+def park(conn: sqlite3.Connection, turn_id: str, words: str, starts: int) -> None:
+    """Keep the row of a settled turn with what it said (`words`), to be told at a start of the backend; `starts`
+    counts the starts that tried. The words go where the topics of its beginning were, which nothing reads of a
+    settled turn; whether it failed, and why, stays. Read back with `parked`."""
+    conn.execute(
+        "UPDATE bot_turns SET state = 'ended', source = ?, memory_start = NULL, topics_start = ?, requests = '[]'"
+        " WHERE id = ?",
+        (PARKED, json.dumps({"words": words, "starts": str(starts)}, ensure_ascii=False), turn_id),
+    )
+
+
+def parked(turn: Turn) -> tuple[str, int] | None:
+    """`(words, starts)` of a parked row, None when what it holds cannot be read."""
+    kept = turn.topics_start or {}
+    try:
+        return kept["words"], int(kept["starts"])
+    except (KeyError, ValueError):
+        return None
 
 
 def delete(conn: sqlite3.Connection, turn_id: str) -> None:
