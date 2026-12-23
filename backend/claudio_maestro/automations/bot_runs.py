@@ -51,7 +51,7 @@ from claudio_maestro.bots import automation_notes, chats, items_store, quiet, tu
 from claudio_maestro.bots import items_texts as item_texts
 from claudio_maestro.bots import store as bot_store
 from claudio_maestro.bots.errors import BotError
-from claudio_maestro.bots.service import BotService, followup_told
+from claudio_maestro.bots.service import BotService, followup_told, result_told
 from claudio_maestro.bots.store import Bot
 from claudio_maestro.sessions import SendWithdrawnError
 
@@ -198,6 +198,7 @@ class BotRunner:
         self._again_locks: dict[str, tuple[asyncio.Lock, int]] = {}
         service.on_run_turn_end = self.on_run_turn_end
         service.on_round_turn_end = self.on_round_turn_end
+        service.on_run_message_untold = self.note_untold
 
     # --- the target ---------------------------------------------------------------------------------
 
@@ -395,6 +396,36 @@ class BotRunner:
                 logger.warning("A conversa principal não recebeu o turno da sessão %s", session_id, exc_info=True)
         await self._add_note(bot, automation, run, "finished", words, followup=message_id)
 
+    async def note_untold(
+        self, run_id: str, message_id: str, kind: str, message: str,
+        take: Callable[[sqlite3.Connection], bool],
+    ) -> None:
+        """The row of a result (`result`) or of a later turn of a round (`followup`) is given up by the queue of
+        the Home Chat: the words stay in the note of the run, written with the removal of the row (`take`).
+        Nothing for an automation that is gone. Raises when the note cannot be written: the row stays."""
+        found = await asyncio.to_thread(self._read_untold, run_id)
+        if found is None:
+            return
+        bot, automation, run = found
+        words = run.get("output_snapshot") if kind == "result" else None
+        await self._add_note(
+            bot, automation, run, "finished", words or texts.result_words(message),
+            followup=message_id if kind == "followup" else None, take=take,
+        )
+
+    def _read_untold(self, run_id: str) -> tuple[Bot, dict, dict] | None:
+        """`(bot, automation, run)` of a message the queue gives up, None when there is nobody to tell."""
+        with closing(db.connect(self._service.db_path)) as conn:
+            run = store.get_run(conn, run_id)
+            facts = run if run is not None else chat_rows.run_facts(conn, run_id)
+            automation = store.get_automation(conn, facts["automation_id"]) if facts is not None else None
+            if automation is None or not automation["bot_id"]:
+                return None
+            bot = bot_store.get_bot(conn, automation["bot_id"])
+        if bot is None:
+            return None
+        return bot, automation, run if run is not None else {"id": run_id, "session_id": None}
+
     def _read_round(self, turn_id: str, session_id: str) -> tuple[Bot, dict, dict, turns.Turn] | None:
         """`(bot, automation, run, turn)` of the turn of a round, None when there is nobody to tell. A run the
         history of its automation no longer keeps is known by the messages it sent."""
@@ -452,13 +483,15 @@ class BotRunner:
            (with `letBotReact` too: a failure opens no turn);
         4. nothing to deliver (no words, `NO_REPLY`, `resultsTo none`, a result that stays in the chat it ran in):
            `completed`; a note in the Home Chat; or, with `letBotReact`, a message to the Home Chat that opens a turn
-           (never for a run the Home Chat already has a note of).
+           (never for a run the Home Chat already has a note of). The message goes by the queue of the Home Chat,
+           and its row is written together with the mark of the run (`output_snapshot`); one the chat refuses, or
+           whose row is given up, is a note (`note_untold`).
 
         A failure to deliver does not fail the run: it is `completed` with what went wrong. Only a run that is
         `dispatched` is closed; one already settled stays as it is. A run whose result was already on its way to
-        the Home Chat as a message (`letBotReact`: the run carries it in `output_snapshot` from before the send)
-        is only closed: whatever ends a second time (the start of the backend finds the turn again) never
-        sends it again."""
+        the Home Chat as a message (`letBotReact`: the run carries it in `output_snapshot`, written with the row of
+        the queue) is only closed: whatever ends a second time (the start of the backend finds the turn again)
+        never sends it again."""
         if run_id in self._delivering:
             return
         self._delivering.add(run_id)
@@ -623,15 +656,22 @@ class BotRunner:
             if bot is None:
                 raise LookupError(automation["bot_id"])
             if react:
-                home = await chats.ensure_home_chat(self._service, bot)
-                # Marked before it goes: the message opens a turn of the bot, so it must never go twice. A start of
-                # the backend that finds the run still `dispatched` with this mark only closes it (see `deliver`).
-                if not await self._mark_result(run_id, snapshot):
-                    return
-                await self._service.run_send(
-                    home, texts.RESULT_MESSAGE.format(automation=automation["name"], message=snapshot),
-                    run_id=run_id, result=True,
-                )
+                try:
+                    home = await chats.ensure_home_chat(self._service, bot)
+                    # The mark of the run and the row of the queue are one write: a backend that stops leaves both or
+                    # neither. A start that finds the run `dispatched` with the mark only closes it (see `deliver`),
+                    # and the queue gives the message, once.
+                    await self._service.run_send(
+                        home, texts.RESULT_MESSAGE.format(automation=automation["name"], message=snapshot),
+                        run_id=run_id, result=True,
+                        claim=lambda conn: self._claim_result(conn, run_id, snapshot),
+                    )
+                except SendWithdrawnError:
+                    return  # the run is no longer there to carry it
+                except Exception:
+                    # Refused (a paused bot, the bots off, a Home Chat that takes nothing): the note keeps the words.
+                    logger.warning("A conversa principal não recebeu o resultado do run %s", run_id, exc_info=True)
+                    await self._add_note(bot, automation, run, "finished", snapshot)
             else:
                 await self._add_note(bot, automation, run, "finished", snapshot)
         except Exception:
@@ -645,24 +685,20 @@ class BotRunner:
             fields.update(error=failure[0], error_code=failure[1])
         await self._settle(run_id, fields)
 
-    async def _mark_result(self, run_id: str, snapshot: str) -> bool:
-        """Keep the result in the run while it is still `dispatched`: False when the run is no longer there to carry it."""
-
-        def write() -> bool:
-            with closing(db.connect(self._service.db_path)) as conn, db.transaction(conn):
-                run = store.get_run(conn, run_id)
-                if run is None or run["status"] != "dispatched":
-                    return False
-                store.update_run(conn, run_id, {"output_snapshot": snapshot}, now=int(self._clock()))
-            return True
-
-        return await asyncio.to_thread(write)
+    def _claim_result(self, conn: sqlite3.Connection, run_id: str, snapshot: str) -> bool:
+        """Keep the result in the run while it is still `dispatched`, in the transaction of the row of the queue:
+        False when the run is no longer there to carry it, or already carries one."""
+        run = store.get_run(conn, run_id)
+        if run is None or run["status"] != "dispatched" or run["output_snapshot"] is not None:
+            return False
+        store.update_run(conn, run_id, {"output_snapshot": snapshot}, now=int(self._clock()))
+        return True
 
     def _noted(self, run_id: str) -> bool:
         """The Home Chat already has the note of the run's own turn."""
         with closing(db.connect(self._service.db_path)) as conn:
             note = automation_notes.get(conn, run_id)
-        return note is not None and not automation_notes.only_followups(note)
+        return _in_note(note, None)
 
     def _bot_or_none(self, bot_id: str | None) -> Bot | None:
         with closing(db.connect(self._service.db_path)) as conn:
@@ -670,12 +706,16 @@ class BotRunner:
 
     async def _add_note(
         self, bot: Bot, automation: dict, run: dict, outcome: str, result: str, *, followup: str | None = None,
+        take: Callable[[sqlite3.Connection], bool] | None = None,
     ) -> None:
         """The note of the run in the bot's Home Chat: saved (the agent reads it with the person's next message) and
         shown in the chat if it is open. `followup` (its message id) is a later turn of its round: the words go at
         the end of the note of the run, which is news again, once (the note keeps the ids it took). The note of the
         run's own turn that comes after one of those goes ahead of its words. A note that holds both says how the
-        run itself ended in `runOutcome` and `runResult` (`Recovery` closes the run by them)."""
+        run itself ended in `runOutcome` and `runResult` (`Recovery` closes the run by them). Nothing for words the
+        note already has, nor for words that are in the queue of a chat or in the record of what the agent was given,
+        unless the queue gave their row up: then `take` removes it in the transaction of the note (a no writes
+        nothing)."""
         service = self._service
         home = await chats.ensure_home_chat(service, bot)
         note = {
@@ -689,9 +729,18 @@ class BotRunner:
 
         def write() -> tuple[dict, bool] | None:
             with closing(db.connect(service.db_path)) as conn, db.transaction(conn):
-                if followup is not None and followup_told(conn, run["id"], followup):
+                if take is not None and not take(conn):
                     return None
                 old = automation_notes.get(conn, run["id"])
+                if take is not None:
+                    # The row just went, and the record may say the words were given: only the note tells.
+                    if _in_note(old, followup):
+                        return None
+                elif followup is not None:
+                    if followup_told(conn, run["id"], followup):
+                        return None
+                elif result_told(conn, run["id"]):
+                    return None
                 if followup is not None:
                     note["followups"] = [*((old or {}).get("followups") or []), followup]
                     if old is None or automation_notes.only_followups(old):
@@ -819,6 +868,15 @@ class BotRunner:
         return await chats.ensure_home_chat(self._service, bot)
 
 
+def _in_note(note: dict | None, followup: str | None) -> bool:
+    """The note of a run already has these words: the later turn `followup`, or (None) the run's own turn."""
+    if note is None:
+        return False
+    if followup is not None:
+        return followup in (note.get("followups") or [])
+    return not automation_notes.only_followups(note)
+
+
 def _appended(old: str, new: str) -> str:
     """`new` after the words a note already has, apart by a blank line. When both do not fit a note, the old
     words are the ones cut."""
@@ -858,8 +916,9 @@ def target_in_caller_chat(
     """The target an automation made from a chat gets: when the person did not say where it runs (`runs_in_default`),
     or for a wait that has no chat chosen, an automation made in a side chat of the bot runs in that chat
     (`homeIfGone`: the Maestro chose it). Not moved: no caller, a caller that is not an open side chat of this
-    bot (the Home Chat, a closed chat, another bot's), a target that already has a chat, a wait that is not in a
-    chat, and a recurring run that has its own agent or a thread to answer in (they need a conversation of their
+    bot (the Home Chat, a closed chat, another bot's), a round (it holds nothing for the owner, so what runs
+    there would reach nobody: the wait stays in the Home Chat, the recurring one in a new conversation the bot
+    reacts to), a target that already has a chat, a wait that is not in a chat, and a recurring run that has its own agent or a thread to answer in (they need a conversation of their
     own). A moved one loses `letBotReact`: a run in a chat is never reacted to. `wait` is whether it is a wait
     (`--once`)."""
     chat_wait = wait and target.get("runsIn") == "chat" and not target.get("chat")
@@ -871,7 +930,7 @@ def target_in_caller_chat(
     )
     if not movable:
         return target
-    if caller_session_id == bot.chat_session_id:
+    if caller_session_id == bot.chat_session_id or chats.is_round(conn, caller_session_id):
         return target
     rows = chats.chat_records(conn, bot, caller_session_id)
     if not rows or chats.is_closed(rows[0], bot):

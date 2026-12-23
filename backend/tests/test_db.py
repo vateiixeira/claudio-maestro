@@ -2181,3 +2181,49 @@ def test_migration_50_hands_the_rounds_to_the_home_chat_and_marks_them_seen(tmp_
             "home-a": None, "round-a": 100, "round-read": 500, "round-b": 100, "round-c": 100, "side-a": 40,
             "project-run": None,
         }
+
+
+def test_migration_50_takes_the_automations_made_in_a_round_out_of_it(tmp_path: Path):
+    def moved(chat: str, **extra) -> str:
+        return json.dumps({"runsIn": "chat", "chat": {"sessionId": chat, "homeIfGone": True}, **extra})
+
+    wait = json.dumps({"by": "system"})
+    saved = {
+        # id: (bot, once, target)
+        "wait": ("bot_a", "{}", moved("round-a", resultsTo="chat")),
+        "wait-by": ("bot_a", wait, moved("round-a")),
+        "recurring": ("bot_a", None, moved("round-a", resultsTo="chat")),
+        "recurring-quiet": ("bot_a", None, moved("round-a", resultsTo="none")),
+        "side": ("bot_a", None, moved("side-a")),
+        "chosen": ("bot_a", None, json.dumps({"runsIn": "chat", "chat": {"sessionId": "round-a"}})),
+        "false": ("bot_a", None, json.dumps({"runsIn": "chat", "chat": {"sessionId": "round-a", "homeIfGone": False}})),
+        "project": (None, None, moved("round-a")),
+        "broken": ("bot_a", None, '{"homeIfGone" nope'),
+        "odd-chat": ("bot_a", None, json.dumps({"runsIn": "chat", "chat": "round-a"})),
+        "odd-id": ("bot_a", None, json.dumps({"runsIn": "chat", "chat": {"sessionId": [1], "homeIfGone": True}})),
+    }
+    with open_db(tmp_path / "v49.db") as conn:
+        _v49(conn)
+        for session_id, run_id in (("round-a", "r1"), ("side-a", None)):
+            conn.execute(
+                "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at,"
+                " automation_run_id) VALUES (?, 1, '/x', 't', 1, 100, ?)", (session_id, run_id),
+            )
+        for automation_id, (bot_id, once, target) in saved.items():
+            _automation(conn, automation_id)
+            conn.execute(
+                "UPDATE automations SET bot_id = ?, once = ?, bot_target = ? WHERE id = ?",
+                (bot_id, once, target, automation_id),
+            )
+
+        db.migrate(conn)
+
+        found = dict(conn.execute("SELECT id, bot_target FROM automations").fetchall())
+        # A wait goes on waiting in a chat: with none chosen, the Home Chat.
+        assert json.loads(found["wait"]) == {"runsIn": "chat", "resultsTo": "chat"}
+        assert json.loads(found["wait-by"]) == {"runsIn": "chat"}
+        # A recurring one runs in a new conversation, and the bot reacts to what it says.
+        assert json.loads(found["recurring"]) == {"runsIn": "new", "resultsTo": "chat", "letBotReact": True}
+        assert json.loads(found["recurring-quiet"]) == {"runsIn": "new", "resultsTo": "none", "letBotReact": True}
+        for untouched in ("side", "chosen", "false", "project", "broken", "odd-chat", "odd-id"):
+            assert found[untouched] == saved[untouched][2], untouched

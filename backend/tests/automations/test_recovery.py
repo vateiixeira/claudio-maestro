@@ -214,18 +214,21 @@ async def test_restart_with_let_bot_react_sends_the_result_once(bot_env):
 async def test_the_result_is_marked_in_the_run_before_it_is_sent(bot_env, monkeypatch):
     env = bot_env
     bot = await ready_bot(env)
+    home = bot.chat_session_id
     runner = BotRunner(env.service)
     _, run = dispatched_run(env, bot, target=REACT)
     seen: list[dict] = []
-    real = env.service.run_send
+    real = env.sessions.send
 
-    async def watching(*args, **kwargs):
-        seen.append(run_row(env, run["id"]))
-        return await real(*args, **kwargs)
+    async def watching(session_id, *args, **kwargs):
+        if session_id == home:
+            seen.append(run_row(env, run["id"]))
+        return await real(session_id, *args, **kwargs)
 
-    monkeypatch.setattr(env.service, "run_send", watching)
+    monkeypatch.setattr(env.sessions, "send", watching)
     await runner.deliver(run["id"], "success", "Dois PRs parados.", message_ids=[turns.run_message_id(run["id"])])
-    assert [(row["status"], row["output_snapshot"]) for row in seen] == [("dispatched", "Dois PRs parados.")]
+    await env.service.settled()
+    assert [row["output_snapshot"] for row in seen] == ["Dois PRs parados."]
     assert run_row(env, run["id"])["status"] == "completed"
 
 

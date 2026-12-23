@@ -106,6 +106,16 @@ def run_ref_parts(ref: str) -> tuple[str, str, str]:
     return ref, turns.run_message_id(ref), "prompt"
 
 
+def result_told(conn: sqlite3.Connection, run_id: str) -> bool:
+    """Whether the result of the run is already on its way or arrived as a message: in the queue of a chat, or
+    in the ledger of the messages given to the agent."""
+    if chat_rows.was_recorded(conn, run_id, turns.result_message_id(run_id)):
+        return True
+    return conn.execute(
+        "SELECT 1 FROM bot_pending_sends WHERE automation_run_id = ?", (f"{RESULT_REF}{run_id}",)
+    ).fetchone() is not None
+
+
 def followup_told(conn: sqlite3.Connection, run_id: str, message_id: str) -> bool:
     """Whether what a later turn of the round of the run said is already on its way or arrived, by any of its
     ways: the queue of a chat, the ledger of the messages given to the agent, or the note of the run."""
@@ -292,6 +302,13 @@ class BotService:
         # and hands its delivery to `hold_turn`: the row of the turn stays until it is done.
         self.on_round_turn_end: Callable[[str, str, str], None] | None = None
         self._round_deliveries: dict[str, asyncio.Task[Any]] = {}
+        # Told that the queue gives up the row of a result or of a later turn of a round, so the words are kept:
+        # `(run_id, message_id, kind, text, take)`. The runner of the bots sets it. It calls `take(conn)` in the
+        # transaction that keeps them (it removes the row; a no keeps nothing) and raises when it could not: the
+        # row stays. It may wait for the lock of the bot, so no lock of a queue is held around it.
+        self.on_run_message_untold: (
+            Callable[[str, str, str, str, Callable[[sqlite3.Connection], bool]], Awaitable[None]] | None
+        ) = None
         # One run of the item mail at a time: two of them would write the same message twice.
         self._mail_lock = asyncio.Lock()
         # The bot of each hidden project, in memory: every listing of conversations asks it.
@@ -359,6 +376,10 @@ class BotService:
         # it marks it seen within moments.
         self.release_grace = RELEASE_GRACE_SECONDS
         self._flush_locks: dict[str, asyncio.Lock] = {}
+        # The rows given up whose words are still to be kept in a note (they never go again): the chat each was
+        # given up in, and whether the agent may have it. And the ones whose note is being written.
+        self._given_up: dict[int, tuple[str, bool]] = {}
+        self._noting: set[int] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
         # Set when the service closes: no task is made for an end of turn after that (the next start
         # settles what the turns left).
@@ -392,7 +413,7 @@ class BotService:
             ("add_tool_denial", (self.disallowed_tools,)),
             ("set_session_policy", (self.session_policy,)),
             ("set_turn_unread", (self.turn_unread,)),
-            ("set_round_provider", (self._is_round,)),
+            ("set_round_provider", (self._holds_nothing,)),
             ("set_mail_hold", (self.mail_hold,)),
             ("set_mail_resumes", (self.resumes_when_finished,)),
             ("set_queued_sends", (self.queued_sends,)),
@@ -1780,6 +1801,22 @@ class BotService:
         with closing(db.connect(self.db_path)) as conn:
             return chats.is_round(conn, session_id)
 
+    def _holds_nothing(self, session_id: str, run_id: str | None) -> bool:
+        """The conversation is a round and the message of `run_id` (None: of no run) is its own: the run that
+        opened it, or nothing a person asked to be told there. A run sent to it is the owner's choice of chat."""
+        with closing(db.connect(self.db_path)) as conn:
+            opened_by = chats.round_run(conn, session_id)
+        return opened_by is not None and run_id in (None, opened_by)
+
+    def _turn_run(self, session_id: str) -> str | None:
+        """The run whose message opened the turn the conversation runs, or the one that just ended, read as
+        `opened_by_owner` reads who opened it."""
+        if self.sessions.turn_by_owner(session_id) is not None:
+            return self.sessions.turn_run_id(session_id)
+        with closing(db.connect(self.db_path)) as conn:
+            opened = turns.open_of(conn, session_id)
+        return None if opened is None else opened.automation_run_id
+
     def question_denial(self, session_id: str, tool_name: str) -> str | None:
         """A bot does not open the plan (it is the person's tool, and the chat is never in plan
         mode); it may ask its owner, except in a round, which the owner does not follow."""
@@ -1990,7 +2027,8 @@ class BotService:
         """Whether the turn of a bot's conversation that just ended leaves it unread (RB D.6.1),
         or None for a conversation that is no bot's. A paused or muted bot marks nothing; a quiet
         reply is no news; a failed turn counts under "Não conseguiu terminar", any other under
-        "Tarefa concluída". A round leaves nothing unread, unless the owner wrote what it answers.
+        "Tarefa concluída". A round leaves nothing unread, unless the owner wrote what it answers or
+        it is the turn of another run sent to it.
         It runs at the end of every turn, in the loop: at most one indexed read or two."""
         record = self.sessions.loaded_record(session_id)
         bot = self._by_project.get(record.project_id) if record is not None else None
@@ -1998,7 +2036,10 @@ class BotService:
             return None
         if record is not None and record.background is not None:
             return False  # a Look around or a tidy-up is read by nobody and never notifies
-        if self._is_round(session_id) and not self.opened_by_owner(session_id):
+        if (
+            self._is_round(session_id) and not self.opened_by_owner(session_id)
+            and self._holds_nothing(session_id, self._turn_run(session_id))
+        ):
             return False  # what a round has for the owner goes to the Home Chat
         switches = bot.notifications
         if bot.paused or switches.get("muted"):
@@ -2315,6 +2356,7 @@ class BotService:
         still_wanted: Callable[[], bool] | None = None,
         on_accepted: Callable[[str], None] | None = None,
         result: bool = False, again_id: str | None = None, followup: str | None = None,
+        claim: Callable[[sqlite3.Connection], bool] | None = None,
     ) -> dict[str, Any]:
         """The prompt of a run of an automation to a bot's chat, as `person_send` sends the person's
         message: at once when the chat is idle, else in the queue (`bot_pending_sends`), one per turn,
@@ -2336,7 +2378,9 @@ class BotService:
         (`letBotReact`): it has an id of its own, the turn it opens belongs to the run only for the label of its
         memory facts, and the end of that turn is not the end of the run. It has no gate: the run is `dispatched`
         by then (or `dispatch_failed`, when it is sent again); only a send that has a `still_wanted` asks that the
-        run be `dispatching`. `again_id` is the prompt sent again ("Enviar de novo"): it goes with an id of its own,
+        run be `dispatching`. It always goes by the queue: `claim(conn)` writes what says the result is on its way
+        in the transaction of the row, so a backend that stops leaves both or neither; a no queues nothing
+        (`SendWithdrawnError`). `again_id` is the prompt sent again ("Enviar de novo"): it goes with an id of its own,
         a new one, because the agent may take the id of the first send for a message it already has.
         `followup` (the message id, `turns.followup_message_id`) says the message is what a later turn of the
         run's round said: it always goes by the queue, so it is recorded before anything is sent, and is left
@@ -2357,7 +2401,7 @@ class BotService:
         accepted = None if on_accepted is None else (lambda: on_accepted(message_id))
         outcome = await self._submit(
             session, session_id, text, [], run_id=run_id, still_wanted=still_wanted, on_accepted=accepted,
-            result=result, again_id=again_id, followup=followup,
+            result=result, again_id=again_id, followup=followup, claim=claim,
         )
         if outcome.get("queued"):
             return {"queued": True, "message_id": message_id}
@@ -2369,10 +2413,11 @@ class BotService:
         self, session: Any, session_id: str, text: str, images: list[dict[str, Any]],
         run_id: str | None = None, still_wanted: Callable[[], bool] | None = None,
         on_accepted: Callable[[], None] | None = None, result: bool = False, again_id: str | None = None,
-        followup: str | None = None,
+        followup: str | None = None, claim: Callable[[sqlite3.Connection], bool] | None = None,
     ) -> dict[str, Any]:
         """What `person_send` and `run_send` share: the message goes at once or waits in the queue.
-        `run_id`, `still_wanted`, `on_accepted`, `result` and `followup` are for a run (see `run_send`)."""
+        `run_id`, `still_wanted`, `on_accepted`, `result`, `followup` and `claim` are for a run (see
+        `run_send`)."""
         ref = f"{RESULT_REF}{run_id}" if result and run_id is not None else run_id
         if again_id is not None and run_id is not None:
             ref = f"{AGAIN_REF}{again_id}:{run_id}"
@@ -2387,7 +2432,7 @@ class BotService:
         try:
             # A chat the usage limit holds takes the person's message at once, past a prompt of a run that
             # waits in its queue: the message is the retry that lifts the limit, and the run waits for it.
-            if followup is None and (
+            if followup is None and not result and (
                 session_id not in self._owed or (run_id is None and session.usage_hold_seconds() is not None)
             ):
                 # The session decides, holding its own lock, whether the message would join a turn.
@@ -2403,7 +2448,7 @@ class BotService:
                 self._owed.add(session_id)
                 try:
                     queued = await asyncio.to_thread(
-                        self._insert_pending, session_id, text, images, ref, still_wanted
+                        self._insert_pending, session_id, text, images, ref, still_wanted, claim
                     )
                 except BaseException:
                     if not was_owed:
@@ -2466,9 +2511,10 @@ class BotService:
     def _insert_pending(
         self, session_id: str, text: str, images: list[dict[str, Any]], run_ref: str | None = None,
         still_wanted: Callable[[], bool] | None = None,
+        claim: Callable[[sqlite3.Connection], bool] | None = None,
     ) -> tuple[int, dict[str, Any] | None] | None:
         """The row of the queue and where it comes from (`_queued_origin`), or None for a later turn of a round
-        that was already told."""
+        that was already told. `claim` writes in the same transaction (see `run_send`)."""
         if still_wanted is not None and not still_wanted():
             raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
@@ -2477,6 +2523,8 @@ class BotService:
             ):
                 # The run stopped waiting on this launch (it failed, was cancelled, its automation went
                 # away) between the last look and the write: no row is left behind for it.
+                raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
+            if claim is not None and not claim(conn):
                 raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
             if run_ref is not None and run_ref.startswith(FOLLOWUP_REF):
                 run_id, message_id, _ = run_ref_parts(run_ref)
@@ -2511,17 +2559,32 @@ class BotService:
             ).fetchone() is not None
 
     async def _flush(self, session_id: str) -> None:
-        """Send the oldest queued message of the conversation if it can take it now."""
-        async with self._flush_locks.setdefault(session_id, asyncio.Lock()):
-            for _ in range(3):
-                if await self._flush_one(session_id) != "again":
-                    return
-            self._poll(session_id)
+        """Send the oldest queued message of the conversation if it can take it now.
 
-    async def _flush_one(self, session_id: str) -> str:
-        await self._wait_settled(session_id)
+        The lock of the queue of a chat is never held while the lock of a bot is waited for, directly or not:
+        "Nova conversa" holds that one while it waits for this queue (`hold_queue`). So the end of the last turn,
+        which may tell the Home Chat, is waited for before it, and a row given up becomes a note after it."""
+        lock = self._flush_locks.setdefault(session_id, asyncio.Lock())
+        for _ in range(3):
+            await self._wait_settled(session_id)
+            async with lock:
+                step = await self._flush_one(session_id)
+            if isinstance(step, sqlite3.Row):
+                step = await self._keep_in_note(step, session_id)
+            if step != "again":
+                return
+        self._poll(session_id)
+
+    async def _flush_one(self, session_id: str) -> str | sqlite3.Row:
+        """One step of `_flush`, with the lock of the queue held: `done`, `again`, or the row given up whose
+        words are to be kept in a note."""
         if session_id in self._no_flush:
             return "done"
+        if any(
+            task is not None and not task.done()
+            for task in (self._writes.get(session_id), self._settling.get(session_id))
+        ):
+            return "again"  # a turn ended meanwhile: waited for with no lock held
         async with self._queue_lock:
             row = await asyncio.to_thread(self._oldest_pending, session_id)
             if row is None:
@@ -2540,11 +2603,23 @@ class BotService:
         run_id, message_id, kind = (
             run_ref_parts(row["automation_run_id"]) if row["automation_run_id"] else (None, "", "")
         )
-        if (
-            run_id and kind in ("result", "followup")
-            and await asyncio.to_thread(self._was_given, run_id, message_id)
-        ):
-            # A backend that stopped after handing it to the agent and before taking the row off: never twice.
+        kept = bool(run_id) and kind in ("result", "followup")  # its words must not be lost
+        if kept and row["id"] in self._noting:
+            return "done"
+        if kept and row["id"] in self._given_up:
+            given_in, uncertain = self._given_up[row["id"]]
+            if not uncertain and given_in != session_id:
+                # "Nova conversa" took it to another chat: it is tried there, from the start.
+                del self._given_up[row["id"]]
+                await asyncio.to_thread(self._clear_failures, row["id"])
+                return "again"
+            # Its note is still to be written: it never goes again.
+            return "done" if session_id in self._polls else row
+        if kept and row["failures"] and session_id in self._polls:
+            return "done"  # it failed: the next try waits, whatever tells the chat is idle meanwhile
+        if kept and await asyncio.to_thread(self._was_told, run_id, message_id, kind):
+            # A backend that stopped after handing it to the agent (or after keeping its words in the note) and
+            # before taking the row off: never twice.
             await self._drop_row(row["id"], session_id)
             self.sessions.remove_pending_message(session_id, item_id)
             self._release_mail(session_id)
@@ -2561,6 +2636,10 @@ class BotService:
                 images = json.loads(row["images"])
             except ValueError as error:
                 raise InvalidImageError("As imagens da mensagem da fila estão corrompidas.") from error
+            if kept and self._paused_chat(session_id):
+                # Asked again with nothing awaited before the send: the bot may have been paused since the look
+                # above, or its conversation not be loaded yet by the start of the backend. `set_paused` sends it.
+                return "done"
             sent = await self.sessions.send(
                 session_id, row["text"], images, item_id=item_id, hold_if_busy=True,
                 **self._run_kwargs(row["automation_run_id"]),
@@ -2568,39 +2647,28 @@ class BotService:
         except SessionClosedError:
             return "done"  # the Maestro is closing: it stays for the next start
         except SessionNotFoundError:
+            if kept:  # the chat is gone for good: the words go to the note of the run
+                return await self._give_up(row, session_id)
             async with self._queue_lock:
                 self._owed.discard(session_id)
             return "done"
         except (EmptyMessageError, InvalidImageError):
             # A message the chat will never take: drop it (and its pending item), go on with the next.
             logger.exception("A mensagem da fila da sessão %s foi recusada", session_id)
-            await self._drop_row(row["id"], session_id)
-            self.sessions.remove_pending_message(session_id, item_id)
-            self._lose_run_message(row)
-            # Its last row may have been the one that held the mail back.
-            self._release_mail(session_id)
-            return "again"
+            return await self._give_up(row, session_id)
         except Exception:
             # Anything else may pass (another process holds the conversation, a failed read): the
             # message stays in the queue and goes again after a wait, but not for ever: after
             # `PENDING_SEND_ATTEMPTS` failures in a row the row is given up like a refused one.
             logger.exception("Falha ao mandar a mensagem da fila da sessão %s", session_id)
-            if await self._count_failure(row["id"]) >= PENDING_SEND_ATTEMPTS:
-                await self._drop_row(row["id"], session_id)
-                self.sessions.remove_pending_message(session_id, item_id)
-                self._lose_run_message(row)
-                # The next message of the queue starts its own waits from the beginning.
-                self._poll_delay.pop(session_id, None)
-                warning = texts.PENDING_SEND_GIVEN_UP.format(
-                    excerpt=texts.inline_untrusted(row["text"], 60), attempts=PENDING_SEND_ATTEMPTS
-                )
-                if not self.sessions.add_warning(session_id, warning):
-                    # The conversation is not in memory: nobody sees a notice, and none is saved.
-                    logger.warning("Sessão %s: %s", session_id, warning)
-                self._release_mail(session_id)
-                return "again"
-            self._poll(session_id)
-            return "done"
+            if kept and await asyncio.to_thread(self._was_given, run_id, message_id):
+                # It broke after the record: the agent may have it, so it never goes again.
+                return await self._give_up(row, session_id, uncertain=True)
+            return await self._failed_send(row, session_id, kept=kept)
+        if kept and sent.get("send_started") is False:
+            # The chat did not take it (its process did not start), and nothing was recorded: the record goes
+            # right before the agent is given the message.
+            return await self._failed_send(row, session_id, kept=True)
         if sent.get("held"):
             self._arm_limit_flush(session_id)
             if row["failures"]:
@@ -2615,6 +2683,105 @@ class BotService:
         await self._drop_row(row["id"], session_id)
         return "done"
 
+    async def _failed_send(self, row: sqlite3.Row, session_id: str, *, kept: bool) -> str | sqlite3.Row:
+        """A send of the row failed: it waits and goes again, and after `PENDING_SEND_ATTEMPTS` in a row it is
+        given up. `kept`: it holds what a run or its round said, which stays pending on the screen and becomes a
+        note; anything else is given up with a notice in the chat."""
+        if kept:
+            await self._show_pending_again(row, session_id)
+        if await self._count_failure(row["id"]) < PENDING_SEND_ATTEMPTS:
+            self._poll(session_id)
+            return "done"
+        done = await self._give_up(row, session_id)
+        if not kept and done == "again":
+            warning = texts.PENDING_SEND_GIVEN_UP.format(
+                excerpt=texts.inline_untrusted(row["text"], 60), attempts=PENDING_SEND_ATTEMPTS
+            )
+            if not self.sessions.add_warning(session_id, warning):
+                # The conversation is not in memory: nobody sees a notice, and none is saved.
+                logger.warning("Sessão %s: %s", session_id, warning)
+        return done
+
+    async def _show_pending_again(self, row: sqlite3.Row, session_id: str) -> None:
+        item_id = self._item_id(row["id"])
+        try:
+            queued = await asyncio.to_thread(self._queued_rows, session_id)
+            found = next((each for each in queued if each["id"] == row["id"]), None)
+            if found is not None:
+                self.sessions.requeue_message(session_id, item_id, found["text"], found["images"], found["origin"])
+        except Exception:
+            logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
+
+    async def _give_up(self, row: sqlite3.Row, session_id: str, *, uncertain: bool = False) -> str | sqlite3.Row:
+        """Take off a row that will never go. What a run or its round said is kept in a note first: the row is
+        answered back, for `_keep_in_note` (`uncertain`: the agent may have it). A run whose prompt it held is
+        told it will not go."""
+        ref = row["automation_run_id"]
+        if ref and run_ref_parts(ref)[2] in ("result", "followup") and self.on_run_message_untold is not None:
+            self._given_up[row["id"]] = (session_id, uncertain)
+            return row
+        await self._drop_row(row["id"], session_id)
+        self.sessions.remove_pending_message(session_id, self._item_id(row["id"]))
+        self._lose_run_message(row)
+        # The next message of the queue starts its own waits from the beginning.
+        self._poll_delay.pop(session_id, None)
+        # Its last row may have been the one that held the mail back.
+        self._release_mail(session_id)
+        return "again"
+
+    async def _keep_in_note(self, row: sqlite3.Row, session_id: str) -> str:
+        """The note of a row given up, with no lock of the queue held: writing it waits for the lock of the bot.
+        The row goes in the transaction of the note, so there is never one without the other, and only while it
+        is still in the chat it was given up in: "Nova conversa" may have taken it to the new one meanwhile,
+        where it goes on in the queue. One the agent may have is noted wherever it is. A note that cannot be
+        written leaves the row, and it is tried again."""
+        row_id = row["id"]
+        if row_id in self._noting or self.on_run_message_untold is None:
+            return "done"
+        run_id, message_id, kind = run_ref_parts(row["automation_run_id"])
+        uncertain = self._given_up.get(row_id, (session_id, False))[1]
+        taken_from: list[str] = []
+
+        def take(conn: sqlite3.Connection) -> bool:
+            found = conn.execute("SELECT session_id FROM bot_pending_sends WHERE id = ?", (row_id,)).fetchone()
+            if found is None or (not uncertain and found["session_id"] != session_id):
+                return False
+            conn.execute("DELETE FROM bot_pending_sends WHERE id = ?", (row_id,))
+            taken_from.append(found["session_id"])
+            return True
+
+        self._noting.add(row_id)
+        try:
+            await self.on_run_message_untold(run_id, message_id, kind, row["text"], take)
+            left_in = await asyncio.to_thread(self._take_or_find, row_id, take)
+        except Exception:
+            logger.exception("Falha ao guardar o que o run %s disse e não pôde ser enviado", run_id)
+            self._poll(session_id)
+            return "done"
+        finally:
+            self._noting.discard(row_id)
+        self._given_up.pop(row_id, None)
+        if left_in is not None:
+            await asyncio.to_thread(self._clear_failures, row_id)
+            self._spawn(self._flush(left_in))
+            return "again"
+        went_from = taken_from[-1] if taken_from else session_id
+        self.sessions.remove_pending_message(went_from, self._item_id(row_id))
+        self._poll_delay.pop(session_id, None)
+        async with self._queue_lock:
+            if await asyncio.to_thread(self._oldest_pending, went_from) is None:
+                self._owed.discard(went_from)
+        self._release_mail(went_from)
+        return "again"
+
+    def _take_or_find(self, row_id: int, take: Callable[[sqlite3.Connection], bool]) -> str | None:
+        """Where the row still is after its note: None once it is gone. With nobody to tell (the automation or
+        the bot is gone) no note took it, and it goes here."""
+        with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
+            take(conn)
+            found = conn.execute("SELECT session_id FROM bot_pending_sends WHERE id = ?", (row_id,)).fetchone()
+            return None if found is None else found["session_id"]
+
     def _run_is_over(self, run_id: str) -> bool:
         """The run is gone (its automation was deleted) or is no longer waiting to start or running."""
         with closing(db.connect(self.db_path)) as conn:
@@ -2624,6 +2791,18 @@ class BotService:
     def _was_given(self, run_id: str, message_id: str) -> bool:
         with closing(db.connect(self.db_path)) as conn:
             return chat_rows.was_recorded(conn, run_id, message_id)
+
+    def _was_told(self, run_id: str, message_id: str, kind: str) -> bool:
+        """The words of a result or of a later turn are with the agent, or in the note of the run."""
+        with closing(db.connect(self.db_path)) as conn:
+            if chat_rows.was_recorded(conn, run_id, message_id):
+                return True
+            note = automation_notes.get(conn, run_id)
+        if note is None:
+            return False
+        if kind == "followup":
+            return message_id in (note.get("followups") or [])
+        return not automation_notes.only_followups(note)
 
     def _lose_run_message(self, row: sqlite3.Row) -> None:
         """A row of the queue was given up: when it held the prompt of a run, the run is told it will not go."""
@@ -2734,6 +2913,12 @@ class BotService:
             except Exception:
                 logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
         if rows:
+            # One that went while it was being shown (its note took it) does not stay pending: a message
+            # that was sent is no longer pending, and this leaves it.
+            left = {row["id"] for row in await asyncio.to_thread(self._queued_rows, session_id)}
+            for row in rows:
+                if row["id"] not in left:
+                    self.sessions.remove_pending_message(session_id, row["item_id"])
             self._spawn(self._flush(session_id))
 
     # --- Create ---------------------------------------------------------------------------------

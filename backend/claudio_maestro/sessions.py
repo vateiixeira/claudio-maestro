@@ -1417,6 +1417,8 @@ class ActiveSession:
         # restart in the middle of a turn, one the person typed on the phone is not told any more (the
         # database never saw it).
         self.turn_by_owner: bool | None = None
+        # The run of an automation whose message opened that turn (None: none), kept beside it.
+        self.turn_run_id: str | None = None
         # What waits in a bot's queue (`queued_sends(session_id)`: `{"item_id", "text", "images"}`
         # each): a conversation built from the saved one shows it again, as pending.
         self._queued_sends = queued_sends
@@ -1891,6 +1893,16 @@ class ActiveSession:
         """Take a message that waited in the queue off the screen (it went to another chat, or the
         chat will never take it)."""
         self._emit_events(self.builder.remove_pending_message(item_id))
+
+    def requeue_message(
+        self, item_id: str, text: str, images: list[dict[str, Any]], origin: dict[str, Any] | None = None
+    ) -> None:
+        """A message of the queue that was recorded on the screen and did not go: it shows as pending again.
+        One still pending is left where it is."""
+        if getattr(self.builder.get(f"user-{item_id}"), "pending", False):
+            return
+        self._emit_events(self.builder.remove_user_message(item_id))
+        self._show_queued(item_id, text, images, origin)
 
     async def _show_queued_sends(self) -> None:
         """After the saved conversation is loaded: what waits in the queue is not in the file."""
@@ -2695,9 +2707,10 @@ class ActiveSession:
             self._read_before_turn = self._is_read()
         self._touch()
         by_owner = carried and automation_run_id is None
-        if opens_turn and not by_owner and self._read_before_turn and self._is_round():
+        if opens_turn and not by_owner and self._read_before_turn and self._round_holds_nothing(automation_run_id):
             # A round holds nothing for the owner, however its turn ends (or does not): the activity
-            # of a message that is not theirs is seen from the start.
+            # of a message that is not theirs is seen from the start. Not a run sent to it: its owner
+            # chose that chat.
             self.save(last_seen_at=max(self.record.last_seen_at or 0, self.record.last_activity_at))
         # What the person had set aside (finished, a mark), to put back if the message is taken back.
         reopened = (
@@ -2766,6 +2779,7 @@ class ActiveSession:
             # words make theirs; anything else leaves it as it was).
             if self.pending_turns == 0 and not self._autonomous_turn:
                 self.turn_by_owner = by_owner
+                self.turn_run_id = automation_run_id
             elif by_owner:
                 self.turn_by_owner = True
             self.pending_turns += 1
@@ -3491,11 +3505,11 @@ class ActiveSession:
         if wanted is False:
             self.save(last_seen_at=max(self.record.last_seen_at or 0, self.record.last_activity_at))
 
-    def _is_round(self) -> bool:
+    def _round_holds_nothing(self, run_id: str | None) -> bool:
         if self._round_of is None or not self._is_bot_conversation():
             return False
         try:
-            return self._round_of(self.session_id)
+            return self._round_of(self.session_id, run_id)
         except Exception:
             logger.exception("Falha ao conferir se a sessão %s é um run de automação", self.session_id)
             return False
@@ -5473,6 +5487,11 @@ class SessionManager:
         session = self._sessions.get(session_id)
         return session.turn_by_owner if session is not None else None
 
+    def turn_run_id(self, session_id: str) -> str | None:
+        """`ActiveSession.turn_run_id` of a session held in memory; None when it is not."""
+        session = self._sessions.get(session_id)
+        return session.turn_run_id if session is not None else None
+
     def loaded_record(self, session_id: str) -> SessionRecord | None:
         """The record of a session held in memory, or None. Reads no file: for the event loop."""
         session = self._sessions.get(session_id)
@@ -5822,6 +5841,15 @@ class SessionManager:
         if session is not None:
             session.remove_pending_message(item_id)
 
+    def requeue_message(
+        self, session_id: str, item_id: str, text: str, images: list[dict[str, Any]],
+        origin: dict[str, Any] | None = None,
+    ) -> None:
+        """A queued message that did not go shows as pending again (see `ActiveSession`)."""
+        session = self._sessions.get(session_id)
+        if session is not None:
+            session.requeue_message(item_id, text, images, origin)
+
     def set_queued_sends(self, provider: Callable[[str], list[dict[str, Any]]]) -> None:
         """`provider(session_id)` lists what waits in a conversation's queue, oldest first, as
         `{"item_id", "text", "images", "origin"}`. A conversation built from the saved one shows it again.
@@ -6087,13 +6115,14 @@ class SessionManager:
             return None
         return self._turn_unread_provider(session_id, failed, quiet)
 
-    def set_round_provider(self, provider: Callable[[str], bool]) -> None:
-        """`provider(session_id)` is whether a bot's conversation is a round (one a run of an automation
-        opened): a message that is not the person's leaves nothing unread in it. On the loop."""
+    def set_round_provider(self, provider: Callable[[str, str | None], bool]) -> None:
+        """`provider(session_id, run_id)` is whether a bot's conversation is a round (one a run of an automation
+        opened) that holds nothing of a message that is not the person's (`run_id`: the run the message is of,
+        if any): such a message leaves nothing unread in it. On the loop."""
         self._round_provider = provider
 
-    def _round_of(self, session_id: str) -> bool:
-        return self._round_provider is not None and self._round_provider(session_id)
+    def _round_of(self, session_id: str, run_id: str | None) -> bool:
+        return self._round_provider is not None and self._round_provider(session_id, run_id)
 
     def set_mail_hold(self, hold: Callable[[str], bool]) -> None:
         """`hold(session_id)` is true while the conversation owes its person something that goes

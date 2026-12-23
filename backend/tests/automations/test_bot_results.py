@@ -23,7 +23,7 @@ from bots.test_pending_sends import (
 from bots.test_turn_breaks import wait_state
 from claude_agent_sdk import RateLimitEvent, RateLimitInfo, TextBlock, ThinkingBlock
 
-from automations.test_bot_target import make
+from automations.test_bot_target import make, open_gate, run_of
 from claudio_maestro import db
 from claudio_maestro.agent.base import AgentError
 from claudio_maestro.agent.fake import (
@@ -37,10 +37,12 @@ from claudio_maestro.agent.fake import (
 )
 from claudio_maestro.automations import bot_runs, chat_rows, store, texts
 from claudio_maestro.automations.bot_runs import BotRunner
+from claudio_maestro.automations.recovery import Recovery
 from claudio_maestro.bots import BotService, automation_notes, chats, turns
 from claudio_maestro.bots import service as service_module
 from claudio_maestro.bots import store as bot_store
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.sessions import InvalidImageError, SessionNotFoundError
 
 pytestmark = pytest.mark.anyio
 
@@ -327,10 +329,11 @@ async def test_let_bot_react_that_cannot_be_sent(bot_env):
     await env.service.set_paused(bot.id, True)
     await BotRunner(env.service).deliver(run["id"], "success", "Dois PRs parados.")
     final = run_row(env, run["id"])
-    assert (final["status"], final["error"], final["error_code"]) == (
-        "completed", texts.RESULT_TO_CHAT_FAILED, bot_runs.CODE_RESULT_TO_CHAT_FAILED,
-    )
+    assert (final["status"], final["error"], final["error_code"]) == ("completed", None, None)
     assert final["output_snapshot"] == "Dois PRs parados."
+    # The words are not lost: the note of the run keeps them for the Home Chat.
+    assert (note_of(env, run)["outcome"], note_of(env, run)["result"]) == ("finished", "Dois PRs parados.")
+    assert pending_rows(env, bot.chat_session_id) == []
 
 
 # --- A turn that did not finish ---------------------------------------------------------------------------
@@ -1772,3 +1775,830 @@ async def test_a_failure_told_before_the_note_of_the_run_stays_in_it(bot_env):
     await runner._add_note(bot, automation, run, "finished", "Abri o PR.")
 
     assert failure_note(env, run) == ("couldNotFinish", "Abri o PR.\n\ncaiu")
+
+
+# --- The result of a run goes by the queue: what a stop in each point leaves -------------------------------
+
+RESULT = "Dois PRs parados."
+MADE = "Revisão diária"  # the name `make` gives the automation of `dispatched_run`
+
+
+class Silent:
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+async def recover(env, runner: BotRunner) -> None:
+    await Recovery(env.db_path, runner=runner, notices=Silent(), clock=lambda: 1_900_000_000_000).reconcile()
+    await env.service.settled()
+
+
+async def until(check) -> None:
+    async with asyncio.timeout(5):
+        while not check():
+            await asyncio.sleep(0.01)
+
+
+def refs(env, chat: str) -> list[str]:
+    return [row["automation_run_id"] for row in pending_rows(env, chat)]
+
+
+def ledger(env) -> list[dict]:
+    return env.rows("SELECT * FROM automation_run_messages WHERE kind IS NOT NULL")
+
+
+def said_to(env, chat: str) -> list[str]:
+    """Every message an agent of the chat was given after the kickoff."""
+    return [m for c in env.clients(chat) for m in c.sent][1:]
+
+
+async def test_a_stop_before_the_result_is_marked_is_left_to_the_recovery(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+    reached = asyncio.Event()
+    real = chats.ensure_home_chat
+
+    async def hang(*args, **kwargs):
+        reached.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(chats, "ensure_home_chat", hang)
+    runner.on_run_turn_end(run["id"], "success", RESULT, False, message_ids=own_ids(run))
+    async with asyncio.timeout(5):
+        await reached.wait()
+    monkeypatch.setattr(chats, "ensure_home_chat", real)
+    assert run_row(env, run["id"])["output_snapshot"] is None and pending_rows(env, home) == []
+
+    runner = await restart(env)
+    await recover(env, runner)
+
+    final = run_row(env, run["id"])
+    assert (final["status"], final["output_snapshot"]) == ("dispatch_failed", None)
+    assert pending_rows(env, home) == [] and said_to(env, home) == []
+
+
+async def test_a_stop_with_the_result_in_the_queue_delivers_it_once(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+    await env.sessions.close_silently(home)  # a cold Home Chat: the send has to start its process
+    connecting = asyncio.Event()
+    real = FakeAgentClient.connect
+
+    async def stuck(self, *args, **kwargs):
+        connecting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(FakeAgentClient, "connect", stuck)
+    runner.on_run_turn_end(run["id"], "success", RESULT, False, message_ids=own_ids(run))
+    async with asyncio.timeout(5):
+        await connecting.wait()
+    # Marked and queued together.
+    assert run_row(env, run["id"])["output_snapshot"] == RESULT
+    assert refs(env, home) == [f"result:{run['id']}"] and ledger(env) == []
+    monkeypatch.setattr(FakeAgentClient, "connect", real)
+
+    runner = await restart(env)
+    await recover(env, runner)
+    await until(lambda: not pending_rows(env, home))
+    await wait_idle(env, home)
+
+    final = run_row(env, run["id"])
+    assert (final["status"], final["error"]) == ("completed", None)
+    assert [m.endswith(result_of(RESULT, MADE)) for m in said_to(env, home)] == [True]
+    assert note_rows(env) == []
+    runner = await restart(env)
+    await recover(env, runner)
+    await wait_idle(env, home)
+    assert len(said_to(env, home)) == 1
+
+
+async def test_the_mark_of_the_result_and_its_row_are_one_write(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+
+    def claim(conn) -> bool:
+        store.update_run(conn, run["id"], {"output_snapshot": RESULT}, now=T0 + 5_000)
+        return True
+
+    def broken(*args):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(BotService, "_queued_origin", staticmethod(broken))
+    with pytest.raises(sqlite3.OperationalError):
+        await env.service.run_send(home, result_of(RESULT, MADE), run_id=run["id"], result=True, claim=claim)
+
+    assert run_row(env, run["id"])["output_snapshot"] is None and pending_rows(env, home) == []
+
+
+async def test_a_stop_before_the_row_of_a_delivered_result_goes_does_not_send_it_again(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+
+    async def never(*args):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(env.service, "_drop_row", never)
+    await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await env.sent(home, 2)
+    await until(lambda: env.sessions.get(home).state == "idle")
+    assert refs(env, home) == [f"result:{run['id']}"] and len(ledger(env)) == 1
+
+    runner = await restart(env)
+    await recover(env, runner)
+    await until(lambda: not pending_rows(env, home))
+
+    assert len(said_to(env, home)) == 1 and note_rows(env) == []
+    assert run_row(env, run["id"])["status"] == "completed"
+
+
+async def test_a_run_that_stopped_waiting_queues_no_result(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    real = chats.ensure_home_chat
+
+    async def cancelled_meanwhile(*args, **kwargs):
+        with closing(env.conn()) as conn, db.transaction(conn):
+            store.update_run(conn, run["id"], {"status": "dispatch_failed"}, now=T0 + 4_000)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(chats, "ensure_home_chat", cancelled_meanwhile)
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+
+    final = run_row(env, run["id"])
+    assert (final["status"], final["output_snapshot"]) == ("dispatch_failed", None)
+    assert pending_rows(env, home) == [] and note_rows(env) == [] and said_to(env, home) == []
+
+
+async def test_a_result_waits_its_turn_behind_the_busy_home_chat_in_order(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    gate = await hold_a_turn(env, bot)
+
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await env.service.person_send(home, "e depois?", [])
+
+    assert [row["automation_run_id"] for row in pending_rows(env, home)] == [f"result:{run['id']}", None]
+    shown = [i for i in env.sessions.get(home).builder.items if i.type == "user" and i.pending]
+    assert [i.origin and i.origin["kind"] for i in shown] == ["automation_result", None]
+
+    for number in (1, 2, 3):
+        await gate.reached(number)
+        gate.steps[number - 1].release.set()
+    await wait_idle(env, home)
+    said = said_to(env, home)
+    assert [m.endswith(t) for m, t in zip(said, ["primeira", result_of(RESULT, MADE), "e depois?"], strict=True)] == [True] * 3
+
+
+# --- A result that is refused, or whose row is given up, is kept in a note ---------------------------------
+
+
+@pytest.mark.parametrize("error", [
+    BotError("bots_disabled", "Os bots estão desligados."),
+    BotError("bot_chat_refused", "A conversa não recebeu."),
+    SessionNotFoundError("Sessão não encontrada."),
+])
+async def test_a_result_that_is_refused_is_a_note(bot_env, monkeypatch, error):
+    env = bot_env
+    bot = await ready_bot(env)
+    _, run = dispatched_run(env, bot, target=REACT)
+
+    async def refuse(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(env.service, "run_send", refuse)
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+
+    final = run_row(env, run["id"])
+    assert (final["status"], final["output_snapshot"], final["error"]) == ("completed", RESULT, None)
+    assert [(r["run_id"]) for r in note_rows(env)] == [run["id"]]
+    assert note_of(env, run)["result"] == RESULT
+    assert said_to(env, bot.chat_session_id) == []
+
+
+async def test_a_result_that_is_neither_sent_nor_noted_says_so_on_the_run(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    _, run = dispatched_run(env, bot, target=REACT)
+    await env.service.set_paused(bot.id, True)
+    runner = BotRunner(env.service)
+
+    async def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(runner, "_add_note", broken)
+    await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+
+    final = run_row(env, run["id"])
+    assert (final["status"], final["error"], final["error_code"]) == (
+        "completed", texts.RESULT_TO_CHAT_FAILED, bot_runs.CODE_RESULT_TO_CHAT_FAILED,
+    )
+
+
+async def test_a_send_of_the_result_that_fails_after_the_queue_took_it_leaves_no_note(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    real = env.service.run_send
+
+    async def fail_after(*args, **kwargs):
+        await real(*args, **kwargs)
+        raise RuntimeError("falha depois de enfileirar")
+
+    monkeypatch.setattr(env.service, "run_send", fail_after)
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await until(lambda: not pending_rows(env, home))
+    await wait_idle(env, home)
+
+    assert [m.endswith(result_of(RESULT, MADE)) for m in said_to(env, home)] == [True]
+    assert note_rows(env) == []
+
+
+async def test_a_bot_paused_with_the_result_in_the_queue_keeps_it(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    gate = await hold_a_turn(env, bot)
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await env.service.set_paused(bot.id, True)
+    gate.steps[0].release.set()
+    await wait_idle(env, home)
+    assert refs(env, home) == [f"result:{run['id']}"] and len(said_to(env, home)) == 1
+
+    await env.service.set_paused(bot.id, False)
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, home)
+
+    assert pending_rows(env, home) == [] and note_rows(env) == []
+    assert [m.endswith(result_of(RESULT, MADE)) for m in said_to(env, home)][1:] == [True]
+
+
+async def test_a_paused_bot_keeps_the_queued_result_across_a_restart(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    gate = await hold_a_turn(env, bot)
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await env.service.set_paused(bot.id, True)
+    gate.steps[0].release.set()
+    await wait_idle(env, home)
+    await env.service.aclose()
+    await env.sessions.close_silently(home)
+    env.sessions._sessions.pop(home)  # as after a restart: no conversation is in memory yet
+
+    await restart(env)
+
+    assert refs(env, home) == [f"result:{run['id']}"] and len(said_to(env, home)) == 1
+
+
+def refuse_to_connect(monkeypatch, chat: str, times: int | None = None) -> list[int]:
+    """The process of the chat does not start (`times` attempts, else every one); the attempts made."""
+    tried: list[int] = []
+    real = FakeAgentClient.connect
+
+    async def connect(self, *args, **kwargs):
+        if self.options.session_id != chat or (times is not None and len(tried) >= times):
+            return await real(self, *args, **kwargs)
+        tried.append(1)
+        raise AgentError("login expirado")
+
+    monkeypatch.setattr(FakeAgentClient, "connect", connect)
+    return tried
+
+
+async def queued_message(env, bot, which: str) -> tuple[BotRunner, dict, str, str]:
+    """A result, or a later turn of a round, on its way to a cold Home Chat: `(runner, run, words, message_id)`,
+    with `deliver` still to be called through the returned coroutine."""
+    runner = BotRunner(env.service)
+    if which == "result":
+        _, run = dispatched_run(env, bot, target=REACT)
+        return runner, run, RESULT, turns.result_message_id(run["id"])
+    _, run, chat = await round_of(env, bot)
+    answers(env)
+    return runner, run, PR_READY, chat
+
+
+async def start_delivery(env, runner, run, which: str, extra: str) -> None:
+    if which == "result":
+        await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    else:
+        await wake(env, extra)
+
+
+@pytest.mark.parametrize("which", ["result", "followup"])
+async def test_a_chat_that_never_takes_it_gets_a_note_instead(bot_env, monkeypatch, which):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner, run, words, extra = await queued_message(env, bot, which)
+    await env.sessions.close_silently(home)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    tried = refuse_to_connect(monkeypatch, home)
+
+    await start_delivery(env, runner, run, which, extra)
+    await until(lambda: note_of(env, run) is not None and not pending_rows(env, home))
+    await env.service.settled()
+
+    assert len(tried) == service_module.PENDING_SEND_ATTEMPTS
+    assert (note_of(env, run)["outcome"], note_of(env, run)["result"]) == ("finished", words)
+    assert said_to(env, home) == [] and ledger(env) == []
+    assert [i for i in env.sessions.get(home).builder.items if i.type == "user" and i.pending] == []
+    assert not [
+        i for i in env.sessions.get(home).builder.items
+        if i.type == "user" and i.origin and i.origin["kind"] == "automation_result"
+    ]
+
+
+@pytest.mark.parametrize("which", ["result", "followup"])
+async def test_a_chat_that_takes_it_later_gets_it_once(bot_env, monkeypatch, which):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner, run, words, extra = await queued_message(env, bot, which)
+    await env.sessions.close_silently(home)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    tried = refuse_to_connect(monkeypatch, home, times=2)
+
+    await start_delivery(env, runner, run, which, extra)
+    await until(lambda: not pending_rows(env, home))
+    await wait_idle(env, home)
+
+    assert len(tried) == 2 and note_rows(env) == []
+    assert [m.endswith(result_of(words, MADE if which == "result" else "Varredura diária")) for m in said_to(env, home)] == [True]
+    assert len(ledger(env)) == 1
+
+
+async def test_a_failed_start_waits_before_the_next_and_the_message_stays_pending(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    await env.sessions.close_silently(home)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 60.0)
+    tried = refuse_to_connect(monkeypatch, home)
+
+    await BotRunner(env.service).deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await until(lambda: bool(tried))
+    await asyncio.sleep(0.2)
+    await env.service.settled()
+
+    assert len(tried) == 1
+    [row] = pending_rows(env, home)
+    assert (row["automation_run_id"], row["failures"]) == (f"result:{run['id']}", 1)
+    shown = [i for i in env.sessions.get(home).builder.items if i.type == "user" and i.pending]
+    assert [i.origin["kind"] for i in shown] == ["automation_result"]
+
+
+@pytest.mark.parametrize("which", ["result", "followup"])
+@pytest.mark.parametrize("error", [RuntimeError("falhou"), SessionNotFoundError("Sessão não encontrada.")])
+async def test_a_row_that_is_given_up_leaves_a_note(bot_env, monkeypatch, which, error):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner, run, words, extra = await queued_message(env, bot, which)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    real = env.sessions.send
+
+    async def fail(session_id, *args, **kwargs):
+        if session_id == home:
+            raise error
+        return await real(session_id, *args, **kwargs)
+
+    monkeypatch.setattr(env.sessions, "send", fail)
+    await start_delivery(env, runner, run, which, extra)
+    await until(lambda: note_of(env, run) is not None and not pending_rows(env, home))
+
+    assert (note_of(env, run)["outcome"], note_of(env, run)["result"]) == ("finished", words)
+
+
+async def test_a_row_whose_note_cannot_be_written_stays(bot_env, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner, run, _, extra = await queued_message(env, bot, "result")
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    real = env.sessions.send
+    noted: list[int] = []
+
+    async def fail(session_id, *args, **kwargs):
+        if session_id == home:
+            raise RuntimeError("falhou")
+        return await real(session_id, *args, **kwargs)
+
+    async def broken(*args, **kwargs):
+        noted.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(env.sessions, "send", fail)
+    monkeypatch.setattr(runner, "_add_note", broken)
+    await start_delivery(env, runner, run, "result", extra)
+    await until(lambda: len(noted) >= 2)
+
+    assert refs(env, home) == [f"result:{run['id']}"]
+
+
+@pytest.mark.parametrize("which", ["result", "followup"])
+async def test_a_send_that_breaks_after_the_record_is_not_repeated_and_leaves_a_note(bot_env, monkeypatch, which):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner, run, words, extra = await queued_message(env, bot, which)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    real = FakeAgentClient.send
+    tried: list[int] = []
+
+    async def breaks(self, content, *args, **kwargs):
+        if self.options.session_id == home:
+            tried.append(1)
+            raise RuntimeError("o socket caiu")
+        return await real(self, content, *args, **kwargs)
+
+    monkeypatch.setattr(FakeAgentClient, "send", breaks)
+    await start_delivery(env, runner, run, which, extra)
+    await until(lambda: note_of(env, run) is not None and not pending_rows(env, home))
+    await asyncio.sleep(0.1)
+
+    assert len(tried) == 1 and note_of(env, run)["result"] == words and len(ledger(env)) == 1
+
+
+async def test_a_note_of_a_given_up_row_is_not_followed_by_the_message(bot_env, monkeypatch):
+    """The backend stops between the note and the removal of the row: the start drops the row."""
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner, run, words, extra = await queued_message(env, bot, "result")
+    real = env.sessions.send
+
+    async def gone(session_id, *args, **kwargs):
+        if session_id == home:
+            raise SessionNotFoundError("Sessão não encontrada.")
+        return await real(session_id, *args, **kwargs)
+
+    async def never(*args):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(env.sessions, "send", gone)
+    monkeypatch.setattr(env.service, "_drop_row", never)
+    await start_delivery(env, runner, run, "result", extra)
+    await until(lambda: note_of(env, run) is not None)
+    monkeypatch.setattr(env.sessions, "send", real)
+
+    await restart(env)
+    await until(lambda: not pending_rows(env, home))
+
+    assert said_to(env, home) == [] and note_of(env, run)["result"] == words
+
+
+# --- A run sent to a round: the owner chose the chat, and it stays unread ----------------------------------
+
+
+def is_unread(env, chat: str) -> bool:
+    return not env.sessions.get(chat)._is_read()
+
+
+async def turn_over(env, chat: str) -> None:
+    """The turn of the chat of a run is over and settled (a chat made for a run is let go after it)."""
+    await env.sent(chat)
+    await until(lambda: env.sessions.get(chat).state in ("idle", "closed") and not env.sessions.get(chat).pending_turns)
+    await env.service.settled()
+
+
+async def run_into(env, runner: BotRunner, automation: dict) -> None:
+    run = run_of(env, automation)
+    sent = await runner.send(run, automation, runner.resolve(automation), open_gate())
+    await turn_over(env, sent.session_id)
+
+
+async def test_a_run_sent_to_a_round_leaves_it_unread(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    set_script(env, lambda content: text_turn("s", "O CI falhou: preciso que você decida."))
+    assert not is_unread(env, chat)
+    automation = make(env, bot, name="Espera o CI", target={"runsIn": "chat", "chat": {"sessionId": chat}})
+    await asyncio.sleep(1.1)  # activity is stamped in seconds
+
+    await run_into(env, runner, automation)
+
+    assert is_unread(env, chat)
+
+
+async def test_the_run_that_opened_the_round_leaves_it_read(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    runner = BotRunner(env.service)
+    set_script(env, lambda content: text_turn("s", "Nada urgente."))
+    automation = make(env, bot, target=REACT)
+    run = run_of(env, automation)
+
+    sent = await runner.send(run, automation, runner.resolve(automation), open_gate())
+    await turn_over(env, sent.session_id)
+
+    assert env.rows("SELECT automation_run_id FROM sessions WHERE session_id = ?", sent.session_id) == [
+        {"automation_run_id": run["id"]}
+    ]
+    assert not is_unread(env, sent.session_id)
+
+
+@pytest.mark.parametrize("opener, unread", [("outro-run", True), (None, False), ("proprio", False)])
+async def test_the_run_of_an_open_turn_decides_after_a_restart(bot_env, monkeypatch, opener, unread):
+    env = bot_env
+    bot = await ready_bot(env)
+    _, run, chat = await round_of(env, bot)
+    answers(env)
+    await wake(env, chat)  # the conversation has its record of the bot
+    run_id = run["id"] if opener == "proprio" else opener
+    monkeypatch.setattr(env.sessions, "turn_by_owner", lambda session_id: None)
+    monkeypatch.setattr(env.sessions, "turn_run_id", lambda session_id: None, raising=False)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        turns.open_turn(conn, chat, turns.start_of(turns.AUTOMATION, "", {}, run_id), 1.0)
+
+    assert env.service.turn_unread(chat, False, False) is unread
+
+
+# --- The lock of the queue of a chat is never held while the lock of the bot is waited for ------------------
+# "Nova conversa" (`chats.new_home_chat`) holds the lock of the bot and waits for the queue of the old Home Chat.
+
+
+@pytest.fixture
+async def unstuck(bot_env):
+    """A task of the service left waiting for a lock would hang the teardown of a test that failed."""
+    yield
+    for task in list(bot_env.service._tasks):
+        task.cancel()
+
+
+def fail_the_home(monkeypatch, env, chat: str, error: Exception) -> None:
+    real = env.sessions.send
+
+    async def send(session_id, *args, **kwargs):
+        if session_id == chat:
+            raise error
+        return await real(session_id, *args, **kwargs)
+
+    monkeypatch.setattr(env.sessions, "send", send)
+
+
+async def nothing_is_stuck(env, bot) -> None:
+    """The lock of the bot is free: what takes it comes back."""
+    await asyncio.wait_for(chats.ensure_home_chat(env.service, fresh_bot(env, bot)), 2)
+    await asyncio.wait_for(env.service.set_paused(bot.id, True), 2)
+    await asyncio.wait_for(env.service.set_paused(bot.id, False), 2)
+
+
+async def test_a_new_home_chat_during_the_last_try_takes_the_result_with_it(bot_env, monkeypatch, unstuck):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    _, run = dispatched_run(env, bot, target=REACT)
+    await env.sessions.close_silently(home)
+    real = FakeAgentClient.connect
+    tries: list[int] = []
+    last, go = asyncio.Event(), asyncio.Event()
+
+    async def connect(self, *args, **kwargs):
+        if self.options.session_id != home:
+            return await real(self, *args, **kwargs)
+        tries.append(1)
+        if len(tries) == service_module.PENDING_SEND_ATTEMPTS:
+            last.set()
+            await go.wait()
+        raise AgentError("login expirado")
+
+    monkeypatch.setattr(FakeAgentClient, "connect", connect)
+    await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    async with asyncio.timeout(5):
+        await last.wait()
+    click = asyncio.create_task(chats.new_home_chat(env.service, fresh_bot(env, bot)))
+    await asyncio.sleep(0.1)
+    go.set()
+    new = await asyncio.wait_for(click, 3)
+
+    # The row went to the new Home Chat: it stays in the queue there, and is no note.
+    await until(lambda: not env.rows("SELECT * FROM bot_pending_sends"))
+    await wait_idle(env, new)
+    assert [m.endswith(result_of(RESULT, MADE)) for c in env.clients(new) for m in c.sent] == [True]
+    assert note_rows(env) == [] and len(ledger(env)) == 1
+    await nothing_is_stuck(env, bot)
+
+
+async def test_a_new_home_chat_during_a_send_that_breaks_after_the_record_gets_the_note(bot_env, monkeypatch, unstuck):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+    at, go = asyncio.Event(), asyncio.Event()
+    real = FakeAgentClient.send
+    tried: list[int] = []
+
+    async def breaks(self, content, *args, **kwargs):
+        if self.options.session_id != home:
+            return await real(self, content, *args, **kwargs)
+        tried.append(1)
+        at.set()
+        await go.wait()
+        raise RuntimeError("o socket caiu")
+
+    monkeypatch.setattr(FakeAgentClient, "send", breaks)
+    await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    async with asyncio.timeout(5):
+        await at.wait()
+    click = asyncio.create_task(chats.new_home_chat(env.service, fresh_bot(env, bot)))
+    await asyncio.sleep(0.1)
+    go.set()
+    new = await asyncio.wait_for(click, 3)
+
+    await until(lambda: note_of(env, run) is not None and not env.rows("SELECT * FROM bot_pending_sends"))
+    await env.service.settled()
+    # The agent may have it: it never goes again, and the note is the new Home Chat's.
+    assert len(tried) == 1 and [m for c in env.clients(new) for m in c.sent] == []
+    assert [(r["session_id"], r["run_id"]) for r in note_rows(env)] == [(new, run["id"])]
+    assert [i for i in env.sessions.get(new).builder.items if i.type == "user" and i.pending] == []
+    await nothing_is_stuck(env, bot)
+
+
+@pytest.mark.parametrize("way", ["last_try", "after_record", "gone", "refused"])
+async def test_the_queue_is_let_go_before_a_note_waits_for_the_bot(bot_env, monkeypatch, way, unstuck):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    noting = asyncio.Event()
+    real_note = runner._add_note
+
+    async def add_note(*args, **kwargs):
+        noting.set()
+        await real_note(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_add_note", add_note)
+    if way == "after_record":
+        async def breaks(self, content, *args, **kwargs):
+            raise RuntimeError("o socket caiu")
+
+        monkeypatch.setattr(FakeAgentClient, "send", breaks)
+    else:
+        error = {
+            "last_try": RuntimeError("falhou"), "gone": SessionNotFoundError("Sessão não encontrada."),
+            "refused": InvalidImageError("imagem ruim"),
+        }[way]
+        fail_the_home(monkeypatch, env, home, error)
+    real_run_send = env.service.run_send
+    queued = asyncio.Event()
+
+    async def run_send(*args, **kwargs):
+        sent = await real_run_send(*args, **kwargs)
+        queued.set()
+        # As "Nova conversa" does: the lock of the bot is taken before the queue goes.
+        await chats._lock(env.service, bot.id).acquire()
+        return sent
+
+    monkeypatch.setattr(env.service, "run_send", run_send)
+    delivery = asyncio.create_task(runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run)))
+    async with asyncio.timeout(5):
+        await queued.wait()
+        await noting.wait()
+    lock = chats._lock(env.service, bot.id)
+    try:
+        await asyncio.wait_for(env.service.hold_queue(home), 2)
+        assert note_of(env, run) is None and len(refs(env, home)) == 1  # the row waits with its words
+    finally:
+        env.service.release_queue(home)
+        lock.release()
+    await delivery
+
+    await until(lambda: note_of(env, run) is not None and not pending_rows(env, home))
+    assert note_of(env, run)["result"] == RESULT
+
+
+async def test_the_queue_of_a_round_is_let_go_while_its_turn_is_told(bot_env, unstuck):
+    """The end of a turn of a round tells the Home Chat, which takes the lock of the bot."""
+    env = bot_env
+    bot = await ready_bot(env)
+    BotRunner(env.service)
+    _, _, chat = await round_of(env, bot)
+    gate = Gate(env)
+    set_script(env, gate)
+    assert await env.sessions.send_mail(chat, WOKE, operation_id="helper-1") == "started"
+    await gate.reached(1)
+    await env.service.person_send(chat, "e agora?", [])  # waits in the queue of the round
+    lock = chats._lock(env.service, bot.id)
+    await lock.acquire()
+    try:
+        gate.steps[0].release.set()
+        await until(lambda: chat in env.service._settling)
+        await asyncio.sleep(0.2)  # the queue of the round is looked at meanwhile
+        await asyncio.wait_for(env.service.hold_queue(chat), 2)
+    finally:
+        env.service.release_queue(chat)
+        lock.release()
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await until(lambda: not env.rows("SELECT * FROM bot_pending_sends"))
+    await wait_idle(env, chat)
+
+
+@pytest.mark.parametrize("way", ["last_try", "after_record"])
+async def test_a_note_that_fails_once_is_written_later_and_the_row_is_not_sent(bot_env, monkeypatch, way, unstuck):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    tried: list[int] = []
+    real_send, real_note = FakeAgentClient.send, runner._add_note
+    failed: list[int] = []
+
+    async def breaks(self, content, *args, **kwargs):
+        if self.options.session_id != home:
+            return await real_send(self, content, *args, **kwargs)
+        tried.append(1)
+        raise RuntimeError("o socket caiu")
+
+    async def add_note(*args, **kwargs):
+        if not failed:
+            failed.append(1)
+            raise sqlite3.OperationalError("database is locked")
+        await real_note(*args, **kwargs)
+
+    if way == "after_record":
+        monkeypatch.setattr(FakeAgentClient, "send", breaks)
+    else:
+        fail_the_home(monkeypatch, env, home, RuntimeError("falhou"))
+    monkeypatch.setattr(runner, "_add_note", add_note)
+    await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+
+    await until(lambda: note_of(env, run) is not None and not pending_rows(env, home))
+    assert failed == [1] and note_of(env, run)["result"] == RESULT
+    assert len(tried) == (1 if way == "after_record" else 0)
+
+
+async def test_the_messages_of_the_owner_behind_a_given_up_row_go_out(bot_env, monkeypatch, unstuck):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    runner = BotRunner(env.service)
+    _, run = dispatched_run(env, bot, target=REACT)
+    monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
+    real = env.sessions.send
+
+    async def send(session_id, text, *args, **kwargs):
+        if text == result_of(RESULT, MADE):
+            raise RuntimeError("falhou")
+        return await real(session_id, text, *args, **kwargs)
+
+    monkeypatch.setattr(env.sessions, "send", send)
+    await runner.deliver(run["id"], "success", RESULT, message_ids=own_ids(run))
+    await env.service.person_send(home, "do dono", [])
+
+    await until(lambda: not env.rows("SELECT * FROM bot_pending_sends"))
+    await wait_idle(env, home)
+    assert [m.endswith("do dono") for m in said_to(env, home)] == [True]
+    assert note_of(env, run)["result"] == RESULT
+
+
+async def test_a_row_that_goes_while_the_new_chat_shows_it_is_not_left_pending(bot_env, monkeypatch, unstuck):
+    """The note of a row given up may take it between the read of the queue and the screen."""
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+    await env.service.person_send(home, "na fila", [])
+    env.sessions.get(home).remove_pending_message(f"queued-{pending_rows(env, home)[0]['id']}")
+    real = env.sessions.show_pending_message
+
+    async def gone_meanwhile(*args, **kwargs):
+        with closing(env.conn()) as conn, db.transaction(conn):
+            conn.execute("DELETE FROM bot_pending_sends")
+        await real(*args, **kwargs)
+
+    monkeypatch.setattr(env.sessions, "show_pending_message", gone_meanwhile)
+    await env.service.requeue(home)
+
+    assert [i for i in env.sessions.get(home).builder.items if i.type == "user" and i.pending] == []
+    gate.steps[0].release.set()
+    await wait_idle(env, home)

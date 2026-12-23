@@ -92,15 +92,20 @@ def chat_records(conn: sqlite3.Connection, bot: Bot, session_id: str | None = No
     return conn.execute(query, params).fetchall()
 
 
-def is_round(conn: sqlite3.Connection, session_id: str) -> bool:
-    """Whether the conversation is a round: one a run of an automation of a bot opened. Its owner does
-    not follow it, so it holds nothing for them (what matters goes to the Home Chat)."""
+def round_run(conn: sqlite3.Connection, session_id: str) -> str | None:
+    """The run that opened the conversation when it is a round (see `is_round`), else None."""
     row = conn.execute(
-        "SELECT 1 FROM sessions s JOIN bots b ON b.project_id = s.project_id"
+        "SELECT s.automation_run_id FROM sessions s JOIN bots b ON b.project_id = s.project_id"
         " WHERE s.session_id = ? AND s.automation_run_id IS NOT NULL",
         (session_id,),
     ).fetchone()
-    return row is not None
+    return None if row is None else row[0]
+
+
+def is_round(conn: sqlite3.Connection, session_id: str) -> bool:
+    """Whether the conversation is a round: one a run of an automation of a bot opened. Its owner does
+    not follow it, so it holds nothing for them (what matters goes to the Home Chat)."""
+    return round_run(conn, session_id) is not None
 
 
 def round_sessions(conn: sqlite3.Connection, bot: Bot) -> list[str]:

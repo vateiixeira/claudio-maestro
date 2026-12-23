@@ -382,6 +382,22 @@ async def test_caller_chat_rule(bot_env):
     assert moved(recurring, side, wait=False) == recurring
 
 
+async def test_caller_chat_rule_from_a_round(bot_env):
+    """A round holds nothing for the owner: nothing an automation made in one does is left there."""
+    env = bot_env
+    bot = await ready_bot(env)
+    round_chat = await chats.start_side_chat(
+        env.service, bot, title="Ronda", first_message=None, automation_run_id="run-da-ronda"
+    )
+    wait = {"runsIn": "chat", "resultsTo": "chat"}
+    recurring = {"runsIn": "new", "resultsTo": "chat", "letBotReact": True}
+    with closing(env.conn()) as conn:
+        assert target_in_caller_chat(conn, fresh(env, bot), wait, round_chat, wait=True) == wait
+        assert target_in_caller_chat(
+            conn, fresh(env, bot), recurring, round_chat, wait=False, runs_in_default=True
+        ) == recurring
+
+
 # --- A prompt that is taken back, and refusals of the chat ---------------------------------------------------
 
 

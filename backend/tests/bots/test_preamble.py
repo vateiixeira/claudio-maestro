@@ -145,7 +145,8 @@ LITERALS = {
         '- Quando criar ou mudar uma automação, diga ao seu dono onde ela roda (uma conversa nova a cada '
         'vez, este chat, ou o seu Home Chat; uma recorrente feita num chat que não é o seu Home Chat roda'
         ' nesse chat, a menos que digam outra coisa ou que ela rode num modelo próprio, o que exige uma '
-        'conversa nova) e para onde vão os resultados.'
+        'conversa nova; num chat que uma automação abriu nada fica: a recorrente roda numa conversa nova e '
+        'a espera no seu Home Chat) e para onde vão os resultados.'
     ),
     'RULES_L15': (
         '- Sua mensagem final é postada como a sua resposta. Para não postar nada (por exemplo, um run '

@@ -166,6 +166,14 @@ RESULT_TO_CHAT_FAILED = "O resultado não pôde ser enviado à conversa principa
 RESULT_NOTE_FAILED = "O resultado não pôde ser adicionado à conversa principal do bot."
 # "The result couldn't be added to the bot's Chat."
 
+
+
+def result_words(message: str) -> str:
+    """The words of a `RESULT_MESSAGE`, without its heading."""
+    _, heading, words = message.partition('":\n\n')
+    return words if heading else message
+
+
 RESULT_VERB = {"finished": "terminou", "couldNotFinish": "não conseguiu terminar"}
 RESULT_NOTE_TEXT = "{name} {verb}: {line}"      # line = primeira linha não vazia do resultado
 RESULT_NOTE_TEXT_BARE = "{name} {verb}"         # quando o resultado é vazio
@@ -476,7 +484,8 @@ NOTES = {
         "Use --bot <nome> para rodar como um bot, na pasta dele e com o agente dele; --repo, --workspace e o "
         "reaproveitamento de sessão não valem. --runs-in new (padrão) começa uma conversa nova a cada run, "
         "exceto que uma automação feita num chat que não é o Home Chat do bot roda nesse chat, para os "
-        "resultados chegarem a quem pediu ali; chat continua o Home Chat do bot; chat:<id> (de `maestro bot "
+        "resultados chegarem a quem pediu ali (num chat que uma automação abriu não: ali vale new, e uma "
+        "espera roda no Home Chat); chat continua o Home Chat do bot; chat:<id> (de `maestro bot "
         "chats`) continua esse chat, e um run falha se ele foi fechado. --results-to diz para onde vai o "
         "resultado: chat (o padrão) ou none; mantenha o padrão a menos que peçam outro. Com --runs-in new e "
         "chat, o resultado abre um turno no Home Chat para o bot reagir (na tela dá para desligar, e aí chega "

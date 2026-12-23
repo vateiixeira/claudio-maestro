@@ -2276,10 +2276,44 @@ def let_bots_react_to_rounds(conn: sqlite3.Connection) -> None:
         )
 
 
+def take_automations_out_of_rounds(conn: sqlite3.Connection) -> None:
+    """An automation of a bot the Maestro left in a round (`homeIfGone`) leaves it: a wait waits in the Home Chat
+    (`runsIn = chat` with no chat), a recurring one runs in a new conversation and the bot reacts to it. A chat the
+    person chose, and a target that cannot be read, are left as they are."""
+    rounds = {
+        row[0] for row in conn.execute(
+            "SELECT s.session_id FROM sessions s JOIN bots b ON b.project_id = s.project_id"
+            " WHERE s.automation_run_id IS NOT NULL"
+        )
+    }
+    rows = conn.execute(
+        "SELECT id, once, bot_target FROM automations WHERE bot_id IS NOT NULL AND bot_target IS NOT NULL"
+    ).fetchall()
+    for automation_id, once, saved in rows:
+        try:
+            target = json.loads(saved)
+        except ValueError:
+            continue
+        chat = target.get("chat") if isinstance(target, dict) else None
+        if not isinstance(chat, dict) or chat.get("homeIfGone") is not True:
+            continue
+        session_id = chat.get("sessionId")
+        if not isinstance(session_id, str) or session_id not in rounds:
+            continue
+        del target["chat"]
+        if once is None:
+            target.update(runsIn="new", letBotReact=True)
+        conn.execute(
+            "UPDATE automations SET bot_target = ? WHERE id = ?",
+            (json.dumps(target, ensure_ascii=False), automation_id),
+        )
+
+
 # The bot brings to its Home Chat what needs its owner: it reacts to its runs by default, and the conversation
 # a run opened (a "round") holds nothing for the owner any more.
 MIGRATIONS.append([
     let_bots_react_to_rounds,
+    take_automations_out_of_rounds,
     # An item made in a round belongs to the Home Chat of its bot; with no Home Chat it stays where it is.
     """
     UPDATE bot_items SET
