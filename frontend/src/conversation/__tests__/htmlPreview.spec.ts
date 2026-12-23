@@ -5,6 +5,9 @@ const files: Record<string, string> = {
   '/p/site/img/a b.png': 'A',
   '/p/fora.png': 'F',
   '/p/site/css/pagina.css': '@import "base.css"; h1 { background: url(../img/a%20b.png) } h2 { background: url(https://exemplo.com/x.png) }',
+  '/p/site/js/app.js': 'document.title = "</script>"',
+  '/p/site/js/depois.js': 'depois()',
+  '/p/site/video.mp4': 'V',
   '/p/site/css/base.css': '@import "pagina.css"; p { color: red }',
 }
 const read = vi.fn(async (path: string) => {
@@ -13,9 +16,9 @@ const read = vi.fn(async (path: string) => {
 })
 const A = `data:image/png;base64,${btoa('A')}`
 
-async function prepare(html: string, path = '/p/site/index.html') {
+async function prepare(html: string, scripts = false, path = '/p/site/index.html') {
   read.mockClear()
-  const out = await prepareHtmlPreview(html, { path, read, href: (file) => `http://app/ver?caminho=${encodeURIComponent(file)}` })
+  const { html: out } = await prepareHtmlPreview(html, { path, scripts, read, href: (file) => `http://app/ver?caminho=${encodeURIComponent(file)}` })
   return new DOMParser().parseFromString(out, 'text/html')
 }
 
@@ -74,5 +77,34 @@ describe('prepareHtmlPreview', () => {
     ])
     expect(links.map((link) => link.getAttribute('target'))).toEqual(['_blank', null, '_blank', null, null])
     expect(links[0]!.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('embute o vídeo e o áudio da página', async () => {
+    const page = await prepare('<video src="video.mp4"></video><audio><source src="video.mp4"></audio>')
+    const video = `data:video/mp4;base64,${btoa('V')}`
+    expect(page.querySelector('video')!.getAttribute('src')).toBe(video)
+    expect(page.querySelector('source')!.getAttribute('src')).toBe(video)
+  })
+
+  it('só lê os scripts da pasta quando a pessoa manda rodar', async () => {
+    const html = '<script defer src="js/depois.js"></script><script src="js/app.js"></script><script src="https://cdn.exemplo.com/x.js"></script><p>Oi</p>'
+    const still = await prepare(html)
+    expect(read).not.toHaveBeenCalled()
+    expect(still.querySelectorAll('script[src]')).toHaveLength(3)
+
+    const running = await prepare(html, true)
+    const scripts = [...running.querySelectorAll('script')]
+    expect(scripts.map((script) => script.getAttribute('src'))).toEqual([null, null, 'https://cdn.exemplo.com/x.js', null])
+    expect(scripts[1]!.textContent).toBe('document.title = "<\\/script>"')
+    // `defer` waits for the page, and an inline script does not: it goes to the end.
+    expect(scripts[3]!.textContent).toBe('depois()')
+    expect(running.querySelector('p')!.textContent).toBe('Oi')
+  })
+
+  it('diz se a página tem script', async () => {
+    const source = { path: '/p/a.html', scripts: false, read, href: String }
+    expect((await prepareHtmlPreview('<h1>Oi</h1><script type="application/json">{}</script>', source)).hasScripts).toBe(false)
+    expect((await prepareHtmlPreview('<script>1</script>', source)).hasScripts).toBe(true)
+    expect((await prepareHtmlPreview('<button onclick="x()">x</button>', source)).hasScripts).toBe(true)
   })
 })

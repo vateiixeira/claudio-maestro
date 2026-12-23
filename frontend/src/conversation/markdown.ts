@@ -47,6 +47,10 @@ const md = new MarkdownIt({
   },
 })
 
+// `file:` is refused by default. These addresses never reach the page: they become links to the reader or plain text.
+const validateLink = md.validateLink
+md.validateLink = (url) => /^file:\/\/(?:localhost)?\//i.test(url) || validateLink(url)
+
 export interface MarkdownRef { path: string; anchor: string | null }
 export interface RenderOptions {
   /** Conversation whose folder relative paths start from; without it nothing links to the reader. */
@@ -63,8 +67,10 @@ export interface RenderOptions {
 interface Env extends RenderOptions { slugs?: Map<string, number> }
 
 // Only real schemes: `plano.md:12` must not look like the scheme `plano.md:`.
-const SCHEME = /^(?:\/\/|[a-z][a-z0-9+.-]*:\/\/|mailto:|javascript:|vbscript:|data:|file:|sandbox:)/i
-const MD_REF = /^(\S+?\.md)(?:#(\S*))?(?::\d+(?:-\d+)?)?$/i
+const SCHEME = /^(?:\/\/|[a-z][a-z0-9+.-]*:\/\/|mailto:|tel:|javascript:|vbscript:|data:|file:|sandbox:)/i
+// `:12`, `:12:4`, `:12-20`, `:12–20` and lists of them (`:3,7-9`).
+const LINES = String.raw`:([1-9]\d*)(?::\d+|[-–]\d+)?(?:, ?\d+(?:[-–]\d+)?)*`
+const MD_REF = new RegExp(String.raw`^(\S+?\.md)(?:#(\S*?))?(?:${LINES})?$`, 'i')
 
 /** The `.md` file a piece of text points at, with its `#anchor`; `:line` is dropped. */
 export function parseMarkdownRef(text: string): MarkdownRef | null {
@@ -88,6 +94,13 @@ export function markdownFileRef(path: string): MarkdownRef | null {
 export function markdownViewHref(sessionId: string, ref: MarkdownRef): string {
   const hash = ref.anchor ? `#${encodeURIComponent(ref.anchor)}` : ''
   return `/sessions/${encodeURIComponent(sessionId)}/ver?caminho=${encodeURIComponent(ref.path)}${hash}`
+}
+
+/** Reader address of a file or folder of the conversation; markdown has a reader of its own. */
+export function fileViewHref(sessionId: string, path: string, line?: string | null, scratchpad = false): string {
+  if (!scratchpad && /\.md$/i.test(path)) return markdownViewHref(sessionId, { path, anchor: null })
+  const query = `${scratchpad ? 'rascunho' : 'caminho'}=${encodeURIComponent(path)}${line ? `&linha=${line}` : ''}`
+  return `/sessions/${encodeURIComponent(sessionId)}/arquivo?${query}`
 }
 
 export function dirname(path: string): string {
@@ -130,28 +143,54 @@ function safeDecode(text: string): string {
  * is parsed first (it has no spaces) and only the path and anchor are decoded afterwards.
  */
 function viewHref(raw: string, env: Env, encoded = false): string | null {
-  if (!env.sessionId) return null
-  const ref = parseMarkdownRef(raw)
+  if (!env.sessionId || (!encoded && NOT_A_PATH.test(raw))) return null
+  const ref = parseMarkdownRef(withoutFileScheme(raw))
   if (!ref) return null
   const found = encoded ? { path: safeDecode(ref.path), anchor: ref.anchor && safeDecode(ref.anchor) } : ref
   const path = env.baseDir ? joinPath(env.baseDir, found.path) : found.path
   return markdownViewHref(env.sessionId, { path, anchor: found.anchor })
 }
 
-const FILE_LINE = /(?:#L([1-9]\d*)(?:-L?\d+)?|:([1-9]\d*)(?::\d+|-\d+)?)$/i
+const FILE_LINE = new RegExp(String.raw`(?:#L([1-9]\d*)(?:[-–]L?\d+)?|${LINES})$`, 'i')
+// Files known by the whole name; other names without an extension could be anything.
+const NAMED_FILE = /(?:^|\/)(?:Dockerfile|Caddyfile|Makefile|Procfile|Justfile|Gemfile|Rakefile|Jenkinsfile|Vagrantfile|LICENSE)$/
+// Outside an explicit link, what only looks like a path: patterns, assignments and elided names…
+const NOT_A_PATH = /[{}*=^<>…]|\/\.\.\.\//
+// …versions, models and addresses (`okhttp/4.12.0`, `127.0.0.1:80`), and hosts with a port.
+const VERSION_OR_HOST = /^(?![/~]|\.{1,2}\/)(?:.*\.\d[^/]*|\d{1,3}(?:\.\d{1,3}){3}\/.*|[^/]+\.(?:com|net|org|br|io|app|dev|local|localhost))$/i
 const FILE_EXT = /\.[^\s./#]+$/u
 const SCRATCHPAD = /^\/(?:[^/]+\/)*claude-\d+\/[^/]+\/([\da-f-]{36})\/scratchpad\//i
 // In prose require an absolute path and leave the surrounding punctuation out of the link.
-const PATH_IN_TEXT = /(^|[\s([{<"'“‘])((?:~\/|\/(?!\/))[\p{L}\p{M}\p{N}_./%+@~-]+?(?::\d+(?::\d+|-\d+)?|#L\d+(?:-L?\d+)?)?)(?=$|[\s)\]}>,'"”’!?;]|[.:](?=\s|$))/giu
+const PATH_IN_TEXT = /(^|[\s([{<"'“‘])((?:~\/|\/(?!\/))[\p{L}\p{M}\p{N}_./%+@~-]+?(?::\d+(?::\d+|[-–]\d+)?(?:,\d+(?:[-–]\d+)?)*|#L\d+(?:[-–]L?\d+)?)?)(?=$|[\s)\]}>,'"”’!?;]|[.:](?=\s|$))/giu
 
+function withoutFileScheme(value: string): string {
+  return value.trim().replace(/^file:\/\/(?:localhost)?(?=\/)/i, '')
+}
+
+/** The address of a link or image is a file (well formed or not), and not another site or an anchor. */
+function isLocal(href: string): boolean {
+  const value = withoutFileScheme(href)
+  return !value.startsWith('#') && !SCHEME.test(value)
+}
+
+/** `encoded`: the target of an explicit link, which is a path whatever it looks like. */
 function localFileHref(raw: string, env: Env, encoded = false): string | null {
-  const value = raw.trim()
-  if (!env.sessionId || value.startsWith('#') || SCHEME.test(value)) return null
-  const line = FILE_LINE.exec(value)
-  const rawPath = line ? value.slice(0, line.index) : value
+  let value = withoutFileScheme(raw)
+  if (!env.sessionId || !value || !isLocal(value)) return null
+  if (encoded) value = value.replace(/\?[^#]*/, '')
+  let line = FILE_LINE.exec(value)
+  if (encoded && !line) {
+    const decoded = safeDecode(value) // the dash of a range arrives encoded
+    line = FILE_LINE.exec(decoded)
+    if (line) value = decoded
+  }
+  const rawPath = line ? value.slice(0, line.index) : encoded ? value.replace(/#.*$/, '') : value
   const path = encoded ? safeDecode(rawPath) : rawPath
-  if (!FILE_EXT.test(path) || /[\u0000-\u001f\u007f<>"|?:\\]/u.test(path) || SCHEME.test(path)) return null
-  if (!encoded && !/^(?:\/|~\/|\.{1,2}\/)/.test(path) && /\s/.test(path)) return null
+  if (!path || /[\u0000-\u001f\u007f<>"|?:\\]/u.test(path) || SCHEME.test(path)) return null
+  if (!encoded) {
+    if (!(FILE_EXT.test(path) || NAMED_FILE.test(path)) || NOT_A_PATH.test(path) || VERSION_OR_HOST.test(path)) return null
+    if (!/^(?:\/|~\/|\.{1,2}\/)/.test(path) && /\s/.test(path)) return null
+  }
 
   if (path.startsWith('/mnt/data/')) {
     const name = localArtifactName(path)
@@ -162,9 +201,7 @@ function localFileHref(raw: string, env: Env, encoded = false): string | null {
   // Ordinary Markdown files keep using the document reader and its heading anchors.
   if (!scratch && /\.md$/i.test(path)) return null
   const resolved = env.baseDir ? joinPath(env.baseDir, path) : path
-  const query = `${scratch ? 'rascunho' : 'caminho'}=${encodeURIComponent(resolved)}`
-  const fragment = line ? `&linha=${line[1] ?? line[2]}` : ''
-  return `/sessions/${encodeURIComponent(env.sessionId)}/arquivo?${query}${fragment}`
+  return fileViewHref(env.sessionId, resolved, line?.[1] ?? line?.[2], !!scratch)
 }
 
 function newTab(token: { attrSet(name: string, value: string): void }) {
@@ -209,6 +246,9 @@ md.renderer.rules.link_open = (...args: Parameters<Rule>) => {
     token.attrSet('href', view)
     token.attrSet('data-md-view', '')
     if (!(env as Env).reader) newTab(token)
+  } else if (!href || isLocal(href)) {
+    // Not a file of this conversation: left as it is, the browser would look for it in the app's own address.
+    token.attrs = token.attrs?.filter(([name]) => name !== 'href') ?? null
   } else if (!((env as Env).reader && href.startsWith('#'))) {
     newTab(token)
   }
@@ -229,11 +269,11 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const src = String(token.attrGet('src') ?? '')
   const e = env as Env
   if (!/^sandbox:/i.test(src) && !src.startsWith('/mnt/data/')) {
+    if (!isLocal(src)) return defaultImage(tokens, idx, options, env, self)
     const file = localFileHref(src, e, true)
-    if (!file) return defaultImage(tokens, idx, options, env, self)
     const alt = self.renderInlineAsText(token.children ?? [], options, env)
     const content = escapeHtml(alt || 'Imagem')
-    return insideLink(tokens, idx) ? content : fileLink(file, content)
+    return !file || insideLink(tokens, idx) ? content : fileLink(file, content)
   }
   const artifact = e.sessionId ? artifactName(src.startsWith('/') ? `sandbox:${src}` : src) : null
   const alt = self.renderInlineAsText(token.children ?? [], options, env)
@@ -257,10 +297,11 @@ md.block.ruler.before('paragraph', 'visualization', (state, start, _end, silent)
   if (!(state.env as Env).sessionId) return false
   const line = state.src.slice(state.bMarks[start]! + state.tShift[start]!, state.eMarks[start]!).trimEnd()
   const artifact = visualizationArtifact(line)
-  if (!artifact) return false
+  const href = artifact && localFileHref(artifact.path, state.env as Env)
+  if (!artifact || !href) return false
   if (!silent) {
     const token = state.push('visualization', '', 0)
-    token.meta = artifact
+    token.meta = { href, title: artifact.title }
     token.map = [start, start + 1]
     state.line = start + 1
   }
@@ -268,8 +309,8 @@ md.block.ruler.before('paragraph', 'visualization', (state, start, _end, silent)
 }, { alt: ['paragraph'] })
 
 md.renderer.rules.visualization = (tokens, idx) => {
-  const { name, title } = tokens[idx]!.meta as NonNullable<ReturnType<typeof visualizationArtifact>>
-  return `<p>${fileLink(artifactHref(name), escapeHtml(title))}</p>\n`
+  const { href, title } = tokens[idx]!.meta as { href: string; title: string }
+  return `<p>${fileLink(href, escapeHtml(title))}</p>\n`
 }
 
 md.renderer.rules.text = (tokens, idx, _options, env) => {

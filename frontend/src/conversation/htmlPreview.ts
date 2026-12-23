@@ -1,14 +1,16 @@
-import { artifactImageType } from './artifacts'
+import { artifactImageType, artifactMediaType } from './artifacts'
 import { dirname, joinPath } from './markdown'
 
 /**
- * The HTML preview runs isolated: no scripts, no network and no address of its own, so the relative
- * addresses of the page lead nowhere. The images, styles and fonts it uses are read by the app and
- * embedded, and its links to other files open in the app's reader.
+ * The HTML preview runs isolated: no network, no address of its own and, until the person asks, no
+ * scripts. So the relative addresses of the page lead nowhere: the images, media, styles, fonts and
+ * scripts it uses are read by the app and embedded, and its links to other files open in the reader.
  */
 interface PreviewSource {
   /** Path of the HTML file, as the reader received it. */
   path: string
+  /** Run the scripts of the page, still with no network. */
+  scripts: boolean
   read(path: string): Promise<Blob>
   /** Address of the reader for another file. */
   href(path: string): string
@@ -26,7 +28,7 @@ const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]+))\s*\)/gi
 const XLINK = 'http://www.w3.org/1999/xlink'
 
 function embeddedType(path: string): string | undefined {
-  return artifactImageType(path) ?? otherTypes.get(/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '')
+  return artifactImageType(path) ?? artifactMediaType(path) ?? otherTypes.get(/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '')
 }
 
 /** Path of the file `ref` points to, read from the file `from`; null when it is not a local file. */
@@ -64,7 +66,33 @@ async function replaceAsync(text: string, pattern: RegExp, replace: (match: RegE
   return out + text.slice(at)
 }
 
-export async function prepareHtmlPreview(html: string, source: PreviewSource): Promise<string> {
+const SCRIPT_TYPE = /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i
+
+function hasScripts(page: Document): boolean {
+  return [...page.querySelectorAll('script')].some((script) => SCRIPT_TYPE.test(script.type.trim()))
+    || [...page.querySelectorAll('*')].some((element) => element.getAttributeNames().some((name) => name.startsWith('on')))
+}
+
+function policy(scripts: boolean): string {
+  const rules = [
+    "default-src 'none'", 'img-src data: blob:', 'media-src data: blob:', "style-src 'unsafe-inline'", 'font-src data:',
+    "base-uri 'none'", "form-action 'none'", ...(scripts ? ["script-src 'unsafe-inline'"] : []),
+  ]
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${rules.join('; ')}">`
+}
+
+// Without an origin the page has no storage, and reading `localStorage` throws: one in memory lets it run.
+const MEMORY_STORAGE = `<script>for (const name of ['localStorage', 'sessionStorage']) {
+  try { window[name] } catch {
+    const items = new Map()
+    Object.defineProperty(window, name, { value: {
+      get length() { return items.size }, key: (i) => [...items.keys()][i] ?? null, clear: () => items.clear(),
+      getItem: (k) => items.get(String(k)) ?? null, setItem: (k, v) => { items.set(String(k), String(v)) }, removeItem: (k) => { items.delete(String(k)) },
+    } })
+  }
+}</script>`
+
+export async function prepareHtmlPreview(html: string, source: PreviewSource): Promise<{ html: string; hasScripts: boolean }> {
   const page = new DOMParser().parseFromString(html, 'text/html')
   const files = new Map<string, Promise<string | null>>()
   let embedded = 0
@@ -119,8 +147,16 @@ export async function prepareHtmlPreview(html: string, source: PreviewSource): P
     if (url) element.setAttribute(name, url)
   }
 
+  async function embedScript(script: HTMLScriptElement) {
+    const path = localPath(script.getAttribute('src')!, source.path)
+    const blob = path !== null && /\.m?js$/i.test(path) ? await load(path) : null
+    if (!blob) return
+    script.textContent = (await blob.text()).replace(/<\/(?=script)/gi, '<\\/')
+    script.removeAttribute('src')
+  }
+
   const work: Promise<unknown>[] = []
-  for (const element of page.querySelectorAll('img[src], input[src]')) work.push(embedAttribute(element, 'src'))
+  for (const element of page.querySelectorAll('img[src], input[src], video[src], audio[src], source[src]')) work.push(embedAttribute(element, 'src'))
   for (const element of page.querySelectorAll('video[poster]')) work.push(embedAttribute(element, 'poster'))
   for (const element of page.querySelectorAll('image')) {
     for (const name of ['href', 'xlink:href']) if (element.hasAttribute(name)) work.push(embedAttribute(element, name))
@@ -149,10 +185,20 @@ export async function prepareHtmlPreview(html: string, source: PreviewSource): P
       link.replaceWith(style)
     }))
   }
+  if (source.scripts) {
+    for (const script of page.querySelectorAll<HTMLScriptElement>('script[src]')) work.push(embedScript(script))
+  }
   await Promise.all(work)
 
   for (const link of page.querySelectorAll('a, area')) prepareLink(link, source)
-  return page.documentElement.outerHTML
+  if (source.scripts) {
+    // `defer` waits for the page only with an address: embedded, the script has to come last.
+    for (const script of page.querySelectorAll<HTMLScriptElement>('script[defer]:not([src]):not([type="module"])')) page.body.append(script)
+  }
+  return {
+    html: policy(source.scripts) + (source.scripts ? MEMORY_STORAGE : '') + page.documentElement.outerHTML,
+    hasScripts: hasScripts(page),
+  }
 }
 
 function prepareLink(link: Element, source: PreviewSource) {

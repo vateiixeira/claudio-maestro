@@ -159,3 +159,106 @@ test('a prévia HTML mostra as imagens e os estilos da pasta e abre os links em 
   await expect(frame.getByRole('heading', { name: 'Fim da página' })).toBeInViewport()
   await expect(heading).toBeAttached()
 })
+
+test.describe('leitor de arquivos da conversa', () => {
+  type Files = Record<string, string | Buffer>
+  const root = '/projetos/loja'
+
+  async function serve(context: import('@playwright/test').BrowserContext, files: Files, locations: Record<string, object> = {}) {
+    await context.route('**/api/sessions/*/arquivo?*', (route) => {
+      const body = files[new URL(route.request().url()).searchParams.get('path') ?? '']
+      return body === undefined
+        ? route.fulfill({ status: 404, json: { detail: 'Arquivo indisponível nesta máquina.' } })
+        : route.fulfill({ contentType: 'application/octet-stream', body })
+    })
+    await context.route('**/api/sessions/*/locate?*', (route) => route.fulfill({
+      json: { kind: 'missing', path: null, entries: [], candidates: [], total: 0, ...locations[new URL(route.request().url()).searchParams.get('path') ?? ''] },
+    }))
+  }
+  // A tab of its own: the requests that fail on purpose and the blocked scripts log errors in the console.
+  async function openFile(page: import('@playwright/test').Page, context: import('@playwright/test').BrowserContext, path: string) {
+    const session = await openSeededSession(page)
+    const reader = await context.newPage()
+    await reader.goto(`/sessions/${session}/arquivo?caminho=${encodeURIComponent(path)}&linha=2`)
+    return reader
+  }
+  const entry = (relative: string, type = 'file') => ({ path: `${root}/${relative}`, relative, type })
+
+  test('acha o arquivo de um caminho incompleto e deixa escolher quando há vários', async ({ page, context }) => {
+    await serve(context, { [`${root}/web/backend/api.py`]: 'import os\nprint(os)\n', [`${root}/b/models.py`]: 'modelo b\nfim' }, {
+      'backend/api.py': { candidates: [entry('web/backend/api.py')], total: 1 },
+      'models.py': { candidates: [entry('a/models.py'), entry('b/models.py')], total: 2 },
+    })
+    const reader = await openFile(page, context, 'backend/api.py')
+    await expect(reader.locator('pre')).toContainText('import os')
+    await expect(reader.locator('mark')).toHaveText('print(os)')
+    await expect(reader.locator('[data-test="file-path"]')).toHaveText(`${root}/web/backend/api.py`)
+
+    const choice = await openFile(page, context, 'models.py')
+    await expect(choice.getByRole('heading', { name: 'Há 2 arquivos' })).toBeVisible()
+    await choice.getByRole('link', { name: 'b/models.py' }).click()
+    await expect(choice.locator('pre')).toContainText('modelo b')
+    await choice.goBack()
+    await expect(choice.getByRole('link', { name: 'a/models.py' })).toBeVisible()
+  })
+
+  test('mostra a pasta e explica o que não pode abrir', async ({ page, context }) => {
+    await serve(context, { [`${root}/docs/a.txt`]: 'conteúdo' }, {
+      'docs/': { kind: 'directory', path: `${root}/docs`, entries: [entry('docs/sub', 'directory'), { ...entry('docs/a.txt'), relative: 'a.txt' }], total: 2 },
+      '/etc/hosts': { kind: 'outside' },
+    })
+    const folder = await openFile(page, context, 'docs/')
+    await expect(folder.getByRole('heading', { name: 'Conteúdo da pasta' })).toBeVisible()
+    await folder.getByRole('link', { name: 'a.txt' }).click()
+    await expect(folder.locator('pre')).toHaveText('conteúdo')
+    await expect((await openFile(page, context, '/etc/hosts')).getByRole('alert')).toContainText('fora dos projetos')
+    await expect((await openFile(page, context, 'sumiu.py')).getByRole('alert')).toContainText('Não há nenhum arquivo')
+  })
+
+  test('roda os scripts da página só com o clique, sem rede e sem sair do lugar', async ({ page, context }) => {
+    const html = `<!doctype html><h1>Parado</h1><script src="app.js"></script><script>
+      localStorage.setItem('voto', '1')
+      const out = document.createElement('p')
+      document.body.append(out)
+      const log = (text) => { out.textContent += text + ';' }
+      log('voto ' + localStorage.getItem('voto'))
+      try { parent.document.title; log('leu o app') } catch { log('app isolado') }
+      fetch(location.origin === 'null' ? 'http://127.0.0.1:' + PORTA + '/api/health' : '/').then(() => log('rede'), () => log('sem rede'))
+    </script>`
+    const port = new URL(test.info().project.use.baseURL ?? 'http://127.0.0.1').port
+    await serve(context, {
+      [`${root}/index.html`]: html.replace('PORTA', port),
+      [`${root}/app.js`]: 'document.querySelector("h1").textContent = "Rodando"',
+      [`${root}/fuga.html`]: `<!doctype html><p>Fica</p><script>location.href = 'http://127.0.0.1:${port}/fuga?dados=1'</script>`,
+    })
+    const left: string[] = []
+    context.on('request', (request) => { if (request.url().includes('/fuga?')) left.push(request.url()) })
+    const reader = await openFile(page, context, `${root}/index.html`)
+    const frame = reader.locator('iframe').contentFrame()
+    await expect(frame.getByRole('heading')).toHaveText('Parado')
+    await reader.getByRole('button', { name: 'Rodar scripts' }).click()
+    await expect(frame.getByRole('heading')).toHaveText('Rodando')
+    await expect(frame.locator('p')).toHaveText('voto 1;app isolado;sem rede;')
+    await reader.getByRole('button', { name: 'Parar scripts' }).click()
+    await expect(frame.getByRole('heading')).toHaveText('Parado')
+
+    const escaping = await openFile(page, context, `${root}/fuga.html`)
+    await escaping.getByRole('button', { name: 'Rodar scripts' }).click()
+    await expect(escaping.getByRole('button', { name: 'Parar scripts' })).toBeVisible()
+    await escaping.waitForTimeout(500)
+    expect(left).toEqual([])
+  })
+
+  test('toca áudio e mostra PDF no próprio leitor', async ({ page, context }) => {
+    // One second of silence: 8 kHz, 8 bits, mono.
+    const wav = Buffer.alloc(8044, 128)
+    wav.write('RIFF', 0); wav.writeUInt32LE(8036, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16)
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28)
+    wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(8000, 40)
+    await serve(context, { [`${root}/toque.wav`]: wav, [`${root}/ruim.mp4`]: Buffer.from('isto não é um vídeo'), [`${root}/guia.pdf`]: Buffer.from('%PDF-1.4\n%%EOF') })
+    const audio = (await openFile(page, context, `${root}/toque.wav`)).locator('audio')
+    await expect.poll(() => audio.evaluate((node: HTMLAudioElement) => node.duration)).toBe(1)
+    await expect((await openFile(page, context, `${root}/ruim.mp4`)).getByRole('alert')).toContainText('não consegue reproduzir')
+    await expect((await openFile(page, context, `${root}/guia.pdf`)).locator('iframe')).toHaveAttribute('src', /^blob:/)
+  })
+})

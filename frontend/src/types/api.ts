@@ -231,6 +231,16 @@ export interface Label {
 export interface PlanCurrent { number: number; title: string }
 export interface PlanSummary { path: string; title: string; total: number; done: number; current: PlanCurrent | null }
 export interface PlanTask { number: number; title: string; done: boolean }
+export interface FileEntry { path: string; relative: string; type: 'file' | 'directory' }
+/** Where a path that did not open is (`GET /api/sessions/{id}/locate`). `total` counts what was left out of the lists. */
+export interface FileLocation {
+  kind: 'file' | 'directory' | 'missing' | 'outside'
+  path: string | null
+  entries: FileEntry[]
+  candidates: FileEntry[]
+  total: number
+}
+
 /** A markdown file read for the reader page (`GET /api/sessions/{id}/markdown`). */
 export interface MarkdownFile { path: string; content: string; mtime: number }
 export interface PlanState { link: 'auto' | 'manual' | 'off'; path: string | null; plan: PlanSummary | null; tasks: PlanTask[] }
