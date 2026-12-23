@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { pauseBot, resumeBot, updateBot } from '../../api/bots'
 import { ApiError, errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
@@ -11,9 +11,9 @@ import { botRoute } from '../../bots/routes'
 import { secondLine } from '../../bots/secondLine'
 import { fill } from '../../bots/texts'
 import {
-  ERR_GENERIC, MENU_COPY_PATH, MENU_PATH_COPIED, MENU_PAUSE, MENU_RESUME, MENU_SETTINGS, NEEDS_ACTION_FOR,
+  ERR_GENERIC, MENU_COPY_PATH, MENU_PATH_COPIED, MENU_PAUSE, MENU_RESUME, NEEDS_ACTION_FOR,
   NEEDS_CHAT, NEEDS_OPEN, NEEDS_PERMISSION, NEEDS_PERMISSION_TOOL, NEEDS_TITLE, NEEDS_WAITING, NEEDS_WORKER, PANEL_MORE,
-  PANEL_SETTINGS_TITLE, ROW_IDLE, ROW_RENAME_ARIA, SETTINGS_EDIT_PICTURE,
+  ROW_IDLE, ROW_RENAME_ARIA, SETTINGS_EDIT_PICTURE,
 } from '../../bots/textsPage'
 import { useMinuteClock } from '../../minuteClock'
 import { useAutomationsStore } from '../../stores/automations'
@@ -22,17 +22,19 @@ import { useBotsStore } from '../../stores/bots'
 import type { Bot, BotPending } from '../../types/api'
 import BotAutomationsGroup from '../automations/BotAutomationsGroup.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
+import IconFermata from '../icons/IconFermata.vue'
+import { BTN } from '../ui/buttonStyles'
 import MoreMenu from '../ui/MoreMenu.vue'
 import BotAvatar from './BotAvatar.vue'
 import BotItemsBoard from './items/BotItemsBoard.vue'
 import MascotPicker from './MascotPicker.vue'
 import BotSuggestions from './routines/BotSuggestions.vue'
 
-// The "Início" tab of the panel: the bot (picture, name, state, settings, "Mais"), what needs the person (the pendings of the chats
-// here, then the board of items with its Needs you group right under them).
+// The "Início" tab of the panel, in the order of the three questions of the page: who the bot is and what it is doing (picture, name,
+// state, "Mais"), what it wants from the person (the pendings of the chats, then the items that wait), and what comes next (the
+// other items, the automations and the suggestions).
 const props = defineProps<{ bot: Bot }>()
 
-const route = useRoute()
 const store = useBotsStore()
 const automations = useAutomationsStore()
 const routines = useBotRoutinesStore()
@@ -165,9 +167,7 @@ function cancelEdit() {
   error.value = null
 }
 
-// --- Settings and "Mais" -------------------------------------------------------------------------------
-
-const settingsTo = computed(() => ({ query: { ...route.query, panel: 'settings' } }))
+// --- "Mais" -------------------------------------------------------------------------------
 
 const menuItems = computed(() => [
   { id: 'pause', label: current.value.paused ? MENU_RESUME : MENU_PAUSE },
@@ -217,8 +217,8 @@ function openLabel(item: BotPending): string {
 </script>
 
 <template>
-  <div data-test="bot-start-tab" class="flex flex-col gap-5 p-4">
-    <section class="flex items-start gap-3">
+  <div data-test="bot-start-tab" class="flex flex-col gap-7 px-4 pt-4 pb-8">
+    <section class="flex items-center gap-3">
       <div ref="pictureRoot" class="relative shrink-0" @keydown="pickerOpen && onPickerKey($event)">
         <button
           ref="pictureButton"
@@ -231,7 +231,7 @@ function openLabel(item: BotPending): string {
           class="flex cursor-pointer rounded-xl border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           @click="togglePicker"
         >
-          <BotAvatar :bot="current" :size="48" :badge="badge" />
+          <BotAvatar :bot="current" :size="52" :badge="badge" />
         </button>
         <div
           v-if="pickerOpen"
@@ -252,7 +252,7 @@ function openLabel(item: BotPending): string {
           type="text"
           maxlength="80"
           :aria-label="fill(ROW_RENAME_ARIA, { name: current.name })"
-          class="h-8 w-full min-w-0 rounded-md border border-line-strong bg-bg px-2 text-base font-semibold text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="h-9 w-full min-w-0 rounded-md border border-line-strong bg-bg px-2 text-[1.375rem] font-semibold tracking-[-0.02em] text-fg [font-stretch:92%] focus-visible:outline-2 focus-visible:outline-primary"
           @keydown.enter.prevent="saveName"
           @keydown.esc.prevent.stop="cancelEdit"
           @blur="saveName"
@@ -263,25 +263,16 @@ function openLabel(item: BotPending): string {
           data-test="bot-name"
           :aria-label="fill(ROW_RENAME_ARIA, { name: current.name })"
           :title="fill(ROW_RENAME_ARIA, { name: current.name })"
-          class="h-8 w-full min-w-0 cursor-text truncate rounded-md border-0 bg-transparent px-2 text-left text-base font-semibold text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+          class="h-9 w-full min-w-0 cursor-text truncate rounded-md border border-transparent bg-transparent px-2 text-left text-[1.375rem] font-semibold tracking-[-0.02em] text-fg [font-stretch:92%] pointer-coarse:h-11 hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
           @click="startEdit"
         >{{ current.name }}</button>
-        <p data-test="bot-state-line" class="m-0 flex min-w-0 items-center gap-1.5 px-2 text-sm text-fg-muted">
+        <p data-test="bot-state-line" class="m-0 flex min-w-0 items-center gap-1.5 px-2 text-sm" :class="stateLine.kind === 'needs_you' ? 'text-secondary-soft' : ['replying', 'working', 'automation'].includes(stateLine.kind ?? '') ? 'text-ok' : 'text-fg-muted'">
           <DisplayStateIcon v-if="stateLine.kind === 'needs_you'" display="waiting" :size="12" />
-          <DisplayStateIcon v-else-if="stateLine.kind === 'replying' || stateLine.kind === 'automation'" display="running" :size="12" />
+          <DisplayStateIcon v-else-if="stateLine.kind === 'replying' || stateLine.kind === 'working' || stateLine.kind === 'automation'" display="running" :size="12" />
           <span class="min-w-0 truncate">{{ stateLine.text }}</span>
         </p>
       </div>
 
-      <RouterLink
-        :to="settingsTo"
-        data-test="bot-settings"
-        :aria-label="PANEL_SETTINGS_TITLE"
-        :title="MENU_SETTINGS"
-        class="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-subtle no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
-      </RouterLink>
       <MoreMenu :label="PANEL_MORE" :items="menuItems" @select="onMenu" />
     </section>
 
@@ -290,26 +281,28 @@ function openLabel(item: BotPending): string {
 
     <BotItemsBoard :bot="current" :pending-count="overview ? overview.pending.length : null">
       <template #pending>
-        <section v-if="overview && overview.pending.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col gap-2">
-          <h3 id="bot-needs-title" class="m-0 text-xs font-semibold text-fg-muted">{{ NEEDS_TITLE }}</h3>
-          <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+        <section v-if="overview && overview.pending.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col">
+          <div class="flex min-h-9 items-center gap-2 border-b border-line-strong px-1">
+            <IconFermata :size="16" class="text-secondary" />
+            <h3 id="bot-needs-title" class="m-0 text-[0.9375rem] font-semibold">{{ NEEDS_TITLE }}</h3>
+          </div>
+          <ul class="m-0 flex list-none flex-col p-0">
             <li
               v-for="(item, index) in overview.pending"
               :key="`${item.sessionId}-${item.kind}-${index}`"
               data-test="needs-row"
-              class="flex items-center gap-2.5 rounded-lg border border-line bg-card px-3 py-2"
+              class="flex items-center gap-3 border-b border-line px-1 py-2.5"
             >
-              <DisplayStateIcon display="waiting" :size="14" />
               <div class="flex min-w-0 grow flex-col">
-                <span data-test="needs-what" class="truncate text-sm font-medium text-fg">{{ whatLine(item) }}</span>
-                <span data-test="needs-where" class="truncate text-xs text-fg-muted">{{ whereLine(item) }}</span>
+                <span data-test="needs-what" class="text-sm font-medium text-fg">{{ whatLine(item) }}</span>
+                <span data-test="needs-where" class="truncate text-[0.8125rem] text-fg-muted">{{ whereLine(item) }}</span>
               </div>
               <RouterLink
                 :to="openTarget(item)"
                 data-test="needs-open"
                 :aria-label="openLabel(item)"
                 :title="openLabel(item)"
-                class="flex h-7 shrink-0 items-center rounded-md border border-line-strong px-2.5 text-sm font-medium text-fg no-underline hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+                :class="BTN"
               >{{ NEEDS_OPEN }}</RouterLink>
             </li>
           </ul>

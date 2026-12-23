@@ -57,18 +57,18 @@ const steps = computed<{ label: string; state: StepState }[]>(() => [
       <span data-test="first-screen-avatar" class="inline-flex motion-safe:animate-pulse">
         <BotAvatar :bot="bot" :size="96" />
       </span>
-      <h2 data-test="first-screen-name" class="m-0 text-lg font-semibold text-fg">{{ bot.name }}</h2>
+      <h2 data-test="first-screen-name" class="m-0 text-xl font-semibold tracking-[-0.015em] text-fg">{{ bot.name }}</h2>
       <p data-test="first-screen-subtitle" class="m-0 text-sm text-fg-muted">{{ fill(FIRST_SUBTITLE, { agent: FIRST_AGENT }) }}</p>
     </div>
     <p v-if="failed" role="alert" class="m-0 rounded-md border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg">{{ FIRST_FAILED }}</p>
-    <ol class="m-0 flex w-full max-w-sm list-none flex-col gap-2 rounded-xl border border-line bg-card/60 p-3 text-left">
+    <ol class="m-0 flex w-full max-w-sm list-none flex-col border-t border-line p-0 text-left">
       <li
         v-for="step in steps"
         :key="step.label"
         data-test="first-step"
         :data-state="step.state"
         :aria-current="step.state === 'doing' ? 'step' : undefined"
-        class="flex items-center gap-2.5 text-sm"
+        class="flex min-h-11 items-center gap-3 border-b border-line text-sm"
         :class="step.state === 'todo' ? 'text-fg-subtle' : 'text-fg'"
       >
         <svg
@@ -87,8 +87,8 @@ const steps = computed<{ label: string; state: StepState }[]>(() => [
         <span>{{ step.label }}</span>
       </li>
     </ol>
-    <div class="flex w-full max-w-sm flex-col gap-1.5 text-left text-xs text-fg-muted">
-      <h3 data-test="first-look-title" class="m-0 text-xs font-medium text-fg">{{ projects.loaded ? FIRST_LOOK_READ : FIRST_LOOK_READING }}</h3>
+    <div class="flex w-full max-w-sm flex-col gap-1.5 text-left text-[0.8125rem] text-fg-muted">
+      <h3 data-test="first-look-title" class="m-0 text-sm font-semibold text-fg">{{ projects.loaded ? FIRST_LOOK_READ : FIRST_LOOK_READING }}</h3>
       <p data-test="first-look-projects" class="m-0">{{ projectsText }}</p>
       <p data-test="first-look-workspaces" class="m-0">{{ workspacesText }}</p>
     </div>

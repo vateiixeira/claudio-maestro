@@ -52,11 +52,11 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     await expect(page.getByText(/^Resposta de teste:/).first()).toBeVisible()
 
     // 4. Abrir um chat lateral.
-    await page.getByRole('button', { name: 'Chats laterais com Bot Percurso' }).click()
-    await page.getByRole('menuitem', { name: 'Novo chat com Bot Percurso' }).click()
+    await page.getByRole('button', { name: 'Nova conversa com Bot Percurso' }).click()
+    await page.getByRole('menuitem', { name: 'Nova conversa à parte' }).click()
     const tabs = page.getByRole('navigation', { name: 'Conversas' })
     await expect(tabs.getByRole('link')).toHaveCount(2)
-    await tabs.getByRole('link', { name: 'Home' }).click()
+    await tabs.getByRole('link', { name: 'Conversa principal' }).click()
     await expect(page.getByRole('paragraph').filter({ hasText: /^ola bot do percurso$/ })).toBeVisible()
 
     // 5. Renomear pelo menu de contexto.
@@ -71,18 +71,18 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     // 6. Pausar (faixa e compositor desligado) e retomar.
     await page.getByRole('button', { name: 'Ações de Bot Percurso Novo' }).click()
     await page.getByRole('menuitem', { name: 'Pausar bot' }).click()
-    await expect(page.getByText('Pausado. Nada roda por você até você reativar.')).toBeVisible()
+    await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toBeVisible()
     await expect(page.getByTestId('composer-paused')).toContainText('Retome o bot para escrever.')
     await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Retomar', exact: true }).click()
-    await expect(page.getByText('Pausado. Nada roda por você até você reativar.')).toHaveCount(0)
+    await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
 
     // 7. Editar a alma e salvar (pelas configurações do menu).
     await page.getByRole('button', { name: 'Ações de Bot Percurso Novo' }).click()
     await page.getByRole('menuitem', { name: /^Configurações do bot/ }).click()
     await expect(settings).toBeVisible()
-    await settings.getByTestId('soul-read').dblclick()
+    await settings.getByRole('button', { name: 'Editar tudo' }).click()
     const area = settings.getByTestId('soul-textarea')
     await area.fill('# Alma\n\nAlma do percurso.\n')
     await expect(settings.getByTestId('soul-status')).toHaveText('Não salvo')
@@ -110,10 +110,10 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
       return bot.notifications.taskComplete
     }).toBe(false)
 
-    // 10. Preferências → Bots: sem perguntar, o Novo Home Chat não abre diálogo.
+    // 10. Preferências → Bots: sem perguntar, a nova conversa principal não abre diálogo.
     await page.getByRole('link', { name: 'Preferências' }).click()
     await page.getByTestId('tab-bots').click()
-    const ask = page.getByRole('switch', { name: 'Perguntar antes de um novo Home Chat' })
+    const ask = page.getByRole('switch', { name: 'Perguntar antes de uma nova conversa principal' })
     await expect(ask).toBeChecked()
     await ask.click()
     preferenceChanged = true
@@ -121,10 +121,10 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     await page.getByRole('link', { name: 'Início', exact: true }).first().click()
     await page.locator(`a[href="/bots/${botId}"]:not([data-test="nav-bots"])`).first().click()
     await expect(page).toHaveURL(new RegExp(`/bots/${botId}`))
-    await page.getByRole('button', { name: 'Chats laterais com Bot Percurso Novo' }).click()
-    await page.getByRole('menuitem', { name: /Novo Home Chat/ }).click()
+    await page.getByRole('button', { name: 'Nova conversa com Bot Percurso Novo' }).click()
+    await page.getByRole('menuitem', { name: /Nova conversa principal/ }).click()
     await expect(page).toHaveURL(new RegExp(`/bots/${botId}\\?chat=`))
-    await expect(page.getByRole('dialog', { name: 'Começar um novo Home Chat?' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Começar uma nova conversa principal?' })).toHaveCount(0)
 
     // O chat do bot continua fora de qualquer projeto.
     await expect(page.locator(`[data-test="project"] a[href*="/bots/${botId}"]`)).toHaveCount(0)
@@ -142,7 +142,7 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     // O banco vale para a execução toda: devolve a preferência e tira o bot, saindo da tela antes.
     if (preferenceChanged) {
       await page.goto('/preferencias?aba=bots')
-      const ask = page.getByRole('switch', { name: 'Perguntar antes de um novo Home Chat' })
+      const ask = page.getByRole('switch', { name: 'Perguntar antes de uma nova conversa principal' })
       if (!(await ask.isChecked())) await ask.click()
       await expect(ask).toBeChecked()
     }

@@ -80,7 +80,7 @@ afterEach(() => vi.unstubAllGlobals())
 const section = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-test="bot-suggestions"]')
 
 describe('Sugestões: quando aparece', () => {
-  it('some com o up-next nulo (Look around desligado)', async () => {
+  it('some com o up-next nulo (ronda desligada)', async () => {
     const { wrapper } = await mountPanel(null)
     expect(section(wrapper).exists()).toBe(false)
   })
@@ -199,12 +199,12 @@ describe('Sugestões: Olhar agora', () => {
     const button = wrapper.get('[data-test="suggestions-look"]')
     expect(button.text()).toBe('Olhando…')
     expect(button.attributes('disabled')).toBeUndefined()
-    expect(button.attributes('aria-label')).toBe('Mostrar os passos do Look around')
+    expect(button.attributes('aria-label')).toBe('Mostrar os passos da ronda')
     expect(wrapper.find('[data-test="look-steps"]').exists()).toBe(false)
     await button.trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="look-steps"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="suggestions-look"]').attributes('aria-label')).toBe('Esconder os passos do Look around')
+    expect(wrapper.get('[data-test="suggestions-look"]').attributes('aria-label')).toBe('Esconder os passos da ronda')
     await wrapper.get('[data-test="suggestions-look"]').trigger('click')
     expect(wrapper.find('[data-test="look-steps"]').exists()).toBe(false)
   })

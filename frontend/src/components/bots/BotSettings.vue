@@ -12,13 +12,13 @@ import { NEW_CHAT_DEFAULT, NEW_MODEL_LABEL, NEW_PROJECT_NONE, NEW_REASONING_LABE
 import { SETTINGS_EDIT_PICTURE } from '../../bots/textsPage'
 import { SCHEDULE_GROUP } from '../../bots/textsRoutineSettings'
 import {
-  SETTINGS_ACTIVE, SETTINGS_AGENT_GROUP, SETTINGS_DELETE, SETTINGS_ITEMS_GROUP, SETTINGS_MEMORY, SETTINGS_MODEL,
+  SETTINGS_ACTIVE, SETTINGS_ACTIVE_DESCRIPTION, SETTINGS_AGENT_GROUP, SETTINGS_DELETE, SETTINGS_ITEMS_GROUP, SETTINGS_MEMORY, SETTINGS_MODEL,
   SETTINGS_MODEL_DESCRIPTION, SETTINGS_MUTE, SETTINGS_MUTE_DESCRIPTION, SETTINGS_NAME, SETTINGS_NOTIFICATIONS,
   SETTINGS_NOTIFY_COULD_NOT_FINISH, SETTINGS_NOTIFY_COULD_NOT_FINISH_DESCRIPTION, SETTINGS_NOTIFY_NEEDS_PERMISSION,
   SETTINGS_NOTIFY_NEEDS_PERMISSION_DESCRIPTION, SETTINGS_NOTIFY_TASK_COMPLETE, SETTINGS_NOTIFY_TASK_COMPLETE_DESCRIPTION,
   SETTINGS_PERMISSION_SAME, SETTINGS_PERMISSION_SAME_DESCRIPTION, SETTINGS_PERMISSIONS, SETTINGS_PERMISSIONS_DESCRIPTION,
   SETTINGS_PROJECT, SETTINGS_PROJECT_DESCRIPTION,
-  SETTINGS_SKILLS, SETTINGS_SOUL, SETTINGS_SOUL_AND_MEMORY, SETTINGS_STALE_DAYS, SETTINGS_STALE_NEVER, SETTINGS_STALE_SHORT,
+  SETTINGS_SKILLS, SETTINGS_SOUL, SETTINGS_SOUL_AND_MEMORY, SETTINGS_STALE_DAYS, SETTINGS_STALE_NEVER,
   SETTINGS_STALE_TITLE,
 } from '../../bots/textsSettings'
 import { ALL_EFFORTS, ALL_MODES, EFFORT_LABELS, MODE_LABELS } from '../../sessionOptions'
@@ -29,6 +29,8 @@ import { useProjectsStore } from '../../stores/projects'
 import type { BotItemsStale, BotNotifications, BotUpdate, Effort, PermissionMode } from '../../types/api'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
 import BypassConfirmDialog from '../session/BypassConfirmDialog.vue'
+import ChoiceList, { type Choice } from '../ui/ChoiceList.vue'
+import { BTN_DANGER } from '../ui/buttonStyles'
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import BotGitHub from './BotGitHub.vue'
 import BotAvatar from './BotAvatar.vue'
@@ -187,30 +189,27 @@ const modelOptions = computed<MenuOption[]>(() => [
     .filter((entry) => entry.value !== 'default')
     .map((entry) => ({ value: entry.value, label: entry.displayName, description: entry.description })),
 ])
-const effortOptions: MenuOption[] = [
+const effortOptions: Choice<Effort | typeof DEFAULT>[] = [
   { value: DEFAULT, label: NEW_CHAT_DEFAULT },
   ...ALL_EFFORTS.map((value) => ({ value, label: EFFORT_LABELS[value] })),
 ]
 const model = computed(() => shown('model') as string | null)
 const effort = computed(() => shown('effort') as Effort | null)
 const modelText = computed(() => models.modelsFor('claude').find((entry) => entry.value === model.value)?.displayName ?? model.value ?? NEW_CHAT_DEFAULT)
-const effortText = computed(() => (effort.value ? EFFORT_LABELS[effort.value] : NEW_CHAT_DEFAULT))
 
 // --- Permissions ---------------------------------------------------------------------------------------
 
-const permissionOptions: MenuOption[] = [
-  { value: SAME, label: SETTINGS_PERMISSION_SAME, description: SETTINGS_PERMISSION_SAME_DESCRIPTION },
+const permissionOptions: Choice<PermissionMode | typeof SAME>[] = [
+  { value: SAME, label: SETTINGS_PERMISSION_SAME, hint: SETTINGS_PERMISSION_SAME_DESCRIPTION },
   ...MODES.map((mode) => ({ value: mode, label: MODE_LABELS[mode] })),
 ]
 const permission = computed(() => shown('permission_mode') as PermissionMode | null)
-const permissionText = computed(() => (permission.value ? MODE_LABELS[permission.value] ?? permission.value : SETTINGS_PERMISSION_SAME))
 const confirmingBypass = ref(false)
 
-function choosePermission(value: string) {
-  if (value === (permission.value ?? SAME)) return
+function choosePermission(value: PermissionMode | typeof SAME) {
   if (value === SAME) void save({ permission_mode: null })
   else if (value === 'bypassPermissions') confirmingBypass.value = true
-  else void save({ permission_mode: value as PermissionMode })
+  else void save({ permission_mode: value })
 }
 
 function confirmBypass() {
@@ -227,7 +226,7 @@ function setActive(on: boolean) {
 }
 
 const stale = computed(() => shown('items_stale') as BotItemsStale)
-const staleLabel = (value: BotItemsStale) => (value === 'never' ? SETTINGS_STALE_NEVER : fill(SETTINGS_STALE_DAYS, { days: value }))
+const staleOptions: Choice<BotItemsStale>[] = STALE.map((value) => ({ value, label: value === 'never' ? SETTINGS_STALE_NEVER : fill(SETTINGS_STALE_DAYS, { days: value }) }))
 
 // --- Notifications -------------------------------------------------------------------------------------
 
@@ -264,27 +263,29 @@ async function confirmDelete() {
   }
 }
 
-const group = 'm-0 flex h-7 items-center border-b border-line-strong text-xs text-fg-subtle'
+const group = 'm-0 border-b border-line-strong pb-2 text-[0.9375rem] font-semibold text-fg'
 const row = 'flex items-center gap-4 border-b border-line py-3'
+/** A row whose options are all on the screen, under what they are for. */
+const choiceRow = 'flex flex-col gap-3 border-b border-line py-3'
 </script>
 
 <template>
-  <div v-if="bot" ref="root" data-test="bot-settings" class="flex flex-col gap-6 px-4 py-4">
+  <div v-if="bot" ref="root" data-test="bot-settings" class="flex flex-col gap-8 px-4 py-5">
     <p v-if="error" data-test="settings-error" role="alert" class="m-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ error }}</p>
 
     <section class="flex flex-col gap-4">
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-4">
         <button
           type="button"
           data-test="settings-picture"
           :aria-label="SETTINGS_EDIT_PICTURE"
           :title="SETTINGS_EDIT_PICTURE"
           :aria-expanded="pickingPicture"
-          class="cursor-pointer rounded-[24%] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="shrink-0 cursor-pointer rounded-[24%] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           @click="pickingPicture = !pickingPicture"
-        ><BotAvatar :bot="{ mascot: shown('mascot') as string, color: shown('color') as string, name: bot.name }" :size="48" decorative /></button>
-        <div class="flex min-w-0 grow flex-col gap-1">
-          <label :for="NAME_ID" class="text-sm text-fg-muted">{{ SETTINGS_NAME }}</label>
+        ><BotAvatar :bot="{ mascot: shown('mascot') as string, color: shown('color') as string, name: bot.name }" :size="64" decorative /></button>
+        <div class="flex min-w-0 grow flex-col gap-1.5">
+          <label :for="NAME_ID" class="text-sm font-medium text-fg">{{ SETTINGS_NAME }}</label>
           <input
             :id="NAME_ID"
             v-model="nameText"
@@ -292,7 +293,7 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
             data-test="settings-name"
             autocomplete="off"
             :maxlength="NAME_MAX"
-            class="h-9 w-full rounded-md border border-line-strong bg-elevated px-2.5 text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary"
+            class="field h-10 text-sm"
             @focus="editingName = true"
             @blur="commitName"
             @keydown.enter.prevent="commitName"
@@ -313,7 +314,7 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       <div :class="[row, 'flex-wrap']">
         <div class="min-w-48 flex-1">
           <div class="text-sm font-medium text-fg">{{ SETTINGS_PROJECT }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ SETTINGS_PROJECT_DESCRIPTION }}</p>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ SETTINGS_PROJECT_DESCRIPTION }}</p>
         </div>
         <OptionMenu
           :name="SETTINGS_PROJECT"
@@ -326,42 +327,44 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       <div :class="[row, 'flex-wrap']">
         <div class="min-w-48 flex-1">
           <div class="text-sm font-medium text-fg">{{ SETTINGS_MODEL }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ SETTINGS_MODEL_DESCRIPTION }}</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <OptionMenu
-            :name="NEW_MODEL_LABEL"
-            :prefix="`${NEW_MODEL_LABEL}:`"
-            :text="modelText"
-            :options="modelOptions"
-            :selected="model ?? DEFAULT"
-            @select="(value) => save({ model: value === DEFAULT ? null : value })"
-          />
-          <OptionMenu
-            :name="NEW_REASONING_LABEL"
-            :prefix="`${NEW_REASONING_LABEL}:`"
-            :text="effortText"
-            :options="effortOptions"
-            :selected="effort ?? DEFAULT"
-            @select="(value) => save({ effort: value === DEFAULT ? null : (value as Effort) })"
-          />
-        </div>
-      </div>
-      <div :class="[row, 'flex-wrap']">
-        <div class="min-w-48 flex-1">
-          <div class="text-sm font-medium text-fg">{{ SETTINGS_PERMISSIONS }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ SETTINGS_PERMISSIONS_DESCRIPTION }}</p>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ SETTINGS_MODEL_DESCRIPTION }}</p>
         </div>
         <OptionMenu
-          :name="SETTINGS_PERMISSIONS"
-          :text="permissionText"
+          :name="NEW_MODEL_LABEL"
+          :text="modelText"
+          :options="modelOptions"
+          :selected="model ?? DEFAULT"
+          @select="(value) => save({ model: value === DEFAULT ? null : value })"
+        />
+      </div>
+      <div :class="choiceRow">
+        <ChoiceList
+          test="settings-effort"
+          :label="NEW_REASONING_LABEL"
+          :model-value="effort ?? DEFAULT"
+          :options="effortOptions"
+          @update:model-value="(value) => save({ effort: value === DEFAULT ? null : value })"
+        />
+      </div>
+      <div :class="choiceRow">
+        <div>
+          <div class="text-sm font-medium text-fg">{{ SETTINGS_PERMISSIONS }}</div>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ SETTINGS_PERMISSIONS_DESCRIPTION }}</p>
+        </div>
+        <ChoiceList
+          test="settings-permission"
+          hide-label
+          :label="SETTINGS_PERMISSIONS"
+          :model-value="permission ?? SAME"
           :options="permissionOptions"
-          :selected="permission ?? SAME"
-          @select="choosePermission"
+          @update:model-value="choosePermission"
         />
       </div>
       <div :class="row">
-        <div class="flex-1 text-sm font-medium text-fg">{{ SETTINGS_ACTIVE }}</div>
+        <div class="flex-1">
+          <div class="text-sm font-medium text-fg">{{ SETTINGS_ACTIVE }}</div>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ SETTINGS_ACTIVE_DESCRIPTION }}</p>
+        </div>
         <ToggleSwitch data-test="settings-active" :model-value="active" :label="SETTINGS_ACTIVE" @update:model-value="setActive" />
       </div>
     </section>
@@ -379,20 +382,14 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
 
     <section class="flex flex-col" :aria-labelledby="`${NAME_ID}-items`">
       <h2 :id="`${NAME_ID}-items`" :class="group">{{ SETTINGS_ITEMS_GROUP }}</h2>
-      <div :class="[row, 'flex-wrap']">
-        <div class="min-w-32 flex-1 text-sm font-medium text-fg">{{ SETTINGS_STALE_SHORT }}</div>
-        <div role="group" :aria-label="SETTINGS_STALE_TITLE" class="inline-flex rounded-md border border-line-strong p-0.5">
-          <button
-            v-for="value in STALE"
-            :key="value"
-            type="button"
-            :data-test="`settings-stale-${value}`"
-            :aria-pressed="stale === value"
-            class="h-7 cursor-pointer rounded border-0 px-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary"
-            :class="stale === value ? 'bg-card text-fg' : 'bg-transparent text-fg-muted hover:text-fg'"
-            @click="stale !== value && save({ items_stale: value })"
-          >{{ staleLabel(value) }}</button>
-        </div>
+      <div :class="choiceRow">
+        <ChoiceList
+          test="settings-stale"
+          :label="SETTINGS_STALE_TITLE"
+          :model-value="stale"
+          :options="staleOptions"
+          @update:model-value="(value) => save({ items_stale: value })"
+        />
       </div>
     </section>
 
@@ -418,14 +415,14 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       <div :class="row">
         <div class="flex-1">
           <div class="text-sm font-medium text-fg">{{ SETTINGS_MUTE }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ SETTINGS_MUTE_DESCRIPTION }}</p>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ SETTINGS_MUTE_DESCRIPTION }}</p>
         </div>
         <ToggleSwitch data-test="settings-mute" :model-value="muted" :label="SETTINGS_MUTE" @update:model-value="setNotification('muted', $event)" />
       </div>
       <div v-for="channel in CHANNELS" :key="channel.key" :class="row">
         <div class="flex-1">
           <div class="text-sm font-medium text-fg">{{ channel.label }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ channel.description }}</p>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ channel.description }}</p>
         </div>
         <ToggleSwitch
           :data-test="`settings-notify-${channel.key}`"
@@ -441,7 +438,7 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
       <button
         type="button"
         data-test="settings-delete"
-        class="h-9 cursor-pointer rounded-lg border border-diff-del-fg/45 bg-transparent px-3.5 text-sm font-medium text-diff-del-fg hover:bg-diff-del-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        :class="BTN_DANGER"
         @click="deleting = true"
       >{{ SETTINGS_DELETE }}</button>
     </div>

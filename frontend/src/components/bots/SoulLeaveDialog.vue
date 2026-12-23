@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { fill } from '../../bots/texts'
 import { SOUL_FILE_CHANGED_ON_DISK, SOUL_KEEP_MINE, SOUL_LEAVE_DESCRIPTION, SOUL_USE_THEIRS } from '../../bots/textsSoul'
+import { BTN, BTN_PRIMARY } from '../ui/buttonStyles'
 
 // What to do with an edit of the soul that is waiting for a choice (the file changed on the disk) before leaving the settings.
 // Dismissing (Esc) stays, as in the Orca. The focus starts on "Usar a do disco", which writes nothing over the disk.
@@ -65,13 +66,13 @@ onBeforeUnmount(() => {
           ref="theirsButton"
           type="button"
           data-test="soul-leave-theirs"
-          class="h-9 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+          :class="BTN"
           @click="emit('theirs')"
         >{{ SOUL_USE_THEIRS }}</button>
         <button
           type="button"
           data-test="soul-leave-mine"
-          class="h-9 cursor-pointer rounded-lg border-0 bg-primary px-3.5 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          :class="BTN_PRIMARY"
           @click="emit('mine')"
         >{{ SOUL_KEEP_MINE }}</button>
       </div>

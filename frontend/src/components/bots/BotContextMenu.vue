@@ -27,7 +27,9 @@ const WIDTH = 224
 const root = ref<HTMLElement | null>(null)
 const height = ref(0)
 let opener: HTMLElement | null = null
-const style = computed(() => ({
+// On a phone the menu is a sheet at the bottom edge, near the thumb (`menu-panel`), wherever it was asked for.
+const phone = window.innerWidth < 640
+const style = computed(() => (phone ? { left: '0', right: '0', bottom: '0' } : {
   left: `${Math.max(8, Math.min(props.x, window.innerWidth - WIDTH - 8))}px`,
   top: `${Math.max(8, Math.min(props.y, window.innerHeight - height.value - 8))}px`,
   width: `${WIDTH}px`,
@@ -85,11 +87,12 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
+    <div class="menu-scrim" aria-hidden="true" />
     <div
       ref="root"
       role="menu"
       data-test="bot-menu"
-      class="fixed z-[60] flex flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg"
+      class="menu-panel fixed z-[60] flex flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg"
       :style="style"
     >
       <button
@@ -100,7 +103,7 @@ onBeforeUnmount(() => {
         data-test="bot-menu-item"
         :data-id="item.id"
         tabindex="-1"
-        class="cursor-pointer rounded-md px-2.5 py-1.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted"
+        class="cursor-pointer rounded-md px-2.5 py-2 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted"
         :class="item.danger ? 'text-diff-del-fg hover:bg-diff-del-bg focus:bg-diff-del-bg' : 'text-fg hover:bg-elevated focus:bg-elevated'"
         @click="emit('select', item.id)"
       >{{ item.label }}</button>

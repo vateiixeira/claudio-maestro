@@ -7,7 +7,7 @@ describe('textsRoutineRows (TX 3)', () => {
     expect(texts.ROW_DUE_NOW).toBe('Na hora de olhar')
     expect(texts.ROW_RUNS_EVERY).toBe('Roda {every}')
     expect(texts.ROW_LOOK_FIRST).toBe('Depois da sua primeira conversa, depois, {every}')
-    expect(texts.LOOK_SETTINGS).toBe('Configurações do Look around')
+    expect(texts.LOOK_SETTINGS).toBe('Configurações da ronda')
     expect(texts.TIDY_SETTINGS).toBe('Configurações da arrumação')
   })
 

@@ -18,18 +18,23 @@ function mountGroup(props: Record<string, unknown> = {}) {
 }
 
 describe('BotItemsGroup', () => {
-  it('a confirmação de Parados fecha quando o grupo esvazia, e não volta sozinha', async () => {
+  it('"Cancelar todos" avisa na hora, sem confirmação, e some quando não há parados', async () => {
     const wrapper = mountGroup()
-    await wrapper.get('[data-test="stale-cancel-all"]').trigger('click')
-    expect(wrapper.find('[data-test="stale-confirm"]').exists()).toBe(true)
+    const button = wrapper.get('[data-test="stale-cancel-all"]')
+    expect(button.text()).toBe('Cancelar todos (2)')
+    await button.trigger('click')
+    expect(wrapper.emitted('cancelStale')).toHaveLength(1)
     await wrapper.setProps({ staleCount: 0, count: 0, rows: [] })
-    expect(wrapper.find('[data-test="stale-confirm"]').exists()).toBe(false)
-    await wrapper.setProps({ staleCount: 2, count: 2 })
-    expect(wrapper.find('[data-test="stale-confirm"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="stale-cancel-all"]').exists()).toBe(false)
+  })
+
+  it('só o grupo que espera a pessoa leva a fermata', () => {
+    expect(mountGroup({ id: 'needs_you', title: 'Espera você' }).get('[data-test="group-toggle"]').find('.text-secondary').exists()).toBe(true)
+    expect(mountGroup({ id: 'working', title: 'Em andamento' }).get('[data-test="group-toggle"]').find('.text-secondary').exists()).toBe(false)
   })
 
   it('sem cabeçalho o grupo mostra as linhas sempre abertas e não tem botão de dobrar', () => {
-    const wrapper = mountGroup({ id: 'needs_you', title: 'Precisa de você', headless: true, open: false })
+    const wrapper = mountGroup({ id: 'needs_you', title: 'Espera você', headless: true, open: false })
     expect(wrapper.find('[data-test="group-toggle"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-test="item-row"]')).toHaveLength(1)
   })

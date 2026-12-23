@@ -18,7 +18,7 @@ const text = computed(() => props.description?.trim() || fill(CHAT_EMPTY_SUBTITL
 <template>
   <div data-test="bot-chat-empty" class="flex flex-col items-center gap-3 px-4 py-10 text-center">
     <BotAvatar :bot="bot" :size="96" />
-    <h2 data-test="bot-chat-empty-name" class="m-0 text-lg font-semibold text-fg">{{ bot.name }}</h2>
+    <h2 data-test="bot-chat-empty-name" class="m-0 text-xl font-semibold tracking-[-0.015em] text-fg">{{ bot.name }}</h2>
     <p data-test="bot-chat-empty-text" class="m-0 max-w-[46ch] text-sm leading-relaxed text-fg-muted">{{ text }}</p>
   </div>
 </template>

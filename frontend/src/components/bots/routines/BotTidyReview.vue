@@ -12,6 +12,7 @@ import {
 } from '../../../bots/textsRoutineSettings'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useNoticeStore } from '../../../stores/notice'
+import { BTN, BTN_DANGER, BTN_PRIMARY } from '../../ui/buttonStyles'
 
 // The review of the last tidy-up: what it learned from the chats and what it tidied, with the Undo. From the settings it is opened
 // by "Revisar"; from the Home Chat (`fromChat`) it also offers to open the History of the memory. It shows what the store has and asks
@@ -114,8 +115,7 @@ function openHistory(): void {
   emit('close')
 }
 
-const button = 'h-9 cursor-pointer rounded-lg border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50'
-const groupTitle = 'm-0 text-xs text-fg-subtle'
+const groupTitle = 'm-0 text-sm font-semibold text-fg'
 </script>
 
 <template>
@@ -127,11 +127,11 @@ const groupTitle = 'm-0 text-xs text-fg-subtle'
         aria-modal="true"
         data-test="tidy-review"
         :aria-labelledby="titleId"
-        class="dialog-panel flex max-h-full w-full max-w-[520px] flex-col gap-3.5 overflow-y-auto p-5"
+        class="dialog-panel flex max-h-full w-full max-w-[520px] flex-col gap-4 overflow-y-auto p-5"
       >
         <div class="flex flex-col gap-0.5">
           <h2 :id="titleId" data-test="review-title" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
-          <p v-if="last" data-test="review-subtitle" class="m-0 text-xs text-fg-muted">{{ subtitle }}</p>
+          <p v-if="last" data-test="review-subtitle" class="m-0 text-[0.8125rem] text-fg-muted">{{ subtitle }}</p>
         </div>
 
         <section v-if="learned.length" class="flex flex-col gap-1.5">
@@ -148,12 +148,12 @@ const groupTitle = 'm-0 text-xs text-fg-subtle'
           </ul>
         </section>
 
-        <p data-test="review-note" class="m-0 text-xs text-fg-muted">{{ undone ? REVIEW_UNDONE : REVIEW_UNDO_NOTE }}</p>
+        <p data-test="review-note" class="m-0 text-[0.8125rem] text-fg-muted">{{ undone ? REVIEW_UNDONE : REVIEW_UNDO_NOTE }}</p>
 
         <div class="dialog-actions flex flex-wrap justify-end gap-2">
-          <button type="button" data-test="review-undo" :disabled="!canUndo" :class="[button, 'border-diff-del-fg/45 bg-transparent text-diff-del-fg hover:bg-diff-del-bg']" @click="undo">{{ REVIEW_UNDO }}</button>
-          <button v-if="fromChat" type="button" data-test="review-open-history" :class="[button, 'border-line-strong bg-transparent text-fg hover:bg-card']" @click="openHistory">{{ REVIEW_OPEN_HISTORY }}</button>
-          <button ref="doneButton" type="button" data-test="review-done" :class="[button, 'border-0 bg-primary font-semibold text-primary-fg hover:bg-primary-soft']" @click="emit('close')">{{ REVIEW_DONE }}</button>
+          <button type="button" data-test="review-undo" :disabled="!canUndo" :class="BTN_DANGER" @click="undo">{{ REVIEW_UNDO }}</button>
+          <button v-if="fromChat" type="button" data-test="review-open-history" :class="BTN" @click="openHistory">{{ REVIEW_OPEN_HISTORY }}</button>
+          <button ref="doneButton" type="button" data-test="review-done" :class="BTN_PRIMARY" @click="emit('close')">{{ REVIEW_DONE }}</button>
         </div>
       </section>
     </div>

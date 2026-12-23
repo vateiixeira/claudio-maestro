@@ -11,7 +11,8 @@ import { useMinuteClock } from '../../../minuteClock'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
 import type { TidyEvery, TidyUpView } from '../../../types/botRoutines'
-import OptionMenu, { type MenuOption } from '../../session/OptionMenu.vue'
+import { BTN, ERROR, LINK } from '../../ui/buttonStyles'
+import ChoiceList, { type Choice } from '../../ui/ChoiceList.vue'
 import ToggleSwitch from '../../ui/ToggleSwitch.vue'
 import BotTidyReview from './BotTidyReview.vue'
 
@@ -58,7 +59,11 @@ const line = computed(() => tidyLine(
   { setting: { ...saved.value, on: on.value, every: every.value }, last: view.value?.last ?? null, running: false, turnedOff: null, error: null },
   now.value,
 ))
-const everyOptions: MenuOption[] = (Object.keys(TIDY_EVERY_LABELS) as TidyEvery[]).map((value) => ({ value, label: TIDY_EVERY_LABELS[value] }))
+// The label says how often and, after the comma, at what hours: the hours go on a line of their own.
+const everyOptions: Choice<TidyEvery>[] = (Object.keys(TIDY_EVERY_LABELS) as TidyEvery[]).map((value) => {
+  const [label, ...hours] = TIDY_EVERY_LABELS[value].split(', ')
+  return { value, label: label!, hint: hours.join(', ') }
+})
 
 const last = computed(() => view.value?.last ?? null)
 const lastText = computed(() => {
@@ -85,7 +90,7 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
     <div :class="row">
       <div class="min-w-48 flex-1">
         <h3 :id="TITLE_ID" tabindex="-1" data-test="tidy-up-title" data-section-head class="m-0 text-sm font-medium text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ MEMORY_UPKEEP }}</h3>
-        <p data-test="tidy-up-line" class="m-0 text-xs text-fg-muted">{{ line }}</p>
+        <p data-test="tidy-up-line" class="m-0 text-[0.8125rem] text-fg-muted">{{ line }}</p>
       </div>
       <ToggleSwitch data-test="tidy-up-on" :model-value="on" :label="MEMORY_UPKEEP" @update:model-value="change('on', $event)" />
     </div>
@@ -96,44 +101,41 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
     </template>
 
     <template v-else>
-      <div :class="[row, 'items-start']">
-        <div class="min-w-48 flex-1">
-          <div class="text-sm font-medium text-fg">{{ TIDY_HOW_OFTEN }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ TIDY_HELP }}</p>
-        </div>
-        <OptionMenu
-          :name="TIDY_HOW_OFTEN"
-          :text="TIDY_EVERY_LABELS[every]"
+      <div class="flex flex-col gap-2 border-b border-line py-3">
+        <ChoiceList
+          test="tidy-up-every"
+          :label="TIDY_HOW_OFTEN"
+          :model-value="every"
           :options="everyOptions"
-          :selected="every"
-          @select="(value) => value !== every && change('every', value as TidyEvery)"
+          @update:model-value="change('every', $event)"
         />
+        <p class="m-0 text-[0.8125rem] text-fg-muted">{{ TIDY_HELP }}</p>
       </div>
 
       <div class="flex flex-col gap-0.5 border-b border-line py-3">
         <template v-if="lastText">
           <div class="text-sm font-medium text-fg">{{ TIDY_LAST }}</div>
-          <p class="m-0 text-xs text-fg-muted">
+          <p class="m-0 text-[0.8125rem] text-fg-muted">
             <span data-test="tidy-up-last">{{ lastText }}</span>
             <template v-if="last">, <button
               type="button"
               data-test="tidy-up-review"
-              class="cursor-pointer border-0 bg-transparent p-0 text-xs text-ok underline hover:no-underline focus-visible:outline-2 focus-visible:outline-primary"
+              class="cursor-pointer border-0 bg-transparent p-0" :class="LINK"
               @click="reviewing = true"
             >{{ TIDY_REVIEW }}</button></template>
           </p>
         </template>
-        <p v-else data-test="tidy-up-last" class="m-0 text-xs text-fg-muted">{{ TIDY_NOT_YET }}</p>
+        <p v-else data-test="tidy-up-last" class="m-0 text-[0.8125rem] text-fg-muted">{{ TIDY_NOT_YET }}</p>
       </div>
 
-      <p v-if="error" data-test="tidy-up-error" role="status" class="m-0 pt-3 text-sm text-diff-del-fg">{{ error }}</p>
-      <p class="m-0 pt-3 text-xs text-fg-muted">{{ MAESTRO_MUST_RUN }}</p>
+      <p v-if="error" data-test="tidy-up-error" role="status" class="pt-3" :class="ERROR">{{ error }}</p>
+      <p class="m-0 pt-3 text-[0.8125rem] text-fg-muted">{{ MAESTRO_MUST_RUN }}</p>
       <div class="pt-3">
         <button
           type="button"
           data-test="tidy-up-now"
           :disabled="tidying || paused"
-          class="h-9 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+          :class="BTN"
           @click="routines.tidyNow(botId)"
         >{{ tidying ? TIDYING : TIDY_NOW }}</button>
       </div>

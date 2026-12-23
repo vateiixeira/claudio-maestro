@@ -12,6 +12,7 @@ import {
   ITEM_ASK_OTHER_LABEL, ITEM_ASK_OTHER_TO_BOX, ITEM_ASK_RECOMMENDED, ITEM_ASK_REPLACED, ITEM_ASK_REPLACED_BY_NEWER, ITEM_ASK_SEND,
   ITEM_ASK_SEND_OTHER, ITEM_ASK_SENDING, ITEM_ASK_SKIPPED, ITEM_ASK_SUGGESTED, ITEM_ASK_YOUR_ANSWER, NEEDS_SKIP,
 } from '../../../bots/textsItems'
+import { BTN, BTN_PRIMARY, BTN_QUIET } from '../../ui/buttonStyles'
 import type { BotItem, BotItemDecision, BotItemQuestionView } from '../../../types/api'
 
 // What the bot asked an item in Needs you, and the answers: a row per quick reply (the recommended one first), "Outra…" for the
@@ -267,10 +268,8 @@ defineExpose({
   },
 })
 
-const KEY = 'inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] border border-line-strong px-1 font-mono text-[0.6875rem] text-fg-muted'
-const ROW = 'flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-1 text-left text-sm text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'
-const BUTTON = 'h-8 shrink-0 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'
-const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3 text-sm font-medium text-primary-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:opacity-40'
+const KEY = 'inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] border border-line-strong px-1 font-sans text-xs text-fg-muted tabular-nums'
+const ROW = 'flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg pointer-coarse:min-h-11 border-0 bg-transparent px-2 py-1.5 text-left text-sm text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'
 </script>
 
 <template>
@@ -279,10 +278,10 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
     ref="root"
     data-test="item-question"
     :data-bot="botName"
-    class="flex flex-col gap-1.5"
+    class="flex flex-col gap-2"
   >
-    <p v-if="replaced" role="status" data-test="ask-replaced" class="m-0 text-sm font-medium text-secondary">{{ ITEM_ASK_REPLACED }}</p>
-    <div v-if="replaced" data-test="ask-replaced-old" class="rounded-lg border border-line px-3 py-2 text-sm text-fg-muted">
+    <p v-if="replaced" role="status" data-test="ask-replaced" class="m-0 text-sm font-medium text-secondary-soft">{{ ITEM_ASK_REPLACED }}</p>
+    <div v-if="replaced" data-test="ask-replaced-old" class="border-b border-line pb-2.5 text-sm text-fg-muted">
       <p class="m-0 text-xs text-fg-subtle">{{ ITEM_ASK_REPLACED_BY_NEWER }}</p>
       <p v-if="replacedLines.length === 0" class="m-0 mt-1 line-clamp-2">{{ replaced.gist }}</p>
       <p v-for="line in replacedLines" :key="line" class="m-0 mt-1 whitespace-pre-line">{{ line }}<span class="text-fg-subtle">, {{ ITEM_ASK_NOT_SENT_YET }}</span></p>
@@ -304,17 +303,17 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
         v-for="index in folded"
         :key="`${eventId}:${index}`"
         data-test="ask-folded"
-        class="flex min-h-8 items-baseline gap-2 rounded-lg px-2 py-1 text-sm"
+        class="flex items-center gap-2 border-b border-line py-1.5 text-sm"
       >
         <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <span class="text-fg-muted">{{ questionLine(decisions[index]!.prompt) }}</span>
-          <template v-if="foldedAnswer(index)"> <span aria-hidden="true" class="text-fg-subtle">→</span> <span class="whitespace-pre-line text-fg">{{ foldedAnswer(index) }}</span></template>
+          <span class="block text-[0.8125rem] text-fg-muted">{{ questionLine(decisions[index]!.prompt) }}</span>
+          <span v-if="foldedAnswer(index)" class="block font-medium whitespace-pre-line text-fg">{{ foldedAnswer(index) }}</span>
         </span>
         <span class="shrink-0 text-xs text-fg-subtle">{{ foldedAnswer(index) ? ITEM_ASK_ANSWERED : ITEM_ASK_SKIPPED }}</span>
         <button
           type="button"
           data-test="ask-change"
-          :class="[BUTTON, 'h-6 px-2 text-xs']"
+          :class="BTN_QUIET"
           :disabled="disabled"
           :aria-label="fill(ITEM_ASK_CHANGE_ANSWER, { question: questionLine(decisions[index]!.prompt), answer: foldedAnswer(index) || ITEM_ASK_SKIPPED })"
           @click="change(index)"
@@ -327,9 +326,8 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
         role="group"
         :aria-label="questionLine(shownDecision.prompt)"
         data-test="ask-decision"
-        class="rounded-xl border border-line bg-panel p-1.5"
       >
-        <div class="markdown px-2 pb-1 pt-0.5 text-sm font-semibold" v-html="renderMarkdown(shownDecision.prompt)" />
+        <div class="markdown pb-1.5 font-semibold" v-html="renderMarkdown(shownDecision.prompt)" />
 
         <button
           v-for="(option, at) in shownOptions"
@@ -355,7 +353,7 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
           </span>
           <span class="min-w-0 flex-1">
             <span data-test="ask-option-label" class="[overflow-wrap:anywhere]">{{ option.label }}</span>
-            <span v-if="option.detail" class="ml-2 text-xs text-fg-subtle">{{ option.detail }}</span>
+            <span v-if="option.detail" class="block text-[0.8125rem] text-fg-muted">{{ option.detail }}</span>
           </span>
           <template v-if="option.recommended">
             <span class="shrink-0 text-xs text-fg-subtle">{{ ITEM_ASK_RECOMMENDED }}</span>
@@ -376,8 +374,8 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
           <span class="min-w-0 flex-1 truncate">{{ ITEM_ASK_OTHER }}</span>
         </button>
 
-        <div v-if="otherShown(shown)" class="flex flex-col gap-1 px-2 pb-1 pt-0.5">
-          <div class="flex items-center gap-2">
+        <div v-if="otherShown(shown)" class="flex flex-col gap-1.5 px-2 pt-1 pb-1">
+          <div class="flex flex-wrap items-center gap-2">
             <input
               ref="field"
               type="text"
@@ -387,7 +385,7 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
               :placeholder="ITEM_ASK_YOUR_ANSWER"
               :aria-label="ITEM_ASK_OTHER_LABEL"
               :title="ITEM_ASK_OTHER_TO_BOX"
-              class="h-8 min-w-0 flex-1 rounded-lg border border-line-strong bg-card px-2 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
+              class="h-10 min-w-40 flex-1 rounded-lg border border-line-strong bg-bg px-3 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
               @input="drafts[shown] = ($event.target as HTMLInputElement).value"
               @keydown="onOtherKey(shown, $event)"
             >
@@ -395,7 +393,7 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
               v-if="!shownDecision.multi"
               type="button"
               data-test="ask-send-other"
-              :class="PRIMARY"
+              :class="BTN_PRIMARY"
               :disabled="disabled || draftOf(shown).trim() === ''"
               @click="choose(shown, draftOf(shown))"
             >{{ ITEM_ASK_SEND_OTHER }}</button>
@@ -403,12 +401,12 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
           <p class="m-0 text-xs text-fg-subtle">{{ ITEM_ASK_OTHER_TO_BOX }}</p>
         </div>
 
-        <div class="flex items-center justify-end gap-2 px-2 pb-0.5 pt-1">
+        <div class="flex items-center justify-end gap-2 pt-1.5 empty:hidden">
           <button
             v-if="open.length > 1"
             type="button"
             data-test="ask-skip"
-            :class="BUTTON"
+            :class="BTN"
             :disabled="disabled"
             @click="skip(shown)"
           >{{ NEEDS_SKIP }}</button>
@@ -416,25 +414,25 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
             v-if="shownDecision.multi"
             type="button"
             data-test="ask-multi-action"
-            :class="PRIMARY"
+            :class="BTN_PRIMARY"
             :disabled="disabled || !canCommit(shown)"
             @click="commitMulti(shown)"
           >{{ isLast ? (sending ? ITEM_ASK_SENDING : ITEM_ASK_SEND) : ITEM_ASK_NEXT }}</button>
         </div>
       </div>
 
-      <div v-if="open.length > 1" class="flex items-center gap-2 px-2">
-        <span data-test="ask-count" class="min-w-0 flex-1 truncate text-xs text-fg-muted">{{ fill(ITEM_ASK_ANSWERED_COUNT, { count: answered, total: decisions.length }) }}</span>
+      <div v-if="open.length > 1" class="flex items-center gap-2">
+        <span data-test="ask-count" class="min-w-0 flex-1 truncate text-[0.8125rem] text-fg-muted">{{ fill(ITEM_ASK_ANSWERED_COUNT, { count: answered, total: decisions.length }) }}</span>
         <button
           type="button"
           data-test="ask-footer-send"
-          :class="PRIMARY"
+          :class="shownDecision?.multi ? BTN : BTN_PRIMARY"
           :disabled="disabled || !anyPick"
           :aria-busy="sending ? 'true' : undefined"
           @click="send"
         >{{ sending ? ITEM_ASK_SENDING : ITEM_ASK_SEND }}</button>
       </div>
-      <p v-else-if="sending" role="status" data-test="ask-sending" class="m-0 px-2 text-xs text-fg-muted">{{ ITEM_ASK_SENDING }}</p>
+      <p v-else-if="sending" role="status" data-test="ask-sending" class="m-0 text-[0.8125rem] text-fg-muted">{{ ITEM_ASK_SENDING }}</p>
     </template>
   </div>
 </template>

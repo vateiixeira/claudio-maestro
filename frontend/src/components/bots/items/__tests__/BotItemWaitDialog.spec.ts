@@ -27,8 +27,8 @@ describe('BotItemWaitDialog', () => {
     const wrapper = await mountDialog({ title: 'X', count: 1 })
     expect(document.activeElement).toBe(field(wrapper).element)
     expect(field(wrapper).attributes('maxlength')).toBe('200')
-    expect(field(wrapper).attributes('placeholder')).toBe('Espera o quê?')
-    expect(field(wrapper).attributes('aria-label')).toBe('Espera o quê?')
+    expect(field(wrapper).attributes('placeholder')).toBe('Ex.: a resposta do cliente')
+    expect(wrapper.get(`label[for="${field(wrapper).attributes('id')}"]`).text()).toBe('Espera o quê?')
   })
 
   it('o botão Mover para Aguardando fica desligado com o campo vazio ou só com espaços', async () => {

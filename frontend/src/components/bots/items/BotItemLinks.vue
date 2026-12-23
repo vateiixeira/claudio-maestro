@@ -20,7 +20,7 @@ import DisplayStateIcon from '../../DisplayStateIcon.vue'
 // The links of an item as chips. The workers come first, as the "Conversas" tab draws them (the state, the name that opens its
 // conversation, "Parar" while it works); then the other links: a URL by its domain, a PR by its number, a file by its name. A file
 // opens in the editor only when it is inside a registered project, which the backend decides. An automation is its name with a
-// calendar, "· pausada" when it is off, and opens the page of the automations on it; one that is gone is no link. Five chips,
+// calendar, ", pausada" when it is off, and opens the page of the automations on it; one that is gone is no link. Five chips,
 // then "Mais N links".
 const props = defineProps<{ item: BotItem }>()
 
@@ -90,12 +90,12 @@ async function openFile(path: string) {
   }
 }
 
-const CHIP = 'flex min-h-6 max-w-full items-center gap-1.5 rounded-md border border-line-strong bg-card px-2 text-xs text-fg'
+const CHIP = 'flex min-h-8 max-w-full items-center gap-1.5 rounded-lg border border-line px-2.5 text-[0.8125rem] text-fg pointer-coarse:min-h-11'
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-primary'
 </script>
 
 <template>
-  <ul v-if="entries.length" data-test="item-links" :aria-label="ITEM_VIEW_LINKS" class="m-0 flex list-none flex-wrap gap-1.5 p-0">
+  <ul v-if="entries.length" data-test="item-links" :aria-label="ITEM_VIEW_LINKS" class="m-0 flex list-none flex-wrap gap-2 p-0">
     <li v-for="(entry, index) in visible" :key="entry.type === 'worker' ? `w:${entry.link.ref}` : entry.type === 'automation' ? `a:${entry.link.ref}:${index}` : `${entry.view.kind}:${entry.view.ref}:${index}`" data-test="item-link" :class="CHIP">
       <template v-if="entry.type === 'worker'">
         <span data-test="worker-state" role="img" :aria-label="STATE_NAMES[entry.link.state]" class="flex shrink-0 items-center">
@@ -122,7 +122,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-primary'
           :aria-label="fill(WORKER_STOP_NAMED, { name: workerName(entry.link) })"
           :title="fill(WORKER_STOP_NAMED, { name: workerName(entry.link) })"
           :disabled="stopping !== null"
-          :class="['flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-fg-muted hover:bg-elevated hover:text-fg disabled:cursor-default disabled:opacity-60', FOCUS]"
+          :class="['flex size-7 shrink-0 cursor-pointer pointer-coarse:size-11 items-center justify-center rounded border-0 bg-transparent p-0 text-fg-muted hover:bg-elevated hover:text-fg disabled:cursor-default disabled:opacity-60', FOCUS]"
           @click="stop(entry.link)"
         ><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /></svg></button>
       </template>
@@ -149,7 +149,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-primary'
         type="button"
         data-test="link-file"
         :title="entry.view.ref"
-        :class="['min-w-0 cursor-pointer truncate rounded border-0 bg-transparent p-0 text-left font-mono text-xs text-info-soft hover:underline', FOCUS]"
+        :class="['min-w-0 cursor-pointer truncate rounded border-0 bg-transparent p-0 text-left font-mono text-[0.8125rem] text-info-soft hover:underline', FOCUS]"
         @click="openFile(entry.view.ref)"
       >{{ entry.view.label }}</button>
       <span v-else :title="entry.view.ref" class="truncate">{{ entry.view.label }}</span>
@@ -158,7 +158,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-primary'
       <button
         type="button"
         data-test="links-more"
-        :class="['min-h-6 cursor-pointer rounded-md border border-dashed border-line-strong bg-transparent px-2 text-xs text-fg-muted hover:text-fg', FOCUS]"
+        :class="['min-h-8 cursor-pointer rounded-lg border border-dashed border-line-strong bg-transparent px-2.5 text-[0.8125rem] pointer-coarse:min-h-11 text-fg-muted hover:text-fg', FOCUS]"
         @click="all = true"
       >{{ fill(hidden === 1 ? ITEM_VIEW_MORE_LINKS_ONE : ITEM_VIEW_MORE_LINKS_OTHER, { count: hidden }) }}</button>
     </li>

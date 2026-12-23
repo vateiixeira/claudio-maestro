@@ -17,10 +17,12 @@ import { useBotsStore } from '../../stores/bots'
 import type { Bot, BotChat, BotChatWorker } from '../../types/api'
 import AutomationCalendarIcon from '../automations/AutomationCalendarIcon.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
+import { BTN, BTN_PRIMARY, BTN_QUIET, ERROR, FILTER_FIELD } from '../ui/buttonStyles'
+import GroupHeader from '../ui/GroupHeader.vue'
 
 // The "Conversas" tab of the panel: the chats of the bot (the Home Chat first, then the side ones), each one with the workers it
-// started under it. The search is on this screen, over titles already read. "Fechados" reads the closed chats too, apart and
-// only to look at.
+// started under it. The search is on this screen, over titles already read. "Mostrar encerradas" reads the closed chats
+// too, apart and only to look at.
 const props = defineProps<{ bot: Bot }>()
 
 const route = useRoute()
@@ -77,7 +79,8 @@ function kindOf(chat: BotChat): string {
 }
 
 function titleOf(chat: BotChat): string {
-  return chat.title || (chat.home ? CHATS_HOME : CHATS_UNTITLED)
+  // The backend calls the main chat "Home Chat"; on the screen it has one name everywhere.
+  return chat.home ? CHATS_HOME : chat.title || CHATS_UNTITLED
 }
 
 interface Row {
@@ -158,7 +161,7 @@ async function createChat() {
 </script>
 
 <template>
-  <div data-test="bot-chats-tab" class="flex flex-col gap-3 p-4">
+  <div data-test="bot-chats-tab" class="flex flex-col gap-4 px-4 pt-4 pb-8">
     <div class="flex items-center gap-2">
       <input
         v-model="query"
@@ -166,53 +169,53 @@ async function createChat() {
         type="search"
         :placeholder="CHATS_SEARCH"
         :aria-label="CHATS_SEARCH"
-        class="h-8 min-w-0 grow rounded-md border border-line-strong bg-bg px-2.5 text-sm text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-primary"
+        :class="[FILTER_FIELD, 'grow']"
       />
       <button
         type="button"
         data-test="chats-new"
-        class="h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        :class="BTN_PRIMARY"
         @click="createChat"
       >{{ CHATS_NEW }}</button>
     </div>
 
-    <p v-if="error" data-test="chats-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
+    <p v-if="error" data-test="chats-error" role="alert" :class="ERROR">{{ error }}</p>
 
     <p v-if="loading && !chats" data-test="chats-loading" class="m-0 text-sm text-fg-muted">{{ CHATS_LOADING }}</p>
     <div v-else-if="loadError && !chats" class="flex flex-col items-start gap-2" role="alert">
-      <p class="m-0 text-sm text-diff-del-fg">{{ CHATS_READ_FAILED }}</p>
+      <p :class="ERROR">{{ CHATS_READ_FAILED }}</p>
       <button
         type="button"
         data-test="chats-retry"
-        class="h-8 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+        :class="BTN"
         @click="read"
       >{{ CHATS_SEARCH_RETRY }}</button>
     </div>
 
     <template v-else>
-      <ul class="m-0 flex list-none flex-col gap-1 p-0">
-        <li v-for="row in openRows" :key="row.chat.sessionId" data-test="chat-row" class="flex flex-col gap-1">
+      <ul class="m-0 flex list-none flex-col p-0">
+        <li v-for="row in openRows" :key="row.chat.sessionId" data-test="chat-row" class="flex flex-col border-b border-line py-1">
           <RouterLink
             :to="botRoute(bot.id, row.chat.home && row.chat.sessionId === bot.chat_session_id ? null : row.chat.sessionId)"
             data-test="chat-open"
             :aria-current="activeChat === row.chat.sessionId ? 'true' : undefined"
-            class="flex flex-col gap-0.5 rounded-lg px-2.5 py-2 text-fg no-underline hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+            class="flex flex-col gap-0.5 rounded-lg px-2.5 py-2 text-fg no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-primary"
             :class="activeChat === row.chat.sessionId ? 'bg-card' : ''"
           >
             <span class="flex items-center gap-1.5">
               <DisplayStateIcon v-if="row.chat.state" :display="row.chat.state" :size="12" data-test="chat-state" />
-              <span data-test="chat-title" class="min-w-0 grow truncate text-sm font-medium">{{ titleOf(row.chat) }}</span>
+              <span data-test="chat-title" class="min-w-0 grow truncate text-sm font-semibold">{{ titleOf(row.chat) }}</span>
               <span v-if="row.chat.unread" data-test="chat-unread" class="size-2 shrink-0 rounded-full bg-info" role="img" :aria-label="ROW_UNREAD" />
-              <span class="shrink-0 text-xs text-fg-subtle">{{ formatElapsedShort(row.chat.lastActivityAt) }}</span>
+              <span class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ formatElapsedShort(row.chat.lastActivityAt) }}</span>
             </span>
-            <span class="flex items-center gap-1 text-xs text-fg-muted">
+            <span class="flex items-center gap-1 text-[0.8125rem] text-fg-muted">
               <AutomationCalendarIcon v-if="isRunChat(row.chat)" data-test="chat-run-icon" :size="11" class="shrink-0" />
               <span data-test="chat-kind">{{ kindOf(row.chat) }}</span>
             </span>
-            <span v-if="row.chat.lastSaid" data-test="chat-preview" class="truncate text-xs text-fg-muted">{{ row.chat.lastSaid }}</span>
+            <span v-if="row.chat.lastSaid" data-test="chat-preview" class="line-clamp-2 text-[0.8125rem] text-fg-muted">{{ row.chat.lastSaid }}</span>
           </RouterLink>
-          <ul v-if="row.workers.length" :aria-label="CHATS_WORKERS" class="m-0 ml-4 flex list-none flex-col gap-0.5 border-l border-line p-0 pl-2">
-            <li v-for="worker in visibleWorkers(row)" :key="worker.dispatchId" data-test="worker-row" class="flex min-w-0 items-center gap-1.5 text-xs">
+          <ul v-if="row.workers.length" :aria-label="CHATS_WORKERS" class="m-0 mb-1.5 ml-4 flex list-none flex-col gap-0.5 border-l border-line-strong p-0 pl-3">
+            <li v-for="worker in visibleWorkers(row)" :key="worker.dispatchId" data-test="worker-row" class="flex min-h-7 min-w-0 items-center gap-1.5 text-[0.8125rem] pointer-coarse:min-h-11">
               <DisplayStateIcon v-if="needsYou(worker)" display="waiting" :size="11" />
               <DisplayStateIcon v-else-if="worker.state === 'working'" display="running" :size="11" />
               <RouterLink
@@ -221,13 +224,13 @@ async function createChat() {
                 class="min-w-0 grow truncate rounded text-fg no-underline hover:text-fg-muted focus-visible:outline-2 focus-visible:outline-primary"
               >{{ worker.title }}</RouterLink>
               <span v-else class="min-w-0 grow truncate text-fg">{{ worker.title }}</span>
-              <span class="shrink-0 text-fg-muted">{{ workerLabel(worker) }}</span>
+              <span class="shrink-0" :class="needsYou(worker) ? 'text-secondary-soft' : worker.state === 'working' ? 'text-ok' : worker.state === 'failed' ? 'text-diff-del-fg' : 'text-fg-muted'">{{ workerLabel(worker) }}</span>
             </li>
             <li v-if="moreWorkers(row) > 0">
               <button
                 type="button"
                 data-test="workers-more"
-                class="cursor-pointer rounded border-0 bg-transparent p-0 text-xs text-info-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                :class="[BTN_QUIET, '-ml-2.5']"
                 @click="expand(row.chat)"
               >{{ fill(moreWorkers(row) === 1 ? CHATS_SHOW_MORE_WORKERS_ONE : CHATS_SHOW_MORE_WORKERS_OTHER, { count: moreWorkers(row) }) }}</button>
             </li>
@@ -241,20 +244,21 @@ async function createChat() {
         type="button"
         data-test="chats-closed-toggle"
         :aria-pressed="showClosed"
-        class="w-fit cursor-pointer rounded border-0 bg-transparent p-0 text-sm text-info-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+        :class="[BTN_QUIET, '-ml-2.5 self-start']"
         @click="toggleClosed"
       >{{ showClosed ? CHATS_HIDE_CLOSED : CHATS_SHOW_CLOSED }}</button>
 
-      <section v-if="showClosed && closedChats.length" :aria-label="CHATS_CLOSED_TITLE" class="flex flex-col gap-1">
-        <ul class="m-0 flex list-none flex-col gap-1 p-0">
-          <li v-for="chat in closedChats" :key="chat.sessionId" data-test="closed-row">
+      <section v-if="showClosed && closedChats.length" :aria-label="CHATS_CLOSED_TITLE" class="flex flex-col">
+        <GroupHeader :title="CHATS_CLOSED_TITLE" :count="closedChats.length" />
+        <ul class="m-0 flex list-none flex-col p-0">
+          <li v-for="chat in closedChats" :key="chat.sessionId" data-test="closed-row" class="border-b border-line py-1">
             <RouterLink
               :to="botRoute(bot.id, chat.sessionId)"
               data-test="chat-open"
-              class="flex flex-col gap-0.5 rounded-lg px-2.5 py-2 text-fg-muted no-underline hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+              class="flex flex-col gap-0.5 rounded-lg px-2.5 py-2 text-fg-muted no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-primary"
             >
               <span class="truncate text-sm font-medium">{{ titleOf(chat) }}</span>
-              <span class="text-xs">{{ closedOn(chat) }}</span>
+              <span class="text-[0.8125rem]">{{ closedOn(chat) }}</span>
             </RouterLink>
           </li>
         </ul>

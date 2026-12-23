@@ -391,7 +391,7 @@ describe('seção Bots: desdobrada', () => {
     expect(callsTo(fetchMock, 'GET', '/api/bots/ana/chats')).toHaveLength(1)
     expect(wrapper.get('[data-bot-id="ana"] [data-test="bot-toggle"]').attributes('aria-label')).toBe('Dobrar Ana')
     const chats = wrapper.findAll('[data-test="bot-chat"]')
-    expect(chats.map((c) => c.get('[data-test="bot-chat-title"]').text())).toEqual(['Home Chat', 'Novo chat'])
+    expect(chats.map((c) => c.get('[data-test="bot-chat-title"]').text())).toEqual(['Conversa principal', 'Nova conversa'])
     expect(chats[0]!.attributes('href')).toBe('/bots/ana?chat=ana-home')
     expect(chats[0]!.text()).toContain('Não lido')
     const workers = wrapper.findAll('[data-test="bot-worker"]')

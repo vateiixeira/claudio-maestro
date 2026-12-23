@@ -30,7 +30,7 @@ function lastName(path: string): string {
   return trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1) || path
 }
 
-/** The chip of an automation: its name ("Automação" when it has none), and "· pausada" when it is off. */
+/** The chip of an automation: its name ("Automação" when it has none), and ", pausada" when it is off. */
 export function automationLabel(name: string, active: boolean): string {
   const shown = name || LINK_AUTOMATION
   return active ? shown : fill(LINK_AUTOMATION_PAUSED, { name: shown })

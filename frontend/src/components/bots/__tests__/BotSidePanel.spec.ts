@@ -12,7 +12,7 @@ enableAutoUnmount(afterEach)
 
 let pinia: Pinia
 
-async function mountPanel(overview: Partial<BotOverview> = {}, path = '/bots/b1', tab: 'home' | 'chats' = 'home') {
+async function mountPanel(overview: Partial<BotOverview> = {}, path = '/bots/b1', tab: 'home' | 'chats' = 'home', more: { drawer?: boolean; settings?: boolean } = {}) {
   const store = useBotsStore()
   store.bots = [makeBot({ id: 'b1', name: 'Ana' })]
   store.loaded = true
@@ -20,7 +20,7 @@ async function mountPanel(overview: Partial<BotOverview> = {}, path = '/bots/b1'
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
   await router.isReady()
-  const wrapper = mount(BotSidePanel, { props: { bot: store.bots[0]!, tab }, global: { plugins: [pinia, router] } })
+  const wrapper = mount(BotSidePanel, { props: { bot: store.bots[0]!, tab, ...more }, global: { plugins: [pinia, router] } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -91,5 +91,49 @@ describe('painel do bot: a página do item', () => {
     await wrapper.get('[data-test="item-back"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ chat: 'side1' })
+  })
+})
+
+describe('painel do bot: a aba Configurações', () => {
+  it('fica ao lado de Início e Conversas e põe ?panel=settings no endereço, sem perder o resto', async () => {
+    const { wrapper, router } = await mountPanel({}, '/bots/b1?chat=side1')
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['Início', 'Conversas', 'Configurações'])
+    await wrapper.get('[data-test="panel-tab-settings"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ chat: 'side1', panel: 'settings' })
+    expect(wrapper.emitted('update:tab')).toBeUndefined()
+  })
+
+  it('com as configurações abertas ela é a aba em vista, e as outras pedem a troca à página', async () => {
+    const { wrapper } = await mountPanel({}, '/bots/b1?panel=settings', 'home', { settings: true })
+    expect(wrapper.get('[data-test="panel-tab-settings"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-test="panel-tab-home"]').attributes('aria-selected')).toBe('false')
+    expect(wrapper.find('[data-test="bot-settings-slot"]').exists()).toBe(true)
+    await wrapper.get('[data-test="panel-tab-chats"]').trigger('click')
+    expect(wrapper.emitted('update:tab')).toEqual([['chats']])
+  })
+})
+
+describe('painel do bot: no celular', () => {
+  const before = window.innerWidth
+  afterEach(() => { window.innerWidth = before })
+
+  it('a gaveta toma a tela inteira, sem a alça, e volta por "Ver a conversa"', async () => {
+    window.innerWidth = 390
+    const { wrapper } = await mountPanel({}, '/bots/b1', 'home', { drawer: true })
+    expect(wrapper.get('[data-test="bot-panel"]').classes()).toContain('w-screen')
+    expect(wrapper.find('[data-test="bot-panel-resize"]').exists()).toBe(false)
+    const back = wrapper.get('[data-test="bot-panel-close"]')
+    expect(back.text()).toBe('Ver a conversa')
+    await back.trigger('click')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('num tablet a gaveta continua com largura e alça', async () => {
+    window.innerWidth = 900
+    const { wrapper } = await mountPanel({}, '/bots/b1', 'home', { drawer: true })
+    expect(wrapper.get('[data-test="bot-panel"]').classes()).not.toContain('w-screen')
+    expect(wrapper.find('[data-test="bot-panel-resize"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="bot-panel-close"]').attributes('aria-label')).toBe('Esconder painel')
   })
 })

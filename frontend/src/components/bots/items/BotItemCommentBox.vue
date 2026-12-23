@@ -9,6 +9,7 @@ import {
 import { ITEM_COMMENT_ATTACH, ITEM_COMMENT_REMOVE_IMAGE } from '../../../bots/textsItemsView'
 import { COMMENT_IMAGE_LIMITS, type DraftImage, IMAGE_TYPES, attachImages, filesFrom, formatSize } from '../../../conversation/images'
 import type { BotItem } from '../../../types/api'
+import { BTN_PRIMARY } from '../../ui/buttonStyles'
 
 // The comment box at the foot of the item page. Enter sends and Shift+Enter breaks the line (not while an IME composes);
 // images come by paste, drop or the clip, within the limits of a comment (20, 50 MB each, 64 MB together): what does not fit is
@@ -137,14 +138,14 @@ defineExpose({ focus: () => textarea.value?.focus() })
   <div data-test="comment-box" class="flex flex-col gap-2" @dragover.prevent @drop="onDrop">
     <p v-if="blocked" data-test="comment-blocked" role="alert" class="m-0 text-sm text-fg-muted">{{ blocked }}</p>
     <p v-if="problem" data-test="comment-problem" role="alert" class="m-0 text-sm text-diff-del-fg">{{ problem }}</p>
-    <div v-if="question" class="flex min-w-0 items-center gap-2 text-xs text-fg-muted">
-      <div v-if="!stripHidden" data-test="replying-strip" class="flex min-w-0 grow items-center gap-1.5 rounded-md border-l-2 border-info bg-card px-2 py-1">
+    <div v-if="question" class="flex min-w-0 items-center gap-2 text-[0.8125rem] text-fg-muted">
+      <div v-if="!stripHidden" data-test="replying-strip" class="flex min-w-0 grow items-center gap-1.5 py-1">
         <span class="shrink-0">{{ ITEM_COMMENT_REPLYING_TO }}</span>
         <span class="min-w-0 truncate text-fg">{{ gist }}</span>
         <button
           type="button"
           data-test="replying-hide"
-          class="ml-auto shrink-0 cursor-pointer rounded border-0 bg-transparent px-1 text-xs text-fg-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+          class="ml-auto shrink-0 cursor-pointer rounded border-0 bg-transparent px-1 text-[0.8125rem] text-fg-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-primary"
           @click="stripHidden = true"
         >{{ ITEM_COMMENT_HIDE_REPLYING }}</button>
       </div>
@@ -153,7 +154,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
         type="button"
         data-test="replying-show"
         :aria-label="fill(ITEM_COMMENT_REPLYING_TO_SHOW, { question: gist })"
-        class="cursor-pointer rounded border-0 bg-transparent p-0 text-xs text-info-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+        class="cursor-pointer rounded border-0 bg-transparent p-0 text-[0.8125rem] text-fg-muted hover:underline focus-visible:outline-2 focus-visible:outline-primary"
         @click="stripHidden = false"
       >{{ ITEM_COMMENT_SHOW_QUESTION }}</button>
     </div>
@@ -167,7 +168,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
         <button
           type="button"
           :aria-label="fill(ITEM_COMMENT_REMOVE_IMAGE, { name: image.name })"
-          class="flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex size-8 cursor-pointer items-center justify-center rounded-md pointer-coarse:size-11 border-0 bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
           @click="removeImage(image.id)"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
@@ -193,7 +194,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
           data-test="comment-attach"
           :aria-label="ITEM_COMMENT_ATTACH"
           :title="ITEM_COMMENT_ATTACH"
-          class="flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex size-9 cursor-pointer items-center justify-center rounded-lg pointer-coarse:size-11 border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
           @click="fileInput?.click()"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3" /></svg>
@@ -202,7 +203,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
           type="button"
           data-test="comment-submit"
           :disabled="!canSend"
-          class="ml-auto h-8 shrink-0 cursor-pointer rounded-lg border-none bg-primary px-3.5 text-sm font-semibold text-primary-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:bg-elevated disabled:text-fg-subtle"
+          :class="[BTN_PRIMARY, 'ml-auto']"
           @click="submit"
         >{{ ITEM_COMMENT_SUBMIT }}</button>
       </div>

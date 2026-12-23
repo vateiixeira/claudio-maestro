@@ -19,7 +19,7 @@ const reviewing = ref(false)
 </script>
 
 <template>
-  <p data-test="tidy-note" class="m-0 py-[3px] text-[0.84375rem] leading-[1.6] [overflow-wrap:anywhere]">
+  <p data-test="tidy-note" class="m-0 py-[3px] text-[0.8125rem] leading-[1.6] [overflow-wrap:anywhere]">
     <template v-if="tidy">
       <span data-test="tidy-note-lead" class="text-fg-muted">{{ TIDY_NOTE_LEAD }}</span>
       <span class="text-fg-muted">, </span>
@@ -27,7 +27,7 @@ const reviewing = ref(false)
         type="button"
         data-test="tidy-note-review"
         :aria-label="one ? TIDY_NOTE_REVIEW_ONE : fill(TIDY_NOTE_REVIEW, { count: changes })"
-        class="cursor-pointer border-0 bg-transparent p-0 text-[inherit] text-info-soft underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-primary"
+        class="cursor-pointer border-0 bg-transparent p-0 text-[inherit] text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg focus-visible:outline-2 focus-visible:outline-primary"
         @click="reviewing = true"
       >{{ one ? TIDY_NOTE_CHANGES_ONE : fill(TIDY_NOTE_CHANGES, { count: changes }) }}</button>
       <BotTidyReview v-if="reviewing" :bot-id="tidy.botId" :from-chat="true" @close="reviewing = false" />

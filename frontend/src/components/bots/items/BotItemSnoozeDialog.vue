@@ -4,6 +4,7 @@ import { formatSnoozeTime } from '../../../bots/itemSnooze'
 import { DEFAULT_SNOOZE_MINUTES, snoozeAt, snoozeDayRange, snoozeSlotOn, snoozeSlots } from '../../../bots/itemSnoozePicker'
 import { SNOOZE_BACK, SNOOZE_MENU, SNOOZE_PICK_TITLE, SNOOZE_TIME } from '../../../bots/textsItems'
 import { SNOOZE_NEXT_MONTH, SNOOZE_PREV_MONTH } from '../../../bots/textsItemsPicker'
+import { BTN, BTN_PRIMARY } from '../../ui/buttonStyles'
 
 // "Adiar até": a calendar of the month and the times of a day in steps of 15 minutes, for a wake time the quick choices of
 // `BotItemSnoozeMenu` do not cover. It never offers the past or more than 366 days ahead, and it checks again when the person
@@ -99,6 +100,9 @@ function onDayKey(event: KeyboardEvent, date: Date) {
   void focusDay(target)
 }
 
+// The hours most people pick, one click away from the list of every quarter of an hour.
+const COMMON_HOURS = [9, 14, 18]
+
 function select(value: string) {
   minutes.value = Number(value)
 }
@@ -170,7 +174,7 @@ function onDocumentKey(event: KeyboardEvent) {
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      class="dialog-panel flex w-full max-w-[340px] flex-col gap-3.5 p-5"
+      class="dialog-panel flex w-full max-w-[360px] flex-col gap-3.5 p-5"
     >
       <h2 :id="titleId" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em]">{{ SNOOZE_PICK_TITLE }}</h2>
       <form class="flex flex-col gap-3" @submit.prevent="submit">
@@ -180,7 +184,7 @@ function onDocumentKey(event: KeyboardEvent) {
             data-test="snooze-prev-month"
             :aria-label="SNOOZE_PREV_MONTH"
             :disabled="!canPrev"
-            class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+            class="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 pointer-coarse:size-11 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
             @click="showMonth(-1)"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
@@ -191,7 +195,7 @@ function onDocumentKey(event: KeyboardEvent) {
             data-test="snooze-next-month"
             :aria-label="SNOOZE_NEXT_MONTH"
             :disabled="!canNext"
-            class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+            class="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 pointer-coarse:size-11 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
             @click="showMonth(1)"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
@@ -216,7 +220,7 @@ function onDocumentKey(event: KeyboardEvent) {
                   :aria-current="cell.today ? 'date' : undefined"
                   :disabled="cell.disabled"
                   :tabindex="cell.key === focusKey ? 0 : -1"
-                  class="h-8 w-full cursor-pointer rounded-lg border-0 p-0 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+                  class="h-9 w-full cursor-pointer rounded-lg border-0 p-0 pointer-coarse:h-11 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
                   :class="cell.key === key(day)
                     ? 'bg-primary font-semibold text-primary-fg hover:bg-primary-soft'
                     : ['bg-transparent text-fg hover:bg-card', cell.today ? 'font-semibold underline underline-offset-4' : '']"
@@ -227,32 +231,44 @@ function onDocumentKey(event: KeyboardEvent) {
             </tr>
           </tbody>
         </table>
-        <div class="flex h-9 items-center justify-between gap-2">
-          <label :id="timeId" :for="`${timeId}-select`" class="text-sm">{{ SNOOZE_TIME }}</label>
+        <div class="flex flex-wrap items-center gap-2">
+          <label :id="timeId" :for="`${timeId}-select`" class="mr-auto text-sm font-medium">{{ SNOOZE_TIME }}</label>
           <select
             :id="`${timeId}-select`"
             :aria-label="SNOOZE_TIME"
             :disabled="slots.length === 0"
-            class="h-8 w-32 cursor-pointer rounded-lg border border-line-strong bg-card px-2 text-sm tabular-nums text-fg focus-visible:outline-2 focus-visible:outline-primary"
+            class="h-9 w-28 cursor-pointer rounded-lg border border-line-strong bg-card px-2 text-sm pointer-coarse:h-11 tabular-nums text-fg focus-visible:outline-2 focus-visible:outline-primary"
             @change="select(($event.target as HTMLSelectElement).value)"
           >
             <option v-for="option in slots" :key="option" :value="String(option)" :selected="option === slot">{{ timeLabel.format(snoozeAt(day, option)) }}</option>
           </select>
+          <button
+            v-for="hour in COMMON_HOURS"
+            :key="hour"
+            type="button"
+            data-test="snooze-hour"
+            :data-hour="hour"
+            :aria-pressed="slot === hour * 60"
+            :disabled="!slots.includes(hour * 60)"
+            class="h-9 cursor-pointer rounded-lg border bg-transparent px-2.5 text-sm tabular-nums hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11"
+            :class="slot === hour * 60 ? 'border-primary text-fg' : 'border-line-strong text-fg-muted'"
+            @click="minutes = hour * 60"
+          >{{ hour }}h</button>
         </div>
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
           <span data-test="snooze-summary" class="text-sm text-fg-muted tabular-nums">{{ until === null ? '' : formatSnoozeTime(until, now) }}</span>
-          <div class="flex gap-2">
+          <div class="dialog-actions flex gap-2">
             <button
               type="button"
               data-test="snooze-back"
-              class="h-9 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+              :class="BTN"
               @click="emit('cancel')"
             >{{ SNOOZE_BACK }}</button>
             <button
               type="submit"
               data-test="snooze-confirm"
               :disabled="until === null"
-              class="h-9 cursor-pointer rounded-lg border-0 bg-primary px-3.5 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+              :class="BTN_PRIMARY"
             >{{ SNOOZE_MENU }}</button>
           </div>
         </div>

@@ -65,7 +65,7 @@ describe('BotSoulEditor', () => {
     expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
   })
 
-  it('switches to the text field with Editar and back with Ler', async () => {
+  it('switches to the whole text with "Editar tudo" and back with "Ler"', async () => {
     const wrapper = await mountEditor()
     await wrapper.get('[data-test="soul-mode-edit"]').trigger('click')
     expect(wrapper.get<HTMLTextAreaElement>('[data-test="soul-textarea"]').element.value).toBe('# Ana\n\nSou a Ana.')
@@ -86,7 +86,7 @@ describe('BotSoulEditor', () => {
     const wrapper = await mountEditor()
     expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(true)
     await wrapper.get('[data-test="soul-mode-read"]').trigger('click')
-    expect(wrapper.get('[data-test="soul-empty"]').text()).toBe('Ainda sem instruções. Clique duas vezes ou escolha Editar para escrever.')
+    expect(wrapper.get('[data-test="soul-empty"]').text()).toBe('Ainda sem instruções. Escolha Editar tudo para escrever quem é este bot.')
   })
 
   it('opens a soul with text in reading', async () => {
@@ -153,6 +153,94 @@ describe('BotSoulEditor', () => {
     expect(wrapper.get('[data-test="soul-error"]').text()).toBe('Arquivo inseguro.')
     expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Não salvo')
     expect(area.element.value).toBe('Texto')
+  })
+
+  describe('by parts', () => {
+    const LONG = '# Ana\n\nSou a Ana.\n\n## Tom\n\nFalo pouco.\n\n## Limites\n\nNão mando e-mail.\n'
+
+    async function mountLong() {
+      const base = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (
+        url === '/api/bots/b1/soul' && (init?.method ?? 'GET') === 'GET' ? jsonResponse({ text: LONG, version: 'v1' }) : base(url, init)
+      ))
+      const store = useBotsStore(pinia)
+      store.bots = [bot]
+      store.loaded = true
+      const wrapper = mount(BotSoulEditor, { props: { botId: 'b1' }, global: { plugins: [pinia] }, attachTo: document.body })
+      await flushPromises()
+      return wrapper
+    }
+
+    async function editPart(wrapper: Awaited<ReturnType<typeof mountLong>>, index: number, text: string) {
+      await wrapper.findAll('[data-test="part-edit"]')[index]!.trigger('click')
+      await wrapper.get('[data-test="part-field"]').setValue(text)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+    }
+
+    it('shows the title and the preview of each part, closed', async () => {
+      const wrapper = await mountLong()
+      expect(wrapper.findAll('[data-test="part-toggle"]').map((part) => part.text())).toEqual([
+        expect.stringContaining('Ana'), expect.stringContaining('Tom'), expect.stringContaining('Limites'),
+      ])
+      expect(wrapper.find('[data-test="part-body"]').exists()).toBe(false)
+    })
+
+    it('saves only the part that changed, from the version it read', async () => {
+      const wrapper = await mountLong()
+      await editPart(wrapper, 1, '## Tom\n\nFalo muito.')
+      expect(puts).toEqual([{ text: LONG.replace('Falo pouco.', 'Falo muito.'), base_version: 'v1' }])
+      expect(wrapper.find('[data-test="part-field"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+    })
+
+    it('a refusal keeps the part open with what was written, and the rest of the soul as it was', async () => {
+      putAnswer = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Arquivo inseguro.' } }, 400)
+      const wrapper = await mountLong()
+      await editPart(wrapper, 1, '## Tom\n\nFalo muito.')
+      expect(wrapper.get<HTMLTextAreaElement>('[data-test="part-field"]').element.value).toBe('## Tom\n\nFalo muito.')
+      expect(wrapper.text()).toContain('Arquivo inseguro.')
+      expect(wrapper.find('[data-test="soul-error"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
+    })
+
+    it('a conflict asks which text wins, with the edit on the screen and nothing else to edit', async () => {
+      putAnswer = () => conflict('Texto do disco', 'v9')
+      const wrapper = await mountLong()
+      await editPart(wrapper, 1, '## Tom\n\nFalo muito.')
+      expect(wrapper.find('[data-test="soul-conflict"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="part-edit"]').exists()).toBe(false)
+      puts = []
+      putAnswer = (body) => jsonResponse({ text: body.text, version: 'v10' })
+      await wrapper.get('[data-test="soul-keep-mine"]').trigger('click')
+      await flushPromises()
+      expect(puts).toEqual([{ text: LONG.replace('Falo pouco.', 'Falo muito.'), base_version: 'v9' }])
+    })
+
+    it('leaving with a part changed and not saved asks first; without a change it does not', async () => {
+      const wrapper = await mountLong()
+      await wrapper.findAll('[data-test="part-edit"]')[1]!.trigger('click')
+      expect(await confirmLeave()).toBe(true)
+      await wrapper.get('[data-test="part-field"]').setValue('## Tom\n\nOutro tom.')
+      const answer = confirmLeave()
+      await flushPromises()
+      expect(wrapper.text()).toContain('Sair sem salvar o trecho?')
+      await wrapper.get('[data-test="confirm-cancel"]').trigger('click')
+      expect(await answer).toBe(false)
+      expect(wrapper.find('[data-test="part-field"]').exists()).toBe(true)
+      const again = confirmLeave()
+      await flushPromises()
+      await wrapper.get('[data-test="confirm-ok"]').trigger('click')
+      expect(await again).toBe(true)
+      expect(puts).toEqual([])
+    })
+
+    it('a double click inside the field of a part does not open the whole text', async () => {
+      const wrapper = await mountLong()
+      await wrapper.findAll('[data-test="part-edit"]')[1]!.trigger('click')
+      await wrapper.get('[data-test="part-field"]').trigger('dblclick')
+      expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(false)
+    })
   })
 
   describe('conflict with the disk', () => {

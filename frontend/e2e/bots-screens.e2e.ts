@@ -69,17 +69,17 @@ test('mandar mensagem ao bot mostra a resposta do fake; chat lateral ganha aba',
     await composer.press('Enter')
     await expect(page.getByRole('paragraph').filter({ hasText: /^ola bot de teste$/ })).toBeVisible()
 
-    // Chat lateral pelo "+".
-    await page.getByRole('button', { name: 'Chats laterais com Bot Telas Dois' }).click()
-    await page.getByRole('menuitem', { name: 'Novo chat com Bot Telas Dois' }).click()
+    // À parte pelo "+".
+    await page.getByRole('button', { name: 'Nova conversa com Bot Telas Dois' }).click()
+    await page.getByRole('menuitem', { name: 'Nova conversa à parte' }).click()
     await expect(page).toHaveURL(/\/bots\/[^/?#]+\?chat=/)
     const tabs = page.getByRole('navigation', { name: 'Conversas' })
     await expect(tabs.getByRole('link')).toHaveCount(2)
-    await expect(tabs.getByRole('link', { name: 'Home' })).toBeVisible()
-    await expect(tabs.locator('[aria-current="page"]')).not.toHaveText('Home')
+    await expect(tabs.getByRole('link', { name: 'Conversa principal' })).toBeVisible()
+    await expect(tabs.locator('[aria-current="page"]')).not.toHaveText('Conversa principal')
 
-    // Voltar ao Home pela aba.
-    await tabs.getByRole('link', { name: 'Home' }).click()
+    // Voltar à conversa principal pela aba.
+    await tabs.getByRole('link', { name: 'Conversa principal' }).click()
     await expect(page).toHaveURL(new RegExp(`/bots/${botId}$`))
     await expect(page.getByRole('paragraph').filter({ hasText: /^ola bot de teste$/ })).toBeVisible()
   } finally {
@@ -125,38 +125,38 @@ test('pausar mostra a faixa e desliga o compositor; retomar volta ao normal', as
 
     await page.getByRole('button', { name: 'Ações de Bot Telas Quatro' }).click()
     await page.getByRole('menuitem', { name: 'Pausar bot' }).click()
-    await expect(page.getByText('Pausado. Nada roda por você até você reativar.')).toBeVisible()
+    await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toBeVisible()
     await expect(page.getByTestId('composer-paused')).toContainText('Retome o bot para escrever.')
     await expect(composer).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Retomar', exact: true }).click()
-    await expect(page.getByText('Pausado. Nada roda por você até você reativar.')).toHaveCount(0)
+    await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
   } finally {
     await deleteBot(page, baseURL, botId)
   }
 })
 
-test('Novo Home Chat pede confirmação e cancelar não cria nada', async ({ page, baseURL }) => {
+test('Nova conversa principal pede confirmação e cancelar não cria nada', async ({ page, baseURL }) => {
   let botId: string | null = null
   try {
     await page.goto('/inicio')
     botId = await createBotByDialog(page, 'Bot Telas Cinco')
     const homeUrl = page.url()
 
-    await page.getByRole('button', { name: 'Chats laterais com Bot Telas Cinco' }).click()
-    await page.getByRole('menuitem', { name: /Novo Home Chat/ }).click()
-    const confirm = page.getByRole('dialog', { name: 'Começar um novo Home Chat?' })
+    await page.getByRole('button', { name: 'Nova conversa com Bot Telas Cinco' }).click()
+    await page.getByRole('menuitem', { name: /Nova conversa principal/ }).click()
+    const confirm = page.getByRole('dialog', { name: 'Começar uma nova conversa principal?' })
     await expect(confirm).toBeVisible()
     await expect(confirm).toContainText('mantém a alma e a memória')
     await confirm.getByRole('button', { name: 'Cancelar' }).click()
     await expect(confirm).toHaveCount(0)
     await expect(page).toHaveURL(homeUrl)
 
-    // Confirmar abre um chat novo (?chat=) como Home.
-    await page.getByRole('button', { name: 'Chats laterais com Bot Telas Cinco' }).click()
-    await page.getByRole('menuitem', { name: /Novo Home Chat/ }).click()
-    await page.getByRole('dialog', { name: 'Começar um novo Home Chat?' }).getByRole('button', { name: 'Começar do zero' }).click()
+    // Confirmar abre uma conversa nova (?chat=) como principal.
+    await page.getByRole('button', { name: 'Nova conversa com Bot Telas Cinco' }).click()
+    await page.getByRole('menuitem', { name: /Nova conversa principal/ }).click()
+    await page.getByRole('dialog', { name: 'Começar uma nova conversa principal?' }).getByRole('button', { name: 'Começar do zero' }).click()
     await expect(page).toHaveURL(/\/bots\/[^/?#]+\?chat=/)
     await expect(page.getByRole('button', { name: 'Abrir a página de Bot Telas Cinco' })).toBeVisible()
   } finally {
@@ -246,6 +246,29 @@ test('abaixo de 1200 px o painel vira gaveta e o foco volta ao fechar', async ({
     await page.keyboard.press('Escape')
     await expect(drawer).toHaveCount(0)
     await expect(open).toBeFocused()
+  } finally {
+    await page.request.delete(`/api/bots/${bot.id}`, { headers })
+  }
+})
+
+test('no celular o painel ocupa a tela inteira e "Ver a conversa" volta a ela', async ({ page, baseURL }) => {
+  const headers = { ...HEADERS, Origin: new URL(baseURL!).origin }
+  const created = await page.request.post('/api/bots', { headers, data: { name: 'Bot Telas Celular' } })
+  expect(created.status()).toBe(201)
+  const bot = (await created.json()) as { id: string }
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/bots/${bot.id}`)
+    await page.getByRole('button', { name: /Mostrar painel/ }).click()
+    const drawer = page.getByRole('dialog', { name: 'Bot Telas Celular' })
+    await expect(drawer).toBeVisible()
+    const box = (await drawer.boundingBox())!
+    expect(box.x).toBe(0)
+    expect(box.width).toBe(390)
+    for (const name of ['Início', 'Conversas', 'Configurações']) await expect(drawer.getByRole('tab', { name })).toBeInViewport({ ratio: 1 })
+    await drawer.getByRole('button', { name: 'Ver a conversa' }).click()
+    await expect(drawer).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
   } finally {
     await page.request.delete(`/api/bots/${bot.id}`, { headers })
   }

@@ -75,13 +75,13 @@ export const EMPTY_SKIP = 'Pular'
 export const COLLAPSED_WORKING = 'Trabalhando'
 
 // 4. Chats of a bot (the same texts the page of the bot uses for the title of a chat)
-export const CHATS_UNTITLED = 'Novo chat'
+export const CHATS_UNTITLED = 'Nova conversa'
 export const CHATS_HOME = 'Conversa principal'
 
 // Not in the appendix (decision of Claude): the "Mais ações" button of a bot row, the text that lists a bot's chats group
 // to a screen reader and the "+N" of the folded strip.
 export const ROW_MORE_ACTIONS = 'Ações de {name}'
-export const ROW_CHATS = 'Chats de {name}'
+export const ROW_CHATS = 'Conversas de {name}'
 export const COLLAPSED_MORE = '{count} bots a mais'
 export const ROW_RENAME_FIELD = 'Novo nome de {name}'
 export const NOTICE_CLOSE = 'Fechar aviso'

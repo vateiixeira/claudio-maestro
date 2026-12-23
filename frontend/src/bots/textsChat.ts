@@ -6,11 +6,9 @@
 export const PAUSED_COMPOSER = 'Retome o bot para escrever.'
 
 // The composer of a closed chat (an earlier Home Chat, opened from the list of chats)
-export const CLOSED_COMPOSER = 'Chat fechado. Ele não recebe mais mensagens.'
-
+export const CLOSED_COMPOSER = 'Conversa encerrada. Ela não recebe mais mensagens.'
 // 4.1 Empty chat
-export const CHAT_EMPTY_SUBTITLE = 'Pergunte qualquer coisa a {name}. Ele lembra do que importa entre os chats.'
-
+export const CHAT_EMPTY_SUBTITLE = 'Pergunte qualquer coisa a {name}. Ele lembra do que importa de uma conversa para outra.'
 // 4.2 First screen of a new bot
 export const FIRST_AGENT = 'Claude'
 export const FIRST_SUBTITLE = 'Seu novo bot, usa o {agent}'
@@ -25,11 +23,10 @@ export const FIRST_PROJECTS_READING = 'Projetos: olhando o que você tem no Maes
 export const FIRST_PROJECTS_NONE = 'Nenhum projeto no Maestro ainda'
 export const FIRST_PROJECTS_ONE = 'Encontrou 1 projeto: {names}'
 export const FIRST_PROJECTS_OTHER = 'Encontrou {count} projetos: {names}'
-export const FIRST_WORKSPACES_READING = 'Workspaces: olhando o que seus agentes estão fazendo…'
-export const FIRST_WORKSPACES_NONE = 'Nenhum workspace com agente aberto'
-export const FIRST_WORKSPACES_ONE = 'Workspaces: 1 com agente aberto'
-export const FIRST_WORKSPACES_OTHER = 'Workspaces: {count} com agente aberto'
-
+export const FIRST_WORKSPACES_READING = 'Pastas de trabalho: olhando o que seus agentes estão fazendo…'
+export const FIRST_WORKSPACES_NONE = 'Nenhuma pasta de trabalho com agente aberto'
+export const FIRST_WORKSPACES_ONE = 'Pastas de trabalho: 1 com agente aberto'
+export const FIRST_WORKSPACES_OTHER = 'Pastas de trabalho: {count} com agente aberto'
 // 4.3 Kickoff line
 export const KICKOFF_CREATED = 'Bot criado'
 export const KICKOFF_AGAIN = '{name} começou a configuração de novo'

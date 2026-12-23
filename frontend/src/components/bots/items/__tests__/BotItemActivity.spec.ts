@@ -51,9 +51,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('atividade: uma linha por evento, "{quem} {frase}"', () => {
-  it('criação, com e sem Precisa de você', () => {
+  it('criação, com e sem Espera você', () => {
     const wrapper = mountActivity([ev(1, 'made', { title: 'x', status: 'planned' }), ev(2, 'made', { title: 'x', status: 'needs_you' })])
-    expect(lines(wrapper)).toEqual(['Ana adicionou este item', 'Ana adicionou este item como Precisa de você'])
+    expect(lines(wrapper)).toEqual(['Ana adicionou este item', 'Ana adicionou este item, que espera você'])
   })
 
   it('mudanças de status, com a nota depois de dois-pontos', () => {
@@ -116,7 +116,7 @@ describe('atividade: uma linha por evento, "{quem} {frase}"', () => {
     expect(lines(wrapper)).toEqual([
       `Você adiou este item até ${formatSnoozeTime(until, Date.now())}`,
       'Você adiou este item',
-      'Você desadiou este item',
+      'Você trouxe este item de volta',
       'Voltou do adiamento antes da hora',
     ])
   })
@@ -189,7 +189,7 @@ describe('atividade: as linhas do worker', () => {
   it('um worker em andamento tem só a linha de início', () => {
     const item = makeBotItem({ links: [{ ...base, title: 'Revisor', state: 'working', startedAt: T, settledAt: null }] })
     const rows = mountActivity([], { item }).findAll('[data-test="activity-worker"]')
-    expect(rows.map((r) => r.text())).toEqual(['Worker iniciado: Revisor'])
+    expect(rows.map((r) => r.text())).toEqual(['Ajudante começou: Revisor'])
   })
 
   it('um worker concluído tem início e fim, com o assunto do relato', () => {
@@ -197,7 +197,7 @@ describe('atividade: as linhas do worker', () => {
       links: [{ ...base, title: 'Revisor', state: 'completed', startedAt: T, settledAt: T + 5000, report: { subject: 'Revisei tudo', body: null } }],
     })
     const rows = mountActivity([], { item }).findAll('[data-test="activity-worker"]')
-    expect(rows.map((r) => r.text())).toEqual(['Worker iniciado: Revisor', 'Worker concluído: Revisor Revisei tudo'])
+    expect(rows.map((r) => r.text())).toEqual(['Ajudante começou: Revisor', 'Ajudante terminou: Revisor Revisei tudo'])
   })
 
   it('um worker parado ou que falhou tem a linha "Worker parado" com o motivo depois do título', () => {
@@ -208,16 +208,16 @@ describe('atividade: as linhas do worker', () => {
       ],
     })
     const texts = mountActivity([], { item }).findAll('[data-test="activity-worker"]').map((r) => r.text())
-    expect(texts).toContain('Worker parado: Um - parado pela pessoa')
-    expect(texts).toContain('Worker iniciado: dispatch:d3')
-    expect(texts).toContain('Worker parado: dispatch:d3')
+    expect(texts).toContain('Ajudante parou: Um - parado pela pessoa')
+    expect(texts).toContain('Ajudante começou: dispatch:d3')
+    expect(texts).toContain('Ajudante parou: dispatch:d3')
   })
 
   it('as linhas do worker entram na ordem do tempo, entre os eventos', () => {
     const item = makeBotItem({ links: [{ ...base, title: 'Revisor', state: 'working', startedAt: T + 90_000, settledAt: null }] })
     const wrapper = mountActivity([ev(1, 'made', { status: 'planned' }), ev(2, 'status', { from: 'planned', to: 'done' })], { item })
     const order = wrapper.findAll('[data-test="activity-line"], [data-test="activity-worker"]').map((r) => r.text())
-    expect(order).toEqual(['Ana adicionou este item', 'Worker iniciado: Revisor', 'Ana marcou este item como feito'])
+    expect(order).toEqual(['Ana adicionou este item', 'Ajudante começou: Revisor', 'Ana marcou este item como feito'])
   })
 })
 

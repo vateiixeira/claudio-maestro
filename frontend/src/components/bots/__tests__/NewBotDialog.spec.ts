@@ -126,7 +126,7 @@ describe('NewBotDialog: identidade, contador e limite', () => {
     await identity(wrapper).setValue('a'.repeat(799))
     expect(wrapper.find('[data-test="new-bot-counter"]').exists()).toBe(false)
     await identity(wrapper).setValue('a'.repeat(800))
-    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('800/1000')
+    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('800 de 1000')
     expect(create(wrapper).attributes('disabled')).toBeUndefined()
   })
 
@@ -135,7 +135,7 @@ describe('NewBotDialog: identidade, contador e limite', () => {
     await identity(wrapper).setValue('a'.repeat(1000))
     expect(create(wrapper).attributes('disabled')).toBeUndefined()
     await identity(wrapper).setValue('a'.repeat(1001))
-    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais, 1001/1000')
+    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais: 1001 de 1000')
     expect(create(wrapper).attributes('disabled')).toBeDefined()
     await create(wrapper).trigger('click')
     expect(posted).toHaveLength(0)
@@ -144,10 +144,10 @@ describe('NewBotDialog: identidade, contador e limite', () => {
   it('conta code points como o backend: 600 emojis são 600, não 1200', async () => {
     const { wrapper } = await open()
     await identity(wrapper).setValue('😀'.repeat(900))
-    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('900/1000')
+    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('900 de 1000')
     expect(create(wrapper).attributes('disabled')).toBeUndefined()
     await identity(wrapper).setValue('😀'.repeat(1001))
-    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais, 1001/1000')
+    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais: 1001 de 1000')
   })
 
   it('o campo do nome para em 64 caracteres, o limite do backend', async () => {
@@ -165,9 +165,9 @@ describe('NewBotDialog: identidade, contador e limite', () => {
 })
 
 describe('NewBotDialog: modelo e raciocínio', () => {
-  it('começa usando o padrão dos chats, sem os seletores, e envia modelo e raciocínio nulos', async () => {
+  it('começa usando o padrão das conversas, sem os seletores, e envia modelo e raciocínio nulos', async () => {
     const { wrapper } = await open()
-    expect(wrapper.text()).toContain('Usando o padrão dos seus chats.')
+    expect(wrapper.text()).toContain('Usando o padrão das suas conversas.')
     expect(wrapper.find('button[aria-label="Modelo"]').exists()).toBe(false)
     await create(wrapper).trigger('click')
     await flushPromises()
@@ -177,9 +177,9 @@ describe('NewBotDialog: modelo e raciocínio', () => {
   it('desmarcar o padrão mostra o modelo e o raciocínio do provedor claude', async () => {
     const { wrapper } = await open()
     await wrapper.find('[data-test="new-bot-defaults"]').setValue(false)
-    expect(wrapper.text()).not.toContain('Usando o padrão dos seus chats.')
+    expect(wrapper.text()).not.toContain('Usando o padrão das suas conversas.')
     const model = wrapper.find('button[aria-label="Modelo"]')
-    expect(model.text()).toContain('Padrão dos chats')
+    expect(model.text()).toContain('Padrão das conversas')
     await model.trigger('click')
     await flushPromises()
     const labels = [...document.body.querySelectorAll('[role="menuitemradio"]')].map((el) => el.textContent)
@@ -189,11 +189,8 @@ describe('NewBotDialog: modelo e raciocínio', () => {
     const opus = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent?.includes('Opus 5'))!
     opus.click()
     await flushPromises()
-    await wrapper.find('button[aria-label="Raciocínio"]').trigger('click')
-    await flushPromises()
-    const high = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent?.trim() === 'alto')!
-    high.click()
-    await flushPromises()
+    expect(wrapper.get('[data-test="new-bot-effort"][aria-checked="true"]').text()).toBe('Padrão das conversas')
+    await wrapper.get('[data-test="new-bot-effort"][data-value="high"]').trigger('click')
     await create(wrapper).trigger('click')
     await flushPromises()
     expect(posted[0]).toMatchObject({ model: 'opus', effort: 'high' })
@@ -226,9 +223,9 @@ describe('NewBotDialog: projeto', () => {
     expect(field.text()).toContain('O bot começa sabendo onde trabalhar. Você pode trocar depois.')
   })
 
-  it('o padrão é "Nenhum (bot genérico)" e envia linked_project_id nulo', async () => {
+  it('o padrão é "Nenhum (bot geral)" e envia linked_project_id nulo', async () => {
     const { wrapper } = await open()
-    expect(projectButton(wrapper).text()).toContain('Nenhum (bot genérico)')
+    expect(projectButton(wrapper).text()).toContain('Nenhum (bot geral)')
     await create(wrapper).trigger('click')
     await flushPromises()
     expect(posted[0]).toHaveProperty('linked_project_id', null)
@@ -238,7 +235,7 @@ describe('NewBotDialog: projeto', () => {
     const { wrapper } = await open()
     await projectButton(wrapper).trigger('click')
     await flushPromises()
-    expect(menuItems().map((item) => textOf(item, 'label'))).toEqual(['Nenhum (bot genérico)', 'loja-online', 'paebiruGroov'])
+    expect(menuItems().map((item) => textOf(item, 'label'))).toEqual(['Nenhum (bot geral)', 'loja-online', 'paebiruGroov'])
     expect(menuItems().map((item) => textOf(item, 'description'))).toEqual([undefined, '/home/vi/dev/loja-online', '/home/vi/dev/paebiruGroov'])
     expect(menuItems()[0]!.getAttribute('aria-checked')).toBe('true')
   })
@@ -255,7 +252,7 @@ describe('NewBotDialog: projeto', () => {
   it('voltar a Nenhum depois de escolher envia null', async () => {
     const { wrapper } = await open()
     await pickProject(wrapper, 'paebiruGroov')
-    await pickProject(wrapper, 'Nenhum (bot genérico)')
+    await pickProject(wrapper, 'Nenhum (bot geral)')
     await create(wrapper).trigger('click')
     await flushPromises()
     expect(posted[0]).toHaveProperty('linked_project_id', null)
@@ -276,7 +273,7 @@ describe('NewBotDialog: projeto', () => {
     expect((identity(wrapper).element as HTMLTextAreaElement).value).toBe('Cuida do Groov')
     expect(projectButton(wrapper).text()).toContain('paebiruGroov')
     // And the person can still give up the project that is gone.
-    await pickProject(wrapper, 'Nenhum (bot genérico)')
+    await pickProject(wrapper, 'Nenhum (bot geral)')
     await create(wrapper).trigger('click')
     await flushPromises()
     expect(posted[1]).toHaveProperty('linked_project_id', null)

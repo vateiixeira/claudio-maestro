@@ -47,12 +47,18 @@ function place() {
   const button = trigger.value
   const panel = menu.value
   if (!button || !panel) return
+  // On a phone the menu is a sheet at the bottom edge, as `ui/MoreMenu` is.
+  if (window.innerWidth < 640) {
+    Object.assign(panel.style, { left: '0', right: '0', top: '', bottom: '0', maxHeight: '80dvh', visibility: '' })
+    return
+  }
   const rect = button.getBoundingClientRect()
   const above = rect.top - GAP - MARGIN
   const below = window.innerHeight - rect.bottom - GAP - MARGIN
   const down = panel.scrollHeight + 2 <= below || below >= above
   const left = Math.max(MARGIN, Math.min(rect.left, window.innerWidth - panel.offsetWidth - MARGIN))
   const style = panel.style
+  style.right = ''
   style.left = `${left}px`
   style.top = down ? `${rect.bottom + GAP}px` : ''
   style.bottom = down ? '' : `${window.innerHeight - rect.top + GAP}px`
@@ -176,7 +182,7 @@ defineExpose({
       aria-haspopup="menu"
       :aria-expanded="open"
       :disabled="disabled"
-      class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent p-1 text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent aria-expanded:bg-card aria-expanded:text-fg"
+      class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent p-1 text-fg-subtle pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent aria-expanded:bg-card aria-expanded:text-fg"
       @click="toggle"
       @keydown="onTriggerKey"
     >
@@ -185,6 +191,7 @@ defineExpose({
       </slot>
     </button>
     <Teleport to="body">
+      <div v-if="open" class="menu-scrim" aria-hidden="true" />
       <div
         v-if="open"
         ref="menu"
@@ -192,7 +199,7 @@ defineExpose({
         tabindex="-1"
         :aria-label="title ?? label"
         style="position: fixed; visibility: hidden"
-        class="z-[60] flex min-w-48 flex-col overflow-y-auto rounded-lg border border-line-strong bg-card p-1 shadow-lg outline-none"
+        class="menu-panel z-[60] flex min-w-48 flex-col overflow-y-auto rounded-lg border border-line-strong bg-card p-1 shadow-lg outline-none"
         @keydown="onMenuKey"
       >
         <p v-if="title" data-test="item-menu-title" class="m-0 px-2.5 py-1.5 text-xs font-medium text-fg-subtle">{{ title }}</p>

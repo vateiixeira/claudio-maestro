@@ -91,14 +91,14 @@ describe('BotFirstScreen', () => {
         makeSession({ session_id: 'f', worktree_path: '/w/do-bot', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true } }),
       ],
     }
-    expect(screen().get('[data-test="first-look-workspaces"]').text()).toBe('Workspaces: 2 com agente aberto')
+    expect(screen().get('[data-test="first-look-workspaces"]').text()).toBe('Pastas de trabalho: 2 com agente aberto')
   })
 
   it('um workspace e nenhum workspace têm texto próprio', () => {
     projects([])
-    expect(screen().get('[data-test="first-look-workspaces"]').text()).toBe('Nenhum workspace com agente aberto')
+    expect(screen().get('[data-test="first-look-workspaces"]').text()).toBe('Nenhuma pasta de trabalho com agente aberto')
     useSessionsStore(pinia).byProject = { 1: [makeSession({ worktree_path: '/w/um' })] }
-    expect(screen().get('[data-test="first-look-workspaces"]').text()).toBe('Workspaces: 1 com agente aberto')
+    expect(screen().get('[data-test="first-look-workspaces"]').text()).toBe('Pastas de trabalho: 1 com agente aberto')
   })
 
   it('falha na configuração mostra o aviso como alerta', () => {

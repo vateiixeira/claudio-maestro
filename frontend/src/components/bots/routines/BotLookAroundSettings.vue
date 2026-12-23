@@ -12,7 +12,8 @@ import { useMinuteClock } from '../../../minuteClock'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
 import type { LookAroundEvery } from '../../../types/botRoutines'
-import OptionMenu, { type MenuOption } from '../../session/OptionMenu.vue'
+import { BTN, ERROR } from '../../ui/buttonStyles'
+import ChoiceList, { type Choice } from '../../ui/ChoiceList.vue'
 import ToggleSwitch from '../../ui/ToggleSwitch.vue'
 
 // The Look around in the settings of a bot (marco 53): the switch, how often, weekdays only, what to look for, the last look and
@@ -59,7 +60,11 @@ const every = computed(() => shown('every'))
 const weekdaysOnly = computed(() => shown('weekdaysOnly'))
 
 const line = computed(() => lookLine({ ...look.value, on: on.value, every: every.value }, state.value, now.value))
-const everyOptions: MenuOption[] = (Object.keys(LOOK_EVERY_LABELS) as LookAroundEvery[]).map((value) => ({ value, label: LOOK_EVERY_LABELS[value] }))
+// The label says how often and, after the comma, at what hours: the hours go on a line of their own.
+const everyOptions: Choice<LookAroundEvery>[] = (Object.keys(LOOK_EVERY_LABELS) as LookAroundEvery[]).map((value) => {
+  const [label, ...hours] = LOOK_EVERY_LABELS[value].split(', ')
+  return { value, label: label!, hint: hours.join(', ') }
+})
 
 // --- What to look for ---------------------------------------------------------------------------------
 
@@ -127,7 +132,7 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
     <div :class="row">
       <div class="min-w-48 flex-1">
         <h3 :id="TITLE_ID" tabindex="-1" data-test="look-around-title" data-section-head class="m-0 text-sm font-medium text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ LOOK_AROUND }}</h3>
-        <p data-test="look-around-line" class="m-0 text-xs text-fg-muted">{{ line }}</p>
+        <p data-test="look-around-line" class="m-0 text-[0.8125rem] text-fg-muted">{{ line }}</p>
       </div>
       <ToggleSwitch data-test="look-around-on" :model-value="on" :label="LOOK_AROUND" @update:model-value="change('on', $event)" />
     </div>
@@ -137,18 +142,15 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
     </template>
 
     <template v-else>
-      <div :class="[row, 'items-start']">
-        <div class="min-w-48 flex-1">
-          <div class="text-sm font-medium text-fg">{{ LOOK_HOW_OFTEN }}</div>
-          <p class="m-0 text-xs text-fg-muted">{{ LOOK_PLAN_NOTE }}</p>
-        </div>
-        <OptionMenu
-          :name="LOOK_HOW_OFTEN"
-          :text="LOOK_EVERY_LABELS[every]"
+      <div class="flex flex-col gap-2 border-b border-line py-3">
+        <ChoiceList
+          test="look-around-every"
+          :label="LOOK_HOW_OFTEN"
+          :model-value="every"
           :options="everyOptions"
-          :selected="every"
-          @select="(value) => value !== every && change('every', value as LookAroundEvery)"
+          @update:model-value="change('every', $event)"
         />
+        <p class="m-0 text-[0.8125rem] text-fg-muted">{{ LOOK_PLAN_NOTE }}</p>
       </div>
 
       <div :class="row">
@@ -156,7 +158,7 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
         <ToggleSwitch data-test="look-around-weekdays" :model-value="weekdaysOnly" :label="LOOK_WEEKDAYS" @update:model-value="change('weekdaysOnly', $event)" />
       </div>
 
-      <div class="flex flex-col gap-1 border-b border-line py-3">
+      <div class="flex flex-col gap-1.5 border-b border-line py-3">
         <label :for="FOCUS_ID" class="text-sm font-medium text-fg">{{ LOOK_FOCUS }}</label>
         <input
           :id="FOCUS_ID"
@@ -166,27 +168,27 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
           autocomplete="off"
           :maxlength="FOCUS_MAX"
           :placeholder="LOOK_FOCUS_PLACEHOLDER"
-          class="h-9 w-full rounded-md border border-line-strong bg-elevated px-2.5 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
+          class="field h-10 text-sm"
           @focus="typing = true"
           @blur="leaveFocus"
           @keydown.enter.prevent="commitFocus"
         />
-        <p class="m-0 text-xs text-fg-muted">{{ LOOK_FOCUS_HELP }}</p>
+        <p class="m-0 text-[0.8125rem] text-fg-muted">{{ LOOK_FOCUS_HELP }}</p>
       </div>
 
       <div v-if="lastLine" class="flex flex-col gap-0.5 border-b border-line py-3">
         <div v-if="lastLine.label" class="text-sm font-medium text-fg">{{ lastLine.label }}</div>
-        <p data-test="look-around-last" class="m-0 text-xs text-fg-muted">{{ lastLine.text }}</p>
+        <p data-test="look-around-last" class="m-0 text-[0.8125rem] text-fg-muted">{{ lastLine.text }}</p>
       </div>
 
-      <p v-if="error" data-test="look-around-error" role="status" class="m-0 pt-3 text-sm text-diff-del-fg">{{ error }}</p>
-      <p class="m-0 pt-3 text-xs text-fg-muted">{{ MAESTRO_MUST_RUN }}</p>
+      <p v-if="error" data-test="look-around-error" role="status" class="pt-3" :class="ERROR">{{ error }}</p>
+      <p class="m-0 pt-3 text-[0.8125rem] text-fg-muted">{{ MAESTRO_MUST_RUN }}</p>
       <div class="pt-3">
         <button
           type="button"
           data-test="look-around-now"
           :disabled="looking || paused"
-          class="h-9 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+          :class="BTN"
           @click="routines.lookNow(botId)"
         >{{ looking ? LOOKING : LOOK_NOW }}</button>
       </div>

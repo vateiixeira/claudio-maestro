@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 const HEADERS = { 'X-Maestro': '1' }
-const NONE = 'Nenhum (bot genérico)'
+const NONE = 'Nenhum (bot geral)'
 
 function headers(baseURL: string | undefined) {
   return { ...HEADERS, Origin: new URL(baseURL!).origin }

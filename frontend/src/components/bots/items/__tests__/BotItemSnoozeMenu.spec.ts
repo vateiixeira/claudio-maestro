@@ -66,18 +66,18 @@ describe('BotItemSnoozeMenu', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 
-  it('sem adiamento não oferece Desadiar nem título', async () => {
+  it('sem adiamento não oferece Trazer de volta nem título', async () => {
     await open(local(2026, 12, 9, 12))
-    expect(labels()).not.toContain('Desadiar')
+    expect(labels()).not.toContain('Trazer de volta')
     expect(document.querySelector('[role="menu"]')?.textContent).not.toContain('Adiado até')
   })
 
-  it('adiado: o título diz até quando e Desadiar emite unsnooze', async () => {
+  it('adiado: o título diz até quando e Trazer de volta emite unsnooze', async () => {
     const now = local(2026, 12, 9, 12)
     const until = local(2026, 12, 11, 9).getTime()
     const wrapper = await open(now, until)
     expect(document.querySelector('[role="menu"]')?.textContent).toContain(`Adiado até ${formatSnoozeTime(until, now.getTime())}`)
-    const unsnooze = entries().find((entry) => entry.textContent?.includes('Desadiar'))!
+    const unsnooze = entries().find((entry) => entry.textContent?.includes('Trazer de volta'))!
     unsnooze.click()
     expect(wrapper.emitted('unsnooze')).toHaveLength(1)
     expect(wrapper.emitted('snooze')).toBeUndefined()

@@ -196,7 +196,7 @@ describe('BotItemQuestion "Outra…"', () => {
     const input = await openOther(wrapper)
     expect(input.attributes('placeholder')).toBe('Sua resposta…')
     expect(input.attributes('aria-label')).toBe('Outra resposta')
-    expect(wrapper.text()).toContain('Shift+Enter responde na caixa de comentário, para anexar arquivos')
+    expect(wrapper.text()).toContain('Shift+Enter leva a resposta para a caixa de comentário, onde dá para anexar arquivos')
     expect(wrapper.get('[data-test="ask-send-other"]').text()).toBe('Enviar resposta')
   })
 

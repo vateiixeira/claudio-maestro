@@ -48,14 +48,7 @@ async function mountSection(overrides: Partial<Bot> = {}, view: TidyUpView = mak
 
 type Wrapper = Awaited<ReturnType<typeof mountSection>>['wrapper']
 
-async function pickFromMenu(wrapper: Wrapper, buttonName: string, optionText: string) {
-  await wrapper.get(`button[aria-label="${buttonName}"]`).trigger('click')
-  await flushPromises()
-  const option = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.querySelector('[data-test="option-label"]')?.textContent?.trim() === optionText)
-  if (!option) throw new Error(`Sem a opção "${optionText}"`)
-  option.click()
-  await flushPromises()
-}
+const every = (wrapper: Wrapper, value: string) => wrapper.get(`[data-test="tidy-up-every"][data-value="${value}"]`)
 
 const OFF = { on: false, every: 'night' as const }
 
@@ -79,9 +72,9 @@ describe('BotTidyUpSettings: cabeçalho e desligada', () => {
   it('a seção tem o id, o nome e a linha da arrumação', async () => {
     const { wrapper } = await mountSection({}, makeTidyUpView({ last: makeTidySummary({ at: at(3, 3, 10) }) }))
     expect(wrapper.get('section').attributes('id')).toBe('tidy-up')
-    expect(wrapper.get('[data-test="tidy-up-title"]').text()).toBe('Manutenção da memória')
+    expect(wrapper.get('[data-test="tidy-up-title"]').text()).toBe('Arrumação da memória')
     expect(wrapper.get('[data-test="tidy-up-line"]').text()).toBe('Toda noite depois das 3h, ou assim que este computador acordar, última arrumação ontem')
-    expect(wrapper.get('[data-test="tidy-up-on"]').attributes('aria-label')).toBe('Manutenção da memória')
+    expect(wrapper.get('[data-test="tidy-up-on"]').attributes('aria-label')).toBe('Arrumação da memória')
   })
 
   it('desligada mostra só a descrição', async () => {
@@ -89,7 +82,7 @@ describe('BotTidyUpSettings: cabeçalho e desligada', () => {
     expect(wrapper.get('[data-test="tidy-up-line"]').text()).toBe('Desligado')
     expect(wrapper.text()).toContain('Junta repetições, marca fatos que mudaram')
     expect(wrapper.find('[data-test="tidy-up-now"]').exists()).toBe(false)
-    expect(wrapper.find('button[aria-label="Com que frequência"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="tidy-up-every"]').exists()).toBe(false)
   })
 
   it('desligada por falhas mostra a linha com o último erro', async () => {
@@ -119,14 +112,17 @@ describe('BotTidyUpSettings: cabeçalho e desligada', () => {
 describe('BotTidyUpSettings: ligada', () => {
   it('mostra a frequência e a ajuda', async () => {
     const { wrapper } = await mountSection()
-    expect(wrapper.get('button[aria-label="Com que frequência"]').text()).toContain('Toda noite, depois das 3h')
+    expect(wrapper.text()).toContain('Com que frequência')
+    expect(every(wrapper, 'night').attributes('aria-checked')).toBe('true')
+    expect(every(wrapper, 'night').text()).toContain('depois das 3h')
     expect(wrapper.text()).toContain('Se este computador estiver dormindo nessa hora, ela roda assim que ele acordar.')
     expect(wrapper.text()).toContain('O Maestro precisa estar rodando neste computador.')
   })
 
   it('trocar a frequência manda só { every }', async () => {
     const { wrapper } = await mountSection()
-    await pickFromMenu(wrapper, 'Com que frequência', 'Uma vez por semana, depois das 3h')
+    await every(wrapper, 'week').trigger('click')
+    await flushPromises()
     expect(patches).toEqual([{ tidy_up: { every: 'week' } }])
   })
 

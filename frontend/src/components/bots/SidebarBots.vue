@@ -245,7 +245,8 @@ function chatsOf(bot: Bot): { shown: BotChat[]; older: number; all: boolean } {
   return { shown: all ? open : open.slice(0, CHATS_SHOWN), older: Math.max(0, open.length - CHATS_SHOWN), all }
 }
 function chatTitle(chat: BotChat): string {
-  return chat.title ?? (chat.home ? CHATS_HOME : CHATS_UNTITLED)
+  // The backend calls the main chat "Home Chat"; on the screen it has one name everywhere.
+  return chat.home ? CHATS_HOME : chat.title || CHATS_UNTITLED
 }
 function chatActive(bot: Bot, chat: BotChat): boolean {
   if (route.name !== 'bot' || route.params.id !== bot.id) return false

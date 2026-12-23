@@ -48,14 +48,7 @@ async function mountSection(overrides: Partial<Bot> = {}, upNext: UpNext | null 
 
 type Wrapper = Awaited<ReturnType<typeof mountSection>>['wrapper']
 
-async function pickFromMenu(wrapper: Wrapper, buttonName: string, optionText: string) {
-  await wrapper.get(`button[aria-label="${buttonName}"]`).trigger('click')
-  await flushPromises()
-  const option = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.querySelector('[data-test="option-label"]')?.textContent?.trim() === optionText)
-  if (!option) throw new Error(`Sem a opção "${optionText}"`)
-  option.click()
-  await flushPromises()
-}
+const every = (wrapper: Wrapper, value: string) => wrapper.get(`[data-test="look-around-every"][data-value="${value}"]`)
 
 const text = (wrapper: Wrapper) => wrapper.text()
 
@@ -79,18 +72,18 @@ describe('BotLookAroundSettings: cabeçalho e desligado', () => {
   it('a seção tem o id, o nome e a linha curta', async () => {
     const { wrapper } = await mountSection({}, makeUpNext({ lastLookedAt: at(4, 8, 30) }))
     expect(wrapper.get('section').attributes('id')).toBe('look-around')
-    expect(wrapper.get('[data-test="look-around-title"]').text()).toBe('Look around')
+    expect(wrapper.get('[data-test="look-around-title"]').text()).toBe('Ronda')
     expect(wrapper.get('[data-test="look-around-line"]').text()).toBe('A cada 4h, olhou 08:30')
-    expect(wrapper.get('[data-test="look-around-on"]').attributes('aria-label')).toBe('Look around')
+    expect(wrapper.get('[data-test="look-around-on"]').attributes('aria-label')).toBe('Ronda')
   })
 
   it('desligado mostra só a descrição', async () => {
     const { wrapper } = await mountSection({ look_around: { on: false, every: 'every-4h', weekdaysOnly: true, focus: '' } })
     expect(wrapper.get('[data-test="look-around-line"]').text()).toBe('Desligado')
-    expect(text(wrapper)).toContain('Lê os seus projetos e o GitHub pelo gh para sugerir próximos passos. Só lê; não pode postar nem mudar arquivos.')
+    expect(text(wrapper)).toContain('Lê os seus projetos e o GitHub e sugere próximos passos. Só lê; não pode postar nem mudar arquivos.')
     expect(wrapper.find('[data-test="look-around-focus"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="look-around-now"]').exists()).toBe(false)
-    expect(wrapper.find('button[aria-label="Com que frequência"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="look-around-every"]').exists()).toBe(false)
   })
 
   it('ligar manda só a chave', async () => {
@@ -106,21 +99,25 @@ describe('BotLookAroundSettings: ligado', () => {
   it('mostra frequência, nota do plano, dias úteis e o campo "Procurar por"', async () => {
     const { wrapper } = await mountSection({ look_around: { on: true, every: 'every-2h', weekdaysOnly: true, focus: 'PRs' } })
     expect(text(wrapper)).toContain('Com que frequência')
-    expect(wrapper.get('button[aria-label="Com que frequência"]').text()).toContain('A cada 2 horas, das 8h às 20h')
-    expect(text(wrapper)).toContain('Cada olhada usa o seu plano do Claude, como uma conversa curta.')
+    expect(every(wrapper, 'every-2h').attributes('aria-checked')).toBe('true')
+    expect(every(wrapper, 'every-2h').text()).toContain('A cada 2 horas')
+    expect(every(wrapper, 'every-2h').text()).toContain('das 8h às 20h')
+    expect(wrapper.findAll('[data-test="look-around-every"]')).toHaveLength(4)
+    expect(text(wrapper)).toContain('Cada ronda usa o seu plano do Claude, como uma conversa curta.')
     expect(wrapper.get('[data-test="look-around-weekdays"]').attributes('aria-checked')).toBe('true')
     expect(wrapper.get('[data-test="look-around-weekdays"]').attributes('aria-label')).toBe('Só em dias úteis')
     const input = wrapper.get<HTMLInputElement>('[data-test="look-around-focus"]')
     expect(input.element.value).toBe('PRs')
     expect(input.attributes('maxlength')).toBe('500')
-    expect(input.attributes('placeholder')).toBe('PRs esperando por mim, itens parados, issues desta semana')
+    expect(input.attributes('placeholder')).toBe('Pull requests esperando por mim, itens parados, issues desta semana')
     expect(text(wrapper)).toContain('Opcional. Deixe vazio para procurar qualquer coisa que espere por você.')
     expect(text(wrapper)).toContain('O Maestro precisa estar rodando neste computador.')
   })
 
   it('trocar a frequência manda só { every }', async () => {
     const { wrapper } = await mountSection()
-    await pickFromMenu(wrapper, 'Com que frequência', 'Duas vezes por dia, às 8h e às 13h')
+    await every(wrapper, 'twice-daily').trigger('click')
+    await flushPromises()
     expect(patches).toEqual([{ look_around: { every: 'twice-daily' } }])
   })
 
@@ -231,11 +228,11 @@ describe('BotLookAroundSettings: o campo "Procurar por"', () => {
   })
 })
 
-describe('BotLookAroundSettings: última olhada', () => {
+describe('BotLookAroundSettings: última ronda', () => {
   it('mostra quando, quanto levou e quantas sugestões estão abertas', async () => {
     const items = [makeSuggestion({ id: 'a' }), makeSuggestion({ id: 'b' })]
     const { wrapper } = await mountSection({}, makeUpNext({ lastLookedAt: at(4, 8, 30), tookMs: 180_000 }, items))
-    expect(text(wrapper)).toContain('Última olhada')
+    expect(text(wrapper)).toContain('Última ronda')
     expect(wrapper.get('[data-test="look-around-last"]').text()).toMatch(/, levou 3 min, 2 sugestões$/)
   })
 
@@ -253,17 +250,17 @@ describe('BotLookAroundSettings: última olhada', () => {
     expect(wrapper.get('[data-test="look-around-last"]').text()).toMatch(/, levou 1 min, 1 sugestão$/)
   })
 
-  it('"Primeira olhada" quando já há uma marcada', async () => {
+  it('"Primeira ronda" quando já há uma marcada', async () => {
     const { wrapper } = await mountSection({}, makeUpNext({ nextAt: at(4, 13) }))
-    expect(wrapper.get('[data-test="look-around-last"]').text()).toBe('Primeira olhada: Hoje às 13h')
+    expect(wrapper.get('[data-test="look-around-last"]').text()).toBe('Primeira ronda: Hoje às 13h')
   })
 
-  it('"A primeira olhada vem…" quando ainda não há hora', async () => {
+  it('"A primeira ronda vem…" quando ainda não há hora', async () => {
     const { wrapper } = await mountSection({}, makeUpNext())
-    expect(wrapper.get('[data-test="look-around-last"]').text()).toBe('A primeira olhada vem algumas horas depois da sua primeira conversa.')
+    expect(wrapper.get('[data-test="look-around-last"]').text()).toBe('A primeira ronda vem algumas horas depois da sua primeira conversa.')
   })
 
-  it('mostra o erro da última olhada', async () => {
+  it('mostra o erro da última ronda', async () => {
     const { wrapper } = await mountSection({}, makeUpNext({ lastLookedAt: at(4, 8), error: 'O gh não está logado.' }))
     expect(wrapper.get('[data-test="look-around-error"]').text()).toBe('O gh não está logado.')
   })

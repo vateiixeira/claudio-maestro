@@ -28,6 +28,7 @@ import BotItemView from '../BotItemView.vue'
 import { createAppRouter } from '../../../../router'
 import { useBotItemsStore } from '../../../../stores/botItems'
 import { useBotsStore } from '../../../../stores/bots'
+import { useNoticeStore } from '../../../../stores/notice'
 import { jsonResponse, makeBot, makeBotItem, makeBotItemGroups, routeFetch } from '../../../../test/factories'
 import type { BotItem, BotItemEvent } from '../../../../types/api'
 
@@ -373,11 +374,36 @@ describe('página do item: o cabeçalho', () => {
     expect(wrapper.emitted('back')).toBeUndefined()
   })
 
-  it('mostra "Item 1, Conversa principal", o status e o chat como link', async () => {
+  it('mostra "Item 1, Conversa principal", o estado e a conversa como link', async () => {
     const { wrapper } = await mountView()
     expect(wrapper.get('[data-test="item-where"]').text()).toBe('Item 1, Conversa principal')
     expect(wrapper.get('[data-test="item-status"]').text()).toContain('Em andamento')
+    expect(wrapper.get('[data-test="item-chat"]').text()).toBe('Conversa principal')
     expect(wrapper.get('[data-test="item-chat"]').attributes('href')).toBe('/bots/b1')
+  })
+
+  it('diz há quanto tempo o item está no estado: desde a última mudança, ou desde que foi criado', async () => {
+    const hoursAgo = (count: number) => Date.now() - count * 3_600_000
+    items.it1 = { item: item('it1', { createdAt: hoursAgo(50) }), events: [{ ...ev(1, 'made'), at: hoursAgo(50) }, { ...ev(2, 'status', { to: 'in_progress' }), at: hoursAgo(3) }, { ...ev(3, 'commented', { text: 'Oi' }), at: hoursAgo(1) }], more_after: null }
+    stub()
+    const { wrapper } = await mountView()
+    expect(wrapper.get('[data-test="item-since"]').text()).toBe('há 3 h')
+    items.it1.events = []
+    stub()
+    const made = await mountView()
+    expect(made.wrapper.get('[data-test="item-since"]').text()).toBe('há 2 dias')
+  })
+
+  it('"Marcar como feito" fecha o item com um clique e oferece "Desfazer"; num item fechado não aparece', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="item-finish"]').trigger('click')
+    await flushPromises()
+    expect(calls.find((c) => c.key === 'status')?.body).toEqual({ numbers: [1], status: 'done' })
+    expect(useNoticeStore().action?.label).toBe('Desfazer')
+    items.it1!.item = item('it1', { status: 'done' })
+    stub()
+    const closed = await mountView()
+    expect(closed.wrapper.find('[data-test="item-finish"]').exists()).toBe(false)
   })
 
   it('um chat lateral mostra o título e abre ?chat=', async () => {
@@ -389,11 +415,11 @@ describe('página do item: o cabeçalho', () => {
     expect(wrapper.get('[data-test="item-chat"]').attributes('href')).toBe('/bots/b1?chat=side1')
   })
 
-  it('um chat apagado diz que abre o Home Chat e leva a ele', async () => {
+  it('uma conversa apagada diz que abre a conversa principal e leva a ela', async () => {
     items.it1!.item = item('it1', { chat: { id: 'chat:side1', kind: 'chat', title: null, gone: true } })
     stub()
     const { wrapper } = await mountView()
-    expect(wrapper.get('[data-test="item-chat"]').text()).toBe('O chat original foi apagado. Abre o Home Chat.')
+    expect(wrapper.get('[data-test="item-chat"]').text()).toBe('A conversa original foi apagada. Abrir a conversa principal.')
     expect(wrapper.get('[data-test="item-chat"]').attributes('href')).toBe('/bots/b1')
   })
 
@@ -424,7 +450,7 @@ describe('página do item: o cabeçalho', () => {
     expect(calls.find((c) => c.key === 'status')?.body).toEqual({ numbers: [1], status: 'done' })
   })
 
-  it('adiado: mostra "Adiado até …" e "Desadiar" tira o adiamento', async () => {
+  it('adiado: mostra "Adiado até …" e "Trazer de volta" tira o adiamento', async () => {
     items.it1!.item = item('it1', { snoozed: true, snoozedUntil: Date.now() + 5 * 3_600_000 })
     stub()
     const { wrapper } = await mountView()
@@ -432,6 +458,17 @@ describe('página do item: o cabeçalho', () => {
     await wrapper.get('[data-test="item-unsnooze"]').trigger('click')
     await flushPromises()
     expect(calls.find((c) => c.key === 'snooze')?.body).toEqual({ until: null })
+  })
+
+  it('adiar para amanhã é um clique, e "Escolher horário…" abre o calendário', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="snooze-choice"][data-id="tomorrow"]').trigger('click')
+    await flushPromises()
+    const sent = calls.find((c) => c.key === 'snooze')?.body as { until: number }
+    expect(sent.until).toBeGreaterThan(Date.now())
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await wrapper.get('[data-test="item-snooze"]').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
   })
 
   it('um item que não está adiado não mostra "Adiado até"', async () => {
@@ -444,6 +481,7 @@ describe('página do item: o cabeçalho', () => {
     stub()
     const { wrapper } = await mountView()
     expect(wrapper.find('[data-test="item-snooze"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="snooze-choice"]').exists()).toBe(false)
   })
 })
 
@@ -459,17 +497,30 @@ describe('página do item: descrição recolhida', () => {
     expect(wrapper.find('[data-test="item-description-toggle"]').exists()).toBe(false)
   })
 
-  it('uma descrição que passa de 57 px fica recolhida, e "Mostrar mais" a abre', async () => {
+  it('uma descrição que passa de 144 px fica recolhida, e "Mostrar mais" a abre', async () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 200 })
     const { wrapper } = await mountView()
     const description = wrapper.get('[data-test="item-description"]')
-    expect(description.classes()).toContain('max-h-[57px]')
+    expect(description.classes()).toContain('max-h-36')
     const toggle = wrapper.get('[data-test="item-description-toggle"]')
     expect(toggle.text()).toBe('Mostrar mais')
     await toggle.trigger('click')
-    expect(description.classes()).not.toContain('max-h-[57px]')
+    expect(description.classes()).not.toContain('max-h-36')
     expect(toggle.text()).toBe('Mostrar menos')
     expect(toggle.attributes('aria-expanded')).toBe('true')
+  })
+
+  it('uma descrição com títulos abre por trechos, sem o "Mostrar mais"', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 900 })
+    items.it1!.item = item('it1', { description: '## O pedido\n\nTrocar o banco.\n\n## Os passos\n\nPrimeiro o backup.' })
+    stub()
+    const { wrapper } = await mountView()
+    const description = wrapper.get('[data-test="item-description"]')
+    expect(description.text()).toContain('O pedido')
+    expect(description.text()).toContain('Os passos')
+    expect(wrapper.find('[data-test="item-description-toggle"]').exists()).toBe(false)
+    // Só leitura: a descrição é do bot.
+    expect(description.find('[data-test="part-edit"]').exists()).toBe(false)
   })
 })
 

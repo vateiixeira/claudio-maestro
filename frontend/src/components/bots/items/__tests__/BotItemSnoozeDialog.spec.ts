@@ -67,6 +67,22 @@ describe('BotItemSnoozeDialog', () => {
     expect(wrapper.emitted('snooze')).toEqual([[local(2026, 12, 24, 14, 45).getTime()]])
   })
 
+  it('9h, 14h e 18h ficam a um clique; hoje, só os que ainda não passaram', async () => {
+    const wrapper = await mountDialog()
+    const hour = (value: number) => document.querySelector<HTMLButtonElement>(`[data-test="snooze-hour"][data-hour="${value}"]`)!
+    expect(hour(9).getAttribute('aria-pressed')).toBe('true')
+    hour(18).click()
+    await flushPromises()
+    expect(hour(18).getAttribute('aria-pressed')).toBe('true')
+    expect(select().value).toBe(String(18 * 60))
+    dayButton('2026-12-09')!.click()
+    await flushPromises()
+    expect(hour(9).disabled).toBe(true)
+    expect(hour(14).disabled).toBe(false)
+    confirm().click()
+    expect(wrapper.emitted('snooze')).toEqual([[local(2026, 12, 9, 18).getTime()]])
+  })
+
   it('recusa o passado: os dias anteriores a hoje estão desligados e não mudam a escolha', async () => {
     await mountDialog()
     const yesterday = dayButton('2026-12-08')!

@@ -7,8 +7,8 @@ import type { BotItemStatus } from '../../../types/api'
 
 // The glyph of an item's status, one shape per status so it never depends on the color alone (the Orca's, in SVG):
 // Planned a dashed ring, In progress a ring with its right half filled (still, so a list of open items does not spin),
-// Waiting a ring with its lower half filled, Needs you a solid dot (orange: it waits on the person; grey once the item
-// went stale), Done a ring with a check, Canceled a ring with a slash. Green is the work running and done; grey is
+// Waiting a ring with its lower half filled, Needs you the fermata of the app (amber: it waits on the person; grey once the
+// item went stale), Done a ring with a check, Canceled a ring with a slash. Green is the work running and done; grey is
 // everything that waits on something else.
 const props = withDefaults(defineProps<{ status: BotItemStatus; size?: number; stale?: boolean }>(), { size: 10, stale: false })
 
@@ -50,7 +50,7 @@ const color = computed(() => {
     :data-status="status"
   >
     <template v-if="status === 'needs_you'">
-      <circle cx="12" cy="12" r="11" fill="currentColor" stroke="none" />
+      <path d="M2 18.5a10 10 0 0 1 20 0" stroke-width="4" /><circle cx="12" cy="17" r="3.6" fill="currentColor" stroke="none" />
     </template>
     <template v-else-if="status === 'planned'">
       <circle cx="12" cy="12" r="10" stroke-dasharray="4.4 4.4" stroke-linecap="butt" />

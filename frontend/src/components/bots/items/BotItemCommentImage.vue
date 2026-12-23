@@ -41,6 +41,6 @@ onBeforeUnmount(release)
   <a v-if="url" data-test="comment-image" :href="url" target="_blank" rel="noopener" class="block w-fit rounded-md focus-visible:outline-2 focus-visible:outline-primary">
     <img :src="url" :alt="ITEM_ACTIVITY_IMAGE_ALT" class="max-h-48 max-w-full rounded-md border border-line-strong bg-card object-contain" />
   </a>
-  <span v-else-if="failed" data-test="comment-image-failed" class="text-xs text-fg-muted">{{ ITEM_ACTIVITY_IMAGE_FAILED }}</span>
+  <span v-else-if="failed" data-test="comment-image-failed" class="text-[0.8125rem] text-fg-muted">{{ ITEM_ACTIVITY_IMAGE_FAILED }}</span>
   <span v-else data-test="comment-image-loading" class="block h-24 w-32 rounded-md bg-card motion-safe:animate-pulse" aria-hidden="true" />
 </template>

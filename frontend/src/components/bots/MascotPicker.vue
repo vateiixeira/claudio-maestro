@@ -53,45 +53,51 @@ function onKey(event: KeyboardEvent, index: number, refs: HTMLButtonElement[], c
 
 <template>
   <div class="flex min-w-0 flex-col gap-4">
-    <div role="group" :aria-label="NEW_PICTURE" class="grid w-fit grid-cols-5 gap-1.5">
-      <button
-        v-for="(id, index) in PICKABLE_MASCOTS"
-        :key="id"
-        :ref="(el) => { if (el) mascotRefs[index] = el as HTMLButtonElement }"
-        type="button"
-        data-test="mascot-option"
-        :aria-label="fill(NEW_PICTURE_MASCOT, { n: index + 1, total: PICKABLE_MASCOTS.length })"
-        :aria-pressed="id === mascot"
-        :tabindex="index === mascotStop ? 0 : -1"
-        class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border-2 bg-card p-0.5 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        :class="id === mascot ? 'border-fg' : 'border-transparent'"
-        @click="pick(id, color)"
-        @keydown="onKey($event, index, mascotRefs, PICKABLE_MASCOTS.length, MASCOT_COLUMNS, () => pick(id, color))"
-      >
-        <span class="flex h-full w-full items-center justify-center overflow-hidden rounded-md" :style="{ backgroundColor: color }">
-          <img :src="mascotUrl(id)" alt="" draggable="false" class="h-full w-full object-contain" />
-        </span>
-      </button>
+    <div class="flex flex-col gap-1.5">
+      <span aria-hidden="true" class="text-sm font-medium text-fg">{{ NEW_PICTURE }}</span>
+      <div role="group" :aria-label="NEW_PICTURE" class="grid w-fit grid-cols-5 gap-1.5">
+        <button
+          v-for="(id, index) in PICKABLE_MASCOTS"
+          :key="id"
+          :ref="(el) => { if (el) mascotRefs[index] = el as HTMLButtonElement }"
+          type="button"
+          data-test="mascot-option"
+          :aria-label="fill(NEW_PICTURE_MASCOT, { n: index + 1, total: PICKABLE_MASCOTS.length })"
+          :aria-pressed="id === mascot"
+          :tabindex="index === mascotStop ? 0 : -1"
+          class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg border-2 bg-card p-0.5 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          :class="id === mascot ? 'border-primary' : 'border-transparent'"
+          @click="pick(id, color)"
+          @keydown="onKey($event, index, mascotRefs, PICKABLE_MASCOTS.length, MASCOT_COLUMNS, () => pick(id, color))"
+        >
+          <span class="flex h-full w-full items-center justify-center overflow-hidden rounded-md" :style="{ backgroundColor: color }">
+            <img :src="mascotUrl(id)" alt="" draggable="false" class="h-full w-full object-contain" />
+          </span>
+        </button>
+      </div>
     </div>
-    <div role="group" :aria-label="NEW_COLOR" class="grid w-fit grid-cols-6 gap-1.5">
-      <button
-        v-for="(hex, index) in COLORS"
-        :key="hex"
-        :ref="(el) => { if (el) colorRefs[index] = el as HTMLButtonElement }"
-        type="button"
-        data-test="color-option"
-        :aria-label="colorName(hex)"
-        :title="colorName(hex)"
-        :aria-pressed="hex === color.toLowerCase()"
-        :tabindex="index === colorStop ? 0 : -1"
-        class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border-2 p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        :class="hex === color.toLowerCase() ? 'border-fg' : 'border-line-strong'"
-        :style="{ backgroundColor: hex }"
-        @click="pick(mascot, hex)"
-        @keydown="onKey($event, index, colorRefs, COLORS.length, COLOR_COLUMNS, () => pick(mascot, hex))"
-      >
-        <svg v-if="hex === color.toLowerCase()" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" :class="onDark(hex) ? 'stroke-white' : 'stroke-black'" aria-hidden="true"><path d="M5 12.5 10 17 19 7" /></svg>
-      </button>
+    <div class="flex flex-col gap-1.5">
+      <span aria-hidden="true" class="text-sm font-medium text-fg">{{ NEW_COLOR }}</span>
+      <div role="group" :aria-label="NEW_COLOR" class="grid w-fit grid-cols-6 gap-1.5">
+        <button
+          v-for="(hex, index) in COLORS"
+          :key="hex"
+          :ref="(el) => { if (el) colorRefs[index] = el as HTMLButtonElement }"
+          type="button"
+          data-test="color-option"
+          :aria-label="colorName(hex)"
+          :title="colorName(hex)"
+          :aria-pressed="hex === color.toLowerCase()"
+          :tabindex="index === colorStop ? 0 : -1"
+          class="flex h-9 w-9 cursor-pointer pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-lg border-2 p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          :class="hex === color.toLowerCase() ? 'border-primary' : 'border-line-strong'"
+          :style="{ backgroundColor: hex }"
+          @click="pick(mascot, hex)"
+          @keydown="onKey($event, index, colorRefs, COLORS.length, COLOR_COLUMNS, () => pick(mascot, hex))"
+        >
+          <svg v-if="hex === color.toLowerCase()" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" :class="onDark(hex) ? 'stroke-white' : 'stroke-black'" aria-hidden="true"><path d="M5 12.5 10 17 19 7" /></svg>
+        </button>
+      </div>
     </div>
   </div>
 </template>

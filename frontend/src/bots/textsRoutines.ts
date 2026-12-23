@@ -1,9 +1,9 @@
 // Texts common to the screens of the routines of the bots (marco 53), from the appendix of the plan
 // (`2026-12-16-orca-parte-4d-textos.md`, section 1). Each constant keeps the appendix name; `{var}` marks a value that `fill` puts in.
 
-export const LOOK_AROUND = 'Look around'
+export const LOOK_AROUND = 'Ronda'
 export const TIDY_MEMORY = 'Arrumar memória'
-export const MEMORY_UPKEEP = 'Manutenção da memória'
+export const MEMORY_UPKEEP = 'Arrumação da memória'
 export const ROUTINE_OFF = 'Desligado'
 
 export const LOOK_NOW = 'Olhar agora'

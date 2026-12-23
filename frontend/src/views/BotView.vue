@@ -12,6 +12,7 @@ import BotHeader from '../components/bots/BotHeader.vue'
 import BotSettings from '../components/bots/BotSettings.vue'
 import BotSidePanel from '../components/bots/BotSidePanel.vue'
 import ConversationThread from '../components/conversation/ConversationThread.vue'
+import { BTN } from '../components/ui/buttonStyles'
 import MobileNavigationButton from '../components/ui/MobileNavigationButton.vue'
 import { useBotsStore } from '../stores/bots'
 import { useNoticeStore } from '../stores/notice'
@@ -155,7 +156,7 @@ async function chooseTab(tab: BotPanelTab) {
   }
 }
 
-// The pill opens the panel on "Início".
+// The top of the page (its face and name) opens the panel on "Início".
 async function openStart() {
   await chooseTab('home')
   void setPanel(true)
@@ -252,7 +253,7 @@ function onMissing() {
 
 <template>
   <div ref="page" data-test="bot-page" class="relative flex h-full min-w-0 overflow-hidden">
-    <MobileNavigationButton data-test="bot-mobile-menu" class="absolute top-1.5 left-3 z-10" />
+    <MobileNavigationButton data-test="bot-mobile-menu" class="absolute top-2.5 left-3 z-10" />
     <div v-if="bot && enabled" class="flex min-w-0 grow flex-col">
       <BotHeader
         :key="bot.id"
@@ -273,7 +274,7 @@ function onMissing() {
       <button
         type="button"
         data-test="bot-retry"
-        class="h-8 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
+        :class="BTN"
         @click="resolve"
       >{{ CHATS_SEARCH_RETRY }}</button>
     </div>

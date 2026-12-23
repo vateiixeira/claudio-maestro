@@ -11,6 +11,9 @@ import { LOOK_NOW, LOOKING } from '../../../bots/textsRoutines'
 import { useMinuteClock } from '../../../minuteClock'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import type { Bot } from '../../../types/api'
+import IconChevron from '../../icons/IconChevron.vue'
+import IconPendulum from '../../icons/IconPendulum.vue'
+import { BTN_QUIET } from '../../ui/buttonStyles'
 import BotLookSteps from './BotLookSteps.vue'
 import BotSuggestionRow from './BotSuggestionRow.vue'
 
@@ -183,22 +186,19 @@ watch(() => [route.query.reveal, up.value !== undefined] as const, ([asked, read
     class="flex flex-col gap-0.5 rounded-md transition-colors duration-500 motion-reduce:transition-none"
     :class="revealed ? 'bg-primary/10' : ''"
   >
-    <div class="flex h-8 items-center gap-1 border-b border-line">
+    <div class="flex min-h-9 items-center gap-1 border-b border-line-strong">
       <h3 class="m-0 min-w-0 grow">
         <button
           type="button"
           data-test="suggestions-toggle"
           :aria-expanded="open"
           :aria-label="open ? SUGGESTIONS_FOLD : SUGGESTIONS_UNFOLD"
-          class="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1 text-left text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md pointer-coarse:min-h-11 border-0 bg-transparent px-1 text-left text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
           @click="setOpen(!open)"
         >
-          <svg
-            width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-            class="shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-90' : ''"
-          ><path d="m9 6 6 6-6 6" /></svg>
-          <span data-test="suggestions-title" class="truncate text-xs font-semibold">{{ SUGGESTIONS_TITLE }}</span>
-          <span v-if="!open && summary" data-test="suggestions-summary" class="shrink-0 text-xs font-normal normal-case text-fg-subtle">{{ summary }}</span>
+          <span data-test="suggestions-title" class="truncate text-[0.9375rem] font-semibold text-fg">{{ SUGGESTIONS_TITLE }}</span>
+          <span v-if="!open && summary" data-test="suggestions-summary" class="shrink-0 text-[0.8125rem] text-fg-subtle tabular-nums">{{ summary }}</span>
+          <IconChevron :open="open" class="ml-auto text-fg-subtle" />
         </button>
       </h3>
       <button
@@ -208,14 +208,10 @@ watch(() => [route.query.reveal, up.value !== undefined] as const, ([asked, read
         :aria-label="canShowSteps ? lookLabel : undefined"
         :aria-expanded="canShowSteps ? stepsOpen : undefined"
         :title="lookLabel"
-        class="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 text-xs text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+        :class="BTN_QUIET"
         @click="onLook"
       >
-        <svg
-          v-if="looking"
-          width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"
-          class="shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true"
-        ><path d="M12 3a9 9 0 1 1-9 9" /></svg>
+        <IconPendulum v-if="looking" :size="14" class="shrink-0 text-ok" />
         <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />
         </svg>
@@ -225,7 +221,7 @@ watch(() => [route.query.reveal, up.value !== undefined] as const, ([asked, read
 
     <template v-if="open">
       <BotLookSteps v-if="looking && stepsOpen && runSessionId" :session-id="runSessionId" />
-      <ul v-if="items.length > 0" class="m-0 flex list-none flex-col gap-px p-0">
+      <ul v-if="items.length > 0" class="m-0 flex list-none flex-col p-0">
         <BotSuggestionRow
           v-for="item in items"
           :key="item.id"

@@ -66,22 +66,22 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('painel Início: Precisa de você', () => {
-  it('sem pendências nem itens mostra "Nada precisa de você" e o quadro dos itens', async () => {
+describe('painel Início: Espera você', () => {
+  it('sem pendências nem itens mostra "Nada espera você" e o quadro dos itens', async () => {
     const { wrapper } = await mountTab()
-    expect(wrapper.text()).toContain('Nada precisa de você')
+    expect(wrapper.text()).toContain('Nada espera você')
     expect(wrapper.find('[data-test="needs-row"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="bot-items-slot"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="bot-items-board"]').exists()).toBe(true)
   })
 
-  it('com pendências o título "Precisa de você" fica no topo e o "Nada precisa de você" some', async () => {
+  it('com pendências o título "Espera você" fica no topo e o "Nada espera você" some', async () => {
     const { wrapper } = await mountTab(makeBotOverview({ botId: 'b1', needsYou: 1, pending: [pending({})] }))
-    expect(wrapper.get('#bot-needs-title').text()).toBe('Precisa de você')
+    expect(wrapper.get('#bot-needs-title').text()).toBe('Espera você')
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
   })
 
-  it('antes de o resumo do bot chegar não diz "Nada precisa de você"', async () => {
+  it('antes de o resumo do bot chegar não diz "Nada espera você"', async () => {
     const { wrapper, store } = await mountTab()
     store.overview = {}
     await wrapper.vm.$nextTick()
@@ -89,14 +89,14 @@ describe('painel Início: Precisa de você', () => {
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
   })
 
-  it('os itens Precisa de você vêm logo abaixo das pendências, no quadro', async () => {
+  it('os itens Espera você vêm logo abaixo das pendências, no quadro', async () => {
     itemGroups = makeBotItemGroups({ needs_you: [makeBotItem({ uid: 'u1', number: 1, title: 'Decidir o preço', status: 'needs_you' })] })
     const { wrapper } = await mountTab(makeBotOverview({ botId: 'b1', needsYou: 1, pending: [pending({})] }))
     const html = wrapper.html()
     expect(html.indexOf('data-test="needs-row"')).toBeLessThan(html.indexOf('Decidir o preço'))
     expect(wrapper.get('[data-test="bot-items-board"]').text()).toContain('Decidir o preço')
     // One section: the title of the pendings, no second header for the items (the other heading is the Automações group).
-    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual(['Precisa de você', 'Automações'])
+    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual(['Espera você', 'Automações'])
     expect(wrapper.findAll('[data-test="group-toggle"]')).toHaveLength(0)
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
   })
@@ -106,27 +106,27 @@ describe('painel Início: Precisa de você', () => {
       botId: 'b1', needsYou: 1, pending: [pending({ tool: 'Bash', chatId: 'side1', sessionId: 'side1' })],
     }))
     const row = wrapper.get('[data-test="needs-row"]')
-    expect(row.text()).toContain('Permissão, Bash')
-    expect(row.text()).toContain('Seu chat com Ana')
-    expect(wrapper.text()).not.toContain('Nada precisa de você')
+    expect(row.text()).toContain('Pede permissão para Bash')
+    expect(row.text()).toContain('Na sua conversa com Ana')
+    expect(wrapper.text()).not.toContain('Nada espera você')
     await row.get('[data-test="needs-open"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/bots/b1')
     expect(router.currentRoute.value.query.chat).toBe('side1')
   })
 
-  it('permissão sem ferramenta diz "Permissão necessária"', async () => {
+  it('permissão sem ferramenta diz "Pede sua permissão"', async () => {
     const { wrapper } = await mountTab(makeBotOverview({
       botId: 'b1', needsYou: 1, pending: [pending({ tool: null, plan: true })],
     }))
-    expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Permissão necessária')
+    expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Pede sua permissão')
   })
 
-  it('pergunta diz "Esperando você"', async () => {
+  it('pergunta diz "Tem uma pergunta para você"', async () => {
     const { wrapper } = await mountTab(makeBotOverview({
       botId: 'b1', needsYou: 1, pending: [pending({ kind: 'question', tool: null })],
     }))
-    expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Esperando você')
+    expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Tem uma pergunta para você')
   })
 
   it('pendência de um worker nomeia o worker e abre a conversa dele', async () => {
@@ -135,7 +135,7 @@ describe('painel Início: Precisa de você', () => {
       pending: [pending({ sessionId: 'w1', title: 'Corrigir login', source: 'worker', chatId: 'home1' })],
     }))
     const row = wrapper.get('[data-test="needs-row"]')
-    expect(row.text()).toContain('Worker: Corrigir login')
+    expect(row.text()).toContain('Ajudante: Corrigir login')
     await row.get('[data-test="needs-open"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/sessions/w1')
@@ -248,19 +248,19 @@ describe('painel Início: cabeçalho', () => {
       expect(await lineWith([makeAutomation({ enabled: false })])).toBe('Ocioso')
     })
 
-    describe('com o Look around', () => {
+    describe('com a ronda', () => {
       async function lineWithLook(state: Parameters<typeof makeUpNext>[0], automations: ReturnType<typeof makeAutomation>[] = []) {
         useBotRoutinesStore(pinia).upNext = { b1: makeUpNext(state) }
         return lineWith(automations)
       }
 
-      it('rodando diz "Rodando Look around", sem nenhuma automação', async () => {
-        expect(await lineWithLook({ running: true })).toBe('Rodando Look around')
+      it('rodando diz "Rodando Ronda", sem nenhuma automação', async () => {
+        expect(await lineWithLook({ running: true })).toBe('Rodando Ronda')
       })
 
       it('ocioso com o próximo look, quando vem antes da próxima automação', async () => {
         const next = makeAutomation({ name: 'Resumo', nextRunAt: new Date(2026, 11, 16, 18, 30, 0).getTime() })
-        expect(await lineWithLook({ nextAt: new Date(2026, 11, 16, 12, 0, 0).getTime() }, [next])).toBe('Ocioso, próximo 12h, Look around')
+        expect(await lineWithLook({ nextAt: new Date(2026, 11, 16, 12, 0, 0).getTime() }, [next])).toBe('Ocioso, próximo 12h, Ronda')
       })
 
       it('sem horário nem rodando, a linha continua a de antes', async () => {
@@ -285,11 +285,18 @@ describe('painel Início: cabeçalho', () => {
     })
   })
 
-  it('a engrenagem põe ?panel=settings no endereço', async () => {
-    const { wrapper, router } = await mountTab()
-    await wrapper.get('[data-test="bot-settings"]').trigger('click')
+  it('as configurações não têm mais botão aqui: elas são uma aba do painel', async () => {
+    const { wrapper } = await mountTab()
+    expect(wrapper.find('[data-test="bot-settings"]').exists()).toBe(false)
+  })
+
+  it('a linha de estado traz a fermata quando espera a pessoa e o pêndulo quando trabalha', async () => {
+    const { wrapper, store } = await mountTab(makeBotOverview({ botId: 'b1', needsYou: 1 }))
+    const line = () => wrapper.get('[data-test="bot-state-line"]')
+    expect(line().find('[data-shape="fermata"]').exists()).toBe(true)
+    store.overview = { b1: makeBotOverview({ botId: 'b1', working: 1 }) }
     await flushPromises()
-    expect(router.currentRoute.value.query.panel).toBe('settings')
+    expect(line().find('[data-shape="pendulum"]').exists()).toBe(true)
   })
 
   it('o menu Mais pausa o bot e depois o retoma', async () => {

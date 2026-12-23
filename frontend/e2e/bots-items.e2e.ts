@@ -29,7 +29,7 @@ test.describe('quadro de itens no Início do bot', () => {
 
       await page.goto(`/bots/${bot.id}`)
       const board = page.getByTestId('bot-items-board')
-      // Abertos por padrão: Precisa de você, Em andamento e Aguardando; Planejado começa dobrado.
+      // Abertos por padrão: Espera você, Em andamento e Aguardando; Planejado começa dobrado.
       for (const id of ['needs_you', 'working', 'waiting']) await expect(group(page, id).getByTestId('group-toggle')).toHaveAttribute('aria-expanded', 'true')
       await expect(group(page, 'planned').getByTestId('group-toggle')).toHaveAttribute('aria-expanded', 'false')
       await expect(group(page, 'planned').getByTestId('group-count')).toContainText('7')
@@ -105,7 +105,7 @@ test.describe('quadro de itens no Início do bot', () => {
     }
   })
 
-  test('adiar para amanhã tira o item da lista e leva a Adiados; desadiar devolve', async ({ page, baseURL }) => {
+  test('adiar para amanhã tira o item da lista e leva a Adiados; trazer de volta devolve', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Itens Adiar')
     try {
       await seed(page, baseURL, bot, { title: 'Adiável', status: 'in_progress' })
@@ -128,7 +128,7 @@ test.describe('quadro de itens no Início do bot', () => {
 
       await snoozedRow.hover()
       await snoozedRow.getByTestId('item-snooze').click()
-      await page.getByRole('menuitem', { name: 'Desadiar' }).click()
+      await page.getByRole('menuitem', { name: 'Trazer de volta' }).click()
       await expect(group(page, 'snoozed')).toHaveCount(0)
       await expect(rows(group(page, 'working'))).toHaveCount(2)
     } finally {
@@ -136,7 +136,7 @@ test.describe('quadro de itens no Início do bot', () => {
     }
   })
 
-  test('filtro "Só precisa de você", chip que remove e vazio filtrado', async ({ page, baseURL }) => {
+  test('filtro "Só o que espera você", chip que remove e vazio filtrado', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Itens Filtro')
     try {
       await seed(page, baseURL, bot, { title: 'Só andando', status: 'in_progress' })
@@ -145,24 +145,31 @@ test.describe('quadro de itens no Início do bot', () => {
       await expect(rowOf(page, 'Só andando')).toBeVisible()
 
       await page.getByRole('button', { name: 'Filtrar itens' }).click()
-      await page.getByRole('menuitemcheckbox', { name: 'Só precisa de você' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Só o que espera você' }).click()
       await page.keyboard.press('Escape')
       await expect(rowOf(page, 'Só andando')).toHaveCount(0)
       await expect(rowOf(page, 'Preciso de você')).toBeVisible()
-      await expect(page.getByTestId('filter-chip')).toContainText('Precisa de você')
+      await expect(page.getByTestId('filter-chip')).toContainText('Espera você')
+
+      // O filtro fica no endereço: recarregar o mantém.
+      await expect(page).toHaveURL(/[?&]itens=espera/)
+      await page.reload()
+      await expect(rowOf(page, 'Preciso de você')).toBeVisible()
+      await expect(rowOf(page, 'Só andando')).toHaveCount(0)
 
       // Tirar o chip desfaz o filtro.
-      await page.getByRole('button', { name: 'Remover o filtro Precisa de você' }).click()
+      await page.getByRole('button', { name: 'Remover o filtro Espera você' }).click()
       await expect(rowOf(page, 'Só andando')).toBeVisible()
 
-      // Filtro por chat: sem itens do chat escolhido... o Home Chat tem todos, então fica o conjunto inteiro.
+      // Filtro por chat: sem itens do chat escolhido... a conversa principal tem todos, então fica o conjunto inteiro.
       await page.getByRole('button', { name: 'Filtrar itens' }).click()
-      await page.getByRole('menuitemcheckbox', { name: 'Home Chat' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Conversa principal' }).click()
       await page.keyboard.press('Escape')
-      await expect(page.getByTestId('filter-chip')).toContainText('Home Chat')
+      await expect(page.getByTestId('filter-chip')).toContainText('Conversa principal')
       await expect(rowOf(page, 'Só andando')).toBeVisible()
       await page.getByRole('button', { name: 'Limpar filtros' }).click()
       await expect(page.getByTestId('filter-chip')).toHaveCount(0)
+      await expect(page).not.toHaveURL(/conversas=/)
     } finally {
       await remove(page, baseURL, bot.id)
     }
@@ -175,9 +182,9 @@ test.describe('quadro de itens no Início do bot', () => {
       await page.goto(`/bots/${bot.id}`)
       await expect(rowOf(page, 'Só andando')).toBeVisible()
       await page.getByRole('button', { name: 'Filtrar itens' }).click()
-      await page.getByRole('menuitemcheckbox', { name: 'Só precisa de você' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Só o que espera você' }).click()
       await page.keyboard.press('Escape')
-      await expect(page.getByTestId('items-empty-filtered')).toContainText('Nada precisa de você.')
+      await expect(page.getByTestId('items-empty-filtered')).toContainText('Nada espera você.')
       await page.getByTestId('items-empty-filtered').getByTestId('filter-clear').click()
       await expect(rowOf(page, 'Só andando')).toBeVisible()
     } finally {
@@ -264,12 +271,12 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
       await other.fill('Triângulo')
       await other.press('Enter')
 
-      // O item sai de Precisa de você.
+      // O item sai de Espera você.
       await expect(question).toHaveCount(0)
       const mineComment = page.getByTestId('activity-comment').filter({ has: page.getByTestId('comment-who').filter({ hasText: 'Você' }) })
       await expect(mineComment.filter({ hasText: 'Triângulo' })).toHaveCount(1)
       await expect(mineComment.filter({ hasText: 'Azul' })).toHaveCount(1)
-      await expect(page.getByTestId('item-header').getByTestId('item-status')).not.toContainText('Precisa de você')
+      await expect(page.getByTestId('item-header').getByTestId('item-status')).not.toContainText('Espera você')
 
       // Comentar com uma imagem e vê-la na Atividade.
       await page.locator('input[type="file"]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: PNG })
@@ -280,7 +287,7 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
       await expect(withImage).toHaveCount(1)
       await expect(withImage.getByTestId('comment-image').locator('img')).toBeVisible()
 
-      // Voltar ao quadro: o item não está mais em Precisa de você.
+      // Voltar ao quadro: o item não está mais em Espera você.
       await page.getByTestId('item-back').click()
       await expect(group(page, 'needs_you')).toHaveCount(0)
 

@@ -19,6 +19,8 @@ import { useNewBotStore } from '../../stores/newBot'
 import { useProjectsStore } from '../../stores/projects'
 import type { Effort, Project } from '../../types/api'
 import OptionMenu, { type MenuOption } from '../session/OptionMenu.vue'
+import { BTN, BTN_PRIMARY, ERROR } from '../ui/buttonStyles'
+import ChoiceList, { type Choice } from '../ui/ChoiceList.vue'
 import BotAvatar from './BotAvatar.vue'
 import MascotPicker from './MascotPicker.vue'
 
@@ -89,11 +91,10 @@ const modelOptions = computed<MenuOption[]>(() => [
     .map((entry) => ({ value: entry.value, label: entry.displayName, description: entry.description })),
 ])
 const modelText = computed(() => models.modelsFor('claude').find((entry) => entry.value === model.value)?.displayName ?? model.value ?? NEW_CHAT_DEFAULT)
-const effortOptions = computed<MenuOption[]>(() => [
+const effortOptions: Choice<Effort | typeof DEFAULT>[] = [
   { value: DEFAULT, label: NEW_CHAT_DEFAULT },
   ...ALL_EFFORTS.map((value) => ({ value, label: EFFORT_LABELS[value] })),
-])
-const effortText = computed(() => (effort.value ? EFFORT_LABELS[effort.value] : NEW_CHAT_DEFAULT))
+]
 
 function close(): void {
   if (submitting.value) return
@@ -221,12 +222,12 @@ onBeforeUnmount(() => {
       class="dialog-panel flex max-h-full w-full max-w-[480px] flex-col"
       @keydown="onPanelKey"
     >
-      <h2 :id="titleId" class="m-0 px-5 pt-4 pb-2 text-lg font-semibold tracking-[-0.015em]">{{ NEW_TITLE }}</h2>
-      <div class="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-5 py-3">
-        <div class="flex items-end gap-3">
-          <BotAvatar :bot="{ mascot: picture.mascot, color: picture.color, name: '' }" :size="48" />
-          <div class="flex min-w-0 grow flex-col gap-1">
-            <label :for="nameId" class="text-sm text-fg-muted">{{ NEW_NAME_LABEL }}</label>
+      <h2 :id="titleId" class="m-0 px-5 pt-5 pb-2 text-lg font-semibold tracking-[-0.015em]">{{ NEW_TITLE }}</h2>
+      <div class="flex min-h-0 grow flex-col gap-5 overflow-y-auto px-5 py-3">
+        <div class="flex items-end gap-4">
+          <BotAvatar :bot="{ mascot: picture.mascot, color: picture.color, name: '' }" :size="64" class="shrink-0" />
+          <div class="flex min-w-0 grow flex-col gap-1.5">
+            <label :for="nameId" class="text-sm font-medium text-fg">{{ NEW_NAME_LABEL }}</label>
             <input
               :id="nameId"
               ref="nameInput"
@@ -236,14 +237,14 @@ onBeforeUnmount(() => {
               :placeholder="NEW_NAME_PLACEHOLDER"
               autocomplete="off"
               :maxlength="NAME_MAX"
-              class="h-9 w-full rounded-md border border-line-strong bg-elevated px-2.5 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
+              class="field h-10 text-sm"
               @input="error = null"
             />
           </div>
         </div>
 
-        <div class="flex flex-col gap-1" data-test="new-bot-project">
-          <span class="text-sm text-fg-muted">{{ NEW_PROJECT_LABEL }}</span>
+        <div class="flex flex-col gap-1.5" data-test="new-bot-project">
+          <span class="text-sm font-medium text-fg">{{ NEW_PROJECT_LABEL }}</span>
           <OptionMenu
             class="w-fit max-w-full"
             :name="NEW_PROJECT_LABEL"
@@ -252,23 +253,21 @@ onBeforeUnmount(() => {
             :selected="project ? String(project.id) : NO_PROJECT"
             @select="chooseProject"
           />
-          <p class="m-0 text-xs text-fg-subtle">{{ NEW_PROJECT_HINT }}</p>
+          <p class="m-0 text-[0.8125rem] text-fg-muted">{{ NEW_PROJECT_HINT }}</p>
         </div>
 
-        <MascotPicker :mascot="picture.mascot" :color="picture.color" @update="picture = $event" />
-
-        <div class="flex flex-col gap-1">
-          <label :for="identityId" class="text-sm text-fg-muted">{{ NEW_IDENTITY_LABEL }}</label>
+        <div class="flex flex-col gap-1.5">
+          <label :for="identityId" class="text-sm font-medium text-fg">{{ NEW_IDENTITY_LABEL }}</label>
           <textarea
             :id="identityId"
             v-model="identity"
             data-test="new-bot-identity"
-            rows="4"
             :placeholder="NEW_IDENTITY_PLACEHOLDER"
             :aria-describedby="showCounter ? counterId : undefined"
             :aria-invalid="tooLong"
-            class="w-full resize-y rounded-md border bg-elevated px-2.5 py-2 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
-            :class="tooLong ? 'border-diff-del-fg' : 'border-line-strong'"
+            class="field field-grow resize-y text-sm"
+            style="--rows: 4"
+            :class="{ 'border-diff-del-fg': tooLong }"
             @input="error = null"
           />
           <span
@@ -281,50 +280,56 @@ onBeforeUnmount(() => {
           >{{ counterText }}</span>
         </div>
 
+        <MascotPicker :mascot="picture.mascot" :color="picture.color" @update="picture = $event" />
+
         <div class="flex flex-col gap-2">
           <label class="flex w-fit cursor-pointer items-center gap-2 text-sm text-fg">
             <input v-model="useDefaults" type="checkbox" data-test="new-bot-defaults" class="size-4 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
             {{ NEW_USE_DEFAULTS }}
           </label>
-          <p v-if="useDefaults" class="m-0 text-xs text-fg-subtle">{{ NEW_USING_CHAT_DEFAULT }}</p>
-          <div v-else class="flex flex-wrap items-center gap-2">
-            <OptionMenu
-              :name="NEW_MODEL_LABEL"
-              :prefix="`${NEW_MODEL_LABEL}:`"
-              :text="modelText"
-              :options="modelOptions"
-              :selected="model ?? DEFAULT"
-              @select="(value) => (model = value === DEFAULT ? null : value)"
-            />
-            <OptionMenu
-              :name="NEW_REASONING_LABEL"
-              :prefix="`${NEW_REASONING_LABEL}:`"
-              :text="effortText"
+          <p v-if="useDefaults" class="m-0 text-[0.8125rem] text-fg-muted">{{ NEW_USING_CHAT_DEFAULT }}</p>
+          <div v-else class="flex flex-col gap-4 pt-1">
+            <div class="flex flex-col gap-1.5">
+              <span class="text-sm font-medium text-fg">{{ NEW_MODEL_LABEL }}</span>
+              <OptionMenu
+                class="w-fit max-w-full"
+                :name="NEW_MODEL_LABEL"
+                :text="modelText"
+                :options="modelOptions"
+                :selected="model ?? DEFAULT"
+                @select="(value) => (model = value === DEFAULT ? null : value)"
+              />
+            </div>
+            <ChoiceList
+              test="new-bot-effort"
+              :label="NEW_REASONING_LABEL"
+              :model-value="effort ?? DEFAULT"
               :options="effortOptions"
-              :selected="effort ?? DEFAULT"
-              @select="(value) => (effort = value === DEFAULT ? null : (value as Effort))"
+              @update:model-value="(value) => (effort = value === DEFAULT ? null : value)"
             />
           </div>
         </div>
 
-        <p v-if="error" data-test="new-bot-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
+        <p v-if="error" data-test="new-bot-error" role="alert" :class="ERROR">{{ error }}</p>
       </div>
-      <div class="flex items-center gap-2 px-5 pt-2 pb-4">
-        <span class="grow text-xs text-fg-subtle">{{ NEW_SUBMIT_HINT }}</span>
-        <button
-          type="button"
-          data-test="new-bot-cancel"
-          :disabled="submitting"
-          class="h-9 cursor-pointer rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
-          @click="close"
-        >{{ NEW_CANCEL }}</button>
-        <button
-          type="button"
-          data-test="new-bot-create"
-          :disabled="!canSubmit"
-          class="h-9 cursor-pointer rounded-lg border-0 bg-primary px-3.5 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
-          @click="submit"
-        >{{ NEW_CREATE }}</button>
+      <div class="flex items-center gap-3 border-t border-line px-5 py-3">
+        <span class="grow text-xs text-fg-subtle max-sm:hidden">{{ NEW_SUBMIT_HINT }}</span>
+        <div class="dialog-actions flex gap-2 max-sm:w-full">
+          <button
+            type="button"
+            data-test="new-bot-cancel"
+            :disabled="submitting"
+            :class="BTN"
+            @click="close"
+          >{{ NEW_CANCEL }}</button>
+          <button
+            type="button"
+            data-test="new-bot-create"
+            :disabled="!canSubmit"
+            :class="BTN_PRIMARY"
+            @click="submit"
+          >{{ NEW_CREATE }}</button>
+        </div>
       </div>
     </section>
   </div>

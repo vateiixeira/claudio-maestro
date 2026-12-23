@@ -98,11 +98,11 @@ describe('quadro: grupos', () => {
   it('mostra só os grupos com itens, na ordem do servidor, com o nome e a contagem', async () => {
     setGroups({ needs_you: [item(1, 'needs_you')], working: [item(2), item(3)], planned: [item(4, 'planned')], closed: [item(5, 'done')] })
     const { wrapper } = await mountBoard()
-    expect(groupTitles(wrapper)).toEqual(['Precisa de você 1', 'Em andamento 2', 'Planejado 1', 'Fechados 1'])
+    expect(groupTitles(wrapper)).toEqual(['Espera você 1', 'Em andamento 2', 'Planejado 1', 'Fechados 1'])
     expect(wrapper.find('[data-test="items-group"][data-group="waiting"]').exists()).toBe(false)
   })
 
-  it('abertos por padrão: Precisa de você, Em andamento e Aguardando; o resto começa dobrado', async () => {
+  it('abertos por padrão: Espera você, Em andamento e Aguardando; o resto começa dobrado', async () => {
     setGroups({
       needs_you: [item(1, 'needs_you')], working: [item(2)], waiting: [item(3, 'waiting')],
       planned: [item(4, 'planned')], snoozed: [item(5, 'planned', { snoozed: true, snoozedUntil: NOW + 3_600_000 })],
@@ -151,7 +151,7 @@ describe('quadro: grupos', () => {
     expect(rowsOf(wrapper, 'closed')).toHaveLength(1)
   })
 
-  it('cinco linhas por grupo e "Mostrar mais N" mostra o resto; Precisa de você mostra todas', async () => {
+  it('cinco linhas por grupo e "Mostrar mais N" mostra o resto; Espera você mostra todas', async () => {
     setGroups({
       working: Array.from({ length: 8 }, (_, index) => item(index + 1)),
       needs_you: Array.from({ length: 8 }, (_, index) => item(index + 20, 'needs_you')),
@@ -227,8 +227,8 @@ describe('quadro: grupos', () => {
   })
 })
 
-describe('quadro: seção Precisa de você', () => {
-  it('com pendência o grupo Precisa de você não ganha cabeçalho: as pendências (slot) e os itens são uma seção só', async () => {
+describe('quadro: seção Espera você', () => {
+  it('com pendência o grupo Espera você não ganha cabeçalho: as pendências (slot) e os itens são uma seção só', async () => {
     setGroups({ needs_you: [item(1, 'needs_you')], working: [item(2)] })
     const { wrapper } = await mountBoard({ pendingCount: 1 }, '/bots/b1', { pending: '<p data-test="pending-slot">Permissão</p>' })
     expect(wrapper.find('[data-test="pending-slot"]').exists()).toBe(true)
@@ -239,13 +239,13 @@ describe('quadro: seção Precisa de você', () => {
     expect(html.indexOf('data-group="needs_you"')).toBeLessThan(html.indexOf('data-group="working"'))
   })
 
-  it('sem pendência o grupo Precisa de você tem o próprio cabeçalho', async () => {
+  it('sem pendência o grupo Espera você tem o próprio cabeçalho', async () => {
     setGroups({ needs_you: [item(1, 'needs_you')] })
     const { wrapper } = await mountBoard({ pendingCount: 0 })
-    expect(groupTitles(wrapper)).toEqual(['Precisa de você 1'])
+    expect(groupTitles(wrapper)).toEqual(['Espera você 1'])
   })
 
-  it('"Nada precisa de você" espera o resumo do bot: sem ele (pendingCount nulo) não aparece', async () => {
+  it('"Nada espera você" espera o resumo do bot: sem ele (pendingCount nulo) não aparece', async () => {
     setGroups({})
     const unknown = await mountBoard({ pendingCount: null })
     expect(unknown.wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
@@ -291,14 +291,14 @@ describe('quadro: vazios e leitura', () => {
     expect(wrapper.get('[data-test="items-read-failed"]').text()).toContain('Mostrando a última leitura.')
   })
 
-  it('sem nenhum item diz "Nada precisa de você" e explica o que vai aparecer', async () => {
+  it('sem nenhum item diz "Nada espera você" e explica o que vai aparecer', async () => {
     const { wrapper } = await mountBoard()
-    expect(wrapper.get('[data-test="items-all-clear"]').text()).toBe('Nada precisa de você')
+    expect(wrapper.get('[data-test="items-all-clear"]').text()).toBe('Nada espera você')
     expect(wrapper.get('[data-test="items-empty"]').text()).toContain('Nenhum item ainda')
     expect(wrapper.get('[data-test="items-empty"]').text()).toContain('Quando Ana assumir algo por você')
   })
 
-  it('"Nada precisa de você" só aparece sem pendência, sem Precisa de você e sem Em andamento', async () => {
+  it('"Nada espera você" só aparece sem pendência, sem Espera você e sem Em andamento', async () => {
     setGroups({ planned: [item(1, 'planned')] })
     const planned = await mountBoard()
     expect(planned.wrapper.find('[data-test="items-all-clear"]').exists()).toBe(true)
@@ -571,36 +571,35 @@ describe('quadro: seleção', () => {
 })
 
 describe('quadro: Parados', () => {
-  it('"Cancelar todos" abre a confirmação com o motivo e os dias do bot; "Manter" a fecha', async () => {
+  it('"Cancelar todos" diz quantos e, na dica, o motivo com os dias do bot; um clique cancela, sem perguntar', async () => {
     setGroups({ stale: [item(1), item(2)] })
+    answers['POST /api/bot-items/stale-cancel'] = () => jsonResponse([1, 2].map((number) => ({ item: item(number, 'canceled'), events: [], unchanged: false })))
     const { wrapper } = await mountBoard()
     expect(called('POST /api/bot-items/stale-cancel')).toHaveLength(0)
-    const stale = group(wrapper, 'stale')
-    expect(stale.find('[data-test="stale-confirm"]').exists()).toBe(false)
-    await stale.get('[data-test="stale-cancel-all"]').trigger('click')
-    const confirm = group(wrapper, 'stale').get('[data-test="stale-confirm"]')
-    expect(confirm.text()).toContain('Cancelar 2 itens parados?')
-    expect(confirm.text()).toContain('Motivo enviado ao bot: “Sem atividade há 5 dias.” Nada é apagado.')
-    await confirm.get('[data-test="stale-keep"]').trigger('click')
-    expect(group(wrapper, 'stale').find('[data-test="stale-confirm"]').exists()).toBe(false)
-    expect(called('POST /api/bot-items/stale-cancel')).toHaveLength(0)
-  })
-
-  it('confirmar cancela os parados do bot', async () => {
-    setGroups({ stale: [item(1)] })
-    const { wrapper } = await mountBoard()
-    await group(wrapper, 'stale').get('[data-test="stale-cancel-all"]').trigger('click')
-    const confirm = group(wrapper, 'stale').get('[data-test="stale-confirm"]')
-    expect(confirm.text()).toContain('Cancelar 1 item parado?')
-    const action = confirm.get('[data-test="stale-confirm-action"]')
-    expect(action.text()).toBe('Cancelar 1')
-    await action.trigger('click')
+    const button = group(wrapper, 'stale').get('[data-test="stale-cancel-all"]')
+    expect(button.text()).toBe('Cancelar todos (2)')
+    expect(button.attributes('title')).toBe('O bot recebe o motivo: “Sem atividade há 5 dias.”')
+    await button.trigger('click')
     await flushPromises()
     expect(called('POST /api/bot-items/stale-cancel')[0]!.body).toEqual({ bot_id: 'b1' })
-    expect(group(wrapper, 'stale').find('[data-test="stale-confirm"]').exists()).toBe(false)
+    expect(useNoticeStore(pinia).message).toBe('2 itens parados cancelados. O bot foi avisado.')
   })
 
-  it('com filtro ligado a confirmação conta todos os parados do bot, que é o que o backend cancela', async () => {
+  it('"Desfazer" devolve os parados ao estado que tinham', async () => {
+    setGroups({ stale: [item(1), item(2, 'planned')] })
+    answers['POST /api/bot-items/stale-cancel'] = () => jsonResponse([1, 2].map((number) => ({ item: item(number, 'canceled'), events: [], unchanged: false })))
+    const { wrapper } = await mountBoard()
+    await group(wrapper, 'stale').get('[data-test="stale-cancel-all"]').trigger('click')
+    await flushPromises()
+    expect(useNoticeStore(pinia).action?.label).toBe('Desfazer')
+    useNoticeStore(pinia).runAction()
+    await flushPromises()
+    expect(called('POST /api/bot-items/status').map((call) => call.body)).toEqual([
+      { numbers: [1], status: 'in_progress' }, { numbers: [2], status: 'planned' },
+    ])
+  })
+
+  it('com filtro ligado o botão conta todos os parados do bot, que é o que o backend cancela', async () => {
     const chatA = { id: 'chat:home1', kind: 'home' as const, title: null }
     const chatB = { id: 'chat:s2', kind: 'chat' as const, title: 'Loja' }
     setGroups({ stale: [item(1, 'in_progress', { chat: chatA }), item(2, 'in_progress', { chat: chatB }), item(3, 'in_progress', { chat: chatB })] })
@@ -609,10 +608,7 @@ describe('quadro: Parados', () => {
     await flushPromises()
     await group(wrapper, 'stale').get('[data-test="group-toggle"]').trigger('click')
     expect(rowsOf(wrapper, 'stale')).toHaveLength(1)
-    await group(wrapper, 'stale').get('[data-test="stale-cancel-all"]').trigger('click')
-    const confirm = group(wrapper, 'stale').get('[data-test="stale-confirm"]')
-    expect(confirm.text()).toContain('Cancelar 3 itens parados?')
-    expect(confirm.get('[data-test="stale-confirm-action"]').text()).toBe('Cancelar 3')
+    expect(group(wrapper, 'stale').get('[data-test="stale-cancel-all"]').text()).toBe('Cancelar todos (3)')
   })
 
   it('"Cancelar todos" só existe no grupo Parados', async () => {
@@ -693,11 +689,11 @@ describe('quadro: filtro', () => {
   const chatB = { id: 'chat:s2', kind: 'chat' as const, title: 'Conversa da loja' }
   const chatC = { id: 'chat:s3', kind: 'chat' as const, title: null }
 
-  it('lista os chats que aparecem nos itens: Home Chat, o título ou "Chat"', async () => {
+  it('lista as conversas que aparecem nos itens: a principal, o título ou "Conversa"', async () => {
     setGroups({ working: [item(1, 'in_progress', { chat: chatA }), item(2, 'in_progress', { chat: chatB }), item(3, 'in_progress', { chat: chatC }), item(4, 'in_progress', { chat: chatB })] })
     const { wrapper } = await mountBoard()
     await wrapper.get('[data-test="filter-toggle"]').trigger('click')
-    expect(wrapper.findAll('[data-test="filter-chat"]').map((entry) => entry.text())).toEqual(['Conversa principal', 'Conversa da loja', 'Chat'])
+    expect(wrapper.findAll('[data-test="filter-chat"]').map((entry) => entry.text())).toEqual(['Conversa principal', 'Conversa da loja', 'Conversa'])
   })
 
   it('o filtro por chat deixa só as linhas daquele chat, com chip e contagem do que sobrou', async () => {
@@ -716,12 +712,12 @@ describe('quadro: filtro', () => {
     expect(wrapper.find('[data-test="filter-chip"]').exists()).toBe(false)
   })
 
-  it('"Só precisa de você" deixa só os itens Precisa de você', async () => {
+  it('"Só o que espera você" deixa só os itens Espera você', async () => {
     setGroups({ needs_you: [item(1, 'needs_you')], working: [item(2)] })
     const { wrapper } = await mountBoard()
     await wrapper.get('[data-test="filter-toggle"]').trigger('click')
     await wrapper.get('[data-test="filter-needs-you"]').trigger('click')
-    expect(groupTitles(wrapper)).toEqual(['Precisa de você 1'])
+    expect(groupTitles(wrapper)).toEqual(['Espera você 1'])
   })
 
   it('com filtro e a lista vazia mostra o vazio filtrado e o botão de limpar', async () => {
@@ -729,13 +725,33 @@ describe('quadro: filtro', () => {
     const { wrapper } = await mountBoard()
     await wrapper.get('[data-test="filter-toggle"]').trigger('click')
     await wrapper.get('[data-test="filter-needs-you"]').trigger('click')
-    expect(wrapper.get('[data-test="items-empty-filtered"]').text()).toContain('Nada precisa de você.')
+    expect(wrapper.get('[data-test="items-empty-filtered"]').text()).toContain('Nada espera você.')
     expect(wrapper.find('[data-test="items-all-clear"]').exists()).toBe(false)
     await wrapper.get('[data-test="items-empty-filtered"] [data-test="filter-clear"]').trigger('click')
     expect(rowsOf(wrapper, 'working')).toHaveLength(1)
 
     useBotItemsStore(pinia).setFilter('b1', { chatIds: ['chat:other'] })
     await flushPromises()
-    expect(wrapper.get('[data-test="items-empty-filtered"]').text()).toContain('Nenhum item corresponde.')
+    expect(wrapper.get('[data-test="items-empty-filtered"]').text()).toContain('Nenhum item com esses filtros.')
+  })
+
+  it('o filtro fica no endereço, e limpar o tira de lá', async () => {
+    setGroups({ needs_you: [item(1, 'needs_you', { chat: chatB })], working: [item(2, 'in_progress', { chat: chatA })] })
+    const { wrapper, router } = await mountBoard({}, '/bots/b1?chat=side1')
+    await wrapper.get('[data-test="filter-toggle"]').trigger('click')
+    await wrapper.get('[data-test="filter-needs-you"]').trigger('click')
+    await wrapper.findAll('[data-test="filter-chat"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ chat: 'side1', itens: 'espera', conversas: 'chat:s2' })
+    await wrapper.get('[data-test="filter-clear"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ chat: 'side1' })
+  })
+
+  it('abrir o endereço com o filtro já mostra a lista filtrada', async () => {
+    setGroups({ needs_you: [item(1, 'needs_you')], working: [item(2)] })
+    const { wrapper, store } = await mountBoard({}, '/bots/b1?itens=espera')
+    expect(store.hasFilter('b1')).toBe(true)
+    expect(groupTitles(wrapper)).toEqual(['Espera você 1'])
   })
 })

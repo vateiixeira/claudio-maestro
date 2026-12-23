@@ -58,7 +58,7 @@ onBeforeUnmount(() => stopFollowing())
       :key="step.id"
       data-test="look-step"
       :data-state="step.state"
-      class="flex h-6 items-center gap-1.5 text-xs text-fg-muted"
+      class="flex min-h-7 items-center gap-2 text-xs text-fg-muted"
     >
       <IconPendulum v-if="step.state === 'running'" :size="12" class="shrink-0 text-ok" />
       <svg

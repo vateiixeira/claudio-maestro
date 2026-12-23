@@ -9,6 +9,7 @@ import {
   GITHUB_PENDING_ONE, GITHUB_READ_ERROR, GITHUB_RECHECK, GITHUB_SIGNED_OUT, GITHUB_UNREAD, GITHUB_WATCHING,
 } from '../../bots/textsGitHub'
 import { useBotGitHubStore } from '../../stores/botGitHub'
+import { BTN, ERROR, LINK } from '../ui/buttonStyles'
 
 const props = withDefaults(defineProps<{
   botId: string
@@ -30,7 +31,7 @@ const notifyDisabled = computed(() => entry.value?.busy || entry.value?.refreshi
 const sendError = ref(false)
 const copyFeedback = ref('')
 const command = 'gh auth login'
-const buttonClass = 'min-h-7 cursor-pointer rounded-md border border-line-strong bg-transparent px-2 text-xs text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary aria-disabled:opacity-60'
+const buttonClass = `${BTN} aria-disabled:opacity-60`
 
 watch(() => props.botId, (id) => { void store.load(id) }, { immediate: true })
 watch([() => props.offerId, () => props.connectedAtOffer, entry], ([id, connectedAtOffer, value]) => {
@@ -82,26 +83,26 @@ async function notifyBot() {
   <div
     :data-test="offer ? 'github-offer' : 'github-settings'"
     class="flex flex-col gap-2 text-sm"
-    :class="offer ? 'rounded-lg border border-line bg-card/60 px-3 py-2' : 'py-3'"
+    :class="offer ? 'rounded-xl border border-line-strong bg-panel px-4 py-3' : 'py-3'"
   >
-    <strong v-if="offer" class="font-medium text-fg">{{ GITHUB }}</strong>
+    <strong v-if="offer" class="font-semibold text-fg">{{ GITHUB }}</strong>
     <p data-test="github-status" role="status" class="m-0 break-words text-fg-muted">{{ stateText }}</p>
 
-    <div v-if="watching && !offer" class="flex flex-col gap-1 text-xs text-fg-muted">
+    <div v-if="watching && !offer" class="flex flex-col gap-1 text-[0.8125rem] text-fg-muted">
       <p data-test="github-watching" class="m-0">
         {{ GITHUB_WATCHING }}, {{ watching.prs }} {{ watching.prs === 1 ? 'PR' : 'PRs' }},
         {{ watching.issues }} {{ watching.issues === 1 ? 'issue' : 'issues' }},
-        {{ watching.runs }} {{ watching.runs === 1 ? 'run' : 'runs' }}
+        {{ watching.runs }} {{ watching.runs === 1 ? 'execução' : 'execuções' }}
       </p>
       <p v-if="watching.unknown" class="m-0">{{ watching.unknown === 1 ? GITHUB_PENDING_ONE : fill(GITHUB_PENDING_MANY, { count: watching.unknown }) }}</p>
-      <RouterLink :to="automationsRoute({ bot: botId })" class="w-fit rounded text-info-soft underline focus-visible:outline-2 focus-visible:outline-primary">
+      <RouterLink :to="automationsRoute({ bot: botId })" class="w-fit" :class="LINK">
         {{ GITHUB_AUTOMATIONS }}
       </RouterLink>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
       <template v-if="state && !connected">
-        <code class="rounded bg-bg px-2 py-1 text-xs text-fg">{{ command }}</code>
+        <code class="rounded-md bg-card px-2.5 py-1.5 font-mono text-[0.8125rem] text-fg">{{ command }}</code>
         <button type="button" :class="buttonClass" @click="copy">{{ GITHUB_COPY }}</button>
       </template>
       <button
@@ -118,8 +119,8 @@ async function notifyBot() {
         @click="notifyBot"
       >{{ noticeState === 'sent' ? GITHUB_NOTIFIED : GITHUB_NOTIFY }}</button>
     </div>
-    <p v-if="entry?.refreshing && state" role="status" class="m-0 text-xs text-fg-muted">{{ GITHUB_LOADING }}</p>
-    <p v-if="copyFeedback" role="status" class="m-0 text-xs text-fg-muted">{{ copyFeedback }}</p>
-    <p v-if="sendError" role="alert" class="m-0 text-xs text-diff-del-fg">{{ GITHUB_NOTIFY_FAILED }}</p>
+    <p v-if="entry?.refreshing && state" role="status" class="m-0 text-[0.8125rem] text-fg-muted">{{ GITHUB_LOADING }}</p>
+    <p v-if="copyFeedback" role="status" class="m-0 text-[0.8125rem] text-fg-muted">{{ copyFeedback }}</p>
+    <p v-if="sendError" role="alert" :class="ERROR">{{ GITHUB_NOTIFY_FAILED }}</p>
   </div>
 </template>

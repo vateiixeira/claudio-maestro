@@ -86,8 +86,8 @@ describe('links do item: a ordem e o que cada um mostra', () => {
     expect(texts(wrapper)).toEqual(['javascript:alert(1)'])
   })
 
-  it('um worker sem título leva o nome "Worker"', () => {
-    expect(texts(mountLinks([worker({ title: null })]))).toEqual(['Worker'])
+  it('um worker sem título leva o nome "Ajudante"', () => {
+    expect(texts(mountLinks([worker({ title: null })]))).toEqual(['Ajudante'])
   })
 
   it('o ícone do worker tem o nome do estado', () => {

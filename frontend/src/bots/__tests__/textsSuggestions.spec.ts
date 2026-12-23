@@ -11,9 +11,9 @@ describe('textsSuggestions (TX 2)', () => {
     expect(texts.SUGGESTIONS_NEW_COUNT_ONE).toBe('1 nova')
   })
 
-  it('passos do Look around e ponto de nova', () => {
-    expect(texts.LOOK_STEPS_SHOW).toBe('Mostrar os passos do Look around')
-    expect(texts.LOOK_STEPS_HIDE).toBe('Esconder os passos do Look around')
+  it('passos da ronda e ponto de nova', () => {
+    expect(texts.LOOK_STEPS_SHOW).toBe('Mostrar os passos da ronda')
+    expect(texts.LOOK_STEPS_HIDE).toBe('Esconder os passos da ronda')
     expect(texts.SUGGESTION_UNSEEN).toBe('Nova')
   })
 

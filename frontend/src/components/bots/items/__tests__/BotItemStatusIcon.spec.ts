@@ -30,6 +30,12 @@ describe('BotItemStatusIcon', () => {
     expect(new Set(shapes).size).toBe(6)
   })
 
+  it('Espera você é a fermata: um arco com o ponto embaixo', () => {
+    const wrapper = mount(BotItemStatusIcon, { props: { status: 'needs_you' } })
+    expect(wrapper.findAll('path')).toHaveLength(1)
+    expect(wrapper.get('circle').attributes('fill')).toBe('currentColor')
+  })
+
   it('mede 10 px por padrão e aceita outro tamanho', () => {
     const small = mount(BotItemStatusIcon, { props: { status: 'done' } }).get('[role="img"]')
     expect(small.attributes('width')).toBe('10')
@@ -38,7 +44,7 @@ describe('BotItemStatusIcon', () => {
     expect(big.attributes('width')).toBe('16')
   })
 
-  it('Precisa de você parado perde a cor de alerta, mas não o nome', () => {
+  it('Espera você parado perde a cor de alerta, mas não o nome', () => {
     const live = mount(BotItemStatusIcon, { props: { status: 'needs_you' } }).get('[role="img"]')
     const stale = mount(BotItemStatusIcon, { props: { status: 'needs_you', stale: true } }).get('[role="img"]')
     expect(live.classes()).toContain('text-secondary')

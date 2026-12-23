@@ -15,7 +15,7 @@ describe('BotChatEmpty', () => {
 
   it('sem descrição usa o subtítulo com o nome', () => {
     const w = mount(BotChatEmpty, { props: { bot, description: null } })
-    expect(w.get('[data-test="bot-chat-empty-text"]').text()).toBe('Pergunte qualquer coisa a Ana. Ele lembra do que importa entre os chats.')
+    expect(w.get('[data-test="bot-chat-empty-text"]').text()).toBe('Pergunte qualquer coisa a Ana. Ele lembra do que importa de uma conversa para outra.')
   })
 
   it('descrição só com espaços conta como sem descrição', () => {

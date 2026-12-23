@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { fill } from '../../../bots/texts'
-import { ITEM_WAIT_CONFIRM, ITEM_WAIT_PLACEHOLDER, ITEM_WAIT_TITLE, ITEM_WAIT_TITLE_MANY } from '../../../bots/textsItems'
+import { ITEM_WAIT_CONFIRM, ITEM_WAIT_EXAMPLE, ITEM_WAIT_PLACEHOLDER, ITEM_WAIT_TITLE, ITEM_WAIT_TITLE_MANY } from '../../../bots/textsItems'
 import ConfirmDialog from '../../ConfirmDialog.vue'
 
 // "O que … está esperando?": Waiting says what the item waits on, one line of up to 200 characters, before it moves. Moving to any
@@ -44,6 +44,7 @@ onMounted(async () => {
 
 <template>
   <ConfirmDialog :title="heading" :confirm-label="ITEM_WAIT_CONFIRM" :confirm-disabled="!valid" :autofocus="false" @confirm="confirm" @cancel="emit('cancel')">
+    <label :for="fieldId" class="text-sm font-medium text-fg">{{ ITEM_WAIT_PLACEHOLDER }}</label>
     <input
       :id="fieldId"
       ref="field"
@@ -51,10 +52,9 @@ onMounted(async () => {
       type="text"
       data-test="wait-note"
       :maxlength="MAX"
-      :placeholder="ITEM_WAIT_PLACEHOLDER"
-      :aria-label="ITEM_WAIT_PLACEHOLDER"
+      :placeholder="ITEM_WAIT_EXAMPLE"
       autocomplete="off"
-      class="h-9 w-full rounded-lg border border-line-strong bg-card px-3 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
+      class="field h-10 text-sm"
       @keydown.enter="onEnter"
     />
   </ConfirmDialog>

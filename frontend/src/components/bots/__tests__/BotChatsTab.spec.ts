@@ -62,11 +62,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('aba Conversas', () => {
-  it('põe o Home Chat primeiro e os laterais depois, com a origem de cada um', async () => {
+  it('põe a conversa principal primeiro e as outras depois, com a origem de cada um', async () => {
     const { wrapper } = await mountTab()
-    expect(names(wrapper)).toEqual(['Home Chat', 'Pedidos da loja', 'Novo chat'])
+    expect(names(wrapper)).toEqual(['Conversa principal', 'Pedidos da loja', 'Nova conversa'])
     const kinds = wrapper.findAll('[data-test="chat-kind"]').map((el) => el.text())
-    expect(kinds).toEqual(['Conversa principal', 'Chat lateral', 'Chat lateral'])
+    expect(kinds).toEqual(['Conversa principal', 'À parte', 'À parte'])
   })
 
   it('mostra a prévia de uma linha e o estado de cada chat', async () => {
@@ -99,32 +99,32 @@ describe('aba Conversas', () => {
       expect.stringContaining('Revisar testes'),
     ])
     expect(workers[0]!.text()).toContain('Trabalhando')
-    expect(workers[1]!.text()).toContain('Ocioso')
+    expect(workers[1]!.text()).toContain('Parado')
     await workers[0]!.get('a').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/sessions/w1')
   })
 
-  it('o worker que espera a pessoa diz "Precisa de você"', async () => {
+  it('o worker que espera a pessoa diz "Espera você"', async () => {
     const { wrapper } = await mountTab(makeBotOverview({
       botId: 'b1', needsYou: 1,
       pending: [{ sessionId: 'w1', kind: 'permission', tool: 'Bash', plan: false, title: 'Corrigir login', source: 'worker', chatId: 'side2' }],
     }))
-    expect(wrapper.findAll('[data-test="worker-row"]')[0]!.text()).toContain('Precisa de você')
+    expect(wrapper.findAll('[data-test="worker-row"]')[0]!.text()).toContain('Espera você')
   })
 
   it('a busca filtra pelo título do chat, sem distinguir maiúsculas nem acentos', async () => {
     const { wrapper } = await mountTab()
     await wrapper.get('[data-test="chats-search"]').setValue('PEDIDOS')
     expect(names(wrapper)).toEqual(['Pedidos da loja'])
-    await wrapper.get('[data-test="chats-search"]').setValue('home')
-    expect(names(wrapper)).toEqual(['Home Chat'])
+    await wrapper.get('[data-test="chats-search"]').setValue('principal')
+    expect(names(wrapper)).toEqual(['Conversa principal'])
   })
 
   it('a busca acha o chat pelo título de um worker e mostra só o worker que casou', async () => {
     const { wrapper } = await mountTab()
     await wrapper.get('[data-test="chats-search"]').setValue('revisar')
-    expect(names(wrapper)).toEqual(['Novo chat'])
+    expect(names(wrapper)).toEqual(['Nova conversa'])
     expect(wrapper.findAll('[data-test="worker-row"]')).toHaveLength(1)
     expect(wrapper.get('[data-test="worker-row"]').text()).toContain('Revisar testes')
   })
@@ -132,10 +132,10 @@ describe('aba Conversas', () => {
   it('sem resultado diz que nada foi encontrado', async () => {
     const { wrapper } = await mountTab()
     await wrapper.get('[data-test="chats-search"]').setValue('zzz')
-    expect(wrapper.text()).toContain('Nenhum chat ou worker encontrado.')
+    expect(wrapper.text()).toContain('Nenhuma conversa ou ajudante encontrado.')
   })
 
-  it('"Fechados" lê com include_closed e mostra os fechados à parte, sem a busca', async () => {
+  it('"Mostrar encerradas" lê com include_closed e mostra as encerradas à parte, sem a busca', async () => {
     const { wrapper } = await mountTab()
     expect(wrapper.find('[data-test="closed-row"]').exists()).toBe(false)
     await wrapper.get('[data-test="chats-closed-toggle"]').trigger('click')
@@ -143,13 +143,13 @@ describe('aba Conversas', () => {
     expect(calls).toContain('chats-closed')
     const closed = wrapper.findAll('[data-test="closed-row"]')
     expect(closed).toHaveLength(1)
-    expect(closed[0]!.text()).toContain('fechado em')
-    expect(names(wrapper)).toEqual(['Home Chat', 'Pedidos da loja', 'Novo chat'])
+    expect(closed[0]!.text()).toContain('encerrada em')
+    expect(names(wrapper)).toEqual(['Conversa principal', 'Pedidos da loja', 'Nova conversa'])
     await closed[0]!.get('[data-test="chat-open"]').trigger('click')
     await flushPromises()
   })
 
-  it('um Home Chat antigo ganha o título da primeira mensagem da pessoa, ou "Novo chat" quando vem sem título', async () => {
+  it('uma conversa principal antiga ganha o título da primeira mensagem da pessoa, ou "Nova conversa" quando vem sem título', async () => {
     chatsAll = [
       ...chatsOpen,
       makeBotChat({ id: 'chat:old1', sessionId: 'old1', home: false, title: 'Cuidar do estoque', closed: true, lastActivityAt: 1_700_000_100 }),
@@ -159,11 +159,11 @@ describe('aba Conversas', () => {
     await wrapper.get('[data-test="chats-closed-toggle"]').trigger('click')
     await flushPromises()
     const closed = wrapper.findAll('[data-test="closed-row"]')
-    expect(closed.map((row) => row.get('[data-test="chat-open"] span').text())).toEqual(['Cuidar do estoque', 'Novo chat'])
+    expect(closed.map((row) => row.get('[data-test="chat-open"] span').text())).toEqual(['Cuidar do estoque', 'Nova conversa'])
     expect(wrapper.text()).not.toContain('Home Chat anterior')
   })
 
-  it('"Novo chat" cria um chat lateral e o abre', async () => {
+  it('"Nova conversa" cria uma conversa à parte e a abre', async () => {
     const { wrapper, router } = await mountTab()
     await wrapper.get('[data-test="chats-new"]').trigger('click')
     await flushPromises()
@@ -171,7 +171,7 @@ describe('aba Conversas', () => {
     expect(router.currentRoute.value.query.chat).toBe('side9')
   })
 
-  it('"Novo chat" mostra a mensagem do 409', async () => {
+  it('"Nova conversa" mostra a mensagem do 409', async () => {
     newChat = () => jsonResponse({ detail: { code: 'bot_paused', message: 'Este bot está pausado.' } }, 409)
     const { wrapper, router } = await mountTab()
     await wrapper.get('[data-test="chats-new"]').trigger('click')
@@ -183,15 +183,15 @@ describe('aba Conversas', () => {
   it('falha ao ler os chats mostra o erro e "Tentar de novo"', async () => {
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/bots/b1/chats': () => jsonResponse({ detail: 'x' }, 500) }))
     const { wrapper } = await mountTab()
-    expect(wrapper.text()).toContain('Não foi possível ler os chats deste bot.')
+    expect(wrapper.text()).toContain('Não foi possível ler as conversas deste bot.')
     expect(wrapper.text()).toContain('Tentar de novo')
   })
 })
 
-describe('aba Conversas: runs de automação', () => {
+describe('aba Conversas: execuções de automação', () => {
   const run = { automation_id: 'a1', run_id: 'r1', run_number: 3 }
 
-  it('a conversa aberta por um run leva o ícone de agenda e o rótulo "Run de automação"', async () => {
+  it('a conversa aberta por uma execução leva o ícone de agenda e o rótulo "Execução de automação"', async () => {
     chatsOpen = [
       makeBotChat({ id: 'chat:home1', sessionId: 'home1', home: true, title: 'Home Chat' }),
       makeBotChat({ id: 'chat:run1', sessionId: 'run1', home: false, title: 'Resumo da manhã', automation_run: run }),
@@ -199,11 +199,11 @@ describe('aba Conversas: runs de automação', () => {
     ]
     const { wrapper } = await mountTab()
     const rows = wrapper.findAll('[data-test="chat-row"]')
-    expect(rows.map((row) => row.get('[data-test="chat-kind"]').text())).toEqual(['Conversa principal', 'Run de automação', 'Chat lateral'])
+    expect(rows.map((row) => row.get('[data-test="chat-kind"]').text())).toEqual(['Conversa principal', 'Execução de automação', 'À parte'])
     expect(rows.map((row) => row.find('[data-test="chat-run-icon"]').exists())).toEqual([false, true, false])
   })
 
-  it('uma conversa comum continua "Chat lateral", sem ícone', async () => {
+  it('uma conversa comum continua "À parte", sem ícone', async () => {
     const { wrapper } = await mountTab()
     expect(wrapper.find('[data-test="chat-run-icon"]').exists()).toBe(false)
   })

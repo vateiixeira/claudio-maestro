@@ -16,7 +16,7 @@ const props = defineProps<{
   introTitle?: string
   max?: number
 }>()
-const emit = defineEmits<{ editing: [open: boolean] }>()
+const emit = defineEmits<{ editing: [open: boolean]; dirty: [changed: boolean] }>()
 
 const parts = computed(() => splitParts(props.text))
 // A text of one part has nothing to choose from: it opens at once.
@@ -33,6 +33,8 @@ const draft = ref('')
 const saving = ref(false)
 const error = ref<string | null>(null)
 watch(editing, (index) => emit('editing', index !== null))
+const dirty = computed(() => editing.value !== null && draft.value !== (parts.value[editing.value]?.source ?? '').trim())
+watch(dirty, (changed) => emit('dirty', changed))
 function edit(index: number) {
   draft.value = parts.value[index]!.source.trim()
   error.value = null
@@ -64,7 +66,7 @@ const title = (index: number) => parts.value[index]!.title || props.introTitle |
         <TextField v-model="draft" multiline mono :rows="6" :max-rows="28" :label="`Editar ${title(index)}`" :max="max" :error="error" test="part-field" />
         <div class="flex justify-end gap-2">
           <button type="button" data-test="part-cancel" :class="BTN" :disabled="saving" @click="editing = null">Cancelar</button>
-          <button type="submit" data-test="part-save" :class="BTN_PRIMARY" :disabled="saving || draft === part.source.trim()">{{ saving ? 'Salvando…' : 'Salvar trecho' }}</button>
+          <button type="submit" data-test="part-save" :class="BTN_PRIMARY" :disabled="saving || !dirty">{{ saving ? 'Salvando…' : 'Salvar trecho' }}</button>
         </div>
       </form>
       <template v-else>

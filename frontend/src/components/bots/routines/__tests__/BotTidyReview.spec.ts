@@ -133,7 +133,7 @@ describe('BotTidyReview: conteúdo', () => {
 describe('BotTidyReview: rodapé e botões', () => {
   it('mostra a nota do Desfazer, com o foco inicial em Concluído', async () => {
     await mountReview()
-    expect(q('[data-test="review-note"]')?.textContent).toBe('Desfazer devolve o MEMORY.md ao que era antes desta arrumação, tudo de uma vez. As cópias nos arquivos de tópico e no arquivo morto ficam.')
+    expect(q('[data-test="review-note"]')?.textContent).toBe('Desfazer devolve o MEMORY.md ao que era antes desta arrumação, tudo de uma vez. As cópias nos arquivos por assunto e no arquivo morto ficam.')
     expect(q('[data-test="review-undo"]')?.textContent).toBe('Desfazer arrumação')
     expect(document.activeElement).toBe(q('[data-test="review-done"]'))
     expect(q('[data-test="review-done"]')?.textContent).toBe('Concluído')

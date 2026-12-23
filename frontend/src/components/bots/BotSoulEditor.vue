@@ -7,12 +7,16 @@ import { fill } from '../../bots/texts'
 import {
   SOUL_DOUBLE_CLICK_HINT, SOUL_EDIT, SOUL_EMPTY, SOUL_FILE_CHANGED_ON_DISK, SOUL_KEEP_MINE, SOUL_OPEN_AS_FILE, SOUL_READ,
   SOUL_READING, SOUL_SAVED, SOUL_SAVING, SOUL_STATS, SOUL_UNSAVED, SOUL_USE_THEIRS, SOUL_VIEW,
+  SOUL_PART_LEAVE, SOUL_PART_LEAVE_DESCRIPTION, SOUL_PART_LEAVE_OK,
 } from '../../bots/textsSoul'
-import { renderMarkdown } from '../../conversation/markdown'
 import { useBotsStore } from '../../stores/bots'
+import ConfirmDialog from '../ConfirmDialog.vue'
+import { BTN, BTN_PRIMARY, BTN_QUIET, ERROR } from '../ui/buttonStyles'
+import TextParts from '../ui/TextParts.vue'
 import SoulLeaveDialog from './SoulLeaveDialog.vue'
 
-// The SOUL.md of a bot, to read as markdown or to edit. It saves when the field loses focus and when the component closes, from
+// The SOUL.md of a bot. Reading shows it by parts, and each part is edited and saved alone; "Editar tudo" opens the whole file in
+// one field, which saves when it loses focus and when the component closes. Both save from
 // the version it read (`base_version`): if the file changed on the disk meanwhile, the backend refuses with `soul_conflict` and the
 // person chooses between the disk's text and their own. Nothing is written over the disk while that choice is open.
 const props = defineProps<{ botId: string }>()
@@ -36,7 +40,6 @@ const area = ref<HTMLTextAreaElement | null>(null)
 
 const dirty = computed(() => draft.value !== savedText.value)
 const status = computed(() => (saving.value ? SOUL_SAVING : dirty.value ? SOUL_UNSAVED : SOUL_SAVED))
-const html = computed(() => renderMarkdown(draft.value))
 const stats = computed(() => {
   const text = draft.value
   return fill(SOUL_STATS, {
@@ -101,6 +104,22 @@ function save(): Promise<void> {
   })
 }
 
+/**
+ * Saves the text with one part changed. A conflict is not a failure of the part: its text stays in the draft, on the screen, and the
+ * box of the conflict asks which one wins. Any other refusal takes the draft back and leaves the part open with what was written.
+ */
+async function savePart(text: string): Promise<void> {
+  const before = draft.value
+  error.value = null
+  draft.value = text
+  await save()
+  if (!error.value) return
+  const message = error.value
+  error.value = null
+  draft.value = before
+  throw new Error(message)
+}
+
 function useTheirs() {
   const disk = conflict.value
   if (!disk) return
@@ -117,16 +136,52 @@ function keepMine(): Promise<void> {
   })
 }
 
+// --- A part being edited ------------------------------------------------------------------------------
+// It has its own "Salvar trecho", so what was written in it is only in its field until then: leaving it asks first.
+const editingPart = ref(false)
+const partDirty = ref(false)
+const leavingPart = ref(false)
+let choosePart: ((leave: boolean) => void) | null = null
+
+const partChanged = () => editingPart.value && partDirty.value
+
+function confirmPart(): Promise<boolean> {
+  if (!partChanged()) return Promise.resolve(true)
+  choosePart?.(false)
+  leavingPart.value = true
+  return new Promise((resolve) => { choosePart = resolve })
+}
+
+function answerPart(leave: boolean) {
+  const resolve = choosePart
+  choosePart = null
+  leavingPart.value = false
+  resolve?.(leave)
+}
+
+function onReadDoubleClick(event: MouseEvent) {
+  // A double click on a control, or on the field of a part (it selects a word), is not a request to edit everything.
+  if (event.target instanceof Element && event.target.closest('button, input, textarea')) return
+  void showEdit()
+}
+
 function showRead() {
   mode.value = 'read'
   void save()
 }
 
 async function showEdit() {
+  if (partChanged() && !(await confirmPart())) return
+  editingPart.value = false
   mode.value = 'edit'
   await nextTick()
   area.value?.focus()
 }
+
+const MODES = [
+  { mode: 'read', label: SOUL_READ, show: showRead },
+  { mode: 'edit', label: SOUL_EDIT, show: showEdit },
+] as const
 
 async function openFile() {
   if (!filePath.value) return
@@ -162,6 +217,7 @@ function answer(choice: LeaveChoice) {
 }
 
 async function confirmLeaving(): Promise<boolean> {
+  if (!(await confirmPart())) return false
   // The blur of the click that leaves starts a save that may still be on its way: wait for it (and for what it leaves unsaved),
   // because a 409 only shows up when it ends, and the edit has to be asked about then, not lost with the component.
   await save()
@@ -188,6 +244,7 @@ const unregister = registerLeaveGuard(confirmLeaving)
 onBeforeUnmount(() => {
   unregister()
   answer('gone')
+  answerPart(true)
   void save()
 })
 </script>
@@ -196,55 +253,33 @@ onBeforeUnmount(() => {
   <section data-test="soul-editor" class="flex flex-col gap-3">
     <p v-if="!loaded && !error" data-test="soul-loading" class="m-0 text-sm text-fg-muted">{{ fill(SOUL_READING, { file: SOUL_FILE }) }}</p>
     <template v-else-if="loaded">
-      <div class="flex flex-wrap items-center gap-2">
-        <div role="group" :aria-label="SOUL_VIEW" class="inline-flex rounded-md border border-line-strong p-0.5">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div role="group" :aria-label="SOUL_VIEW" class="inline-flex rounded-lg border border-line-strong p-0.5">
           <button
+            v-for="option in MODES"
+            :key="option.mode"
             type="button"
-            data-test="soul-mode-read"
-            :aria-pressed="mode === 'read'"
-            class="h-7 cursor-pointer rounded border-0 px-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary"
-            :class="mode === 'read' ? 'bg-card text-fg' : 'bg-transparent text-fg-muted hover:text-fg'"
-            @click="showRead"
-          >{{ SOUL_READ }}</button>
-          <button
-            type="button"
-            data-test="soul-mode-edit"
-            :aria-pressed="mode === 'edit'"
-            class="h-7 cursor-pointer rounded border-0 px-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary"
-            :class="mode === 'edit' ? 'bg-card text-fg' : 'bg-transparent text-fg-muted hover:text-fg'"
-            @click="showEdit"
-          >{{ SOUL_EDIT }}</button>
+            :data-test="`soul-mode-${option.mode}`"
+            :aria-pressed="mode === option.mode"
+            class="h-8 cursor-pointer rounded-md border-0 px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-10"
+            :class="mode === option.mode ? 'bg-card text-fg' : 'bg-transparent text-fg-muted hover:text-fg'"
+            @click="option.show"
+          >{{ option.label }}</button>
         </div>
-        <span data-test="soul-status" role="status" class="text-xs text-fg-muted">{{ status }}</span>
-        <button
-          v-if="filePath"
-          type="button"
-          data-test="soul-open-file"
-          class="ml-auto h-7 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-          @click="openFile"
-        >{{ SOUL_OPEN_AS_FILE }}</button>
+        <span data-test="soul-status" role="status" class="text-[0.8125rem]" :class="dirty && !saving ? 'text-fg' : 'text-fg-muted'">{{ status }}</span>
+        <button v-if="filePath" type="button" data-test="soul-open-file" class="ml-auto" :class="BTN_QUIET" @click="openFile">{{ SOUL_OPEN_AS_FILE }}</button>
       </div>
 
       <div
         v-if="conflict"
         data-test="soul-conflict"
         role="alert"
-        class="flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3 text-sm text-fg"
+        class="flex flex-col gap-3 rounded-xl border border-warning-soft/50 bg-panel p-4 text-sm text-fg"
       >
         <p class="m-0">{{ fill(SOUL_FILE_CHANGED_ON_DISK, { file: SOUL_FILE }) }}</p>
         <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-test="soul-use-theirs"
-            class="h-8 cursor-pointer rounded-lg border border-line-strong bg-transparent px-3 text-sm font-medium text-fg hover:bg-bg focus-visible:outline-2 focus-visible:outline-primary"
-            @click="useTheirs"
-          >{{ SOUL_USE_THEIRS }}</button>
-          <button
-            type="button"
-            data-test="soul-keep-mine"
-            class="h-8 cursor-pointer rounded-lg border-0 bg-primary px-3 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            @click="keepMine"
-          >{{ SOUL_KEEP_MINE }}</button>
+          <button type="button" data-test="soul-use-theirs" :class="BTN" @click="useTheirs">{{ SOUL_USE_THEIRS }}</button>
+          <button type="button" data-test="soul-keep-mine" :class="BTN_PRIMARY" @click="keepMine">{{ SOUL_KEEP_MINE }}</button>
         </div>
       </div>
 
@@ -255,23 +290,18 @@ onBeforeUnmount(() => {
         data-test="soul-textarea"
         :aria-label="SOUL_EDIT"
         spellcheck="false"
-        rows="14"
-        class="min-h-48 w-full resize-y rounded-md border border-line-strong bg-bg p-2.5 font-mono text-sm leading-relaxed text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        class="field field-grow resize-y font-mono text-[0.8125rem] leading-relaxed"
+        style="--rows: 14; --max-rows: 32"
         @blur="save"
       />
       <template v-else>
-        <!-- Safe: markdown-it runs with `html: false`, so raw HTML in the soul is escaped. -->
-        <div
-          v-if="draft.trim()"
-          data-test="soul-read"
-          :title="SOUL_DOUBLE_CLICK_HINT"
-          class="markdown rounded-md text-sm leading-[1.6]"
-          @dblclick="showEdit"
-          v-html="html"
-        />
+        <div v-if="draft.trim()" data-test="soul-read" :title="editingPart ? undefined : SOUL_DOUBLE_CLICK_HINT" @dblclick="onReadDoubleClick">
+          <!-- While the conflict is open there is nothing to edit: the text may be about to change. -->
+          <TextParts :text="draft" :save="conflict ? undefined : savePart" @editing="editingPart = $event" @dirty="partDirty = $event" />
+        </div>
         <p v-else data-test="soul-empty" :title="SOUL_DOUBLE_CLICK_HINT" class="m-0 text-sm text-fg-muted" @dblclick="showEdit">{{ SOUL_EMPTY }}</p>
       </template>
-      <span data-test="soul-stats" class="text-xs text-fg-subtle">{{ stats }}</span>
+      <span data-test="soul-stats" class="text-xs text-fg-subtle tabular-nums">{{ stats }}</span>
     </template>
     <SoulLeaveDialog
       v-if="leaving"
@@ -280,6 +310,9 @@ onBeforeUnmount(() => {
       @theirs="answer('theirs')"
       @stay="answer('stay')"
     />
-    <p v-if="error" data-test="soul-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
+    <ConfirmDialog v-if="leavingPart" data-test="soul-part-leave" tone="danger" :title="SOUL_PART_LEAVE" :confirm-label="SOUL_PART_LEAVE_OK" @confirm="answerPart(true)" @cancel="answerPart(false)">
+      <p class="m-0 text-sm text-fg-muted">{{ SOUL_PART_LEAVE_DESCRIPTION }}</p>
+    </ConfirmDialog>
+    <p v-if="error" data-test="soul-error" role="alert" :class="ERROR">{{ error }}</p>
   </section>
 </template>

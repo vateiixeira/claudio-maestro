@@ -4,9 +4,9 @@ import * as texts from '../textsRoutines'
 // The literals of the appendix `2026-12-16-orca-parte-4d-textos.md`, section 1.
 describe('textsRoutines (TX 1)', () => {
   it('nomes das rotinas e estado desligado', () => {
-    expect(texts.LOOK_AROUND).toBe('Look around')
+    expect(texts.LOOK_AROUND).toBe('Ronda')
     expect(texts.TIDY_MEMORY).toBe('Arrumar memória')
-    expect(texts.MEMORY_UPKEEP).toBe('Manutenção da memória')
+    expect(texts.MEMORY_UPKEEP).toBe('Arrumação da memória')
     expect(texts.ROUTINE_OFF).toBe('Desligado')
   })
 
@@ -24,7 +24,7 @@ describe('textsRoutines (TX 1)', () => {
     expect(texts.LOOKED_ON).toBe('Olhou {date}')
   })
 
-  it('rótulos dos presets do Look around', () => {
+  it('rótulos dos presets da ronda', () => {
     expect(texts.LOOK_EVERY_LABELS).toEqual({
       'every-4h': 'A cada 4 horas, das 8h às 20h',
       'every-2h': 'A cada 2 horas, das 8h às 20h',

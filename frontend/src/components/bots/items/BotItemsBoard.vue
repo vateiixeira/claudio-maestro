@@ -15,20 +15,24 @@ import { useMinuteClock } from '../../../minuteClock'
 import { GROUP_ORDER, useBotItemsStore } from '../../../stores/botItems'
 import { useNoticeStore } from '../../../stores/notice'
 import type { Bot, BotItem, BotItemGroupId, BotItemStatus } from '../../../types/api'
+import { useUrlFilter } from '../../../urlFilter'
+import IconFermata from '../../icons/IconFermata.vue'
+import { BTN } from '../../ui/buttonStyles'
 import BotItemSelectionPill from './BotItemSelectionPill.vue'
 import BotItemsFilter from './BotItemsFilter.vue'
 import BotItemsGroup from './BotItemsGroup.vue'
 import BotItemWaitDialog from './BotItemWaitDialog.vue'
 import { useItemActions } from './useItemActions'
 
-// The items of the bot in the Start tab: the groups (Precisa de você, Em andamento, Aguardando, Planejado, Adiados, Parados and
+// The items of the bot in the Start tab: the groups (Espera você, Em andamento, Aguardando, Planejado, Adiados, Parados and
 // Fechados) in the order the server gives, the filter, the selection with "Mover para" and the reading states. The data and the
-// timer that regroups it as time passes are the store's (`botItems`); the writes are `useItemActions`. A click on a row only
+// timer that regroups it as time passes are the store's (`botItems`), as is the filter, which the address also carries
+// (`?itens=espera&conversas=…`); the writes are `useItemActions`, done at once and with "Desfazer". A click on a row only
 // puts `?item=<uid>` in the address: the page of the item is another screen's.
 const props = defineProps<{
   bot: Bot
   /**
-   * How many pendings (permissions and questions of the chats) the tab shows in the `pending` slot: "Nada precisa de você" waits for none,
+   * How many pendings (permissions and questions of the chats) the tab shows in the `pending` slot: "Nada espera você" waits for none,
    * and with some the Needs you group has no header of its own (the slot's title names the section). `null` while the summary of the
    * bot was not read yet: the board does not say "nothing needs you" before it knows.
    */
@@ -114,7 +118,7 @@ const keeps = (item: BotItem) =>
   (!filter.value.needsYou || item.status === 'needs_you')
   && (filter.value.chatIds.length === 0 || filter.value.chatIds.includes(item.chat.id))
 
-/** Closed items still to read: the server counts them all. Under a "Só precisa de você" filter no closed item matches. */
+/** Closed items still to read: the server counts them all. Under a "Só o que espera você" filter no closed item matches. */
 const closedUnread = computed(() => {
   const total = read.value?.closed.count ?? 0
   if (filter.value.needsYou) return 0
@@ -375,7 +379,7 @@ function staleReason(): string {
 
 const rememberedChats = new Map<string, string>()
 
-/** The chats the items come from, Home Chat first; a chat of the filter that no item has now keeps the name it had. */
+/** The chats the items come from, the main one first; a chat of the filter that no item has now keeps the name it had. */
 const chatOptions = computed(() => {
   const options = new Map<string, { id: string; label: string; home: boolean }>()
   const groups = read.value
@@ -396,6 +400,33 @@ const chatOptions = computed(() => {
   return [...options.values()].sort((a, b) => Number(b.home) - Number(a.home)).map(({ id, label }) => ({ id, label }))
 })
 
+// The filter in the address, so a reload, the back button and a copied link keep it. The store stays the one the rows read (the
+// next and the previous of the page of an item follow it): a change of either side goes to the other.
+const WAITING = 'espera'
+const urlNeeds = useUrlFilter('itens', '', (value) => value === WAITING)
+const urlChats = useUrlFilter('conversas')
+
+function readAddress(id: string): void {
+  const chatIds = urlChats.value.split(',').filter(Boolean)
+  const needsYou = urlNeeds.value === WAITING
+  const now = store.filter[id] ?? { chatIds: [], needsYou: false }
+  if (now.needsYou === needsYou && now.chatIds.join() === chatIds.join()) return
+  if (needsYou || chatIds.length > 0) store.setFilter(id, { chatIds, needsYou })
+  else store.clearFilter(id)
+}
+
+function writeAddress(): void {
+  urlNeeds.value = filter.value.needsYou ? WAITING : ''
+  urlChats.value = filter.value.chatIds.join(',')
+}
+
+watch([botId, urlNeeds, urlChats], ([id], [before]) => {
+  // A bot whose page opens with no filter in the address keeps the one it had.
+  if (id !== before && !urlNeeds.value && !urlChats.value) writeAddress()
+  else readAddress(id)
+}, { immediate: true })
+watch(filter, writeAddress)
+
 // --- What the board says ------------------------------------------------------------------------------------
 
 const total = computed(() => (read.value ? GROUP_ORDER.reduce((sum, id) => sum + read.value![id].count, 0) : 0))
@@ -408,57 +439,42 @@ const emptyFilteredText = computed(() =>
 </script>
 
 <template>
-  <div ref="root" data-test="bot-items-board" class="flex flex-col gap-3" @keydown="onKey">
+  <div ref="root" data-test="bot-items-board" class="flex flex-col gap-5" @keydown="onKey">
     <p v-if="!read && !failed" data-test="items-loading" role="status" class="m-0 text-sm text-fg-muted">{{ ITEMS_LOADING }}</p>
-    <div v-else-if="!read" data-test="items-read-failed" role="alert" class="flex flex-wrap items-center gap-2 text-sm text-diff-del-fg">
+    <div v-else-if="!read" data-test="items-read-failed" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-diff-del-fg">
       <span>{{ ITEMS_READ_FAILED }}</span>
-      <button
-        type="button"
-        data-test="items-retry"
-        class="cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 py-1 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-        @click="retry"
-      >{{ ITEMS_RETRY }}</button>
+      <button type="button" data-test="items-retry" :class="BTN" @click="retry">{{ ITEMS_RETRY }}</button>
+    </div>
+    <div v-else-if="failed" data-test="items-read-failed" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-diff-del-fg">
+      <span>{{ ITEMS_READ_FAILED_STALE }}</span>
+      <button type="button" data-test="items-retry" :class="BTN" @click="retry">{{ ITEMS_RETRY }}</button>
     </div>
 
-    <template v-else>
-      <div v-if="failed" data-test="items-read-failed" role="alert" class="flex flex-wrap items-center gap-2 text-xs text-diff-del-fg">
-        <span>{{ ITEMS_READ_FAILED_STALE }}</span>
-        <button
-          type="button"
-          data-test="items-retry"
-          class="cursor-pointer rounded-md border border-line-strong bg-transparent px-2 py-0.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-          @click="retry"
-        >{{ ITEMS_RETRY }}</button>
-      </div>
-
-      <p v-if="allClear" data-test="items-all-clear" class="m-0 text-sm text-fg-muted">{{ ITEMS_ALL_CLEAR }}</p>
-      <div v-if="noItems" data-test="items-empty" class="flex flex-col gap-0.5">
-        <p class="m-0 text-sm font-medium text-fg">{{ ITEMS_EMPTY_TITLE }}</p>
-        <p class="m-0 text-sm text-fg-muted">{{ fill(ITEMS_EMPTY_BODY, { bot: bot.name }) }}</p>
-      </div>
-
+    <div v-if="read && (allClear || total > 0 || filtering)" class="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p v-if="allClear" data-test="items-all-clear" class="m-0 flex min-h-9 items-center gap-2 text-sm text-fg-muted">
+        <IconFermata open :size="15" class="text-fg-subtle" />{{ ITEMS_ALL_CLEAR }}
+      </p>
       <BotItemsFilter
         v-if="total > 0 || filtering"
         :filter="filter"
         :chats="chatOptions"
+        :class="allClear ? 'ml-auto' : ''"
         @update="store.setFilter(botId, $event)"
         @clear="store.clearFilter(botId)"
       />
+    </div>
 
-    </template>
-
-    <!-- The pendings of the tab: with them, the Needs you items below are the same section (no header of their own). -->
+    <!-- The pendings of the tab: with them, the items that wait for the person are the same section (no header of their own). -->
     <slot name="pending" />
 
     <template v-if="read">
-      <div v-if="filteredEmpty" data-test="items-empty-filtered" class="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
+      <div v-if="noItems" data-test="items-empty" class="flex flex-col gap-1">
+        <p class="m-0 text-[0.9375rem] font-semibold text-fg">{{ ITEMS_EMPTY_TITLE }}</p>
+        <p class="m-0 text-sm text-fg-muted">{{ fill(ITEMS_EMPTY_BODY, { bot: bot.name }) }}</p>
+      </div>
+      <div v-if="filteredEmpty" data-test="items-empty-filtered" class="flex flex-wrap items-center gap-3 text-sm text-fg-muted">
         <span>{{ emptyFilteredText }}</span>
-        <button
-          type="button"
-          data-test="filter-clear"
-          class="cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 py-1 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-          @click="store.clearFilter(botId)"
-        >{{ ITEMS_FILTER_CLEAR }}</button>
+        <button type="button" data-test="filter-clear" :class="BTN" @click="store.clearFilter(botId)">{{ ITEMS_FILTER_CLEAR }}</button>
       </div>
 
       <BotItemsGroup
@@ -480,6 +496,7 @@ const emptyFilteredText = computed(() =>
         :stale-reason="staleReason()"
         :stale-count="read?.stale.count ?? 0"
         :headless="headless(id)"
+        :class="headless(id) ? '-mt-5' : ''"
         @toggle="toggleGroup(id)"
         @more="showMore(id)"
         @open="openItem"

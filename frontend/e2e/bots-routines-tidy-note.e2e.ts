@@ -1,10 +1,10 @@
 import { createBot, headers, remove } from './bots-items-support'
 import { expect, test } from './fixtures'
 
-// A linha "Memória arrumada" no Home Chat e o autor "Arrumação" no Histórico da Memória (marco 53, tarefa 6).
+// A linha "Memória arrumada" na conversa principal e o autor "Arrumação" no Histórico da Memória (marco 53, tarefa 6).
 // O banco vale para a execução toda: o bot criado aqui sai no `finally`.
 
-test.describe('nota da arrumação da memória no Home Chat', () => {
+test.describe('nota da arrumação da memória na conversa principal', () => {
   test.use({ viewport: { width: 1500, height: 900 } })
 
   test('mostra a nota, abre a revisão, leva ao Histórico com o autor Arrumação e sobrevive ao recarregar', async ({ page, baseURL }) => {

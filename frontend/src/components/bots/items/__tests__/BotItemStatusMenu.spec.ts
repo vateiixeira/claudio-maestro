@@ -19,7 +19,7 @@ describe('BotItemStatusMenu', () => {
   it('oferece os seis status, com "Aguardando…" no lugar de Aguardando', async () => {
     await open({ current: 'in_progress', count: 1 })
     expect(entries().map((entry) => entry.textContent?.trim())).toEqual([
-      'Planejado', 'Em andamento', 'Aguardando…', 'Precisa de você', 'Feito', 'Cancelado',
+      'Planejado', 'Em andamento', 'Aguardando…', 'Espera você', 'Feito', 'Cancelado',
     ])
   })
 

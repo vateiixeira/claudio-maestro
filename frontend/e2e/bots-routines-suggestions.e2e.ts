@@ -45,7 +45,7 @@ test.describe('Sugestões do bot', () => {
       await expect(pr.getByRole('link')).toHaveAttribute('href', 'https://github.com/acme/loja/pull/12')
       await expect(count).toHaveCount(0)
 
-      // Começar põe o texto no campo do Home Chat, sem enviar.
+      // Começar põe o texto no campo da conversa principal, sem enviar.
       await pr.getByRole('button', { name: 'Começar “Revisar o PR da loja”' }).click()
       const composer = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
       await expect(composer).toHaveValue('Revise o PR da loja e me diga o que falta.')
@@ -85,7 +85,7 @@ test.describe('Sugestões do bot', () => {
     }
   })
 
-  test('desligar o Look around pelo PATCH não deixa erro na tela', async ({ page, baseURL }) => {
+  test('desligar a ronda pelo PATCH não deixa erro na tela', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Sugestões Off')
     try {
       await page.goto('/inbox')

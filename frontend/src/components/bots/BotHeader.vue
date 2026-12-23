@@ -6,20 +6,23 @@ import { errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
 import { pageBadge } from '../../bots/pageBadge'
 import { botRoute } from '../../bots/routes'
+import { type SecondLine, secondLine } from '../../bots/secondLine'
 import {
   CHATS_UNTITLED, NEW_HOME_CHAT_CONFIRM, NEW_HOME_CHAT_DESCRIPTION, NEW_HOME_CHAT_DONT_ASK, NEW_HOME_CHAT_TITLE, PANEL_HIDE,
-  PANEL_SHOW, PANEL_SHOW_NEEDS_YOU_ONE, PANEL_SHOW_NEEDS_YOU_OTHER, PANEL_TAB_CHATS, PAUSED_BANNER, PAUSED_RESUME, PILL_ARIA,
-  PLUS_NEW_CHAT_WITH, PLUS_NEW_HOME_CHAT, PLUS_NEW_HOME_CHAT_HINT, PLUS_SIDE_CHATS_WITH, TAB_HOME, TAB_HOME_DETAIL, TAB_SIDE_DETAIL,
+  PANEL_SHOW, PANEL_SHOW_NEEDS_YOU_ONE, PANEL_SHOW_NEEDS_YOU_OTHER, PANEL_TAB_CHATS, PANEL_WORD, PAUSED_BANNER, PAUSED_RESUME, PILL_ARIA,
+  PLUS_NEW_CHAT_WITH, PLUS_NEW_HOME_CHAT, PLUS_NEW_HOME_CHAT_HINT, PLUS_SIDE_CHATS_WITH, ROW_IDLE, TAB_HOME, TAB_HOME_DETAIL, TAB_SIDE_DETAIL,
 } from '../../bots/textsPage'
 import { fill } from '../../bots/texts'
 import { useBotsStore } from '../../stores/bots'
 import type { Bot, BotChat, BotOverview } from '../../types/api'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
+import { BTN_PRIMARY } from '../ui/buttonStyles'
 import BotAvatar from './BotAvatar.vue'
 
-// The top of the bot's page: the pill with its face (opens the panel on "Início"), the tabs of the open chats (Home and the side
-// chats), the "+" menu and the button of the panel; under them, the strip of a paused bot. What the backend refuses (a paused bot, the
+// The top of the bot's page: who it is and what it is doing now (a button that opens the panel on "Início"), the tabs of the open
+// chats (the main one and the side ones), the "+" menu and the button of the panel; under them, the strip of a paused bot. On a
+// phone the chats have a row of their own, and only when there is more than one. What the backend refuses (a paused bot, the
 // bots turned off: 409) shows as a line under the tabs and never breaks the page.
 const props = defineProps<{
   bot: Bot
@@ -40,6 +43,10 @@ const sideChats = computed(() => props.chats.filter((chat) => !chat.home && !cha
 const homeActive = computed(() => props.activeChat === props.bot.chat_session_id)
 const needsYou = computed(() => props.overview?.needsYou ?? 0)
 const badge = computed(() => pageBadge(props.bot, props.overview))
+/** What the bot is doing, in words, under its name. The badge of the face says the same with its shape. */
+const state = computed(() => secondLine({ paused: props.bot.paused, description: null }, props.overview))
+const STATE_COLORS: Partial<Record<NonNullable<SecondLine['kind']>, string>> = { needs_you: 'text-secondary-soft', replying: 'text-ok', working: 'text-ok' }
+const stateColor = computed(() => (state.value.kind && STATE_COLORS[state.value.kind]) || 'text-fg-muted')
 
 const toggleLabel = computed(() => {
   if (props.panelOpen) return PANEL_HIDE
@@ -165,7 +172,7 @@ async function resume() {
 <template>
   <header data-test="bot-header" class="flex shrink-0 flex-col border-b border-line">
     <div
-      class="flex min-h-12 items-center gap-1.5 max-lg:relative"
+      class="flex min-h-14 flex-wrap items-center gap-x-1.5 max-lg:relative"
       :class="reserveNavigationSpace ? 'pr-3 pl-[3.125rem]' : 'px-3'"
     >
       <!-- The heading of the page: the pill that follows is a button, so the name is said once here and stays out of sight. -->
@@ -175,20 +182,24 @@ async function resume() {
         data-test="bot-pill"
         :aria-label="fill(PILL_ARIA, { name: bot.name })"
         :title="fill(PILL_ARIA, { name: bot.name })"
-        class="flex h-9 max-w-[220px] shrink-0 max-lg:max-w-[45%] cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-card py-0 pr-3 pl-1.5 text-sm font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+        aria-describedby="bot-pill-state"
+        class="flex h-12 max-w-[260px] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent py-0 pr-2.5 pl-1 text-left text-fg hover:bg-card max-md:grow max-md:max-w-none focus-visible:outline-2 focus-visible:outline-primary"
         @click="emit('open-panel')"
       >
-        <BotAvatar :bot="bot" :size="24" :badge="badge" />
-        <span data-test="bot-pill-name" class="min-w-0 truncate">{{ bot.name }}</span>
+        <BotAvatar :bot="bot" :size="34" :badge="badge" />
+        <span class="flex min-w-0 flex-col">
+          <span data-test="bot-pill-name" class="truncate text-[0.9375rem] leading-tight font-semibold">{{ bot.name }}</span>
+          <span id="bot-pill-state" data-test="bot-pill-state" class="truncate text-xs leading-snug" :class="stateColor">{{ state.text || ROW_IDLE }}</span>
+        </span>
       </button>
 
-      <nav :aria-label="PANEL_TAB_CHATS" class="flex min-w-0 items-center gap-0.5 overflow-x-auto px-1">
+      <nav :aria-label="PANEL_TAB_CHATS" class="flex min-w-0 items-center gap-0.5 overflow-x-auto px-1 max-md:order-last max-md:w-full max-md:pb-1.5" :class="sideChats.length ? '' : 'max-md:hidden'">
         <RouterLink
           :to="botRoute(bot.id)"
           data-test="chat-tab"
           :aria-current="homeActive ? 'page' : undefined"
           :title="TAB_HOME_DETAIL"
-          class="flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm no-underline focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm pointer-coarse:h-11 no-underline focus-visible:outline-2 focus-visible:outline-primary"
           :class="homeActive ? 'bg-card font-semibold text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
         >{{ TAB_HOME }}</RouterLink>
         <RouterLink
@@ -198,7 +209,7 @@ async function resume() {
           data-test="chat-tab"
           :aria-current="activeChat === chat.sessionId ? 'page' : undefined"
           :title="TAB_SIDE_DETAIL"
-          class="flex h-8 max-w-[200px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm no-underline focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex h-8 max-w-[200px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm pointer-coarse:h-11 no-underline focus-visible:outline-2 focus-visible:outline-primary"
           :class="activeChat === chat.sessionId ? 'bg-card font-semibold text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
         >
           <DisplayStateIcon v-if="stateOf(chat)" :display="stateOf(chat)!" :size="11" data-test="chat-tab-state" />
@@ -215,21 +226,29 @@ async function resume() {
           :title="fill(PLUS_SIDE_CHATS_WITH, { name: bot.name })"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
-          class="flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-expanded:bg-card aria-expanded:text-fg"
+          class="flex size-9 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 pointer-coarse:size-11 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-expanded:bg-card aria-expanded:text-fg"
           @click="menuOpen ? closeMenu() : openMenu()"
           @keydown.enter.prevent="menuOpen ? closeMenu() : openMenu()"
           @keydown.down.prevent="menuOpen || openMenu()"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
         </button>
+        <div v-if="menuOpen" class="menu-scrim" aria-hidden="true" @click="closeMenu()" />
         <div
           v-if="menuOpen"
           ref="menu"
           role="menu"
           :aria-label="fill(PLUS_SIDE_CHATS_WITH, { name: bot.name })"
-          class="absolute left-0 top-full z-40 mt-1 flex w-64 flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg max-lg:left-3 max-lg:max-w-[calc(100%_-_1.5rem)]"
+          class="menu-panel absolute top-full left-0 z-[60] mt-1 flex w-64 flex-col rounded-lg border border-line-strong bg-card p-1 shadow-lg max-lg:right-3 max-lg:left-auto max-sm:fixed max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full"
           @keydown="onMenuKey"
         >
+          <button
+            type="button"
+            role="menuitem"
+            data-test="plus-new-chat"
+            class="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-left text-sm text-fg hover:bg-elevated focus:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted"
+            @click="startSideChat"
+          >{{ PLUS_NEW_CHAT_WITH }}</button>
           <button
             type="button"
             role="menuitem"
@@ -240,15 +259,6 @@ async function resume() {
             <span>{{ PLUS_NEW_HOME_CHAT }}</span>
             <span class="text-xs text-fg-muted">{{ PLUS_NEW_HOME_CHAT_HINT }}</span>
           </button>
-          <div role="separator" class="my-1 border-t border-line" />
-          <p class="m-0 px-2.5 pt-0.5 pb-1 text-xs font-medium text-fg-muted">{{ fill(PLUS_SIDE_CHATS_WITH, { name: bot.name }) }}</p>
-          <button
-            type="button"
-            role="menuitem"
-            data-test="plus-new-chat"
-            class="cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-1.5 text-left text-sm text-fg hover:bg-elevated focus:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted"
-            @click="startSideChat"
-          >{{ fill(PLUS_NEW_CHAT_WITH, { name: bot.name }) }}</button>
         </div>
       </div>
 
@@ -260,11 +270,12 @@ async function resume() {
         :aria-pressed="panelOpen"
         :aria-label="toggleLabel"
         :title="toggleLabel"
-        class="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 p-0 hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        class="relative flex h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 px-2 text-[0.8125rem] font-medium pointer-coarse:h-11 pointer-coarse:min-w-11 hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
         :class="panelOpen ? 'bg-card text-fg' : 'bg-transparent text-fg-muted'"
         @click="emit('toggle-panel')"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="15" y1="4" x2="15" y2="20" /></svg>
+        <span class="max-sm:hidden">{{ PANEL_WORD }}</span>
         <span v-if="needsYou > 0 && !panelOpen" data-test="panel-toggle-needs" class="absolute -top-0.5 -right-0.5 flex rounded-full bg-bg">
           <DisplayStateIcon display="waiting" :size="11" />
         </span>
@@ -276,14 +287,14 @@ async function resume() {
     <div
       v-if="bot.paused"
       data-test="paused-banner"
-      class="flex items-center gap-3 border-t border-line bg-card px-4 py-2 text-sm text-fg"
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-panel px-4 py-2 text-sm text-fg"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" class="shrink-0 fill-fg-muted" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
       <span class="min-w-0 grow">{{ PAUSED_BANNER }}</span>
       <button
         type="button"
         data-test="paused-resume"
-        class="h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        :class="BTN_PRIMARY"
         @click="resume"
       >{{ PAUSED_RESUME }}</button>
     </div>

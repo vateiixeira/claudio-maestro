@@ -5,7 +5,7 @@ import BotItemsFilter from '../BotItemsFilter.vue'
 enableAutoUnmount(afterEach)
 
 const CHATS = [
-  { id: 'chat:home1', label: 'Home Chat' },
+  { id: 'chat:home1', label: 'Conversa principal' },
   { id: 'chat:s2', label: 'Conversa da loja' },
 ]
 
@@ -18,14 +18,15 @@ describe('BotItemsFilter', () => {
     const wrapper = mountFilter()
     const toggle = wrapper.get('[data-test="filter-toggle"]')
     expect(toggle.attributes('aria-label')).toBe('Filtrar itens')
+    expect(toggle.text()).toBe('Filtrar')
     expect(wrapper.find('[data-test="filter-menu"]').exists()).toBe(false)
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('[data-test="filter-needs-you"]').text()).toBe('Só precisa de você')
-    expect(wrapper.findAll('[data-test="filter-chat"]').map((entry) => entry.text())).toEqual(['Home Chat', 'Conversa da loja'])
+    expect(wrapper.get('[data-test="filter-needs-you"]').text()).toBe('Só o que espera você')
+    expect(wrapper.findAll('[data-test="filter-chat"]').map((entry) => entry.text())).toEqual(['Conversa principal', 'Conversa da loja'])
   })
 
-  it('marcar "Só precisa de você" e um chat emite a mudança, sem fechar o menu', async () => {
+  it('marcar "Só o que espera você" e um chat emite a mudança, sem fechar o menu', async () => {
     const wrapper = mountFilter()
     await wrapper.get('[data-test="filter-toggle"]').trigger('click')
     await wrapper.get('[data-test="filter-needs-you"]').trigger('click')
@@ -47,10 +48,10 @@ describe('BotItemsFilter', () => {
   it('cada filtro ligado vira um chip com o botão "Remover o filtro …"', async () => {
     const wrapper = mountFilter({ chatIds: ['chat:s2'], needsYou: true })
     const chips = wrapper.findAll('[data-test="filter-chip"]')
-    expect(chips.map((chip) => chip.text())).toEqual(['Precisa de você', 'Conversa da loja'])
+    expect(chips.map((chip) => chip.text())).toEqual(['Espera você', 'Conversa da loja'])
     const remove = wrapper.findAll('[data-test="filter-chip-remove"]')
     expect(remove.map((button) => button.attributes('aria-label'))).toEqual([
-      'Remover o filtro Precisa de você', 'Remover o filtro Conversa da loja',
+      'Remover o filtro Espera você', 'Remover o filtro Conversa da loja',
     ])
     await remove[0]!.trigger('click')
     expect(wrapper.emitted('update')![0]).toEqual([{ needsYou: false }])
@@ -79,6 +80,6 @@ describe('BotItemsFilter', () => {
 
   it('um chat que não aparece mais nos itens continua como chip, com o nome de antes', async () => {
     const wrapper = mountFilter({ chatIds: ['chat:gone'], needsYou: false })
-    expect(wrapper.get('[data-test="filter-chip"]').text()).toBe('Chat')
+    expect(wrapper.get('[data-test="filter-chip"]').text()).toBe('Conversa')
   })
 })

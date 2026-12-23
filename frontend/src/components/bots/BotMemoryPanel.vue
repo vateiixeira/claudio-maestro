@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { editFact, forgetFact, getMemory, getMemoryHistory, rememberFact, undoMemory } from '../../api/bots'
 import { ApiError, errorMessage, openInEditor } from '../../api/http'
 import { fill } from '../../bots/texts'
@@ -7,12 +7,14 @@ import { CHATS_HOME } from '../../bots/textsPage'
 import {
   HISTORY_ADDED, HISTORY_ADDED_MANY, HISTORY_AUTHOR_A_CHAT, HISTORY_AUTHOR_BOT, HISTORY_AUTHOR_CHAT, HISTORY_AUTHOR_OWNER, HISTORY_AUTHOR_TIDY_UP, HISTORY_CHANGED_MANY, HISTORY_EDITED, HISTORY_EMPTY,
   HISTORY_FORGOT, HISTORY_FORGOT_MANY, HISTORY_NOTHING_TO_UNDO, HISTORY_TODAY, HISTORY_UNDO, HISTORY_YESTERDAY, MEMORY_ADD, MEMORY_ADD_PLACEHOLDER,
-  MEMORY_CANCEL, MEMORY_EDIT, MEMORY_EMPTY, MEMORY_FACT_LABEL, MEMORY_FORGET, MEMORY_LINES, MEMORY_NO_FACT, MEMORY_SAVE,
+  MEMORY_CANCEL, MEMORY_EDIT, MEMORY_EMPTY, MEMORY_FACT_LABEL, MEMORY_FORGET, MEMORY_FORGOTTEN, MEMORY_LINES, MEMORY_NO_FACT, MEMORY_SAVE,
   MEMORY_SOURCE, MEMORY_TAB_FACTS, MEMORY_TAB_HISTORY, MEMORY_TOPIC_FILES, SOUL_OPEN_AS_FILE, SOUL_READING,
 } from '../../bots/textsSoul'
 import { useBotRoutinesStore } from '../../stores/botRoutines'
 import { useBotsStore } from '../../stores/bots'
+import { useNoticeStore } from '../../stores/notice'
 import type { BotMemory, BotMemoryChange, BotMemoryFact } from '../../types/api'
+import { BTN, BTN_PRIMARY, BTN_QUIET, ERROR } from '../ui/buttonStyles'
 
 // The memory of a bot: what it knows (the facts of its MEMORY.md, which the person can add, edit and forget) and the history of
 // the changes, which can be undone. Every refusal shows the message of the backend; a fact that is gone reads the list again.
@@ -21,11 +23,13 @@ const props = defineProps<{ botId: string; openHistory?: boolean }>()
 
 const store = useBotsStore()
 const routines = useBotRoutinesStore()
+const notices = useNoticeStore()
 
 const tab = ref<'facts' | 'history'>('facts')
 const memory = ref<BotMemory | null>(null)
 const history = ref<BotMemoryChange[] | null>(null)
 const newText = ref('')
+const addId = useId()
 const editingLine = ref<string | null>(null)
 const editText = ref('')
 const error = ref<string | null>(null)
@@ -50,6 +54,8 @@ async function loadHistory() {
     historyError.value = errorMessage(e)
   }
 }
+
+const TABS = [{ tab: 'facts', label: MEMORY_TAB_FACTS }, { tab: 'history', label: MEMORY_TAB_HISTORY }] as const
 
 async function select(next: 'facts' | 'history') {
   tab.value = next
@@ -140,7 +146,25 @@ async function saveEdit(fact: BotMemoryFact) {
 }
 
 async function forget(fact: BotMemoryFact) {
-  await run(() => forgetFact(props.botId, fact.line))
+  const botId = props.botId
+  if (!(await run(() => forgetFact(botId, fact.line)))) return
+  notices.show(MEMORY_FORGOTTEN, { label: HISTORY_UNDO, run: () => bringBack(botId, fact) })
+}
+
+/**
+ * Undoes the forgetting by its entry in the history, which puts the line back as it was. Without the entry (many changes after it)
+ * the fact is written again. The panel may be closed by now, so whoever shows the memory reads it again by its version.
+ */
+async function bringBack(botId: string, fact: BotMemoryFact) {
+  try {
+    const entry = (await getMemoryHistory(botId))
+      .find((item) => !item.undone_at && !item.added.length && item.removed.length === 1 && item.removed[0]!.includes(fact.text))
+    if (entry) await undoMemory(botId, entry.id)
+    else await rememberFact(botId, fact.text)
+    routines.memoryVersion = { ...routines.memoryVersion, [botId]: (routines.memoryVersion[botId] ?? 0) + 1 }
+  } catch (e) {
+    notices.show(e instanceof ApiError && e.data?.code === 'bot_memory_undo_stale' ? HISTORY_NOTHING_TO_UNDO : errorMessage(e))
+  }
 }
 
 async function open(path: string) {
@@ -194,13 +218,13 @@ function what(entry: BotMemoryChange): string {
   return entry.files.join(', ')
 }
 
-/** The chat of an entry: its title when the author has one (or the chat is still in the store), else "Um chat". */
+/** The chat of an entry: its title when the author has one (or the chat is still in the store), else "Uma conversa". */
 function chatName(entry: BotMemoryChange): string {
   let title = entry.author.title
   const sessionId = entry.author.sessionId
-  // The Home Chat is "Home Chat": the title saved with the old entries is the text of the kickoff.
+  // The Home Chat is "Conversa principal": the title saved with the old entries is the text of the kickoff.
   if (entry.author.home === true || (typeof sessionId === 'string' && sessionId === store.byId(props.botId)?.chat_session_id)) {
-    return fill(HISTORY_AUTHOR_CHAT, { title: CHATS_HOME })
+    return CHATS_HOME
   }
   if (!(typeof title === 'string' && title) && typeof sessionId === 'string') {
     title = store.chats[props.botId]?.find((chat) => chat.sessionId === sessionId)?.title ?? null
@@ -235,157 +259,109 @@ async function undo(entry: BotMemoryChange) {
 </script>
 
 <template>
-  <section data-test="memory-panel" class="flex flex-col gap-3">
-    <div role="tablist" class="flex items-center gap-1">
+  <section data-test="memory-panel" class="flex flex-col gap-4">
+    <div role="tablist" class="flex items-center gap-5 border-b border-line">
       <button
-        id="bot-memory-tab-facts"
+        v-for="option in TABS"
+        :id="`bot-memory-tab-${option.tab}`"
+        :key="option.tab"
         type="button"
         role="tab"
-        data-test="memory-tab-facts"
-        :aria-selected="tab === 'facts'"
+        :data-test="`memory-tab-${option.tab}`"
+        :aria-selected="tab === option.tab"
         aria-controls="bot-memory-tabpanel"
-        class="h-8 cursor-pointer rounded-md border-0 bg-transparent px-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary"
-        :class="tab === 'facts' ? 'text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
-        @click="select('facts')"
-      >{{ MEMORY_TAB_FACTS }}</button>
-      <button
-        id="bot-memory-tab-history"
-        type="button"
-        role="tab"
-        data-test="memory-tab-history"
-        :aria-selected="tab === 'history'"
-        aria-controls="bot-memory-tabpanel"
-        class="h-8 cursor-pointer rounded-md border-0 bg-transparent px-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary"
-        :class="tab === 'history' ? 'text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
-        @click="select('history')"
-      >{{ MEMORY_TAB_HISTORY }}</button>
-      <span v-if="memory && tab === 'facts'" data-test="memory-lines" class="ml-auto text-xs text-fg-muted">{{ fill(MEMORY_LINES, { count: memory.lines, cap: memory.cap }) }}</span>
+        class="-mb-px h-10 cursor-pointer border-0 border-b-2 bg-transparent px-0 text-sm focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11"
+        :class="tab === option.tab ? 'border-primary font-semibold text-fg' : 'border-transparent font-medium text-fg-muted hover:text-fg'"
+        @click="select(option.tab)"
+      >{{ option.label }}</button>
+      <span v-if="memory && tab === 'facts'" data-test="memory-lines" class="ml-auto text-[0.8125rem] text-fg-muted tabular-nums">{{ fill(MEMORY_LINES, { count: memory.lines, cap: memory.cap }) }}</span>
     </div>
 
-    <div id="bot-memory-tabpanel" role="tabpanel" :aria-labelledby="`bot-memory-tab-${tab}`" class="flex flex-col gap-3">
+    <div id="bot-memory-tabpanel" role="tabpanel" :aria-labelledby="`bot-memory-tab-${tab}`" class="flex flex-col gap-4">
       <template v-if="tab === 'facts'">
-        <div class="flex items-center gap-2">
-          <input
-            v-model="newText"
-            data-test="memory-add"
-            type="text"
-            :placeholder="MEMORY_ADD_PLACEHOLDER"
-            :aria-label="MEMORY_ADD"
-            class="h-8 min-w-0 grow rounded-md border border-line-strong bg-bg px-2.5 text-sm text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-primary"
-            @keydown.enter="remember"
-          />
-          <button
-            v-if="hasWords"
-            type="button"
-            data-test="memory-add-save"
-            :disabled="busy"
-            class="h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
-            @click="remember()"
-          >{{ MEMORY_SAVE }}</button>
+        <div class="flex flex-col gap-1.5">
+          <label :for="addId" class="text-sm font-medium text-fg">{{ MEMORY_ADD }}</label>
+          <div class="flex items-center gap-2">
+            <input
+              :id="addId"
+              v-model="newText"
+              data-test="memory-add"
+              type="text"
+              autocomplete="off"
+              :placeholder="MEMORY_ADD_PLACEHOLDER"
+              class="field h-10 grow text-sm"
+              @keydown.enter="remember"
+            />
+            <button v-if="hasWords" type="button" data-test="memory-add-save" :disabled="busy" :class="BTN_PRIMARY" @click="remember()">{{ MEMORY_SAVE }}</button>
+          </div>
         </div>
-        <p v-if="error" data-test="memory-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
+        <p v-if="error" data-test="memory-error" role="alert" :class="ERROR">{{ error }}</p>
 
         <p v-if="!memory && !error" data-test="memory-loading" class="m-0 text-sm text-fg-muted">{{ fill(SOUL_READING, { file: 'MEMORY.md' }) }}</p>
         <template v-else-if="memory">
           <p v-if="memory.facts.length === 0" data-test="memory-empty" class="m-0 text-sm text-fg-muted">{{ MEMORY_EMPTY }}</p>
-          <ul v-else :aria-label="MEMORY_FACT_LABEL" class="m-0 flex list-none flex-col gap-1.5 p-0">
-            <li v-for="fact in memory.facts" :key="fact.line" data-test="memory-fact" class="flex flex-col gap-1 rounded-lg border border-line px-3 py-2">
-              <div v-if="editingLine === fact.line" class="flex flex-col gap-2">
+          <ul v-else :aria-label="MEMORY_FACT_LABEL" class="m-0 flex list-none flex-col border-t border-line p-0">
+            <li v-for="fact in memory.facts" :key="fact.line" data-test="memory-fact" class="border-b border-line">
+              <div v-if="editingLine === fact.line" class="flex flex-col gap-3 py-3">
                 <textarea
                   ref="editInput"
                   v-model="editText"
                   data-test="memory-fact-input"
-                  rows="2"
                   :readonly="busy"
                   :aria-label="MEMORY_FACT_LABEL"
-                  class="w-full resize-y rounded-md border border-line-strong bg-bg px-2.5 py-1.5 text-sm leading-relaxed text-fg focus-visible:outline-2 focus-visible:outline-primary"
+                  class="field field-grow resize-y text-sm"
+                  style="--rows: 2"
                   @keydown="onEditKey(fact, $event)"
                 />
-                <div class="flex gap-2">
-                  <button
-                    type="button"
-                    data-test="memory-fact-save"
-                    :disabled="busy || editText.trim() === ''"
-                    class="h-7 cursor-pointer rounded-md border-0 bg-primary px-2.5 text-xs font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
-                    @click="saveEdit(fact)"
-                  >{{ MEMORY_SAVE }}</button>
-                  <button
-                    type="button"
-                    data-test="memory-fact-cancel"
-                    class="h-7 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-                    @click="cancelEdit"
-                  >{{ MEMORY_CANCEL }}</button>
+                <div class="flex justify-end gap-2">
+                  <button type="button" data-test="memory-fact-cancel" :class="BTN" @click="cancelEdit">{{ MEMORY_CANCEL }}</button>
+                  <button type="button" data-test="memory-fact-save" :disabled="busy || editText.trim() === ''" :class="BTN_PRIMARY" @click="saveEdit(fact)">{{ MEMORY_SAVE }}</button>
                 </div>
               </div>
-              <template v-else>
-                <span data-test="memory-fact-text" class="text-sm leading-relaxed text-fg">{{ fact.text }}</span>
-                <span v-if="fact.source" data-test="memory-fact-source" class="text-xs text-fg-muted">{{ fill(MEMORY_SOURCE, { source: fact.source }) }}</span>
-                <div class="flex gap-3">
-                  <button
-                    type="button"
-                    data-test="memory-fact-edit"
-                    class="cursor-pointer rounded border-0 bg-transparent p-0 text-xs text-info-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                    @click="startEdit(fact)"
-                  >{{ MEMORY_EDIT }}</button>
-                  <button
-                    type="button"
-                    data-test="memory-fact-forget"
-                    class="cursor-pointer rounded border-0 bg-transparent p-0 text-xs text-info-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                    @click="forget(fact)"
-                  >{{ MEMORY_FORGET }}</button>
+              <div v-else class="flex flex-wrap items-start gap-x-3 py-2">
+                <div class="flex min-w-48 grow basis-0 flex-col gap-0.5 py-1.5">
+                  <span data-test="memory-fact-text" class="text-sm leading-relaxed break-words text-fg">{{ fact.text }}</span>
+                  <span v-if="fact.source" data-test="memory-fact-source" class="text-[0.8125rem] text-fg-muted">{{ fill(MEMORY_SOURCE, { source: fact.source }) }}</span>
                 </div>
-              </template>
+                <div class="-mr-2.5 ml-auto flex shrink-0">
+                  <button type="button" data-test="memory-fact-edit" :class="BTN_QUIET" @click="startEdit(fact)">{{ MEMORY_EDIT }}</button>
+                  <button type="button" data-test="memory-fact-forget" :class="BTN_QUIET" @click="forget(fact)">{{ MEMORY_FORGET }}</button>
+                </div>
+              </div>
             </li>
           </ul>
 
-          <div v-if="memory.topics.length" data-test="memory-topics" class="flex flex-col gap-1">
-            <h3 class="m-0 text-xs font-semibold text-fg-muted">{{ MEMORY_TOPIC_FILES }}</h3>
-            <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-              <li v-for="topic in memory.topics" :key="topic.path">
+          <div v-if="memory.topics.length" data-test="memory-topics" class="flex flex-col">
+            <h3 class="m-0 border-b border-line pb-2 text-sm font-semibold text-fg">{{ MEMORY_TOPIC_FILES }}</h3>
+            <ul class="m-0 flex list-none flex-col p-0">
+              <li v-for="topic in memory.topics" :key="topic.path" class="border-b border-line">
                 <button
                   type="button"
                   data-test="memory-topic"
-                  class="cursor-pointer rounded border-0 bg-transparent p-0 text-sm text-info-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                  class="flex min-h-10 w-full cursor-pointer items-center border-0 bg-transparent px-0 text-left text-sm break-words text-fg hover:bg-panel focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary pointer-coarse:min-h-11"
                   @click="open(topic.path)"
                 >{{ topic.name }}</button>
               </li>
             </ul>
           </div>
-          <button
-            type="button"
-            data-test="memory-open-file"
-            class="h-7 cursor-pointer self-start rounded-md border border-line-strong bg-transparent px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-            @click="open(memory.path)"
-          >{{ SOUL_OPEN_AS_FILE }}</button>
+          <button type="button" data-test="memory-open-file" class="-ml-2.5 self-start" :class="BTN_QUIET" @click="open(memory.path)">{{ SOUL_OPEN_AS_FILE }}</button>
         </template>
       </template>
 
       <template v-else>
-        <p v-if="historyError" data-test="history-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ historyError }}</p>
+        <p v-if="historyError" data-test="history-error" role="alert" :class="ERROR">{{ historyError }}</p>
         <p v-if="history && history.length === 0" data-test="history-empty" class="m-0 text-sm text-fg-muted">{{ HISTORY_EMPTY }}</p>
-        <section v-for="day in days" :key="day.key" data-test="history-day" class="flex flex-col gap-1.5">
-          <h3 data-test="history-day-title" class="m-0 text-xs font-semibold text-fg-muted">{{ day.title }}</h3>
-          <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-            <li
-              v-for="entry in day.entries"
-              :key="entry.id"
-              data-test="history-entry"
-              class="flex items-start gap-2 rounded-lg border border-line px-3 py-2"
-              :class="entry.undone_at ? 'opacity-60' : ''"
-            >
-              <div class="flex min-w-0 grow flex-col gap-0.5">
-                <span data-test="history-what" class="text-sm leading-relaxed text-fg">{{ what(entry) }}</span>
-                <span class="text-xs text-fg-muted">
+        <section v-for="day in days" :key="day.key" data-test="history-day" class="flex flex-col">
+          <h3 data-test="history-day-title" class="m-0 border-b border-line pb-2 text-sm font-semibold text-fg">{{ day.title }}</h3>
+          <ul class="m-0 flex list-none flex-col p-0">
+            <li v-for="entry in day.entries" :key="entry.id" data-test="history-entry" class="flex items-start gap-2 border-b border-line py-2">
+              <div class="flex min-w-0 grow flex-col gap-0.5 py-1.5">
+                <span data-test="history-what" class="text-sm leading-relaxed break-words" :class="entry.undone_at ? 'text-fg-subtle line-through' : 'text-fg'">{{ what(entry) }}</span>
+                <span class="text-[0.8125rem] text-fg-muted">
                   <span data-test="history-author">{{ author(entry) }}</span>, {{ time(entry) }}
                 </span>
               </div>
-              <button
-                v-if="!entry.undone_at"
-                type="button"
-                data-test="history-undo"
-                class="h-7 shrink-0 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-                @click="undo(entry)"
-              >{{ HISTORY_UNDO }}</button>
+              <button v-if="!entry.undone_at" type="button" data-test="history-undo" :class="BTN_QUIET" @click="undo(entry)">{{ HISTORY_UNDO }}</button>
             </li>
           </ul>
         </section>

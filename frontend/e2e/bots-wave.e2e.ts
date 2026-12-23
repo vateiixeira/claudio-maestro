@@ -21,7 +21,7 @@ async function remove(page: Page, baseURL: string | undefined, ...ids: string[])
   for (const id of ids) await page.request.delete(`/api/bots/${id}`, { headers: headers(baseURL) })
 }
 
-test('o Home Chat tem nome próprio nas listas e o antigo vira chat lateral só de leitura', async ({ page, baseURL }) => {
+test('a conversa principal tem nome próprio nas listas e a antiga vira conversa à parte, só de leitura', async ({ page, baseURL }) => {
   const bot = await createBot(page, baseURL, 'Bot Onda Home')
   const kickoff = /Maestro: você acabou de ser criado/
   try {
@@ -29,20 +29,20 @@ test('o Home Chat tem nome próprio nas listas e o antigo vira chat lateral só 
     const group = page.getByRole('region', { name: 'Conversas abertas' }).locator(`[data-bot-id="${bot.id}"]`)
     const row = group.getByTestId('project-session')
     await expect(row).toHaveCount(1)
-    await expect(row).toContainText('Home Chat')
+    await expect(row).toContainText('Conversa principal')
     await expect(row).not.toContainText(kickoff)
     // No Início também, sem o texto do kickoff.
-    const start = page.locator(`a[href="/bots/${bot.id}?chat=${bot.chat_session_id}"]`).filter({ hasText: 'Home Chat' })
+    const start = page.locator(`a[href="/bots/${bot.id}?chat=${bot.chat_session_id}"]`).filter({ hasText: 'Conversa principal' })
     await expect(start.first()).toBeVisible()
     await expect(page.getByTestId('start-with-you').getByText(kickoff)).toHaveCount(0)
 
-    // Um Novo Home Chat (com a confirmação padrão): o antigo vira chat lateral, com um título que não é o kickoff.
+    // Uma nova conversa principal (com a confirmação padrão): a antiga vira conversa à parte, com um título que não é o kickoff.
     await page.goto(`/bots/${bot.id}`)
-    await page.getByRole('button', { name: 'Chats laterais com Bot Onda Home' }).click()
-    await page.getByRole('menuitem', { name: /Novo Home Chat/ }).click()
-    await page.getByRole('dialog', { name: 'Começar um novo Home Chat?' }).getByRole('button', { name: 'Começar do zero' }).click()
+    await page.getByRole('button', { name: 'Nova conversa com Bot Onda Home' }).click()
+    await page.getByRole('menuitem', { name: /Nova conversa principal/ }).click()
+    await page.getByRole('dialog', { name: 'Começar uma nova conversa principal?' }).getByRole('button', { name: 'Começar do zero' }).click()
     await expect(page).toHaveURL(new RegExp(`/bots/${bot.id}\\?chat=`))
-    await expect(group.getByTestId('project-session').filter({ hasText: 'Home Chat' })).toHaveCount(1)
+    await expect(group.getByTestId('project-session').filter({ hasText: 'Conversa principal' })).toHaveCount(1)
     await expect(group).not.toContainText(kickoff)
     const chats = (await (await page.request.get(`/api/bots/${bot.id}/chats?include_closed=true`, { headers: headers(baseURL) })).json()) as Array<{ sessionId: string; title: string | null }>
     const old = chats.find((c) => c.sessionId === bot.chat_session_id)
@@ -51,14 +51,14 @@ test('o Home Chat tem nome próprio nas listas e o antigo vira chat lateral só 
 
     // Link frio para o chat antigo: abre a conversa e o compositor é só leitura.
     await page.goto(`/bots/${bot.id}?chat=${bot.chat_session_id}`)
-    await expect(page.getByTestId('composer-closed')).toContainText('Chat fechado. Ele não recebe mais mensagens.')
+    await expect(page.getByTestId('composer-closed')).toContainText('Conversa encerrada. Ela não recebe mais mensagens.')
     await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toHaveCount(0)
   } finally {
     await remove(page, baseURL, bot.id)
   }
 })
 
-test('o ?chat= de outro bot abre o Home Chat do bot da página', async ({ page, baseURL }) => {
+test('o ?chat= de outro bot abre a conversa principal do bot da página', async ({ page, baseURL }) => {
   const a = await createBot(page, baseURL, 'Bot Onda Ana')
   const b = await createBot(page, baseURL, 'Bot Onda Beto')
   try {

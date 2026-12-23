@@ -1,7 +1,7 @@
 import { createBot, headers, remove } from './bots-items-support'
 import { expect, test } from './fixtures'
 
-// A configuração do Look around e da manutenção da memória, e a revisão da última arrumação (marco 53, tarefa 5).
+// A configuração da ronda e da manutenção da memória, e a revisão da última arrumação (marco 53, tarefa 5).
 // O banco vale para a execução toda: o bot criado aqui sai no `finally`.
 
 interface BotRead { look_around: { every: string; focus?: string; on: boolean }; tidy_up: { on: boolean } }
@@ -9,16 +9,16 @@ interface BotRead { look_around: { every: string; focus?: string; on: boolean };
 test.describe('configurações das rotinas do bot', () => {
   test.use({ viewport: { width: 1500, height: 900 } })
 
-  test('Look around: troca a frequência e o foco, e os dois sobrevivem ao recarregar', async ({ page, baseURL }) => {
+  test('Ronda: troca a frequência e o foco, e os dois sobrevivem ao recarregar', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Rotinas Look')
     try {
       await page.goto(`/bots/${bot.id}?panel=settings`)
       const look = page.getByTestId('look-around-section')
       await expect(look).toBeVisible()
 
-      await look.getByRole('button', { name: 'Com que frequência' }).click()
-      await page.getByRole('menuitemradio', { name: 'Duas vezes por dia, às 8h e às 13h' }).click()
-      await expect(look.getByRole('button', { name: 'Com que frequência' })).toContainText('Duas vezes por dia')
+      const twice = look.getByRole('radio', { name: /^Duas vezes por dia/ })
+      await twice.click()
+      await expect(twice).toBeChecked()
 
       const focus = look.getByRole('textbox', { name: 'Procurar por' })
       await focus.fill('PRs esperando por mim')
@@ -30,7 +30,7 @@ test.describe('configurações das rotinas do bot', () => {
 
       await page.reload()
       const again = page.getByTestId('look-around-section')
-      await expect(again.getByRole('button', { name: 'Com que frequência' })).toContainText('Duas vezes por dia')
+      await expect(again.getByRole('radio', { name: /^Duas vezes por dia/ })).toBeChecked()
       await expect(again.getByRole('textbox', { name: 'Procurar por' })).toHaveValue('PRs esperando por mim')
     } finally {
       await remove(page, baseURL, bot.id)
@@ -51,7 +51,7 @@ test.describe('configurações das rotinas do bot', () => {
       await expect(tidy.getByTestId('tidy-up-about')).toContainText('Junta repetições, marca fatos que mudaram')
       await toggle.click()
       await expect(tidy.getByTestId('tidy-up-about')).toHaveCount(0)
-      await expect(tidy.getByRole('button', { name: 'Com que frequência' })).toBeVisible()
+      await expect(tidy.getByRole('radiogroup', { name: 'Com que frequência' })).toBeVisible()
 
       // Uma arrumação que já rodou.
       const seeded = await page.request.post('/api/e2e/bot-tidy-last', {

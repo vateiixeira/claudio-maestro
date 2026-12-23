@@ -76,6 +76,16 @@ async function pickFromMenu(wrapper: Wrapper, buttonName: string, optionText: st
   await flushPromises()
 }
 
+/** A list of options that are all on the screen (`ChoiceList`). */
+const choices = (wrapper: Wrapper, test: string) => wrapper.findAll(`[data-test="${test}"]`)
+const choice = (wrapper: Wrapper, test: string, value: string) => wrapper.get(`[data-test="${test}"][data-value="${value}"]`)
+const chosen = (wrapper: Wrapper, test: string) => choices(wrapper, test).filter((option) => option.attributes('aria-checked') === 'true').map((option) => option.attributes('data-value'))
+
+async function choose(wrapper: Wrapper, test: string, value: string) {
+  await choice(wrapper, test, value).trigger('click')
+  await flushPromises()
+}
+
 const optionLabels = () => [...document.body.querySelectorAll('[role="menuitemradio"] [data-test="option-label"]')].map((el) => el.textContent?.trim())
 
 beforeEach(() => {
@@ -93,7 +103,7 @@ describe('BotSettings: cabeçalho', () => {
   it('mostra a imagem e o nome do bot', async () => {
     const { wrapper } = await mountSettings()
     expect(wrapper.get<HTMLInputElement>('[data-test="settings-name"]').element.value).toBe('Ana')
-    expect(wrapper.get('[data-test="settings-picture"]').attributes('aria-label')).toBe('Editar imagem do bot')
+    expect(wrapper.get('[data-test="settings-picture"]').attributes('aria-label')).toBe('Trocar a imagem do bot')
     expect(wrapper.find('[data-test="mascot-option"]').exists()).toBe(false)
   })
 
@@ -169,9 +179,10 @@ describe('BotSettings: cabeçalho', () => {
 describe('BotSettings: agente', () => {
   it('mostra o aviso do modelo e o padrão dos chats quando o bot não escolheu', async () => {
     const { wrapper } = await mountSettings()
-    expect(wrapper.text()).toContain('Vale para as conversas do bot. Um modelo novo vale para conversas novas; o Home Chat continua com o atual.')
-    expect(wrapper.get('button[aria-label="Modelo"]').text()).toContain('Padrão dos chats')
-    expect(wrapper.get('button[aria-label="Raciocínio"]').text()).toContain('Padrão dos chats')
+    expect(wrapper.text()).toContain('Vale para as conversas do bot. Um modelo novo vale para conversas novas; a conversa principal continua com o atual.')
+    expect(wrapper.get('button[aria-label="Modelo"]').text()).toContain('Padrão das conversas')
+    expect(chosen(wrapper, 'settings-effort')).toEqual(['chat-default'])
+    expect(choice(wrapper, 'settings-effort', 'chat-default').text()).toBe('Padrão das conversas')
   })
 
   it('escolher o modelo grava só o modelo; voltar ao padrão grava null', async () => {
@@ -179,14 +190,18 @@ describe('BotSettings: agente', () => {
     await pickFromMenu(wrapper, 'Modelo', 'Opus 5')
     expect(patches).toEqual([{ model: 'opus' }])
     expect(wrapper.get('button[aria-label="Modelo"]').text()).toContain('Opus 5')
-    await pickFromMenu(wrapper, 'Modelo', 'Padrão dos chats')
+    await pickFromMenu(wrapper, 'Modelo', 'Padrão das conversas')
     expect(patches[1]).toEqual({ model: null })
   })
 
   it('escolher o raciocínio grava só o raciocínio', async () => {
     const { wrapper } = await mountSettings()
-    await pickFromMenu(wrapper, 'Raciocínio', 'alto')
+    expect(choices(wrapper, 'settings-effort').map((option) => option.text())).toEqual(['Padrão das conversas', 'baixo', 'médio', 'alto', 'muito alto', 'máximo'])
+    await choose(wrapper, 'settings-effort', 'high')
     expect(patches).toEqual([{ effort: 'high' }])
+    expect(chosen(wrapper, 'settings-effort')).toEqual(['high'])
+    await choose(wrapper, 'settings-effort', 'chat-default')
+    expect(patches[1]).toEqual({ effort: null })
   })
 
   it('o modelo recusado volta ao que estava', async () => {
@@ -216,7 +231,7 @@ describe('BotSettings: projeto', () => {
     const { wrapper } = await mountSettings()
     await projectButton(wrapper).trigger('click')
     await flushPromises()
-    expect(optionLabels()).toEqual(['Nenhum (bot genérico)', 'loja-online', 'paebiruGroov'])
+    expect(optionLabels()).toEqual(['Nenhum (bot geral)', 'loja-online', 'paebiruGroov'])
   })
 
   it('trocar grava só linked_project_id; "Nenhum" grava null', async () => {
@@ -225,9 +240,9 @@ describe('BotSettings: projeto', () => {
     expect(patches).toEqual([{ linked_project_id: 2 }])
     expect(store.byId('b1')!.linked_project_id).toBe(2)
     expect(projectButton(wrapper).text()).toContain('paebiruGroov')
-    await pickFromMenu(wrapper, 'Projeto', 'Nenhum (bot genérico)')
+    await pickFromMenu(wrapper, 'Projeto', 'Nenhum (bot geral)')
     expect(patches[1]).toEqual({ linked_project_id: null })
-    expect(projectButton(wrapper).text()).toContain('Nenhum (bot genérico)')
+    expect(projectButton(wrapper).text()).toContain('Nenhum (bot geral)')
   })
 
   it('a troca recusada volta ao projeto anterior e mostra o motivo', async () => {
@@ -238,14 +253,14 @@ describe('BotSettings: projeto', () => {
     expect(wrapper.get('[data-test="settings-error"]').text()).toBe('Projeto não encontrado.')
   })
 
-  it('um id que a store não conhece aparece como "Nenhum (bot genérico)"', async () => {
+  it('um id que a store não conhece aparece como "Nenhum (bot geral)"', async () => {
     const { wrapper } = await mountSettings({ linked_project_id: 99 })
-    expect(projectButton(wrapper).text()).toContain('Nenhum (bot genérico)')
+    expect(projectButton(wrapper).text()).toContain('Nenhum (bot geral)')
   })
 
   it('com um id que a store não conhece, escolher Nenhum ainda limpa o projeto', async () => {
     const { wrapper } = await mountSettings({ linked_project_id: 99 })
-    await pickFromMenu(wrapper, 'Projeto', 'Nenhum (bot genérico)')
+    await pickFromMenu(wrapper, 'Projeto', 'Nenhum (bot geral)')
     expect(patches).toEqual([{ linked_project_id: null }])
   })
 
@@ -261,51 +276,49 @@ describe('BotSettings: projeto', () => {
 describe('BotSettings: permissões', () => {
   it('oferece "Igual às conversas" e os modos, sem o planejamento', async () => {
     const { wrapper } = await mountSettings()
-    expect(wrapper.text()).toContain('A permissão inicial das sessões novas. O que passar disso é perguntado na própria sessão.')
-    expect(wrapper.get('button[aria-label="Permissões"]').text()).toContain('Igual às conversas')
-    await wrapper.get('button[aria-label="Permissões"]').trigger('click')
-    await flushPromises()
-    expect(optionLabels()).toEqual(['Igual às conversas', 'Pede permissão', 'Aceita edições', 'Sem perguntas', 'Automático', 'Só o pré-aprovado'])
-    expect(document.body.textContent).toContain('Começa como qualquer conversa nova, a partir da sua configuração de permissão dos chats.')
+    expect(wrapper.text()).toContain('Com o que as conversas novas começam. O que passar disso o bot pergunta na própria conversa.')
+    expect(chosen(wrapper, 'settings-permission')).toEqual(['same-as-chats'])
+    expect(choices(wrapper, 'settings-permission').map((option) => option.get('span > span').text())).toEqual(['Igual às conversas', 'Pede permissão', 'Aceita edições', 'Sem perguntas', 'Automático', 'Só o pré-aprovado'])
+    expect(document.body.textContent).toContain('Começa como qualquer conversa nova, com a permissão que você usa no Maestro.')
   })
 
   it('escolher um modo grava só o modo; "Igual às conversas" grava null', async () => {
     const { wrapper } = await mountSettings()
-    await pickFromMenu(wrapper, 'Permissões', 'Aceita edições')
+    await choose(wrapper, 'settings-permission', 'acceptEdits')
     expect(patches).toEqual([{ permission_mode: 'acceptEdits' }])
-    await pickFromMenu(wrapper, 'Permissões', 'Igual às conversas')
+    await choose(wrapper, 'settings-permission', 'same-as-chats')
     expect(patches[1]).toEqual({ permission_mode: null })
   })
 
   it('"Sem perguntas" pede confirmação e só grava depois dela', async () => {
     const { wrapper } = await mountSettings()
-    await pickFromMenu(wrapper, 'Permissões', 'Sem perguntas')
+    await choose(wrapper, 'settings-permission', 'bypassPermissions')
     expect(document.body.querySelector('[data-test="bypass-overlay"]')).not.toBeNull()
     expect(patches).toEqual([])
     ;(document.body.querySelector('[data-test="bypass-cancel"]') as HTMLElement).click()
     await flushPromises()
     expect(patches).toEqual([])
-    expect(wrapper.get('button[aria-label="Permissões"]').text()).toContain('Igual às conversas')
-    await pickFromMenu(wrapper, 'Permissões', 'Sem perguntas')
+    expect(chosen(wrapper, 'settings-permission')).toEqual(['same-as-chats'])
+    await choose(wrapper, 'settings-permission', 'bypassPermissions')
     ;(document.body.querySelector('[data-test="bypass-confirm"]') as HTMLElement).click()
     await flushPromises()
     expect(patches).toEqual([{ permission_mode: 'bypassPermissions' }])
-    expect(wrapper.get('button[aria-label="Permissões"]').text()).toContain('Sem perguntas')
+    expect(chosen(wrapper, 'settings-permission')).toEqual(['bypassPermissions'])
   })
 
   it('escolher de novo o modo que o bot já tem não grava nem pede confirmação', async () => {
     const { wrapper } = await mountSettings({ permission_mode: 'bypassPermissions' })
-    await pickFromMenu(wrapper, 'Permissões', 'Sem perguntas')
+    await choose(wrapper, 'settings-permission', 'bypassPermissions')
     expect(document.body.querySelector('[data-test="bypass-overlay"]')).toBeNull()
-    await pickFromMenu(wrapper, 'Permissões', 'Sem perguntas')
+    await choose(wrapper, 'settings-permission', 'bypassPermissions')
     expect(patches).toEqual([])
   })
 
   it('a permissão recusada volta à anterior', async () => {
     patchAnswer = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Modo inválido.' } }, 400)
     const { wrapper } = await mountSettings({ permission_mode: 'default' })
-    await pickFromMenu(wrapper, 'Permissões', 'Automático')
-    expect(wrapper.get('button[aria-label="Permissões"]').text()).toContain('Pede permissão')
+    await choose(wrapper, 'settings-permission', 'auto')
+    expect(chosen(wrapper, 'settings-permission')).toEqual(['default'])
     expect(wrapper.get('[data-test="settings-error"]').text()).toBe('Modo inválido.')
   })
 })
@@ -323,21 +336,21 @@ describe('BotSettings: escolhas seguidas', () => {
       },
     }))
     const { wrapper } = await mountSettings({ items_stale: '7' })
-    await wrapper.get('[data-test="settings-stale-3"]').trigger('click')
-    await wrapper.get('[data-test="settings-stale-14"]').trigger('click')
-    await wrapper.get('[data-test="settings-stale-3"]').trigger('click')
+    await choice(wrapper, 'settings-stale', '3').trigger('click')
+    await choice(wrapper, 'settings-stale', '14').trigger('click')
+    await choice(wrapper, 'settings-stale', '3').trigger('click')
     expect(patches).toEqual([{ items_stale: '3' }, { items_stale: '14' }, { items_stale: '3' }])
     // The first answer comes while the last choice (the same value) is still on its way.
     releases[0]!()
     await flushPromises()
-    expect(wrapper.get('[data-test="settings-stale-3"]').attributes('aria-pressed')).toBe('true')
+    expect(chosen(wrapper, 'settings-stale')).toEqual(['3'])
     // The first answer is the bot of the store now, but the screen keeps showing what was asked for last.
     releases[1]!()
     await flushPromises()
-    expect(wrapper.get('[data-test="settings-stale-3"]').attributes('aria-pressed')).toBe('true')
+    expect(chosen(wrapper, 'settings-stale')).toEqual(['3'])
     releases[2]!()
     await flushPromises()
-    expect(wrapper.get('[data-test="settings-stale-3"]').attributes('aria-pressed')).toBe('true')
+    expect(chosen(wrapper, 'settings-stale')).toEqual(['3'])
   })
 })
 
@@ -369,27 +382,27 @@ describe('BotSettings: ativo e itens', () => {
     expect(wrapper.get('[data-test="settings-error"]').text()).toBe('Os bots estão desligados.')
   })
 
-  it('"Parado depois de" oferece 3, 5, 7, 14 dias e Nunca, e grava só items_stale', async () => {
+  it('"Marcar itens como parados depois de" oferece 3, 5, 7, 14 dias e Nunca, e grava só items_stale', async () => {
     const { wrapper } = await mountSettings({ items_stale: '7' })
-    expect(wrapper.text()).toContain('Parado depois de')
-    const options = wrapper.findAll('[data-test^="settings-stale-"]')
+    expect(wrapper.text()).toContain('Marcar itens como parados depois de')
+    const options = choices(wrapper, 'settings-stale')
     expect(options.map((o) => o.text())).toEqual(['3 dias', '5 dias', '7 dias', '14 dias', 'Nunca'])
-    expect(options.map((o) => o.attributes('aria-pressed'))).toEqual(['false', 'false', 'true', 'false', 'false'])
-    await wrapper.get('[data-test="settings-stale-14"]').trigger('click')
+    expect(chosen(wrapper, 'settings-stale')).toEqual(['7'])
+    await choice(wrapper, 'settings-stale', '14').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-test="settings-stale-never"]').trigger('click')
+    await choice(wrapper, 'settings-stale', 'never').trigger('click')
     await flushPromises()
     expect(patches).toEqual([{ items_stale: '14' }, { items_stale: 'never' }])
-    expect(wrapper.get('[data-test="settings-stale-never"]').attributes('aria-pressed')).toBe('true')
+    expect(chosen(wrapper, 'settings-stale')).toEqual(['never'])
   })
 
   it('o prazo recusado volta ao anterior', async () => {
     patchAnswer = () => jsonResponse({ detail: { code: 'invalid_argument', message: 'Prazo inválido.' } }, 400)
     const { wrapper } = await mountSettings({ items_stale: '7' })
-    await wrapper.get('[data-test="settings-stale-3"]').trigger('click')
+    await choice(wrapper, 'settings-stale', '3').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-test="settings-stale-7"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.get('[data-test="settings-stale-3"]').attributes('aria-pressed')).toBe('false')
+    expect(chosen(wrapper, 'settings-stale')).toEqual(['7'])
+    expect(chosen(wrapper, 'settings-stale')).not.toContain('3')
   })
 })
 
@@ -411,13 +424,13 @@ describe('BotSettings: notificações', () => {
   it('mostra o silenciar e os três interruptores com a descrição de cada um', async () => {
     const { wrapper } = await mountSettings()
     expect(wrapper.get('[data-test="settings-mute"]').attributes('aria-label')).toBe('Silenciar notificações')
-    expect(wrapper.text()).toContain('Para de enviar notificações do sistema. Os indicadores de não lido continuam.')
+    expect(wrapper.text()).toContain('Para de enviar avisos do sistema. A marca de não lido continua.')
     expect(wrapper.get(key('needsPermission')).attributes('aria-label')).toBe('Precisa de permissão')
     expect(wrapper.get(key('taskComplete')).attributes('aria-label')).toBe('Tarefa concluída')
     expect(wrapper.get(key('couldNotFinish')).attributes('aria-label')).toBe('Não conseguiu terminar')
-    expect(wrapper.text()).toContain('Quando o bot ou um worker pede sua aprovação.')
-    expect(wrapper.text()).toContain('Quando uma conversa, uma automação ou um worker termina.')
-    expect(wrapper.text()).toContain('Um run de automação ou um worker falha.')
+    expect(wrapper.text()).toContain('Quando o bot ou um ajudante pede sua aprovação.')
+    expect(wrapper.text()).toContain('Quando uma conversa, uma automação ou um ajudante termina.')
+    expect(wrapper.text()).toContain('Quando uma execução de automação ou um ajudante falha.')
   })
 
   it('cada interruptor grava as notificações com só a chave dele trocada', async () => {
@@ -512,14 +525,14 @@ describe('BotSettings: bot que sumiu', () => {
 describe('BotSettings: grupo Agenda', () => {
   const groupTitles = (wrapper: Wrapper) => wrapper.findAll('h2').map((h) => h.text())
 
-  it('vem depois do grupo do agente, com o Look around e a Manutenção da memória', async () => {
+  it('vem depois do grupo do agente, com a ronda e a Arrumação da memória', async () => {
     const { wrapper } = await mountSettings()
     const titles = groupTitles(wrapper)
     expect(titles.indexOf('Agenda')).toBe(titles.indexOf('Agente') + 1)
     expect(wrapper.find('#look-around').exists()).toBe(true)
     expect(wrapper.find('#tidy-up').exists()).toBe(true)
-    expect(wrapper.get('#look-around').text()).toContain('Look around')
-    expect(wrapper.get('#tidy-up').text()).toContain('Manutenção da memória')
+    expect(wrapper.get('#look-around').text()).toContain('Ronda')
+    expect(wrapper.get('#tidy-up').text()).toContain('Arrumação da memória')
   })
 
   it('lê as rotinas do bot ao abrir', async () => {
@@ -557,7 +570,7 @@ describe('BotSettings: grupo Agenda', () => {
       expect(document.activeElement?.getAttribute('data-test')).toBe('tidy-up-title')
     })
 
-    it('rola até o Look around', async () => {
+    it('rola até a ronda', async () => {
       await mountAt('look-around')
       expect(scrolled).toEqual(['look-around'])
       expect(document.activeElement?.getAttribute('data-test')).toBe('look-around-title')

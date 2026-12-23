@@ -29,10 +29,10 @@ test.describe('página do item', () => {
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
       await expect(page.getByTestId('item-title')).toContainText('Item completo')
       await expect(page.getByTestId('item-title')).toContainText(`#${item.number}`)
-      await expect(page.getByTestId('item-where')).toHaveText(`Item ${item.number}, Home Chat`)
+      await expect(page.getByTestId('item-where')).toHaveText(`Item ${item.number}, Conversa principal`)
       await expect(page.getByTestId('item-description').locator('strong')).toHaveText('em destaque')
       await expect(page.getByTestId('item-done-means')).toHaveText('tudo verde')
-      await expect(page.getByTestId('item-chat')).toHaveText('Home Chat')
+      await expect(page.getByTestId('item-chat')).toHaveText('Conversa principal')
       await expect(page.getByTestId('activity-line')).toContainText('adicionou este item')
       await expect(page.getByTestId('activity-no-comments')).toHaveText('Ainda sem comentários.')
       // Abrir o bot direto no item não vira lista: o quadro não aparece.
@@ -83,19 +83,48 @@ test.describe('página do item', () => {
     }
   })
 
-  test('adiar e desadiar pelo cabeçalho', async ({ page, baseURL }) => {
+  test('adiar com um clique e trazer de volta, na página do item', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Item Adiar')
     try {
       const item = await seed(page, baseURL, bot, { title: 'Adiar na página', status: 'in_progress' })
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
       await expect(page.getByTestId('item-snoozed')).toHaveCount(0)
-      await page.getByTestId('item-snooze').click()
-      await page.getByRole('menuitem', { name: /^Amanhã/ }).click()
+      await page.getByTestId('snooze-choice').filter({ hasText: 'Amanhã' }).click()
       await expect(page.getByTestId('item-snoozed')).toContainText('Adiado até')
       await page.getByTestId('item-unsnooze').click()
       await expect(page.getByTestId('item-snoozed')).toHaveCount(0)
       await expect(page.getByTestId('activity-line').filter({ hasText: / adiou este item/ })).toHaveCount(1)
-      await expect(page.getByTestId('activity-line').filter({ hasText: 'desadiou este item' })).toHaveCount(1)
+      await expect(page.getByTestId('activity-line').filter({ hasText: 'trouxe este item de volta' })).toHaveCount(1)
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+
+  test('"Marcar como feito" fecha o item na hora, e "Desfazer" o devolve', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Item Desfazer')
+    try {
+      const item = await seed(page, baseURL, bot, { title: 'Concluir e voltar', status: 'in_progress' })
+      await page.goto(`/bots/${bot.id}?item=${item.uid}`)
+      await page.getByTestId('item-finish').click()
+      await expect(statusOf(page)).toContainText('Feito')
+      await expect(page.getByTestId('item-finish')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Desfazer' }).click()
+      await expect(statusOf(page)).toContainText('Em andamento')
+    } finally {
+      await remove(page, baseURL, bot.id)
+    }
+  })
+
+  test('uma descrição com títulos abre por trechos', async ({ page, baseURL }) => {
+    const bot = await createBot(page, baseURL, 'Bot Item Trechos')
+    try {
+      const item = await seed(page, baseURL, bot, { title: 'Descrição em trechos', status: 'in_progress', description: '## O pedido\n\nTrocar o banco.\n\n## Os passos\n\nPrimeiro o backup.' })
+      await page.goto(`/bots/${bot.id}?item=${item.uid}`)
+      const description = page.getByTestId('item-description')
+      await expect(description.getByTestId('text-part')).toHaveCount(2)
+      await expect(description.getByTestId('part-body')).toHaveCount(0)
+      await description.getByRole('button', { name: /^Os passos/ }).click()
+      await expect(description.getByTestId('part-body')).toContainText('Primeiro o backup.')
     } finally {
       await remove(page, baseURL, bot.id)
     }
@@ -370,7 +399,7 @@ test.describe('perguntas com respostas rápidas', () => {
     recommended: 1,
   })
 
-  test('a tecla 1 escolhe a primeira opção, e o item sai de Precisa de você', async ({ page, baseURL }) => {
+  test('a tecla 1 escolhe a primeira opção, e o item sai de Espera você', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Item Pergunta')
     try {
       const item = await seed(page, baseURL, bot, { title: 'Escolher cor', status: 'needs_you', question: { text: 'Qual cor?', ask: ask('Qual cor?') } })
@@ -391,7 +420,7 @@ test.describe('perguntas com respostas rápidas', () => {
       await expect(question).toHaveCount(0)
       // A resposta vira um comentário na Atividade, com o rótulo escolhido.
       await expect(mine(page, 'Verde')).toHaveCount(1)
-      await expect(statusOf(page)).not.toContainText('Precisa de você')
+      await expect(statusOf(page)).not.toContainText('Espera você')
 
       await page.getByTestId('item-back').click()
       await expect(page.locator('[data-test="items-group"][data-group="needs_you"]')).toHaveCount(0)
@@ -414,7 +443,7 @@ test.describe('perguntas com respostas rápidas', () => {
       await question.getByRole('button', { name: 'Enviar resposta' }).click()
       await expect(question).toHaveCount(0)
       await expect(page.getByTestId('activity-comment').filter({ hasText: 'Triangular' })).toHaveCount(1)
-      await expect(statusOf(page)).not.toContainText('Precisa de você')
+      await expect(statusOf(page)).not.toContainText('Espera você')
     } finally {
       await remove(page, baseURL, bot.id)
     }
@@ -449,12 +478,12 @@ test.describe('perguntas com respostas rápidas', () => {
       await page.keyboard.type('Pode')
       await page.keyboard.press('Enter')
       await expect(page.getByTestId('activity-comment').filter({ hasText: 'Pode' })).toHaveCount(1)
-      await expect(statusOf(page)).not.toContainText('Precisa de você')
+      await expect(statusOf(page)).not.toContainText('Espera você')
     } finally {
       await remove(page, baseURL, bot.id)
     }
   })
-  test('enviar só a primeira de duas decisões leva a segunda em skipped, e o item sai de Precisa de você (M3)', async ({ page, baseURL }) => {
+  test('enviar só a primeira de duas decisões leva a segunda em skipped, e o item sai de Espera você (M3)', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Item Parcial')
     try {
       const item = await seed(page, baseURL, bot, { title: 'Envio parcial', status: 'needs_you', question: { text: 'Duas decisões', asks: twoAsks } })
@@ -470,7 +499,7 @@ test.describe('perguntas com respostas rápidas', () => {
       expect(body.skipped ?? []).toHaveLength(1)
       expect(JSON.stringify(body.skipped)).toContain('forma')
       await expect(question).toHaveCount(0)
-      await expect(statusOf(page)).not.toContainText('Precisa de você')
+      await expect(statusOf(page)).not.toContainText('Espera você')
       await page.getByTestId('item-back').click()
       await expect(page.locator('[data-test="items-group"][data-group="needs_you"]')).toHaveCount(0)
     } finally {

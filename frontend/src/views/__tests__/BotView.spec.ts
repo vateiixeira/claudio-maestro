@@ -169,11 +169,23 @@ describe('página do bot: bots desligados', () => {
   })
 })
 
+describe('página do bot: a pílula do cabeçalho', () => {
+  it('diz embaixo do nome o que o bot está fazendo, e "Disponível" quando não há nada', async () => {
+    const { wrapper, store } = await open('/bots/b1')
+    const state = () => wrapper.get('[data-test="bot-pill-state"]')
+    expect(state().text()).toBe('Disponível')
+    store.overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 2 }) }
+    await flushPromises()
+    expect(state().text()).toBe('2 precisam de você')
+    expect(wrapper.get('[data-test="bot-pill"]').attributes('aria-describedby')).toBe(state().attributes('id'))
+  })
+})
+
 describe('página do bot: abas de chats', () => {
-  it('mostra a Home e os chats laterais abertos, sem os fechados', async () => {
+  it('mostra a conversa principal e as à parte abertas, sem as encerradas', async () => {
     const { wrapper } = await open('/bots/b1')
     const tabs = wrapper.findAll('[data-test="chat-tab"]')
-    expect(tabs.map((tab) => tab.text())).toEqual(['Home', 'Lateral um', 'Novo chat'])
+    expect(tabs.map((tab) => tab.text())).toEqual(['Conversa principal', 'Lateral um', 'Nova conversa'])
   })
 
   it('marca a aba do chat aberto e leva ao outro chat ao clicar', async () => {
@@ -194,7 +206,7 @@ describe('página do bot: abas de chats', () => {
   })
 })
 
-describe('página do bot: Novo Home Chat', () => {
+describe('página do bot: Nova conversa principal', () => {
   async function openPlus(wrapper: ReturnType<typeof mount>) {
     await wrapper.get('[data-test="plus-menu"]').trigger('click')
     await flushPromises()
@@ -205,7 +217,7 @@ describe('página do bot: Novo Home Chat', () => {
     await openPlus(wrapper)
     await wrapper.get('[data-test="plus-new-home"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('Começar um novo Home Chat?')
+    expect(wrapper.text()).toContain('Começar uma nova conversa principal?')
     expect(wrapper.text()).toContain('Ana mantém a alma e a memória, mas não esta conversa.')
     expect(calls.some((call) => call.key === 'home-chat')).toBe(false)
     await wrapper.get('[data-test="confirm-ok"]').trigger('click')
@@ -222,7 +234,7 @@ describe('página do bot: Novo Home Chat', () => {
     await flushPromises()
     await wrapper.get('[data-test="confirm-cancel"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Começar um novo Home Chat?')
+    expect(wrapper.text()).not.toContain('Começar uma nova conversa principal?')
     expect(calls.some((call) => call.key === 'home-chat')).toBe(false)
   })
 
@@ -232,7 +244,7 @@ describe('página do bot: Novo Home Chat', () => {
     await openPlus(wrapper)
     await wrapper.get('[data-test="plus-new-home"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Começar um novo Home Chat?')
+    expect(wrapper.text()).not.toContain('Começar uma nova conversa principal?')
     expect(calls.filter((call) => call.key === 'home-chat')).toHaveLength(1)
   })
 
@@ -264,11 +276,11 @@ describe('página do bot: Novo Home Chat', () => {
   })
 })
 
-describe('página do bot: Novo chat com', () => {
+describe('página do bot: Nova conversa à parte', () => {
   it('cria o chat e abre a aba dele', async () => {
     const { wrapper, router } = await open('/bots/b1')
     await wrapper.get('[data-test="plus-menu"]').trigger('click')
-    expect(wrapper.get('[data-test="plus-new-chat"]').text()).toBe('Novo chat com Ana')
+    expect(wrapper.get('[data-test="plus-new-chat"]').text()).toBe('Nova conversa à parte')
     await wrapper.get('[data-test="plus-new-chat"]').trigger('click')
     await flushPromises()
     expect(calls.filter((call) => call.key === 'new-chat')).toHaveLength(1)
@@ -292,7 +304,7 @@ describe('página do bot: pausado', () => {
   it('mostra a faixa e o botão Retomar, e some depois de retomar', async () => {
     bot = makeBot({ id: 'b1', name: 'Ana', chat_session_id: 'home1', paused: true })
     const { wrapper } = await open('/bots/b1')
-    expect(wrapper.get('[data-test="paused-banner"]').text()).toContain('Pausado. Nada roda por você até você reativar.')
+    expect(wrapper.get('[data-test="paused-banner"]').text()).toContain('Pausado. Nada roda por você até você retomar.')
     await wrapper.get('[data-test="paused-resume"]').trigger('click')
     await flushPromises()
     expect(calls.filter((call) => call.key === 'resume')).toHaveLength(1)

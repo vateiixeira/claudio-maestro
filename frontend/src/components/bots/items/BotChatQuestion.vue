@@ -12,6 +12,8 @@ import {
 import { renderMarkdown } from '../../../conversation/markdown'
 import { useBotItemsStore } from '../../../stores/botItems'
 import type { BotItem } from '../../../types/api'
+import IconFermata from '../../icons/IconFermata.vue'
+import { BTN_PRIMARY } from '../../ui/buttonStyles'
 import BotItemQuestion from './BotItemQuestion.vue'
 
 // The question of an item in Needs you as a card at the end of the bot's chat, in the frame of the questions the Claude asks. It is
@@ -104,7 +106,7 @@ function onKeydown(event: KeyboardEvent) {
     @keydown="onKeydown"
   >
     <div class="flex items-start gap-2">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 shrink-0 text-secondary" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12" y2="17.01" /></svg>
+      <IconFermata :size="16" class="mt-0.5 text-secondary" />
       <div class="min-w-0">
         <p class="m-0 font-semibold text-secondary-soft">{{ fill(ITEM_ASK_CHAT_TITLE, { bot: botName }) }}</p>
         <RouterLink
@@ -112,7 +114,7 @@ function onKeydown(event: KeyboardEvent) {
           :to="link"
           :title="ITEM_ASK_CHAT_OPEN"
           class="text-sm text-fg-muted no-underline hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-primary [overflow-wrap:anywhere]"
-        ><span class="font-mono text-xs text-fg-subtle">#{{ item.number }}</span> {{ item.title }}</RouterLink>
+        ><span class="text-fg-subtle tabular-nums">#{{ item.number }}</span> {{ item.title }}</RouterLink>
       </div>
     </div>
 
@@ -128,7 +130,7 @@ function onKeydown(event: KeyboardEvent) {
     <!-- No quick replies: the words of the bot, and the answer right here. -->
     <form v-else class="flex flex-col gap-2" @submit.prevent="sendDraft">
       <div class="markdown text-sm" v-html="renderMarkdown(item.question.text)" />
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <input
           v-model="draft"
           type="text"
@@ -136,18 +138,18 @@ function onKeydown(event: KeyboardEvent) {
           :disabled="sending || paused"
           :placeholder="ITEM_ASK_YOUR_ANSWER"
           :aria-label="ITEM_ASK_OTHER_LABEL"
-          class="h-9 min-w-0 flex-1 rounded-lg border border-line-strong bg-card px-2.5 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
+          class="h-10 min-w-40 flex-1 rounded-lg border border-line-strong bg-bg px-3 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary"
         >
         <button
           type="submit"
           data-test="chat-question-send"
           :disabled="sending || paused || !draft.trim()"
-          class="h-9 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3 text-sm font-medium text-primary-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40"
+          :class="BTN_PRIMARY"
         >{{ sending ? ITEM_ASK_SENDING : ITEM_ASK_SEND_OTHER }}</button>
       </div>
     </form>
 
-    <p v-if="paused" role="status" class="m-0 text-xs text-fg-muted">{{ ITEM_ASK_CHAT_PAUSED }}</p>
+    <p v-if="paused" role="status" class="m-0 text-[0.8125rem] text-fg-muted">{{ ITEM_ASK_CHAT_PAUSED }}</p>
     <p v-if="error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
   </section>
 </template>

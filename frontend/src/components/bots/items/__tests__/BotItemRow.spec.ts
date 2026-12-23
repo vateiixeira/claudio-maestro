@@ -35,6 +35,16 @@ describe('BotItemRow', () => {
     expect(wrapper.get('[data-test="item-open"]').text()).toContain('Aguardando')
   })
 
+  it('a segunda linha diz o que o bot pergunta ou o que o item aguarda; nos outros estados, só o número', () => {
+    const asking = mountRow({ status: 'needs_you', question: { eventId: 'e5', text: 'Pago hoje ou amanhã?\nO valor é o mesmo.', gist: 'Pago hoje ou amanhã?' } })
+    expect(asking.get('[data-test="item-detail"]').text()).toBe('Pago hoje ou amanhã?')
+    const waiting = mountRow({ status: 'waiting', wait: { text: 'a resposta do banco', at: NOW } })
+    expect(waiting.get('[data-test="item-detail"]').text()).toBe('Espera a resposta do banco')
+    const working = mountRow()
+    expect(working.find('[data-test="item-detail"]').exists()).toBe(false)
+    expect(working.get('[data-test="item-number"]').text()).toBe('#7')
+  })
+
   it('o título longo fica truncado, com o texto inteiro na dica', () => {
     const wrapper = mountRow({ title: 'Um título muito comprido '.repeat(10) })
     const title = wrapper.get('[data-test="item-title"]')

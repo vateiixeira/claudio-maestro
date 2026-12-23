@@ -63,7 +63,45 @@ describe('useItemActions.move', () => {
     expect(posted).toEqual([{ url: 'status', body: { numbers: [1, 2], status: 'done' } }])
     await settle()
     expect(reads).toEqual(['groups'])
-    expect(useNoticeStore().message).toBeNull()
+    expect(useNoticeStore().message).toBe('2 itens marcados como feitos.')
+  })
+
+  it('diz o que fez: feito, cancelado ou movido, com o número quando é um só', async () => {
+    const { move } = useItemActions('b1')
+    await move([items[0]!], 'done')
+    expect(useNoticeStore().message).toBe('Item 1 marcado como feito.')
+    await move([items[0]!], 'canceled')
+    expect(useNoticeStore().message).toBe('Item 1 cancelado.')
+    await move(items, 'planned')
+    expect(useNoticeStore().message).toBe('3 itens movidos para Planejado.')
+  })
+
+  it('"Desfazer" devolve cada item ao estado que tinha, com o que ele aguardava', async () => {
+    const mixed = [
+      makeBotItem({ number: 1, status: 'in_progress' }), makeBotItem({ number: 2, status: 'in_progress' }),
+      makeBotItem({ number: 3, status: 'waiting', wait: { text: 'a resposta do banco', at: 1 } }),
+    ]
+    await useItemActions('b1').move(mixed, 'done')
+    expect(useNoticeStore().action?.label).toBe('Desfazer')
+    posted = []
+    useNoticeStore().runAction()
+    await settle()
+    expect(posted.map((entry) => entry.body)).toEqual([
+      { numbers: [1, 2], status: 'in_progress' }, { numbers: [3], status: 'waiting', note: 'a resposta do banco' },
+    ])
+  })
+
+  it('desfazer um item que esperava a pessoa avisa que a pergunta ficou na Atividade', async () => {
+    await useItemActions('b1').move([makeBotItem({ number: 1, status: 'needs_you' })], 'done')
+    useNoticeStore().runAction()
+    await settle()
+    expect(useNoticeStore().message).toBe('O item voltou a esperar você. A pergunta do bot está na Atividade.')
+  })
+
+  it('sem saber o estado de antes o aviso não oferece desfazer', async () => {
+    await useItemActions('b1').move([{ number: 1 }], 'done')
+    expect(useNoticeStore().message).toBe('Item 1 marcado como feito.')
+    expect(useNoticeStore().action).toBeNull()
   })
 
   it('Aguardando exige a nota: sem ela não pede nada', async () => {
@@ -164,6 +202,25 @@ describe('useItemActions.snooze', () => {
     const { snooze } = useItemActions('b1')
     await snooze([items[0]!], null)
     expect(posted).toEqual([{ url: 'snooze:1', body: { until: null } }])
+  })
+
+  it('desfazer um adiamento traz de volta; desfazer o "Trazer de volta" adia para a mesma hora', async () => {
+    const { snooze } = useItemActions('b1')
+    await snooze([items[0]!], Date.now() + 3_600_000)
+    expect(useNoticeStore().message).toMatch(/^Item 1 adiado até /)
+    posted = []
+    useNoticeStore().runAction()
+    await settle()
+    expect(posted).toEqual([{ url: 'snooze:1', body: { until: null } }])
+
+    const until = Date.now() + 7_200_000
+    snoozeAnswer = () => jsonResponse(write(makeBotItem({ number: 1, lastEventId: 'e50' })))
+    await snooze([makeBotItem({ number: 1, snoozed: true, snoozedUntil: until })], null)
+    expect(useNoticeStore().message).toBe('Item 1 de volta à lista.')
+    posted = []
+    useNoticeStore().runAction()
+    await settle()
+    expect(posted).toEqual([{ url: 'snooze:1', body: { until, seen_event: 'e50' } }])
   })
 
   it('um item que mudou (seen_event velho) mostra a mensagem, relê e deixa os outros adiados', async () => {

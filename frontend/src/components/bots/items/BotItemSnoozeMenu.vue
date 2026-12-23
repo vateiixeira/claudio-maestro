@@ -7,7 +7,7 @@ import BotItemMenu, { type BotItemMenuEntry } from './BotItemMenu.vue'
 import BotItemSnoozeDialog from './BotItemSnoozeDialog.vue'
 
 // "Adiar": the quick choices (`snoozePresets`: three or four, since one that lands on the time of another is left out), "Escolher
-// horário…" for the dialog and, while the item is snoozed, "Desadiar". The menu only says what the person chose; the write is
+// horário…" for the dialog and, while the item is snoozed, "Trazer de volta". The menu only says what the person chose; the write is
 // `useItemActions().snooze`. The button is the caller's through the slot `trigger`; without it, an alarm clock named "Adiar".
 // The item keeps its status and the bot is not told.
 defineOptions({ inheritAttrs: false })

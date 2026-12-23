@@ -4,6 +4,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BotMemoryPanel from '../BotMemoryPanel.vue'
 import { useBotRoutinesStore } from '../../../stores/botRoutines'
 import { useBotsStore } from '../../../stores/bots'
+import { useNoticeStore } from '../../../stores/notice'
 import { jsonResponse, makeBot, makeBotChat, routeFetch } from '../../../test/factories'
 import type { BotMemory, BotMemoryChange } from '../../../types/api'
 
@@ -88,7 +89,7 @@ describe('BotMemoryPanel, "O que sabe"', () => {
     expect(rows.map((row) => row.get('[data-test="memory-fact-text"]').text())).toEqual(['Gosta de café sem açúcar', 'Atende às terças'])
     expect(rows[0].find('[data-test="memory-fact-source"]').exists()).toBe(false)
     expect(rows[1].get('[data-test="memory-fact-source"]').text()).toBe('De um chat')
-    expect(wrapper.get('[data-test="memory-lines"]').text()).toBe('4 / 200 linhas')
+    expect(wrapper.get('[data-test="memory-lines"]').text()).toBe('4 de 200 linhas')
     expect(wrapper.get('[data-test="memory-tab-facts"]').text()).toBe('O que sabe')
     expect(wrapper.get('[data-test="memory-tab-history"]').text()).toBe('Histórico')
   })
@@ -110,7 +111,7 @@ describe('BotMemoryPanel, "O que sabe"', () => {
     expect(bodies.remember).toEqual([{ text: 'Prefere Pix' }])
     expect(input.element.value).toBe('')
     expect(wrapper.findAll('[data-test="memory-fact"]')).toHaveLength(3)
-    expect(wrapper.get('[data-test="memory-lines"]').text()).toBe('5 / 200 linhas')
+    expect(wrapper.get('[data-test="memory-lines"]').text()).toBe('5 de 200 linhas')
   })
 
   it('shows Salvar beside the field only when it has words, and it remembers the fact', async () => {
@@ -204,6 +205,42 @@ describe('BotMemoryPanel, "O que sabe"', () => {
     expect(wrapper.findAll('[data-test="memory-fact"]')).toHaveLength(1)
   })
 
+  it('forgetting offers Desfazer, which undoes that entry of the history and reads the memory again', async () => {
+    const wrapper = await mountPanel()
+    const notice = useNoticeStore(pinia)
+    const whole = memory
+    answers.forget = () => jsonResponse({ ...memory, facts: [memory.facts[1]], lines: 3 })
+    await wrapper.findAll('[data-test="memory-fact-forget"]')[0].trigger('click')
+    await flushPromises()
+    expect(notice.message).toBe('Fato esquecido.')
+    expect(notice.action?.label).toBe('Desfazer')
+    history = [change(7, { removed: ['Gosta de café sem açúcar'] }), change(3, { removed: ['Outro fato'] })]
+    memory = whole
+    notice.runAction()
+    await flushPromises()
+    expect(calls).toContain('undo')
+    expect(calls).not.toContain('remember')
+    expect(wrapper.findAll('[data-test="memory-fact"]')).toHaveLength(2)
+  })
+
+  it('without the entry in the history, Desfazer writes the fact again', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.findAll('[data-test="memory-fact-forget"]')[0].trigger('click')
+    await flushPromises()
+    history = []
+    useNoticeStore(pinia).runAction()
+    await flushPromises()
+    expect(bodies.remember).toEqual([{ text: 'Gosta de café sem açúcar' }])
+  })
+
+  it('a refused forgetting offers nothing to undo', async () => {
+    answers.forget = () => jsonResponse({ detail: { code: 'memory_fact_gone', message: 'Esse fato não está mais na memória.' } }, 409)
+    const wrapper = await mountPanel()
+    await wrapper.findAll('[data-test="memory-fact-forget"]')[0].trigger('click')
+    await flushPromises()
+    expect(useNoticeStore(pinia).message).toBeNull()
+  })
+
   it('shows the message and reads the list again when the fact is gone', async () => {
     answers.forget = () => jsonResponse({ detail: { code: 'memory_fact_gone', message: 'Esse fato não está mais na memória.' } }, 409)
     const wrapper = await mountPanel()
@@ -229,7 +266,7 @@ describe('BotMemoryPanel, "O que sabe"', () => {
 
   it('opens the topic files and the MEMORY.md in the editor', async () => {
     const wrapper = await mountPanel()
-    expect(wrapper.get('[data-test="memory-topics"]').text()).toContain('Arquivos de tópico')
+    expect(wrapper.get('[data-test="memory-topics"]').text()).toContain('Arquivos por assunto')
     await wrapper.get('[data-test="memory-topic"]').trigger('click')
     await wrapper.get('[data-test="memory-open-file"]').trigger('click')
     await flushPromises()
@@ -283,7 +320,7 @@ describe('BotMemoryPanel, "Histórico"', () => {
     const wrapper = await mountPanel()
     await openHistory(wrapper)
     expect(wrapper.findAll('[data-test="history-author"]').map((author) => author.text())).toEqual([
-      'Você, nas configurações', 'Chat “Pedidos”', 'Um chat', 'Esquecer, de Um chat',
+      'Você, nas configurações', 'Conversa “Pedidos”', 'Uma conversa', 'Esquecer, de Uma conversa',
     ])
   })
 
@@ -302,10 +339,10 @@ describe('BotMemoryPanel, "Histórico"', () => {
     const wrapper = await mountPanel()
     useBotsStore(pinia).chats = { b1: [makeBotChat({ sessionId: 's3', title: 'Limpeza' })] }
     await openHistory(wrapper)
-    expect(wrapper.get('[data-test="history-author"]').text()).toBe('Esquecer, de Chat “Limpeza”')
+    expect(wrapper.get('[data-test="history-author"]').text()).toBe('Esquecer, de Conversa “Limpeza”')
   })
 
-  it('names the Home Chat "Home Chat" whatever title was saved (the kickoff text of the old entries)', async () => {
+  it('names the Home Chat "Conversa principal" whatever title was saved (the kickoff text of the old entries)', async () => {
     const kickoff = 'Maestro: você acabou de ser criado. Comece a configuração inicial.'
     history = [
       change(3, { added: ['A'], author: { kind: 'chat', sessionId: 'home1', title: kickoff } }),
@@ -316,7 +353,7 @@ describe('BotMemoryPanel, "Histórico"', () => {
     useBotsStore(pinia).bots = [makeBot({ id: 'b1', chat_session_id: 'home1' })]
     await openHistory(wrapper)
     expect(wrapper.findAll('[data-test="history-author"]').map((author) => author.text())).toEqual([
-      'Chat “Conversa principal”', 'Chat “Conversa principal”', 'Esquecer, de Chat “Conversa principal”',
+      'Conversa principal', 'Conversa principal', 'Esquecer, de Conversa principal',
     ])
   })
 
@@ -353,7 +390,7 @@ describe('BotMemoryPanel, "Histórico"', () => {
     expect(wrapper.find('[data-test="history-undo"]').exists()).toBe(false)
     await wrapper.get('[data-test="memory-tab-facts"]').trigger('click')
     expect(wrapper.findAll('[data-test="memory-fact"]')).toHaveLength(1)
-    expect(wrapper.get('[data-test="memory-lines"]').text()).toBe('3 / 200 linhas')
+    expect(wrapper.get('[data-test="memory-lines"]').text()).toBe('3 de 200 linhas')
   })
 
   it('says there is nothing to undo when the lines changed since', async () => {

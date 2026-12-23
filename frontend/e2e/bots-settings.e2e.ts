@@ -46,43 +46,41 @@ test('cada campo das configurações grava sozinho', async ({ page, baseURL }) =
     await name.press('Enter')
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).name).toBe('Bot Config Novo')
 
-    // Modelo e raciocínio.
+    // Modelo.
     await panel.getByRole('button', { name: 'Modelo' }).click()
     await page.getByRole('menuitemradio', { name: /^Haiku/ }).click()
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).model).not.toBeNull()
-    await panel.getByRole('button', { name: 'Raciocínio' }).click()
-    const efforts = page.getByRole('menuitemradio')
-    await expect(efforts.first()).toBeVisible()
+    // Raciocínio: as opções ficam à vista; a primeira é o padrão dos chats.
+    const efforts = panel.getByRole('radiogroup', { name: 'Raciocínio' }).getByRole('radio')
     await efforts.nth(1).click()
+    await expect(efforts.nth(1)).toBeChecked()
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).effort).not.toBeNull()
 
     // Permissões: sem "plan"; "Sem perguntas" passa pela confirmação.
-    await panel.getByRole('button', { name: 'Permissões' }).click()
-    await expect(page.getByRole('menuitemradio', { name: /plan/i })).toHaveCount(0)
-    await page.getByRole('menuitemradio', { name: 'Aceita edições' }).click()
+    const permissions = panel.getByRole('radiogroup', { name: 'Permissões' })
+    await expect(permissions.getByRole('radio', { name: /plan/i })).toHaveCount(0)
+    await permissions.getByRole('radio', { name: 'Aceita edições' }).click()
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).permission_mode).toBe('acceptEdits')
-    await panel.getByRole('button', { name: 'Permissões' }).click()
-    await page.getByRole('menuitemradio', { name: 'Sem perguntas' }).click()
+    await permissions.getByRole('radio', { name: 'Sem perguntas' }).click()
     const confirm = page.getByRole('alertdialog', { name: /Sem perguntas/ })
     await expect(confirm).toBeVisible()
     await expect(confirm.getByRole('button', { name: 'Cancelar' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(confirm).toHaveCount(0)
     expect((await getBot(page, baseURL, bot.id)).permission_mode).toBe('acceptEdits')
-    await panel.getByRole('button', { name: 'Permissões' }).click()
-    await page.getByRole('menuitemradio', { name: 'Sem perguntas' }).click()
+    await permissions.getByRole('radio', { name: 'Sem perguntas' }).click()
     await page.getByRole('button', { name: 'Ativar sem perguntas' }).click()
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).permission_mode).toBe('bypassPermissions')
 
     // Itens parados.
-    await panel.getByRole('button', { name: '7 dias' }).click()
-    await expect(panel.getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
+    await panel.getByRole('radio', { name: '7 dias' }).click()
+    await expect(panel.getByRole('radio', { name: '7 dias' })).toBeChecked()
     await expect.poll(async () => String((await getBot(page, baseURL, bot.id)).items_stale)).toBe('7')
 
     // Pausar.
     await panel.getByRole('switch', { name: 'Ativo' }).click()
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).paused).toBe(true)
-    await expect(page.getByText('Pausado. Nada roda por você até você reativar.')).toBeVisible()
+    await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toBeVisible()
     await panel.getByRole('switch', { name: 'Ativo' }).click()
     await expect.poll(async () => (await getBot(page, baseURL, bot.id)).paused).toBe(false)
 
@@ -105,7 +103,7 @@ test('cada campo das configurações grava sozinho', async ({ page, baseURL }) =
     // Recarregar mantém tudo.
     await page.reload()
     await expect(settings(page).getByRole('textbox', { name: 'Nome do bot' })).toHaveValue('Bot Config Novo')
-    await expect(settings(page).getByRole('button', { name: '7 dias' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(settings(page).getByRole('radio', { name: '7 dias' })).toBeChecked()
   } finally {
     await remove(page, baseURL, bot.id)
   }
@@ -150,8 +148,8 @@ test('alma: edita e grava ao sair do campo; conflito oferece as duas saídas', a
     const panel = settings(page)
     await expect(panel.getByTestId('soul-status')).toHaveText('Salvo')
 
-    // Duplo clique entra na edição; sair do campo grava.
-    await panel.getByTestId('soul-read').dblclick()
+    // "Editar tudo" abre o texto inteiro; sair do campo grava.
+    await panel.getByRole('button', { name: 'Editar tudo' }).click()
     const area = panel.getByTestId('soul-textarea')
     await expect(area).toBeFocused()
     await area.fill('# Alma\n\nPrimeira versão.\n')
@@ -189,12 +187,37 @@ test('alma: edita e grava ao sair do campo; conflito oferece as duas saídas', a
   }
 })
 
+test('alma: abre por trechos, e editar um trecho não mexe nos outros', async ({ page, baseURL }) => {
+  const bot = await createBot(page, baseURL, 'Bot Config Trechos')
+  try {
+    writeFileSync(join(bot.home, 'SOUL.md'), '# Quem é\n\nCuida da loja.\n\n# Como fala\n\nFrases curtas.\n')
+    await page.goto(`/bots/${bot.id}?panel=settings`)
+    const read = settings(page).getByTestId('soul-read')
+    await expect(read.getByTestId('text-part')).toHaveCount(2)
+    await read.getByRole('button', { name: 'Editar Como fala' }).click()
+    await read.getByRole('textbox', { name: 'Editar Como fala' }).fill('# Como fala\n\nFrases curtas e diretas.')
+
+    // Sair com o trecho mudado pergunta antes; cancelar mantém o que foi escrito.
+    await page.getByRole('tab', { name: 'Conversas' }).click()
+    const leave = page.getByRole('dialog', { name: 'Sair sem salvar o trecho?' })
+    await expect(leave).toBeVisible()
+    await leave.getByRole('button', { name: 'Cancelar' }).click()
+
+    await read.getByRole('button', { name: 'Salvar trecho' }).click()
+    await expect(read.getByRole('button', { name: 'Salvar trecho' })).toHaveCount(0)
+    const saved = await page.request.get(`/api/bots/${bot.id}/soul`, { headers: headers(baseURL) })
+    expect((await saved.json()).text).toBe('# Quem é\n\nCuida da loja.\n\n# Como fala\n\nFrases curtas e diretas.\n')
+  } finally {
+    await remove(page, baseURL, bot.id)
+  }
+})
+
 test('sair com um conflito da alma aberto pergunta antes', async ({ page, baseURL, consoleErrors }) => {
   const bot = await createBot(page, baseURL, 'Bot Config Saida')
   try {
     await page.goto(`/bots/${bot.id}?panel=settings`)
     const panel = settings(page)
-    await panel.getByRole('button', { name: 'Editar', exact: true }).click()
+    await panel.getByRole('button', { name: 'Editar tudo' }).click()
     const area = panel.getByTestId('soul-textarea')
     await area.fill('# Alma\n\nRascunho.\n')
     writeFileSync(join(bot.home, 'SOUL.md'), '# Alma\n\nMudou no disco.\n')
@@ -275,6 +298,23 @@ test('memória: lembrar, editar, esquecer, histórico com autor e desfazer', asy
   }
 })
 
+test('memória: "Desfazer" no aviso traz de volta o fato esquecido', async ({ page, baseURL }) => {
+  const bot = await createBot(page, baseURL, 'Bot Config Esquecer')
+  try {
+    await page.goto(`/bots/${bot.id}?panel=settings`)
+    const add = settings(page).getByRole('textbox', { name: 'Adicionar à memória' })
+    await add.fill('Prefere reuniões de manhã')
+    await add.press('Enter')
+    const fact = settings(page).getByTestId('memory-fact').filter({ hasText: 'Prefere reuniões de manhã' })
+    await fact.getByTestId('memory-fact-forget').click()
+    await expect(fact).toHaveCount(0)
+    await page.getByRole('button', { name: 'Desfazer', exact: true }).click()
+    await expect(fact).toHaveCount(1)
+  } finally {
+    await remove(page, baseURL, bot.id)
+  }
+})
+
 test('skills: lista só de leitura', async ({ page, baseURL }) => {
   const bot = await createBot(page, baseURL, 'Bot Config Skills')
   try {
@@ -297,7 +337,7 @@ test('trocar de bot com as configurações abertas não mostra nem grava a alma 
   try {
     await page.goto(`/bots/${a.id}?panel=settings`)
     const panel = settings(page)
-    await panel.getByRole('button', { name: 'Editar', exact: true }).click()
+    await panel.getByRole('button', { name: 'Editar tudo' }).click()
     await panel.getByTestId('soul-textarea').fill('# Ana\n\nSó da Ana.\n')
     await page.goto(`/bots/${b.id}?panel=settings`)
     await expect(settings(page).getByRole('textbox', { name: 'Nome do bot' })).toHaveValue('Bot Config Beto')

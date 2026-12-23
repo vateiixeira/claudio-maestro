@@ -14,7 +14,7 @@ export type BotBadge = 'replying' | 'needs_you' | 'paused' | 'unread'
 // The pendulum stops under `prefers-reduced-motion`.
 const props = defineProps<{
   bot: Pick<Bot, 'mascot' | 'color' | 'name'>
-  size: 16 | 20 | 24 | 32 | 48 | 96
+  size: 16 | 20 | 24 | 28 | 32 | 34 | 48 | 52 | 64 | 96
   badge?: BotBadge | null
   /** The name is written beside the face: the picture adds nothing for a screen reader (empty `alt`). */
   decorative?: boolean
