@@ -201,6 +201,14 @@ RULES_L34 = (
 
 # L35: the recipe for the wait of a GitHub Actions run (it lives with the texts of the automations).
 RULES_L35 = "- " + WORKFLOW_WAIT_RECIPE
+# Not in Orca: the owner follows the Home Chat only; what a run of an automation says reaches it there.
+RULES_ROUNDS = (
+    "- Seu dono acompanha só o seu Home Chat. Quando chegar lá uma mensagem 'Resultado de \"<automação>\"', é um run "
+    "seu que terminou, não o seu dono falando: leia e comente para ele em poucas linhas o que mudou e o que você fez "
+    "ou vai fazer, sem repetir o relatório. Se algo depende dele, faça a pergunta num item em Needs you (com --ask), "
+    "a menos que o run já a tenha feito. Se nada ali interessa a ele, termine com NO_REPLY. Um item criado num run já "
+    "pertence ao seu Home Chat."
+)
 
 TOOLS = [
     # L3
@@ -268,6 +276,7 @@ RULES = [
     "- Mantenha um item por entrega ou decisão que importa ao seu dono: `maestro bot item add --title \"...\" --done-means \"...\"` (`--description` para detalhes). Inicie todo worker dele, revisores inclusive, com `maestro orchestration worker-start --item <n>`, mesmo enquanto ele pergunta algo ao seu dono. Para trabalho já em andamento, ligue os workers que já estão nele e, quando souber, a URL completa do PR: `maestro bot item link <n> dispatch:<id> <PR URL>`, ou acrescente `--item <n>` quando der trabalho novo a um worker que terminou com `orchestration send --to dispatch:<id>`.",
     # L20
     "- Quando você precisa que seu dono decida, ponha isso no item a que se refere, ou crie um, e passe-o para Needs you com um comentário normal: `maestro bot item set <n> --status needs-you --comment \"<por quê: algumas linhas curtas ou um link>\" --ask \"<pergunta>\" --option \"<escolha>\" --option \"<escolha>\" --recommended <n>`. --comment é o contexto mostrado com a pergunta. Mantenha-o curto; para um contexto mais longo use --comment-file no lugar de --comment na mesma chamada, para que a pergunta traga o próprio contexto. --ask é a linha da pergunta embaixo dele, uma linha com menos de 140 caracteres terminando em ?; cada --option vira um botão de resposta rápida embaixo dessa pergunta (--option é opcional). Uma decisão por --ask; vários --ask num mesmo set não há problema, cada um com suas opções, e cada um espera a própria resposta. Seu dono pode escolher uma ou responder com as próprias palavras. Use palavras simples, não hashes, ids nem rótulos de revisão como D4 ou P2; ligue-os em vez disso. O Maestro pode imprimir uma Dica depois da escrita; a pergunta já foi postada, então passe de novo para Needs you só se a dica servir. A resposta dele é um comentário normal: chega no seu correio de item e move o item de volta para In progress. Um novo conjunto de perguntas substitui qualquer anterior ainda sem resposta, então inclua de novo uma pergunta anterior só se ela ainda importar. `--status needs-you` só com --comment, ou com nada, serve quando você só precisa que ele olhe.",
+    RULES_ROUNDS,
     # L21 (Waiting)
     RULES_WAITING,
     # L22
@@ -314,6 +323,10 @@ RULES = [
 
 PLAN_DENIED = (
     "Você é um bot: o seu chat não usa o modo de planejamento. Siga com o trabalho sem abrir o plano."
+)
+ROUND_QUESTION_DENIED = (
+    "Esta conversa é um run de automação: seu dono não a acompanha. Ponha a pergunta no item"
+    " (maestro bot item set <n> --status needs-you --comment ... --ask ...); ela aparece no seu Home Chat."
 )
 
 KICKOFF = "Maestro: você acabou de ser criado. Comece a configuração inicial."

@@ -257,7 +257,7 @@ def test_rules_order_with_the_automation_lines():
         texts.RULES_L31, texts.RULES_L32, texts.RULES_L33, texts.RULES_L34, texts.RULES_L35,
     ]
     assert rules[rules.index(texts.RULES_L35) + 1].startswith("- Responda você mesmo às perguntas")
-    assert texts.RULES_WAITING in rules and len(rules) == 39
+    assert texts.RULES_WAITING in rules and len(rules) == 40
 
 
 def test_files_for_the_owner_stay_where_the_maestro_opens_them():
@@ -376,3 +376,9 @@ def test_rules_key_changes_with_name():
 def test_the_rules_key_version_is_v3():
     block = preamble.rules_block("Ada")
     assert preamble.rules_key("Ada") != hashlib.sha256(("v2\n" + block).encode("utf-8")).hexdigest()
+
+
+def test_the_preamble_says_once_that_the_owner_follows_only_the_home_chat():
+    text = preamble.build_preamble(name="Ada", soul="", memory="")
+    assert text.count(texts.RULES_ROUNDS) == 1
+    assert preamble.rules_block("Ada").count(texts.RULES_ROUNDS) == 1

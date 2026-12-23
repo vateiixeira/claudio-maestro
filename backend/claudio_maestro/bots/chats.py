@@ -92,6 +92,27 @@ def chat_records(conn: sqlite3.Connection, bot: Bot, session_id: str | None = No
     return conn.execute(query, params).fetchall()
 
 
+def is_round(conn: sqlite3.Connection, session_id: str) -> bool:
+    """Whether the conversation is a round: one a run of an automation of a bot opened. Its owner does
+    not follow it, so it holds nothing for them (what matters goes to the Home Chat)."""
+    row = conn.execute(
+        "SELECT 1 FROM sessions s JOIN bots b ON b.project_id = s.project_id"
+        " WHERE s.session_id = ? AND s.automation_run_id IS NOT NULL",
+        (session_id,),
+    ).fetchone()
+    return row is not None
+
+
+def round_sessions(conn: sqlite3.Connection, bot: Bot) -> list[str]:
+    """The rounds of the bot (see `is_round`), newest first."""
+    rows = conn.execute(
+        "SELECT session_id FROM sessions WHERE project_id = ? AND automation_run_id IS NOT NULL"
+        " ORDER BY created_at DESC, rowid DESC",
+        (bot.project_id,),
+    ).fetchall()
+    return [row["session_id"] for row in rows]
+
+
 def is_closed(row: sqlite3.Row, bot: Bot) -> bool:
     if row["session_id"] == bot.chat_session_id:
         return False

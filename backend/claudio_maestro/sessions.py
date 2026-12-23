@@ -1396,6 +1396,7 @@ class ActiveSession:
         turn_notes_refused: Callable[[str], None] | None = None,
         turn_notes_accepted: Callable[[str], None] | None = None,
         turn_unread: Callable[[str, bool, bool], bool | None] | None = None,
+        round_of: Callable[[str], bool] | None = None,
         queued_sends: Callable[[str], list[dict[str, Any]]] | None = None,
     ) -> None:
         self.record = record
@@ -1410,6 +1411,13 @@ class ActiveSession:
         # Whether a bot's turn that ended (`turn_unread(session_id, failed, quiet)`) leaves the
         # conversation unread; None (also as an answer): as for any conversation.
         self._turn_unread = turn_unread
+        # Whether the conversation is a round: one a run of a bot's automation opened.
+        self._round_of = round_of
+        # Whether the person opened the turn that runs, or the last one (mail and a run are not them);
+        # None: not known here. The bots ask it of their rounds. It is kept only in memory: after a
+        # restart in the middle of a turn, one the person typed on the phone is not told any more (the
+        # database never saw it).
+        self.turn_by_owner: bool | None = None
         # What waits in a bot's queue (`queued_sends(session_id)`: `{"item_id", "text", "images"}`
         # each): a conversation built from the saved one shows it again, as pending.
         self._queued_sends = queued_sends
@@ -2667,10 +2675,16 @@ class ActiveSession:
         )
         self._emit_events(added)
         user_item_id = next((e.data["id"] for e in added if e.type == "item.upsert"), None)
-        if self.pending_turns == 0 and not self._autonomous_turn:
+        opens_turn = self.pending_turns == 0 and not self._autonomous_turn
+        if opens_turn:
             # The turn this message opens: was the conversation seen before it?
             self._read_before_turn = self._is_read()
         self._touch()
+        by_owner = carried and automation_run_id is None
+        if opens_turn and not by_owner and self._read_before_turn and self._is_round():
+            # A round holds nothing for the owner, however its turn ends (or does not): the activity
+            # of a message that is not theirs is seen from the start.
+            self.save(last_seen_at=max(self.record.last_seen_at or 0, self.record.last_activity_at))
         # What the person had set aside (finished, a mark), to put back if the message is taken back.
         reopened = (
             self.record.finished, self.record.finished_at, self.record.mark, self.record.mark_note,
@@ -2728,6 +2742,12 @@ class ActiveSession:
                 self._emit_events(
                     self.builder.set_user_notes(user_item_id, botnotes_module.kinds_of(notes))
                 )
+            # The message goes now: it opens a turn, or joins the one that runs (which the person's
+            # words make theirs; anything else leaves it as it was).
+            if self.pending_turns == 0 and not self._autonomous_turn:
+                self.turn_by_owner = by_owner
+            elif by_owner:
+                self.turn_by_owner = True
             self.pending_turns += 1
             # A turn goes out again: the usage limit no longer holds the mail.
             self.usage_limited = False
@@ -3361,10 +3381,11 @@ class ActiveSession:
                         # Only the phone writes to a Claude session; a Kimi replay
                         # also carries human messages and must not reopen anything.
                         and self.record.provider == providers_module.CLAUDE
-                        and self._reopen_if_finished()
                     ):
-                        # Typed in the phone: it reopens the session as a send would.
-                        self.emit_updated()
+                        # Typed in the phone: it is the person's, and reopens the session as a send would.
+                        self.turn_by_owner = True
+                        if self._reopen_if_finished():
+                            self.emit_updated()
                 if (
                     isinstance(message, RateLimitEvent)
                     and message.rate_limit_info.status == "rejected"
@@ -3449,6 +3470,15 @@ class ActiveSession:
             return
         if wanted is False:
             self.save(last_seen_at=max(self.record.last_seen_at or 0, self.record.last_activity_at))
+
+    def _is_round(self) -> bool:
+        if self._round_of is None or not self._is_bot_conversation():
+            return False
+        try:
+            return self._round_of(self.session_id)
+        except Exception:
+            logger.exception("Falha ao conferir se a sessão %s é um run de automação", self.session_id)
+            return False
 
     def _expect_followup(self, client: AgentClient) -> None:
         """A turn ended while messages sent during it still wait for an answer."""
@@ -4964,6 +4994,7 @@ class SessionManager:
         # Whether a bot's turn that ended leaves its conversation unread, and who may hold the
         # orchestration's mail back (the bots: the person's queue goes first).
         self._turn_unread_provider: Callable[[str, bool, bool], bool | None] | None = None
+        self._round_provider: Callable[[str], bool] | None = None
         self._mail_hold: Callable[[str], bool] | None = None
         self._mail_resumes: Callable[[SessionRecord], bool] | None = None
         self._turn_notes_refused: Callable[[str], None] | None = None
@@ -5413,6 +5444,12 @@ class SessionManager:
         """The state of every session held in memory (a copy, for the event loop)."""
         return {session_id: session.state for session_id, session in self._sessions.items()}
 
+    def turn_by_owner(self, session_id: str) -> bool | None:
+        """`ActiveSession.turn_by_owner` of a session held in memory; None when it is not, or when it
+        does not know."""
+        session = self._sessions.get(session_id)
+        return session.turn_by_owner if session is not None else None
+
     def loaded_record(self, session_id: str) -> SessionRecord | None:
         """The record of a session held in memory, or None. Reads no file: for the event loop."""
         session = self._sessions.get(session_id)
@@ -5475,6 +5512,7 @@ class SessionManager:
             turn_notes_refused=self._refused_turn_notes,
             turn_notes_accepted=self._accepted_turn_notes,
             turn_unread=self._turn_unread,
+            round_of=self._round_of,
             queued_sends=self._queued_sends_of,
         )
         forgotten = self._forgotten.pop(session_id, None)
@@ -6023,6 +6061,14 @@ class SessionManager:
         if self._turn_unread_provider is None:
             return None
         return self._turn_unread_provider(session_id, failed, quiet)
+
+    def set_round_provider(self, provider: Callable[[str], bool]) -> None:
+        """`provider(session_id)` is whether a bot's conversation is a round (one a run of an automation
+        opened): a message that is not the person's leaves nothing unread in it. On the loop."""
+        self._round_provider = provider
+
+    def _round_of(self, session_id: str) -> bool:
+        return self._round_provider is not None and self._round_provider(session_id)
 
     def set_mail_hold(self, hold: Callable[[str], bool]) -> None:
         """`hold(session_id)` is true while the conversation owes its person something that goes

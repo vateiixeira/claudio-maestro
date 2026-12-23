@@ -362,6 +362,7 @@ class BotService:
             ("add_tool_denial", (self.disallowed_tools,)),
             ("set_session_policy", (self.session_policy,)),
             ("set_turn_unread", (self.turn_unread,)),
+            ("set_round_provider", (self._is_round,)),
             ("set_mail_hold", (self.mail_hold,)),
             ("set_mail_resumes", (self.resumes_when_finished,)),
             ("set_queued_sends", (self.queued_sends,)),
@@ -1551,17 +1552,27 @@ class BotService:
         record = self.sessions.loaded_record(session_id)
         return record is not None and record.project_id in self._by_project
 
+    def _is_round(self, session_id: str) -> bool:
+        """One indexed read (see `chats.is_round`): the record in memory only knows the run while the
+        history of the automation keeps it."""
+        with closing(db.connect(self.db_path)) as conn:
+            return chats.is_round(conn, session_id)
+
     def question_denial(self, session_id: str, tool_name: str) -> str | None:
         """A bot does not open the plan (it is the person's tool, and the chat is never in plan
-        mode); it may ask its owner."""
-        if tool_name == "EnterPlanMode" and self._is_bot_session(session_id):
+        mode); it may ask its owner, except in a round, which the owner does not follow."""
+        if tool_name not in ("EnterPlanMode", "AskUserQuestion") or not self._is_bot_session(session_id):
+            return None
+        if tool_name == "EnterPlanMode":
             return texts.PLAN_DENIED
-        return None
+        return texts.ROUND_QUESTION_DENIED if self._is_round(session_id) else None
 
     def disallowed_tools(self, session_id: str) -> list[str]:
         """The tools a process of a bot's conversation starts without (in `bypassPermissions` the
         CLI never asks `can_use_tool`, so it has to be taken away at the process)."""
-        return ["EnterPlanMode"] if self._is_bot_session(session_id) else []
+        if not self._is_bot_session(session_id):
+            return []
+        return ["EnterPlanMode", "AskUserQuestion"] if self._is_round(session_id) else ["EnterPlanMode"]
 
     def system_prompt(self, session_id: str) -> str | None:
         """The preamble of a bot's conversation, with its SOUL.md and MEMORY.md read now; None for
@@ -1733,17 +1744,34 @@ class BotService:
             "effort": bot.effort or effort,
         }
 
+    def opened_by_owner(self, session_id: str) -> bool:
+        """Whether the owner opened the turn the conversation runs, or the one that just ended. A turn
+        the CLI opens by itself is of whoever opened the last one. The session says it
+        (`turn_by_owner`); when it cannot (a restart of the backend, a session let go), the turn still
+        open does, else the last one the database recorded. Only asked of rounds: the kickoff, which
+        the session would take for the owner's words, never happens in one."""
+        known = self.sessions.turn_by_owner(session_id)
+        if known is not None:
+            return known
+        with closing(db.connect(self.db_path)) as conn:
+            opened = turns.open_of(conn, session_id)
+            source = opened.source if opened is not None else turns.last_source(conn, session_id)
+        return source == turns.OWNER
+
     def turn_unread(self, session_id: str, failed: bool, quiet_reply: bool) -> bool | None:
         """Whether the turn of a bot's conversation that just ended leaves it unread (RB D.6.1),
         or None for a conversation that is no bot's. A paused or muted bot marks nothing; a quiet
         reply is no news; a failed turn counts under "Não conseguiu terminar", any other under
-        "Tarefa concluída". Memory only: it runs at the end of every turn."""
+        "Tarefa concluída". A round leaves nothing unread, unless the owner wrote what it answers.
+        It runs at the end of every turn, in the loop: at most one indexed read or two."""
         record = self.sessions.loaded_record(session_id)
         bot = self._by_project.get(record.project_id) if record is not None else None
         if bot is None:
             return None
         if record is not None and record.background is not None:
             return False  # a Look around or a tidy-up is read by nobody and never notifies
+        if self._is_round(session_id) and not self.opened_by_owner(session_id):
+            return False  # what a round has for the owner goes to the Home Chat
         switches = bot.notifications
         if bot.paused or switches.get("muted"):
             return False

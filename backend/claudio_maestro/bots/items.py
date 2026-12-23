@@ -20,7 +20,7 @@ import sqlite3
 import uuid
 from typing import Any
 
-from claudio_maestro.bots import items_mail, requests, store, titles
+from claudio_maestro.bots import chats, items_mail, requests, store, titles
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots.errors import BotError
@@ -170,6 +170,16 @@ def _source(conn: sqlite3.Connection, bot: Bot, chat_id: str) -> dict:
     return {"kind": "chat", "title": row["title"] if row else None}
 
 
+def _chat_of_new_item(conn: sqlite3.Connection, bot: Bot, chat_id: str) -> str:
+    """The chat that takes an item the bot makes for itself in `chat_id`: that one, except that what a
+    round makes belongs to the Home Chat (the owner does not follow the round). With no Home Chat it
+    stays in the round."""
+    home = bot.chat_session_id
+    if home and chats.is_round(conn, chat_id) and chats.chat_records(conn, bot, home):
+        return home
+    return chat_id
+
+
 def for_ref(value: str | None, bot: Bot) -> str | None:
     """The bot `--for` names (a name or id, with or without `bot:`; `me` is the bot that writes), or
     None without the flag. An empty name is refused."""
@@ -197,7 +207,8 @@ def add(
     now: int,
     clock: Any = None,
 ) -> istore.WriteResult:
-    """Makes an item of the bot in this chat: Planned unless it is In progress already.
+    """Makes an item of the bot in this chat (in the Home Chat, when this one is a round): Planned
+    unless it is In progress already.
 
     `--for bot:<name>` makes it for another bot, `--chat <id>` in another chat (of that bot, or of this
     one when alone). The item then belongs to the chat that takes it, and is made together with the
@@ -214,10 +225,11 @@ def add(
     if chat == requests.NEW_CHAT:
         raise BotError("invalid_argument", T.ITEM_CHAT_NEW)
     named = store.find_bot(conn, ref) if ref is not None else bot
-    # For oneself with no chat named: an ordinary item of the chat it is made from, whichever it is.
+    # For oneself with no chat named: an ordinary item of the chat it is made from (`_chat_of_new_item`).
     if chat is None and (named is not None and named.id == bot.id):
+        item_chat = _chat_of_new_item(conn, bot, chat_id)
         item, events = istore.new_item(
-            conn, owner_bot_id=bot.id, chat_id=chat_id, source=_source(conn, bot, chat_id),
+            conn, owner_bot_id=bot.id, chat_id=item_chat, source=_source(conn, bot, item_chat),
             title=title, status=target, description=description or None,
             done_means=done_means or None,
             links=[istore.canonical_link(link) for link in links], actor=_actor(bot, chat_id), now=now,

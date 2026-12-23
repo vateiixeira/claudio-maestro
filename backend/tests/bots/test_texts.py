@@ -32,8 +32,27 @@ def test_tools_and_rules_are_lists_of_lines():
     assert texts.TOOLS[0].startswith("Qual comando para qual trabalho.")
     assert texts.TOOLS[-1] == "- Mais sobre cada um: `maestro skills get bots`."
     assert all(line.startswith("- ") for line in texts.RULES)
-    assert len(texts.RULES) == 39
+    assert len(texts.RULES) == 40
     assert len(texts.TOOLS) == 14
+
+
+def test_the_round_texts():
+    assert texts.ROUND_QUESTION_DENIED == (
+        "Esta conversa é um run de automação: seu dono não a acompanha. Ponha a pergunta no item"
+        " (maestro bot item set <n> --status needs-you --comment ... --ask ...); ela aparece no seu Home Chat."
+    )
+    asking = next(line for line in texts.RULES if line.startswith("- Quando você precisa que seu dono decida"))
+    assert texts.RULES[texts.RULES.index(asking) + 1] == texts.RULES_ROUNDS
+    assert texts.RULES_ROUNDS == ROUNDS_RULE
+
+
+ROUNDS_RULE = (
+    "- Seu dono acompanha só o seu Home Chat. Quando chegar lá uma mensagem 'Resultado de \"<automação>\"', é um run "
+    "seu que terminou, não o seu dono falando: leia e comente para ele em poucas linhas o que mudou e o que você fez "
+    "ou vai fazer, sem repetir o relatório. Se algo depende dele, faça a pergunta num item em Needs you (com --ask), "
+    "a menos que o run já a tenha feito. Se nada ali interessa a ele, termine com NO_REPLY. Um item criado num run já "
+    "pertence ao seu Home Chat."
+)
 
 
 def test_turn_note_headers_are_bracketed_and_in_portuguese():

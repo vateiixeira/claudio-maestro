@@ -3,20 +3,37 @@ session manager (preamble, launch policy, the bot of a conversation), renaming, 
 settings and deleting. Real conversations on a scripted fake agent."""
 
 import asyncio
+import itertools
 import json
+import sqlite3
 import time
 from pathlib import Path
 
 import pytest
 from orchestration.helpers import insert_run
 
-from claudio_maestro import botnotes
+from bots.test_pending_sends import ready_bot, set_script, wait_idle
+from bots.test_rpc import as_session
+from bots.test_rpc import call as rpc_call
+from bots.test_turn_end import unread
+from claudio_maestro import botnotes, projects
+from claudio_maestro import sessions as sessions_module
+from claudio_maestro.agent.base import AgentError
+from claudio_maestro.agent.fake import (
+    FakeAgentFactory,
+    PauseStep,
+    remote_user_message,
+    result_message,
+    text_turn,
+    tool_turn,
+)
+from claudio_maestro.bots import chats, store, texts, turn_context
 from claudio_maestro.bots import home as bot_home
-from claudio_maestro.bots import store, texts
 from claudio_maestro.bots.errors import BotError
 from claudio_maestro.digest.closure import closure_candidate
 from claudio_maestro.digest.config import DigestConfig
 from claudio_maestro.digest.service import pre_eligible
+from claudio_maestro.sessions import SendWithdrawnError, SessionManager
 
 pytestmark = pytest.mark.anyio
 
@@ -1036,6 +1053,468 @@ async def test_enter_plan_mode_is_taken_away_from_bot_sessions_only(bot_env):
     await env.sessions.send(plain, "oi")
     assert "EnterPlanMode" not in env.clients(plain)[0].options.disallowed_tools
     assert env.sessions._deny_question(plain, "EnterPlanMode") is None
+
+
+async def start_round(env, bot, run_id: str = "run-1") -> str:
+    """The conversation a run of an automation opens, with nothing sent to it yet."""
+    return await chats.start_side_chat(
+        env.service, bot, title="Ronda", first_message=None, automation_run_id=run_id
+    )
+
+
+async def test_a_round_does_not_ask_with_the_native_question(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    round_ = await start_round(env, bot)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    denied = env.clients(round_)[0].options.disallowed_tools
+    assert "EnterPlanMode" in denied and "AskUserQuestion" in denied
+    assert env.sessions._deny_tools(round_) == ["EnterPlanMode", "AskUserQuestion"]
+    assert env.sessions._deny_tools(home) == ["EnterPlanMode"]
+    assert env.service.question_denial(round_, "AskUserQuestion") == texts.ROUND_QUESTION_DENIED
+    assert env.sessions._deny_question(round_, "AskUserQuestion") == texts.ROUND_QUESTION_DENIED
+    assert env.service.question_denial(round_, "EnterPlanMode") == texts.PLAN_DENIED
+    assert env.service.question_denial(home, "AskUserQuestion") is None
+
+
+@pytest.fixture
+def ticking(monkeypatch):
+    """The clock of the conversations moves at each reading: activity and what was seen are kept in
+    whole seconds, and a turn of the fake agent takes none."""
+    monkeypatch.setattr(sessions_module, "_now", itertools.count(int(time.time()) + 1000).__next__)
+
+
+def unread_answers(env) -> list:
+    """What the bots answer, at each end of turn, about leaving the conversation unread."""
+    answers: list = []
+
+    def spy(session_id, failed, quiet):
+        answer = env.service.turn_unread(session_id, failed, quiet)
+        answers.append((session_id, failed, answer))
+        return answer
+
+    env.sessions.set_turn_unread(spy)
+    return answers
+
+
+def failed_turn(content):
+    return [result_message("s", subtype="error_during_execution", is_error=True)]
+
+
+async def test_a_round_is_unread_only_when_the_owner_opened_the_turn(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    answers = unread_answers(env)
+
+    # Opened by the automation.
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    assert answers[-1] == (round_, False, False)
+    assert unread(env, round_) is False
+    assert env.service.opened_by_owner(round_) is False
+
+    # Opened by the mail of a helper, well or not.
+    assert await env.sessions.send_mail(round_, "terminei", operation_id="op-1") == "started"
+    await wait_idle(env, round_)
+    assert answers[-1] == (round_, False, False)
+    set_script(env, failed_turn)
+    assert await env.sessions.send_mail(round_, "falhei", operation_id="op-2") == "started"
+    async with asyncio.timeout(5):
+        while len(answers) < 3:
+            await asyncio.sleep(0.02)
+    assert answers[-1] == (round_, True, False)
+    assert unread(env, round_) is False
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_a_round_the_owner_wrote_in_follows_the_bots_switches(bot_env, failed, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    answers = unread_answers(env)
+    if failed:
+        set_script(env, failed_turn)
+
+    await env.service.person_send(round_, "e aí?", [])
+    async with asyncio.timeout(5):
+        while not answers:
+            await asyncio.sleep(0.02)
+    assert answers == [(round_, failed, True)]
+    assert unread(env, round_) is True
+    # Still the owner's once the turn's own record is settled and gone.
+    await env.service.settled()
+    assert env.rows("SELECT * FROM bot_turns WHERE session_id = ?", round_) == []
+    assert env.service.opened_by_owner(round_) is True
+    # A muted bot marks nothing, even then.
+    switches = {"needsPermission": True, "taskComplete": True, "couldNotFinish": True, "muted": True}
+    await env.service.update_settings(bot.id, {"notifications": switches})
+    assert env.service.turn_unread(round_, failed, False) is False
+
+
+async def test_a_queued_message_of_the_owner_opens_a_turn_of_theirs(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    answers = unread_answers(env)
+    set_script(env, lambda content: tool_turn("s", ask_permission=True))
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    session = env.sessions.get(round_)
+    async with asyncio.timeout(5):
+        while not session.prompts:
+            await asyncio.sleep(0.02)
+    queued = await env.service.person_send(round_, "e aí?", [])
+    assert queued["queued"] is True
+    assert env.service.opened_by_owner(round_) is False  # the turn that runs is the automation's
+
+    set_script(env, lambda content: text_turn("s", "ok"))
+    session.resolve_prompt(next(iter(session.prompts)), "allow_once")
+    async with asyncio.timeout(5):
+        while len(answers) < 2:
+            await asyncio.sleep(0.02)
+    await wait_idle(env, round_)
+    assert answers == [(round_, False, False), (round_, False, True)]
+    assert unread(env, round_) is True
+
+
+async def test_a_turn_the_agent_opens_by_itself_is_of_whoever_opened_the_last_one(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    answers = unread_answers(env)
+    env.clients(round_)[0].push(text_turn("s", "o que rodava por trás terminou"))
+    async with asyncio.timeout(5):
+        while not answers:
+            await asyncio.sleep(0.02)
+    await wait_idle(env, round_)
+    assert answers == [(round_, False, False)]
+
+
+async def test_who_opened_the_turn_is_read_from_the_database_after_a_restart(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    env.sessions.get(round_).turn_by_owner = None  # what a restart of the backend loses
+    assert env.service.opened_by_owner(round_) is False
+    await env.service.person_send(round_, "e aí?", [])
+    await wait_idle(env, round_)
+    env.sessions.get(round_).turn_by_owner = None
+    assert env.service.opened_by_owner(round_) is True
+    # A turn still open speaks for itself, whoever opened the last one that was recorded.
+    with env.conn() as conn:
+        conn.execute(
+            "INSERT INTO bot_turns (id, session_id, bot_id, source, state, created_at)"
+            " VALUES ('turn_open', ?, ?, 'agent', 'open', 0)",
+            (round_, bot.id),
+        )
+    env.sessions.get(round_).turn_by_owner = None
+    assert env.service.opened_by_owner(round_) is False
+    assert env.service.opened_by_owner("nope") is False
+
+
+async def test_the_home_chat_and_a_side_chat_are_unread_as_before(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    lateral = await chats.start_side_chat(env.service, bot, title="Lado", first_message=None)
+    for index, chat in enumerate((home, lateral)):
+        await env.sessions.mark_seen(chat)
+        assert await env.sessions.send_mail(chat, "terminei", operation_id=f"op-{index}") == "started"
+        await wait_idle(env, chat)
+        assert env.service.turn_unread(chat, False, False) is True
+        assert env.service.turn_unread(chat, True, False) is True
+        assert unread(env, chat) is True
+
+
+async def hanging_turn(env, send) -> PauseStep:
+    """Sends (`send()`) a message whose turn stays open until it is killed."""
+    pause = PauseStep()
+    set_script(env, lambda content: [pause])
+    await send()
+    async with asyncio.timeout(5):
+        await pause.reached.wait()
+    return pause
+
+
+async def failed_state(env, session_id: str) -> None:
+    async with asyncio.timeout(5):
+        while env.sessions.get(session_id).state != "error":
+            await asyncio.sleep(0.02)
+        await env.service.settled()
+
+
+async def kill(env, session_id: str, how: str) -> None:
+    client = env.clients(session_id)[-1]
+    if how == "closed":
+        await client.close()  # the stream ends without the session closing it
+    else:
+        client.die()  # the stream raises `AgentError`
+    await failed_state(env, session_id)
+
+
+def published_unread(env, session_id: str) -> list[bool]:
+    """What the screens were told, each time."""
+    return [
+        event["data"]["unread"] for event in env.events
+        if event["type"] == "session.updated" and event.get("session_id") == session_id
+    ]
+
+
+async def ran_round(env, bot) -> str:
+    """A round whose run is over."""
+    round_ = await start_round(env, bot)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    return round_
+
+
+@pytest.mark.parametrize("how", ["closed", "died"])
+async def test_a_round_whose_process_dies_leaves_nothing_unread(bot_env, ticking, how):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await hanging_turn(env, lambda: env.service.run_send(round_, "faça a ronda", run_id="run-1"))
+    await kill(env, round_, how)
+    assert unread(env, round_) is False
+    assert not any(published_unread(env, round_))  # not even for a moment
+
+
+async def test_a_round_that_does_not_connect_leaves_nothing_unread(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    env.factory.connect_error = AgentError("sem login")
+    await refused(env.service.run_send(round_, "faça a ronda", run_id="run-1"))
+    assert env.sessions.get(round_).state == "error"
+    assert unread(env, round_) is False
+    assert not any(published_unread(env, round_))
+
+
+async def test_a_round_whose_send_fails_leaves_nothing_unread(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    env.clients(round_)[-1].failed = True  # `send` raises `AgentError`
+    with pytest.raises(sessions_module.MailInDoubtError):
+        await env.sessions.send_mail(round_, "terminei", operation_id="op-1")
+    await failed_state(env, round_)
+    assert unread(env, round_) is False
+
+
+async def unread_after_a_reboot(env, session_id: str) -> bool:
+    """What a backend that starts now reads of the conversation from the database, its turn open."""
+    other = SessionManager(
+        env.db_path, lambda event: None, agent_factory=FakeAgentFactory(),
+        history_exists=lambda session_id, cwd: True,
+        scratch_root=projects.scratch_root(env.data_dir), default_permission_mode=lambda: None,
+    )
+    record = other.read_record(session_id)
+    assert record.turn_open
+    found = other.get(session_id).summary()["unread"]
+    await other.shutdown()
+    return found
+
+
+async def test_a_round_cut_by_a_reboot_leaves_nothing_unread(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await hanging_turn(env, lambda: env.service.run_send(round_, "faça a ronda", run_id="run-1"))
+    assert await unread_after_a_reboot(env, round_) is False
+
+
+@pytest.mark.parametrize("how", ["closed", "died", "send", "connect", "reboot"])
+async def test_a_turn_the_owner_opened_in_a_round_that_is_cut_stays_unread(bot_env, ticking, how):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    if how in ("send", "connect"):
+        if how == "send":
+            env.clients(round_)[-1].failed = True
+        else:
+            await env.sessions.get(round_).close()
+            env.factory.connect_error = AgentError("sem login")
+        await env.service.person_send(round_, "e aí?", [])
+        await failed_state(env, round_)
+    else:
+        await hanging_turn(env, lambda: env.service.person_send(round_, "e aí?", []))
+        if how == "reboot":
+            assert await unread_after_a_reboot(env, round_) is True
+            return
+        await kill(env, round_, how)
+    assert unread(env, round_) is True
+
+
+async def test_mail_in_the_middle_of_a_turn_of_the_owner_in_a_round_waits_and_marks_nothing(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    answers = unread_answers(env)
+    pause = PauseStep()
+    set_script(env, lambda content: [pause, *text_turn("s", "resposta")])
+    await env.service.person_send(round_, "e aí?", [])
+    async with asyncio.timeout(5):
+        await pause.reached.wait()
+    assert await env.sessions.send_mail(round_, "terminei", operation_id="op-1") == "queued"
+    assert unread(env, round_) is True
+    pause.release.set()
+    await wait_idle(env, round_)
+    assert answers == [(round_, False, True)]
+    assert unread(env, round_) is True
+
+
+async def test_a_message_that_joins_a_turn_only_makes_it_the_owners(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await hanging_turn(env, lambda: env.service.run_send(round_, "faça a ronda", run_id="run-1"))
+    assert env.service.opened_by_owner(round_) is False
+    await env.sessions.send(round_, "eu")  # the owner's words go into the turn that runs
+    assert env.service.opened_by_owner(round_) is True
+    await env.sessions.send(round_, "correio", carried=False)
+    assert env.service.opened_by_owner(round_) is True
+
+
+def notes_that_fail(monkeypatch) -> None:
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(turn_context, "hold", locked)
+
+
+async def test_the_owner_is_answered_unread_even_when_the_turn_notes_fail(bot_env, ticking, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    answers = unread_answers(env)
+    notes_that_fail(monkeypatch)
+    await env.service.person_send(round_, "e aí?", [])
+    await wait_idle(env, round_)
+    assert answers == [(round_, False, True)]
+    assert unread(env, round_) is True
+
+
+async def test_mail_is_not_taken_for_the_owners_when_the_turn_notes_fail(bot_env, ticking, monkeypatch):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    set_script(env, lambda content: text_turn("s", "resposta"))
+    await env.service.person_send(round_, "e aí?", [])
+    await wait_idle(env, round_)
+    await env.sessions.mark_seen(round_)
+    answers = unread_answers(env)
+    notes_that_fail(monkeypatch)
+    assert await env.sessions.send_mail(round_, "terminei", operation_id="op-1") == "started"
+    await wait_idle(env, round_)
+    assert answers == [(round_, False, False)]
+    assert unread(env, round_) is False
+
+
+@pytest.mark.parametrize("carried", [True, False])
+async def test_a_message_withdrawn_before_it_goes_does_not_say_who_opened_the_turn(bot_env, ticking, carried):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    if not carried:  # the turn before is the owner's
+        await env.service.person_send(round_, "e aí?", [])
+        await wait_idle(env, round_)
+    looks = iter([True, False])  # wanted when recorded, not when it would go to the agent
+    with pytest.raises(SendWithdrawnError):
+        await env.sessions.send(round_, "retirada", carried=carried, still_wanted=lambda: next(looks))
+    assert env.sessions.get(round_).turn_by_owner is (not carried)
+
+
+async def test_a_new_turn_does_not_read_what_the_owner_has_not_seen_in_a_round(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await ran_round(env, bot)
+    set_script(env, lambda content: text_turn("s", "resposta"))
+    await env.service.person_send(round_, "e aí?", [])
+    await wait_idle(env, round_)
+    assert unread(env, round_) is True
+    await hanging_turn(env, lambda: env.sessions.send_mail(round_, "terminei", operation_id="op-1"))
+    assert unread(env, round_) is True
+
+
+@pytest.mark.parametrize("kind", ["home", "side", "plain"])
+async def test_a_cut_turn_of_any_other_conversation_is_as_before(bot_env, ticking, kind):
+    env = bot_env
+    bot = await ready_bot(env)
+    if kind == "home":
+        chat = bot.chat_session_id
+    elif kind == "side":
+        chat = await chats.start_side_chat(env.service, bot, title="Lado", first_message=None)
+    else:
+        chat = env.regular_session()
+    await env.sessions.mark_seen(chat)
+    await hanging_turn(env, lambda: env.sessions.send(chat, "terminei", carried=False))
+    assert unread(env, chat) is True
+    await kill(env, chat, "died")
+    assert unread(env, chat) is True
+
+
+async def test_a_failure_to_tell_a_round_does_not_stop_the_send(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+
+    def broken(session_id):
+        raise RuntimeError("boom")
+
+    env.sessions.set_round_provider(broken)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await env.sent(round_)
+
+
+async def test_a_message_typed_on_the_phone_in_a_round_is_the_owners(bot_env, ticking):
+    env = bot_env
+    bot = await ready_bot(env)
+    round_ = await start_round(env, bot)
+    await env.service.run_send(round_, "faça a ronda", run_id="run-1")
+    await wait_idle(env, round_)
+    answers = unread_answers(env)
+    env.clients(round_)[-1].push([remote_user_message("e aí?"), *text_turn("s", "tudo certo")])
+    async with asyncio.timeout(5):
+        while not answers:
+            await asyncio.sleep(0.02)
+    await wait_idle(env, round_)
+    assert answers == [(round_, False, True)]
+    assert unread(env, round_) is True
+    # The next mail opens a turn that is not theirs again.
+    set_script(env, lambda content: text_turn("s", "ok"))
+    await env.sessions.mark_seen(round_)
+    assert await env.sessions.send_mail(round_, "terminei", operation_id="op-1") == "started"
+    await wait_idle(env, round_)
+    assert answers[-1] == (round_, False, False)
+
+
+async def test_a_round_that_writes_on_its_item_does_not_wake_the_home_chat(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    home = bot.chat_session_id
+    round_ = await start_round(env, bot)
+    before = len(env.rows("SELECT * FROM orch_messages")), len(env.rows("SELECT * FROM orch_chat_sends"))
+    sent = len(await env.sent(home))
+    made = await rpc_call(env, as_session(round_), "bots.items.add", title="Reiniciar a busca")
+    await rpc_call(
+        env, as_session(round_), "bots.items.set", id=made["item"]["number"], status="needs-you",
+        comment="Ela parou.", asks=[{"prompt": "Reinicio o serviço?"}],
+    )
+    await env.service.flush_item_mail()
+    await env.service.settled()
+    item = env.rows("SELECT * FROM bot_items")[0]
+    assert (item["chat_id"], item["status"]) == (home, "needs_you")
+    assert env.rows("SELECT * FROM bot_item_events WHERE mail = 'owed'") == []
+    assert (len(env.rows("SELECT * FROM orch_messages")), len(env.rows("SELECT * FROM orch_chat_sends"))) == before
+    assert len([m for c in env.clients(home) for m in c.sent]) == sent
 
 
 async def test_the_orchestrations_tool_denial_still_works_beside_the_bots(bot_env):

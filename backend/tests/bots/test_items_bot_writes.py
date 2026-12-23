@@ -15,10 +15,11 @@ from orchestration.helpers import (
 )
 
 from claudio_maestro import db
-from claudio_maestro.bots import items, store
+from claudio_maestro.bots import items, items_mail, items_owner, store
 from claudio_maestro.bots import items_store as istore
 from claudio_maestro.bots import items_texts as T
 from claudio_maestro.bots.errors import BotError
+from claudio_maestro.orchestration.addressing import session_address
 
 NOW = 5_000
 PERSON = {"kind": "owner"}
@@ -180,6 +181,68 @@ def test_add_in_a_side_chat_names_the_chat_as_source(conn, w):
     item = add(conn, w.ada, "a-side", status="in-progress").item
     assert item["status"] == "working"
     assert item["source"] == {"kind": "chat", "title": "Lado"}
+
+
+def _round(conn, session_id: str = "a-round", project_id: int = 10) -> str:
+    """A conversation a run of an automation opened in the bot's folder."""
+    _session(conn, session_id, project_id, "Ronda")
+    conn.execute("UPDATE sessions SET automation_run_id = 'run-1' WHERE session_id = ?", (session_id,))
+    return session_id
+
+
+def _messages(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM orch_messages").fetchone()[0]
+
+
+@pytest.mark.parametrize("for_bot", [None, "me", "bot:Ada"])
+def test_add_in_a_round_makes_an_item_of_the_home_chat(conn, w, for_bot):
+    chat = _round(conn)
+    result = add(conn, w.ada, chat, for_bot=for_bot)
+    assert result.item["chat_id"] == "a-home"
+    assert result.item["source"] == {"kind": "home", "title": None}
+    # The round is still who made it, and nobody is mailed.
+    assert result.events[0]["actor"] == {"kind": "bot", "botId": w.ada.id, "chatId": chat}
+    assert result.events[0]["mail"] is None
+    assert result.sent == [] and _messages(conn) == 0
+
+
+@pytest.mark.parametrize("home", [None, "a-gone"])
+def test_add_in_a_round_of_a_bot_without_a_home_chat_stays_in_the_round(conn, w, home):
+    chat = _round(conn)
+    conn.execute("UPDATE bots SET chat_session_id = ? WHERE id = ?", (home, w.ada.id))
+    item = add(conn, store.get_bot(conn, w.ada.id), chat).item
+    assert item["chat_id"] == chat
+    assert item["source"] == {"kind": "chat", "title": "Ronda"}
+
+
+@pytest.mark.parametrize(
+    ("flags", "owner", "expected"),
+    [({"chat": "a-side"}, "ada", "a-side"), ({"for_bot": "bia"}, "bia", "b-home")],
+)
+def test_add_in_a_round_for_a_named_chat_or_bot_is_as_from_any_chat(conn, w, flags, owner, expected):
+    chat = _round(conn)
+    item = tx(
+        conn, items.add, conn, w.ada, chat, title="Item", now=NOW, clock=lambda: float(NOW), **flags
+    ).item
+    assert item["chat_id"] == expected
+    assert item["owner_bot_id"] == {"ada": w.ada.id, "bia": w.bia.id}[owner]
+    assert item["made_by"] == {"botId": w.ada.id, "chatId": chat}
+
+
+def test_the_answer_to_a_rounds_question_goes_to_the_home_chat(conn, w):
+    chat = _round(conn)
+    item = add(conn, w.ada, chat).item
+    set_(conn, w.ada, item, chat, status="needs-you", asks=[{"prompt": "Reinicio o serviço?"}])
+    tx(conn, items_mail.send_owed, conn, now=NOW, clock=lambda: float(NOW))
+    before = _messages(conn)
+    tx(
+        conn, items_owner.owner_comment, conn, item["number"], text="Sim", images=[], plain=False,
+        answers=None, skipped=[], request_id=None, now=NOW + 1,
+    )
+    tx(conn, items_mail.send_owed, conn, now=NOW + 1, clock=lambda: float(NOW + 1))
+    rows = conn.execute("SELECT to_address, body FROM orch_messages ORDER BY rowid").fetchall()[before:]
+    assert [row["to_address"] for row in rows] == [session_address("a-home")]
+    assert "Sim" in rows[0]["body"]
 
 
 @pytest.mark.parametrize("title", ["", "   ", "\n"])

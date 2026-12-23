@@ -67,6 +67,45 @@ def insert_request(env, bot, session_id: str, message_id: str, state: str = "ope
 # --- The Home Chat -----------------------------------------------------------------------------
 
 
+def make_round(env, session_id: str, *, created_at: int = 0) -> None:
+    """Marks a conversation as the one a run of an automation opened."""
+    with env.conn() as conn, conn:
+        conn.execute(
+            "UPDATE sessions SET automation_run_id = ?, created_at = ? WHERE session_id = ?",
+            (f"run-{session_id}", created_at, session_id),
+        )
+
+
+async def test_a_round_is_a_conversation_a_run_of_a_bot_opened(bot_env):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    round_ = await chats.start_side_chat(
+        env.service, bot, title="Ronda", first_message=None, automation_run_id="run-1"
+    )
+    lateral = side_chat(env, bot)
+    helper = env.regular_session()
+    project_run = env.regular_session()
+    make_round(env, project_run)  # a run of a project's automation: no bot
+    with env.conn() as conn:
+        assert chats.is_round(conn, round_) is True
+        for other in (bot.chat_session_id, lateral, helper, project_run, "nope"):
+            assert chats.is_round(conn, other) is False, other
+
+
+async def test_round_sessions_lists_the_rounds_of_the_bot_newest_first(bot_env):
+    env = bot_env
+    bot = await env.create(name="Ana")
+    other = await env.create(name="Bia")
+    old, new = side_chat(env, bot), side_chat(env, bot)
+    theirs = side_chat(env, other)
+    make_round(env, old, created_at=100)
+    make_round(env, new, created_at=200)
+    make_round(env, theirs, created_at=300)
+    with env.conn() as conn:
+        assert chats.round_sessions(conn, bot) == [new, old]
+        assert chats.round_sessions(conn, other) == [theirs]
+
+
 async def test_home_chat_is_kept_when_it_exists(bot_env):
     env = bot_env
     bot = await env.create(name="Ana")
