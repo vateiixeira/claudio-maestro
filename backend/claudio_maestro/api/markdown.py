@@ -86,13 +86,13 @@ async def resolve_session_file(session_id: str, manager: sessions.SessionManager
     roots = manager.project_roots()
     work_dir = await asyncio.to_thread(record.work_dir)
     # Relative paths: the folder the conversation works in now, then the one it started
-    # in (Claude may have named the file before entering a worktree).
-    bases = [Path(work_dir)]
-    if record.cwd != work_dir:
-        bases.append(Path(record.cwd))
+    # in (Claude may have named the file before entering a worktree), then the worktree it
+    # recorded, when the transcript stayed in the main folder.
+    bases = [Path(p) for p in dict.fromkeys((work_dir, record.cwd, record.worktree_path)) if p]
     if os.path.isabs(raw):
         bases = bases[:1]  # the base does not matter for an absolute path
     target: Path | None = None
+    folder: Path | None = None
     for base in bases:
         try:
             candidate = await resolve_project_path(raw, roots, base=base)
@@ -103,6 +103,10 @@ async def resolve_session_file(session_id: str, manager: sessions.SessionManager
         if await asyncio.to_thread(candidate.is_file):
             target = candidate
             break
+        if folder is None and await asyncio.to_thread(candidate.is_dir):
+            folder = candidate
+    else:
+        target = folder or target
     if target is None:
         raise _error(status.HTTP_403_FORBIDDEN, OUTSIDE)
     return target

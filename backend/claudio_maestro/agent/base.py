@@ -179,4 +179,13 @@ class AgentClient(Protocol):
     async def close(self) -> None: ...
 
 
+@runtime_checkable
+class ReportsAppliedModel(Protocol):
+    """A client that can say which model the live process is on (the Claude one)."""
+
+    async def get_applied_model(self) -> str | None:
+        """The model in use now; None when the CLI does not say (older version)."""
+        ...
+
+
 AgentFactory = Callable[[AgentOptions], AgentClient]

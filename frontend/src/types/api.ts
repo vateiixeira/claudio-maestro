@@ -111,6 +111,7 @@ export interface Session {
   first_prompt?: string | null
   model?: string | null
   model_resolved?: string | null
+  model_switch?: ModelSwitch | null
   effort?: Effort | null
   permission_mode?: PermissionMode | null
   effort_pending?: boolean
@@ -231,6 +232,16 @@ export interface Label {
 export interface PlanCurrent { number: number; title: string }
 export interface PlanSummary { path: string; title: string; total: number; done: number; current: PlanCurrent | null }
 export interface PlanTask { number: number; title: string; done: boolean }
+export interface FileEntry { path: string; relative: string; type: 'file' | 'directory' }
+/** Where a path that did not open is (`GET /api/sessions/{id}/locate`). `total` counts what was left out of the lists. */
+export interface FileLocation {
+  kind: 'file' | 'directory' | 'missing' | 'outside'
+  path: string | null
+  entries: FileEntry[]
+  candidates: FileEntry[]
+  total: number
+}
+
 /** A markdown file read for the reader page (`GET /api/sessions/{id}/markdown`). */
 export interface MarkdownFile { path: string; content: string; mtime: number }
 export interface PlanState { link: 'auto' | 'manual' | 'off'; path: string | null; plan: PlanSummary | null; tasks: PlanTask[] }
@@ -315,12 +326,20 @@ export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermiss
 /** What is true about the Remote Control of a session right now. `off` with the mark on means nothing holds the request yet. */
 export type RemoteControlState = 'off' | 'connecting' | 'on' | 'failed' | 'elsewhere'
 
+/** The CLI swapped the model of the session by itself (safety filter); `model` keeps the choice. */
+export interface ModelSwitch {
+  original_model: string
+  fallback_model: string
+}
+
 /** Model, reasoning, permission mode and Remote Control of a session (`session.options`). */
 export interface SessionOptions {
   /** Alias chosen by the user, or null for the account default. */
   model: string | null
   /** Model id actually in use; only for display. */
   model_resolved: string | null
+  /** Set while the CLI answers with another model than the chosen one. */
+  model_switch: ModelSwitch | null
   effort: Effort | null
   permission_mode: PermissionMode | null
   /** The new effort applies from the next turn. */

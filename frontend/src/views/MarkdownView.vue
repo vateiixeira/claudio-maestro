@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { errorMessage, getSessionMarkdown, openInEditor } from '../api/http'
+import { ApiError, errorMessage, getSessionMarkdown, openInEditor } from '../api/http'
+import FileLocation from '../components/files/FileLocation.vue'
 import { onCodeCopyClick } from '../conversation/codeCopy'
 import { dirname, HEADING_ID_PREFIX, renderMarkdown, slugify } from '../conversation/markdown'
 import { formatActivity } from '../format'
@@ -14,6 +15,8 @@ const router = useRouter()
 const requested = computed(() => (typeof route.query.caminho === 'string' ? route.query.caminho : ''))
 const file = ref<MarkdownFile | null>(null)
 const error = ref<string | null>(null)
+/** The file is not where the path says: the project may know where it is. */
+const missing = ref(false)
 const loading = ref(false)
 const notice = ref<string | null>(null)
 const root = ref<HTMLElement | null>(null)
@@ -53,6 +56,7 @@ async function load(refresh = false) {
   if (!path) {
     file.value = null
     error.value = 'Nenhum arquivo informado.'
+    missing.value = false
     return
   }
   if (!refresh) loading.value = true
@@ -76,6 +80,7 @@ async function load(refresh = false) {
     } else {
       file.value = null
       error.value = errorMessage(e)
+      missing.value = e instanceof ApiError && (e.status === 404 || e.status === 403)
     }
   } finally {
     if (mine === ticket) loading.value = false
@@ -168,6 +173,7 @@ async function copyPath() {
     </header>
     <article class="mx-auto max-w-[80ch] px-4 py-8">
       <p v-if="loading && !file" class="text-fg-muted">Carregando…</p>
+      <FileLocation v-else-if="error && missing" :session-id="id" :path="requested" :error="error" />
       <div v-else-if="error" data-test="md-error" role="alert" class="rounded-lg border border-line bg-panel px-4 py-3">
         <p class="font-medium">Não foi possível abrir o arquivo.</p>
         <p class="mt-1 text-fg-muted">{{ error }}</p>

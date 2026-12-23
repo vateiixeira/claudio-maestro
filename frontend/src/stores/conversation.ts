@@ -46,6 +46,7 @@ export function optionsFrom(data: Partial<SessionOptions> | Partial<Session>): S
   return {
     model: data.model ?? null,
     model_resolved: data.model_resolved ?? null,
+    model_switch: data.model_switch ?? null,
     effort: data.effort ?? null,
     permission_mode: data.permission_mode ?? null,
     effort_pending: data.effort_pending === true,

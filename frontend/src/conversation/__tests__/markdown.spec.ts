@@ -329,3 +329,66 @@ describe('links de artefatos', () => {
     }
   })
 })
+
+describe('formatos de caminho que as respostas usam', () => {
+  const file = (path: string, line?: number) =>
+    `/sessions/s1/arquivo?caminho=${encodeURIComponent(path)}${line ? `&linha=${line}` : ''}`
+  const doc = (path: string) => `/sessions/s1/ver?caminho=${encodeURIComponent(path)}`
+  const hrefs = (text: string, options = { sessionId: 's1' } as object) =>
+    Array.from(dom(renderMarkdown(text, options)).querySelectorAll('a'), (link) => link.getAttribute('href'))
+
+  it('aceita intervalos com travessão e listas de linhas', () => {
+    expect(hrefs('`src/App.vue:133–137` e `web/relay/runs.py:17,1082–1084, 1098`')).toEqual([file('src/App.vue', 133), file('web/relay/runs.py', 17)])
+    expect(hrefs('Veja /p/loja/api.py:35–45 e /p/loja/b.py:3,7-9.')).toEqual([file('/p/loja/api.py', 35), file('/p/loja/b.py', 3)])
+    expect(hrefs('[api](/p/ads_export.py:41–44,162–176)')).toEqual([file('/p/ads_export.py', 41)])
+    expect(hrefs('`CLAUDE.md:20,95` e `.claude/agents/dev-pay.md:21,24-26` e `README.md:153–165`'))
+      .toEqual([doc('CLAUDE.md'), doc('.claude/agents/dev-pay.md'), doc('README.md')])
+  })
+
+  it('abre endereços file:// como arquivos locais', () => {
+    expect(hrefs('[foto](<file:///p/loja/tela%201.png>) [guia](file:///p/loja/guia.md#fim)')).toEqual([file('/p/loja/tela 1.png'), `${doc('/p/loja/guia.md')}#fim`])
+    expect(hrefs('![foto](file:///p/loja/tela.png)')).toEqual([file('/p/loja/tela.png')])
+    expect(dom(renderMarkdown('![foto](file:///p/loja/tela.png)')).querySelector('img')).toBeNull()
+  })
+
+  it('recusa file:// de outra máquina', () => {
+    for (const source of ['[a](file:////evil/x.txt)', '[a](file://localhost//evil.com/x)', '![a](file:////evil/x.png)', '[a](file://servidor/x.txt)']) {
+      const el = dom(renderMarkdown(source, { sessionId: 's1' }))
+      expect(el.querySelector('a[href], img'), source).toBeNull()
+    }
+  })
+
+  it('abre arquivos com versão ou data no nome', () => {
+    expect(hrefs('`docs/release-0.1.2.txt` `logs/app.2024-01-01.log` `docs/v1.2.pdf`'))
+      .toEqual([file('docs/release-0.1.2.txt'), file('logs/app.2024-01-01.log'), file('docs/v1.2.pdf')])
+  })
+
+  it('abre arquivos sem extensão e pastas quando são um link', () => {
+    expect(hrefs('[Caddy](web/deployment/Caddyfile#L14) [saída](/p/filtro/stderr:228) [QA](/p/dashboard-qa/) [prévia](docs/index.html?modelo=b)'))
+      .toEqual([file('web/deployment/Caddyfile', 14), file('/p/filtro/stderr', 228), file('/p/dashboard-qa/'), file('docs/index.html')])
+    expect(hrefs('`web/deployment/Caddyfile:24,37–44` e `backend/Dockerfile`')).toEqual([file('web/deployment/Caddyfile', 24), file('backend/Dockerfile')])
+  })
+
+  it('não cria link para o que só parece arquivo', () => {
+    for (const code of [
+      '127.0.0.1:5173', '127.0.0.1:8000/api', 'okhttp/4.12.0', 'curl/7.88.1', 'deepseek/deepseek-v4.1-flash', 'root@191.252.182.238:22',
+      'smtp-relay.brevo.com:587', 'demo.localhost:5173', 'backend/{urls.py,settings.py}', 'docs/{a.md,b.md}', 'docs/*.md', 'tests/test_*.py',
+      '/painel/<id>/versao.md', 'BACKUP=/home/x/Caddyfile.2026', '~/.codex/sessions/.../rollout.jsonl', 'apps/web', 'postgres:16',
+    ]) expect(hrefs(`\`${code}\``), code).toEqual([])
+  })
+
+  it('um endereço que não leva a lugar nenhum fica só como texto', () => {
+    for (const source of ['[plano]()', '[a](docs/a.md)', '[b](/home/x/senha)', '[c](file:///p/c.png)']) {
+      const link = dom(renderMarkdown(source)).querySelector('a')
+      expect(link?.hasAttribute('href') ?? false, source).toBe(false)
+    }
+    expect(hrefs('[ligar](tel:+5511999999999) [app](codex://threads/1)')).toEqual(['tel:+5511999999999', 'codex://threads/1'])
+  })
+
+  it('abre a visualização do Codex que está dentro de um projeto', () => {
+    const marker = (path: string) => `\ue200visualize\ue202${JSON.stringify({ path, title: 'Descobrir' })}\ue201`
+    expect(hrefs(marker('/p/loja/descobrir.html'))).toEqual([file('/p/loja/descobrir.html')])
+    expect(hrefs(marker('/mnt/data/demo.html'))).toEqual(['/artefatos?nome=demo.html'])
+    expect(hrefs(marker('descobrir.html'))).toEqual([])
+  })
+})

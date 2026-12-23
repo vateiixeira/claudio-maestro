@@ -2,11 +2,15 @@
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import BotAvatar from './BotAvatar.vue'
+import DisplayStateIcon from '../DisplayStateIcon.vue'
 import SidebarSessionRow from '../sidebar/SidebarSessionRow.vue'
 import { sidebarItemClass } from '../sidebar/itemClass'
 import { openSessions } from '../sidebar/openList'
 import { botRoute } from '../../bots/routes'
 import { startedByBot } from '../../bots/startedByBot'
+import { ROW_WORKING, fill } from '../../bots/texts'
+import { isDiscarded } from '../../conversation/marks'
+import { isWorking } from '../../sessionState'
 import { matchesSidebarFilter, sidebarFilter } from '../../sidebarFilter'
 import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
@@ -41,6 +45,13 @@ const groups = computed<Group[]>(() => {
   return [...byBot.values()]
 })
 
+// What the bot has going on: its chats that run, plus the workers it started, which this list leaves out. Without them an
+// idle Home Chat would make a busy bot look stopped.
+function workingIn(botId: string): number {
+  const chats = sessions.withBots.filter((s) => s.bot?.id === botId && isWorking(s) && !isDiscarded(s)).length
+  return chats + (bots.overview[botId]?.working ?? 0)
+}
+
 // One row is active at a time: the open chat's (the Home Chat when the page has no `?chat=`). The bot's own row is
 // only active when none of the listed chats is the open one.
 function chatOpen(botId: string, session: Session): boolean {
@@ -63,6 +74,14 @@ const active = (group: Group) =>
       >
         <BotAvatar :bot="group.bot" :size="16" decorative />
         <span data-test="bot-session-name" :title="group.bot.name" class="min-w-0 grow truncate font-medium text-fg">{{ group.bot.name }}</span>
+        <span
+          v-if="workingIn(group.bot.id)"
+          data-test="bot-session-running"
+          :title="fill(ROW_WORKING, { count: workingIn(group.bot.id) })"
+          class="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-soft"
+        >
+          <DisplayStateIcon display="running" :size="11" />{{ workingIn(group.bot.id) }}<span class="sr-only"> trabalhando</span>
+        </span>
       </RouterLink>
       <div class="ml-[14px] flex flex-col gap-px border-l border-line pl-2">
         <SidebarSessionRow

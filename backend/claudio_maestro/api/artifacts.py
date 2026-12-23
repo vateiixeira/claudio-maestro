@@ -10,8 +10,10 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import gettempdir
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from pydantic import BaseModel
 
+from claudio_maestro import filelocate
 from claudio_maestro.api.markdown import (
     ManagerDep,
     find_file_session,
@@ -80,8 +82,10 @@ def find_entry_by_key(directory: int, key: str, prefixes: tuple[Path, ...]) -> s
     return None
 
 
-def read_artifact(directory: int, keys: list[str], owner: int | None) -> bytes | None:
-    name = find_entry_by_key(directory, keys[0], (Path(),))
+def read_artifact(
+    directory: int, keys: list[str], owner: int | None, prefixes: tuple[Path, ...] = (Path(),),
+) -> bytes | None:
+    name = find_entry_by_key(directory, keys[0], prefixes)
     if name is None:
         return None
     if len(keys) == 1:
@@ -95,7 +99,7 @@ def read_artifact(directory: int, keys: list[str], owner: int | None) -> bytes |
         os.close(child)
 
 
-def read_scratchpad(record: SessionRecord, key: str) -> bytes | None:
+def read_scratchpad(record: SessionRecord, keys: list[str]) -> bytes | None:
     if record.provider != "claude" or not re.fullmatch(r"[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}", record.session_id):
         return None
     uid = os.getuid()
@@ -107,10 +111,7 @@ def read_scratchpad(record: SessionRecord, key: str) -> bytes | None:
         prefixes = tuple(base.joinpath(*parts) for base in dict.fromkeys((temp, root)))
         try:
             with open_directory(root, parts, uid) as directory:
-                name = find_entry_by_key(directory, key, prefixes)
-                if name is None:
-                    continue
-                content = read_file(directory, name, uid)
+                content = read_artifact(directory, keys, uid, prefixes)
         except OSError:
             continue
         if content is not None:
@@ -158,12 +159,44 @@ def get_artifact(key: str) -> Response:
 @router.get("/sessions/{session_id}/scratchpad/{key}")
 def get_scratchpad(session_id: str, key: str, manager: ManagerDep) -> Response:
     record = find_file_session(session_id, manager)
-    if not re.fullmatch(r"[0-9a-f]{64}", key):
+    if not ARTIFACT_KEY.fullmatch(key):
         return attachment(None)
-    return attachment(read_scratchpad(record, key))
+    return attachment(read_scratchpad(record, key.split(".")))
 
 
 @router.get("/sessions/{session_id}/arquivo")
 async def get_project_file(session_id: str, manager: ManagerDep, path: str = "") -> Response:
     target = await resolve_session_file(session_id, manager, path)
     return attachment(await asyncio.to_thread(read_project_file, target))
+
+
+class EntryOut(BaseModel):
+    path: str
+    relative: str
+    type: filelocate.EntryType
+
+
+class LocationOut(BaseModel):
+    kind: str
+    path: str | None
+    entries: list[EntryOut]
+    candidates: list[EntryOut]
+    total: int
+
+
+@router.get("/sessions/{session_id}/locate", response_model=LocationOut)
+async def locate_file(
+    session_id: str, request: Request, manager: ManagerDep, path: str = ""
+) -> filelocate.Location:
+    """What the reader shows when a file does not open: the folder's contents, where in the
+    project the file may be, or that it is outside the projects."""
+    record = find_file_session(session_id, manager)
+    try:
+        target = await resolve_session_file(session_id, manager, path)
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_403_FORBIDDEN:
+            raise
+        return filelocate.Location("outside")
+    return await filelocate.locate(
+        os.path.expanduser(path), target, Path(record.cwd), manager.project_roots(), request.app.state.files
+    )

@@ -175,14 +175,17 @@ describe('opções da sessão', () => {
       ...makeSnapshot({ seq: 1 }),
       model: 'sonnet', model_resolved: 'claude-sonnet-5', effort: 'medium', permission_mode: 'acceptEdits', effort_pending: false,
     } as never)
-    expect(conv.options).toEqual({ model: 'sonnet', model_resolved: 'claude-sonnet-5', effort: 'medium', permission_mode: 'acceptEdits', effort_pending: false, remote_control: false, remote_control_state: 'off', remote_control_url: null, remote_control_error: null })
+    expect(conv.options).toEqual({ model: 'sonnet', model_resolved: 'claude-sonnet-5', effort: 'medium', permission_mode: 'acceptEdits', effort_pending: false, remote_control: false, remote_control_state: 'off', remote_control_url: null, remote_control_error: null, model_switch: null })
     applyConversationEvent(conv, makeEvent('session.options', { model: 'opus', model_resolved: null, effort: 'high', permission_mode: 'plan', effort_pending: true, remote_control: true, remote_control_state: 'on', remote_control_url: 'https://claude.ai/code/s', remote_control_error: null }, 2))
-    expect(conv.options).toEqual({ model: 'opus', model_resolved: null, effort: 'high', permission_mode: 'plan', effort_pending: true, remote_control: true, remote_control_state: 'on', remote_control_url: 'https://claude.ai/code/s', remote_control_error: null })
+    expect(conv.options).toEqual({ model: 'opus', model_resolved: null, effort: 'high', permission_mode: 'plan', effort_pending: true, remote_control: true, remote_control_state: 'on', remote_control_url: 'https://claude.ai/code/s', remote_control_error: null, model_switch: null })
+    const model_switch = { original_model: 'claude-opus-5-6', fallback_model: 'claude-opus-4-8' }
+    applyConversationEvent(conv, makeEvent('session.options', { model: 'opus', model_switch }, 3))
+    expect(conv.options.model_switch).toEqual(model_switch)
   })
 
   it('retrato sem opções usa nulos', () => {
     const conv = conversationFromSnapshot(makeSnapshot() as never)
-    expect(conv.options).toEqual({ model: null, model_resolved: null, effort: null, permission_mode: null, effort_pending: false, remote_control: false, remote_control_state: 'off', remote_control_url: null, remote_control_error: null })
+    expect(conv.options).toEqual({ model: null, model_resolved: null, effort: null, permission_mode: null, effort_pending: false, remote_control: false, remote_control_state: 'off', remote_control_url: null, remote_control_error: null, model_switch: null })
   })
 })
 

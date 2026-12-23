@@ -646,6 +646,30 @@ def test_chat_e2e_uses_only_the_opt_in_fake_client(tmp_path, monkeypatch):
     assert attempts == []
 
 
+def test_chat_e2e_simulates_a_model_swap(tmp_path, monkeypatch):
+    apply_env(monkeypatch, e2e.isolated_env({'MAESTRO_E2E_CHAT': '1'}, tmp_path, 6620))
+    e2e.seed(tmp_path)
+    attempts = forbid_claude(monkeypatch)
+    with TestClient(e2e.build_app(6620), base_url="http://127.0.0.1:6620",
+                    headers={"x-maestro": "1", "origin": "http://localhost:6620"}) as client:
+        scratch = next(p for p in client.get("/api/projects").json() if p["kind"] == "scratch")
+        created = client.post(f"/api/projects/{scratch['id']}/sessions", json={})
+        assert created.status_code == 201, created.text
+        route = f"/api/sessions/{created.json()['session_id']}"
+        assert client.post(f"{route}/messages", json={"text": "simular troca de modelo"}).is_success
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            snapshot = client.get(route).json()
+            if snapshot["state"] == "idle":
+                break
+            time.sleep(0.05)
+        assert [item["type"] for item in snapshot["items"]] == ["user", "notice", "text"]
+        assert snapshot["model_switch"] == {
+            "original_model": "claude-opus-5-6", "fallback_model": "claude-opus-4-8",
+        }
+    assert attempts == []
+
+
 def test_e2e_drops_github_credentials(tmp_path):
     env = e2e.isolated_env({'GH_TOKEN': 'sentinel', 'GITHUB_TOKEN': 'sentinel',
                             'GH_CONFIG_DIR': '/host-gh-config', 'GITHUB_API_URL': 'https://external.invalid'}, tmp_path, 6620)

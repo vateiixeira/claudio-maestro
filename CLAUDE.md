@@ -39,19 +39,20 @@ Rode a partir da raiz do repositório. Na primeira vez: `uv sync` e `pnpm --dir 
 uv run claudio-maestro                                                                              # app completo
 uv run uvicorn claudio_maestro.app:app --reload --reload-dir backend --host 127.0.0.1 --port 6660   # backend (desenvolvimento)
 pnpm --dir frontend dev                                                                             # frontend (desenvolvimento)
-uv run pytest                                                                                       # testes do backend
+uv run pytest backend/tests/test_x.py                                                               # testes do backend que a mudança afeta
 uv run ruff check                                                                                   # lint do backend
-pnpm --dir frontend test                                                                            # testes do frontend
+pnpm --dir frontend exec vitest run src/caminho/x.spec.ts                                           # testes do frontend que a mudança afeta
 pnpm --dir frontend build                                                                           # compilação do frontend
 pnpm --dir frontend e2e                                                                             # testes E2E no navegador (Playwright, Chrome do sistema, backend isolado na porta 6620 a 6659, uma por worktree; `MAESTRO_E2E_PORT` força)
-scripts/check.sh                                                                                    # verificações que a mudança pede (--e2e inclui o E2E, --full roda o mesmo que a CI)
+scripts/check.sh                                                                                    # suítes inteiras do lado que mudou; só a pedido (--full roda o mesmo que a CI)
 uv run python scripts/sdk_smoke.py                                                                  # teste manual contra o SDK real (consome assinatura ou créditos)
 ```
 
 ## Regras
 
 - Escreva os testes antes do código que eles cobrem. Fluxo novo de tela ganha também um spec em `frontend/e2e/`.
-- No frontend use só `pnpm` (`pnpm --dir frontend test`, `pnpm --dir frontend exec vitest ...`). Nunca `npx` nem `yarn`: o `npx` já criou arquivos do Yarn PnP em `frontend/` e quebrou a compilação.
+- Rode só os testes da funcionalidade em que está mexendo: os dos arquivos alterados e os de quem os usa diretamente, mais `uv run ruff check` (backend) ou `pnpm --dir frontend build` (frontend). Não rode a suíte inteira (`uv run pytest` ou `pnpm --dir frontend test` sem arquivos, `scripts/check.sh`), nem no fim da tarefa nem antes de publicar: ela leva minutos e a CI já a roda no release e nos PRs. Suíte inteira só quando a pessoa pedir. Vale também para subagentes e revisores.
+- No frontend use só `pnpm` (`pnpm --dir frontend build`, `pnpm --dir frontend exec vitest ...`). Nunca `npx` nem `yarn`: o `npx` já criou arquivos do Yarn PnP em `frontend/` e quebrou a compilação.
 - Textos da interface e documentação em português brasileiro. Código e identificadores em inglês.
 - Não use a marca "Claude Code" na interface.
 - As conversas ficam em `~/.claude/projects`, compatíveis com o CLI. O SQLite guarda metadados, o correio da orquestração entre agentes e os dados das automações, inclusive trechos dos comentários do GitHub. A busca no conteúdo usa um índice à parte, `search.db` na pasta de dados: é só um cache descartável do texto das conversas, reconstruído a partir de `~/.claude/projects`.

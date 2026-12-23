@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from claudio_maestro import botnotes, db
-from claudio_maestro.conversation import cap_content, omit_images
+from claudio_maestro.conversation import cap_content, omit_images, same_model
 from claudio_maestro.projects import REGULAR_KIND, SCRATCH_KIND
 from claudio_maestro.worktree import Worktree, current_worktree, parse_worktree_list
 
@@ -80,6 +80,13 @@ class Transcript:
     # Separate from the visible chain: compaction must not erase a still-running command.
     # No command input, message text or old tool card is retained here.
     background_launches: dict[str, str] = field(default_factory=dict)
+    # The model swaps the CLI made by itself, in file order: {after (uuid of the message they
+    # follow), at, subtype, data (the fields under the names the live stream gives them)}.
+    model_switches: list[dict[str, Any]] = field(default_factory=list)
+    # The models the last swap of the whole session went through, from the one it left to the one
+    # it fell to ([] when never swapped). Read from the entire file: neither compaction nor the
+    # display limit hides it.
+    model_chain: list[str] = field(default_factory=list)
 
 
 # read_transcript(session_id, directory) -> Transcript, or None when there is no file.
@@ -89,6 +96,18 @@ ReadEdits = Callable[[str, str], list[dict[str, Any]]]
 
 EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write", "NotebookEdit"})
 _TRANSCRIPT_TYPES = frozenset({"user", "assistant", "progress", "system", "attachment"})
+_MODEL_SWITCH_SUBTYPES = frozenset(
+    {"model_refusal_fallback", "model_refusal_no_fallback", "model_fallback"}
+)
+# Field of a model swap in the file -> in the live stream.
+_MODEL_SWITCH_FIELDS = {
+    "uuid": "uuid",
+    "scope": "scope",
+    "originalModel": "original_model",
+    "fallbackModel": "fallback_model",
+    "apiRefusalCategory": "api_refusal_category",
+    "retractedMessageUuids": "retracted_message_uuids",
+}
 
 TITLE_MAX_LENGTH = 80
 TEXT_MAX_LENGTH = 500
@@ -767,7 +786,8 @@ def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcr
             stamp = _epoch_seconds(entry.get("timestamp"))
             if stamp is not None and entry["type"] in ("user", "assistant"):
                 entry_times[entry["uuid"]] = stamp
-    chain = [e for e in _build_conversation_chain(entries) if _is_visible_message(e)]
+    linked = _build_conversation_chain(entries)
+    chain = [e for e in linked if _is_visible_message(e)]
     return Transcript(
         messages=[_to_session_message(e) for e in chain],
         tool_results=results,
@@ -779,7 +799,76 @@ def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcr
         task_resumes=resumes,
         background_launches=background_launches,
         subagent_models=read_subagent_models(path) if with_subagents else {},
+        model_switches=_model_switches(entries, linked, chain),
+        model_chain=_model_chain(entries),
     )
+
+
+def _model_switches(
+    entries: list[dict[str, Any]], linked: list[Any], shown: list[Any]
+) -> list[dict[str, Any]]:
+    """The model swaps of the main conversation (see `Transcript.model_switches`). One hanging
+    from a message of an abandoned branch, or of a subagent, is left out."""
+    known = {e["uuid"] for e in entries}
+    on_chain = {e["uuid"] for e in linked}
+    visible = {e["uuid"] for e in shown}
+    after: str | None = None
+    found: list[dict[str, Any]] = []
+    for entry in entries:
+        uid = entry["uuid"]
+        if uid in visible:
+            after = uid
+            continue
+        subtype = entry.get("subtype")
+        if (
+            entry.get("type") != "system"
+            or not isinstance(subtype, str)
+            or subtype not in _MODEL_SWITCH_SUBTYPES
+            or entry.get("isSidechain")
+            or entry.get("teamName")
+            or after is None
+        ):
+            continue
+        parent = entry.get("parentUuid")
+        if uid not in on_chain and parent not in on_chain and parent in known:
+            continue
+        on_chain.add(uid)
+        found.append({
+            "after": after,
+            "at": _epoch_seconds(entry.get("timestamp")),
+            "subtype": subtype,
+            "data": {new: entry[old] for old, new in _MODEL_SWITCH_FIELDS.items() if old in entry},
+        })
+    return found
+
+
+def _model_chain(entries: list[dict[str, Any]]) -> list[str]:
+    """See `Transcript.model_chain`. A swap goes on the chain of the one before when it withdraws
+    it (the same request refused again) or leaves the model that one fell to."""
+    chain: list[str] = []
+    previous = ""  # uuid of the last swap, compared by its first 24 characters like the CLI
+    for entry in entries:
+        original, fallback = entry.get("originalModel"), entry.get("fallbackModel")
+        if (
+            entry.get("type") != "system"
+            or entry.get("subtype") != "model_refusal_fallback"
+            or entry.get("isSidechain")
+            or entry.get("teamName")
+            or entry.get("scope") == "local"
+            or not isinstance(original, str)
+            or not isinstance(fallback, str)
+        ):
+            continue
+        retracted = entry.get("retractedMessageUuids")
+        withdraws = isinstance(retracted, list) and any(
+            isinstance(uid, str) and uid[:24] == previous[:24] for uid in retracted
+        )
+        if chain and (withdraws or same_model(original, chain[-1])):
+            chain.append(fallback)
+        else:
+            chain = [original, fallback]
+        previous = entry["uuid"]
+    return chain
 
 
 def read_transcript_at(path: Path | None, *, with_subagents: bool = False) -> Transcript | None:

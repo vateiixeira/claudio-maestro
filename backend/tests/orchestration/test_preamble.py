@@ -21,6 +21,8 @@ abaixo: pergunte, avise de um bloqueio e termine com um único worker_done; ele 
 mensagens de progresso, a não ser que a tarefa peça. Qualquer send entre você e ele o acorda,
 status inclusive; o seu progresso vai em task-update --note, que nunca acorda ninguém. Quando responder a um correio de agente, responda uma vez e só o que foi perguntado; nunca mande confirmações nem agradecimentos; escreva frases simples com espaçamento normal.
 Faça só esta tarefa, você mesmo: nada de subagentes nem workers auxiliares, a não ser que a tarefa peça.
+O que a pessoa for abrir (páginas, relatórios, capturas de tela) fica dentro da sua pasta de trabalho, numa
+pasta que o git ignora se não for para commitar: fora do projeto, o link não abre no Maestro.
 
 === COMANDOS DO CLI ===
 

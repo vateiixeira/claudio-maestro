@@ -8,6 +8,7 @@ import { useModelsStore } from '../../stores/models'
 import { useSessionsStore } from '../../stores/sessions'
 import type { Effort, PermissionMode, RemoteControlState, SessionUpdate } from '../../types/api'
 import { shortModelLabel } from '../../modelLabel'
+import { formatModelName } from '../../format'
 import { CODEX_MODE_DESCRIPTIONS, ALL_EFFORTS, codexDefaultModel, codexEffortLevels, EFFORT_LABELS, MODE_LABELS, modeLabel } from '../../sessionOptions'
 import BypassConfirmDialog from './BypassConfirmDialog.vue'
 import ClaudeCliFooter from './ClaudeCliFooter.vue'
@@ -42,9 +43,13 @@ const currentModel = computed(() => {
   const resolved = options.value?.model_resolved ?? codexCli.info?.default_model
   return codexDefaultModel(providerModels.value, resolved)
 })
-const modelText = computed(() => currentModel.value?.displayName ?? options.value?.model ?? (provider.value === 'codex' ? options.value?.model_resolved : null) ?? 'Padrão')
+const chosenText = computed(() => currentModel.value?.displayName ?? options.value?.model ?? (provider.value === 'codex' ? options.value?.model_resolved : null) ?? 'Padrão')
+// While the CLI answers with another model, the button says which one, and offers the way back.
+const modelSwitch = computed(() => options.value?.model_switch ?? null)
+const modelText = computed(() => modelSwitch.value ? formatModelName(modelSwitch.value.fallback_model) : chosenText.value)
 // The button shows the short name; when that drops a suffix, the tooltip keeps the full one.
 const modelTitle = computed(() => {
+  if (modelSwitch.value) return `O Claude trocou o modelo desta sessão. Escolhido: ${chosenText.value}.`
   const parts = shortModelLabel(modelText.value) !== modelText.value ? [modelText.value] : []
   if (options.value?.model_resolved) parts.push(`Em uso: ${options.value.model_resolved}`)
   return parts.length ? parts.join(', ') : undefined
@@ -177,12 +182,22 @@ function confirmBypass() {
       :title="modelTitle"
       :options="modelOptions"
       :selected="modelValue"
+      :highlight="modelSwitch !== null"
+      :reselect="modelSwitch !== null"
       :disabled="saving"
       @select="selectModel"
     >
       <template v-if="provider === 'claude'" #footer><ClaudeCliFooter /></template>
       <template v-else-if="provider === 'codex'" #footer><CodexCliFooter /></template>
     </OptionMenu>
+    <button
+      v-if="modelSwitch"
+      type="button"
+      data-test="model-switch-return"
+      :disabled="saving"
+      class="h-9 cursor-pointer rounded-md px-2 text-[0.8125rem] text-secondary-soft underline underline-offset-2 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
+      @click="selectModel(modelValue)"
+    >Voltar para {{ formatModelName(modelSwitch.original_model) }}</button>
     <OptionMenu
       v-if="effortLevels.length || (provider === 'codex' && options.effort)"
       :name="`Raciocínio: ${options.effort ? EFFORT_LABELS[options.effort] : 'padrão'}`"

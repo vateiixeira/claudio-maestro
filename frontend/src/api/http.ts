@@ -32,6 +32,7 @@ import type {
   ImageInput,
   Label,
   ModelInfo,
+  FileLocation,
   MarkdownFile,
   PlanState,
   RepoLog,
@@ -174,12 +175,23 @@ export async function fetchArtifact(path: string, signal: AbortSignal): Promise<
   return (await checkedFetch('GET', `/api/artifacts/${key}`, undefined, signal)).blob()
 }
 
+/** The first key is the full path of the entry of the scratchpad, and the next ones the names inside it. */
+async function scratchpadKey(path: string): Promise<string> {
+  const [, first, rest] = /^(.*?\/scratchpad\/[^/]+)\/(.+)$/.exec(path) ?? [null, path, '']
+  const keys = await Promise.all([first!, ...rest!.split('/').filter(Boolean)].map(artifactKey))
+  return keys.join('.')
+}
+
+export function locateFile(sessionId: string, path: string, signal?: AbortSignal): Promise<FileLocation> {
+  return request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/locate?${new URLSearchParams({ path })}`, undefined, signal)
+}
+
 export async function fetchSessionFile(
   sessionId: string, path: string, scratchpad: boolean, signal: AbortSignal,
 ): Promise<Blob> {
   const base = `/api/sessions/${encodeURIComponent(sessionId)}`
   const url = scratchpad
-    ? `${base}/scratchpad/${await artifactKey(path)}`
+    ? `${base}/scratchpad/${await scratchpadKey(path)}`
     : `${base}/arquivo?${new URLSearchParams({ path })}`
   return (await checkedFetch('GET', url, undefined, signal)).blob()
 }

@@ -145,10 +145,14 @@ class FileIndex:
         paths = await self._listing(folder.resolve())
         return await asyncio.to_thread(match_files, paths, query)
 
-    async def _listing(self, key: Path) -> list[str]:
+    async def paths(self, folder: Path, *, max_age: float = LIST_SECONDS) -> list[str]:
+        """Every file of the listing, relative to `folder`. `max_age` 0 lists again."""
+        return await self._listing(folder.resolve(), max_age)
+
+    async def _listing(self, key: Path, max_age: float = LIST_SECONDS) -> list[str]:
         async with self._locks.setdefault(key, asyncio.Lock()):
             entry = self._lists.get(key)
-            if entry is not None and self._clock() - entry[0] < LIST_SECONDS:
+            if entry is not None and self._clock() - entry[0] < max_age:
                 return entry[1]
             paths = await _list(key)
             self._lists[key] = (self._clock(), paths)

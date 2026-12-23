@@ -57,7 +57,7 @@ describe('MarkdownView', () => {
   it('mostra o erro do servidor no lugar do documento', async () => {
     vi.stubGlobal('fetch', routeFetch({ [URL_A]: () => jsonResponse({ detail: 'O arquivo precisa estar dentro de um projeto.' }, 403) }))
     const { wrapper } = await open()
-    expect(wrapper.find('[data-test="md-error"]').text()).toContain('O arquivo precisa estar dentro de um projeto.')
+    expect(wrapper.find('[data-test="file-location-reason"]').text()).toContain('O arquivo precisa estar dentro de um projeto.')
     expect(wrapper.find('[data-test="md-body"]').exists()).toBe(false)
   })
 
@@ -138,8 +138,20 @@ describe('MarkdownView', () => {
   it('falha na carga normal substitui o documento pelo erro', async () => {
     vi.stubGlobal('fetch', routeFetch({ [URL_A]: () => jsonResponse({ detail: 'Arquivo não encontrado.' }, 404) }))
     const { wrapper } = await open()
-    expect(wrapper.find('[data-test="md-error"]').text()).toContain('Arquivo não encontrado.')
+    expect(wrapper.find('[data-test="file-location-reason"]').text()).toContain('Arquivo não encontrado.')
     expect(wrapper.find('[data-test="md-body"]').exists()).toBe(false)
+  })
+
+  it('quando o caminho está incompleto, abre o arquivo encontrado no projeto', async () => {
+    const found = { path: '/p/web/docs/plans/a.md', relative: 'web/docs/plans/a.md', type: 'file' }
+    vi.stubGlobal('fetch', routeFetch({
+      [URL_A]: () => jsonResponse({ detail: 'Arquivo não encontrado.' }, 404),
+      'GET /api/sessions/s1/locate?path=docs%2Fplans%2Fa.md': () => jsonResponse({ kind: 'missing', path: null, entries: [], candidates: [found], total: 1 }),
+      'GET /api/sessions/s1/markdown?path=%2Fp%2Fweb%2Fdocs%2Fplans%2Fa.md': () => jsonResponse(fileA()),
+    }))
+    const { wrapper } = await open()
+    await flushPromises()
+    expect(wrapper.find('[data-test="md-body"] h1').text()).toBe('Plano A')
   })
 
   it('trocar de documento pelo link interno volta ao topo de quem rola', async () => {

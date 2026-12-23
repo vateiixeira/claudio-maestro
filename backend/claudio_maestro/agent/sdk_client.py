@@ -454,6 +454,11 @@ class SdkAgentClient:
         if not isinstance(applied, dict) or applied.get("effort") != effort:
             raise AgentError(f"O agente não aceitou o raciocínio {effort}.", refused=True)
 
+    async def get_applied_model(self) -> str | None:
+        applied = (await self._control({"subtype": "get_settings"})).get("applied")
+        model = applied.get("model") if isinstance(applied, dict) else None
+        return model if isinstance(model, str) and model else None
+
     async def set_remote_control(
         self,
         enabled: bool,

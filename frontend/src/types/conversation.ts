@@ -1,6 +1,6 @@
 import type { NoteCode } from '../conversation/terminalText'
 import type { GitHubRunPlace, RunTrigger } from './automations'
-import type { ContextUsage, DisplayState, Effort, PermissionMode, RemoteControlState, SessionState } from './api'
+import type { ContextUsage, DisplayState, Effort, PermissionMode, RemoteControlState, ModelSwitch, SessionState } from './api'
 
 // Conversation items as the backend sends them (snapshot `items` and `item.upsert`).
 
@@ -337,6 +337,7 @@ export interface SessionSnapshot {
   external_activity?: boolean
   model?: string | null
   model_resolved?: string | null
+  model_switch?: ModelSwitch | null
   effort?: Effort | null
   permission_mode?: PermissionMode | null
   effort_pending?: boolean

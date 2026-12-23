@@ -591,6 +591,38 @@ def _stub_with_query(*responses: Any) -> StubSdkClient:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("response", "model"),
+    [
+        ({"applied": {"model": "claude-opus-4-8", "effort": "low"}}, "claude-opus-4-8"),
+        # A CLI that does not say which model is applied.
+        ({"applied": {"effort": "low"}}, None),
+        ({"applied": {"model": None}}, None),
+        ({"applied": {"model": ""}}, None),
+        ({}, None),
+    ],
+)
+async def test_applied_model_is_read_from_the_settings(tmp_path, response, model):
+    stub = _stub_with_query(response)
+    client = SdkAgentClient(make_options(tmp_path), sdk_client=stub)
+    await client.connect()
+
+    assert await client.get_applied_model() == model
+
+    assert stub._query.requests == [{"subtype": "get_settings"}]
+
+
+@pytest.mark.anyio
+async def test_applied_model_failure_is_an_agent_error(tmp_path):
+    stub = _stub_with_query(RuntimeError("sem controle"))
+    client = SdkAgentClient(make_options(tmp_path), sdk_client=stub)
+    await client.connect()
+
+    with pytest.raises(AgentError):
+        await client.get_applied_model()
+
+
+@pytest.mark.anyio
 async def test_set_effort_sends_flag_settings_then_checks_applied(tmp_path):
     stub = _stub_with_query({}, {"applied": {"effort": "low"}})
     client = SdkAgentClient(make_options(tmp_path), sdk_client=stub)

@@ -25,14 +25,14 @@ export function artifactName(href: string): string | null {
   }
 }
 
-export function visualizationArtifact(line: string): { name: string; title: string } | null {
+/** `path` is as the Codex wrote it: in its artifacts folder or in a project. */
+export function visualizationArtifact(line: string): { path: string; title: string } | null {
   if (!line.startsWith(VISUALIZATION_PREFIX) || !line.endsWith(VISUALIZATION_SUFFIX)) return null
   try {
     const payload = line.slice(VISUALIZATION_PREFIX.length, -VISUALIZATION_SUFFIX.length)
     const { path, title } = JSON.parse(payload) as { path?: unknown; title?: unknown }
-    const name = typeof path === 'string' ? localArtifactName(path) : null
-    if (!name || !/\.html?$/i.test(name)) return null
-    return { name, title: (typeof title === 'string' && title.trim()) || 'Abrir visualização' }
+    if (typeof path !== 'string' || !path.startsWith('/') || !/\.html?$/i.test(path)) return null
+    return { path, title: (typeof title === 'string' && title.trim()) || 'Abrir visualização' }
   } catch {
     return null
   }
@@ -50,4 +50,14 @@ const imageTypes = new Map([
 export function artifactImageType(name: string): string | undefined {
   const dot = name.lastIndexOf('.')
   return dot > 0 ? imageTypes.get(name.slice(dot + 1).toLowerCase()) : undefined
+}
+
+const mediaTypes = new Map([
+  ['mp4', 'video/mp4'], ['m4v', 'video/mp4'], ['mov', 'video/quicktime'], ['webm', 'video/webm'], ['ogv', 'video/ogg'],
+  ['mp3', 'audio/mpeg'], ['wav', 'audio/wav'], ['m4a', 'audio/mp4'], ['aac', 'audio/aac'], ['ogg', 'audio/ogg'],
+  ['opus', 'audio/ogg'], ['flac', 'audio/flac'],
+])
+
+export function artifactMediaType(name: string): string | undefined {
+  return mediaTypes.get(/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '')
 }

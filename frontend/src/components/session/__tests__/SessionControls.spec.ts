@@ -652,3 +652,57 @@ describe('Remote Control', () => {
     expect(patches).toEqual([])
   })
 })
+
+describe('modelo trocado pelo CLI', () => {
+  const SWITCH = { original_model: 'claude-opus-5-6', fallback_model: 'claude-opus-4-8' }
+  const back = (w: ReturnType<typeof mount>) => w.find('[data-test="model-switch-return"]')
+
+  it('mostra o modelo em uso no lugar do escolhido e oferece a volta', async () => {
+    setup({ model_switch: SWITCH, model_resolved: 'claude-opus-4-8' })
+    const w = await mountControls()
+    const trigger = button(w, 'Modelo')
+    expect(trigger.text()).toBe('Opus 4.8')
+    expect(trigger.attributes('aria-label')).toBe('Modelo: Opus 4.8')
+    expect(trigger.attributes('title')).toBe('O Claude trocou o modelo desta sessão. Escolhido: Sonnet 5.')
+    expect(back(w).text()).toBe('Voltar para Opus 5.6')
+  })
+
+  it('volta numa ação, mandando o modelo escolhido mesmo sendo o salvo', async () => {
+    const { store } = setup({ model_switch: SWITCH })
+    const w = await mountControls()
+    await back(w).trigger('click')
+    await flushPromises()
+    expect(patches).toEqual([{ model: 'sonnet' }])
+    store.receive(makeEvent('session.options', { model: 'sonnet', model_switch: null }, 2, 's1'))
+    await flushPromises()
+    expect(back(w).exists()).toBe(false)
+    expect(button(w, 'Modelo').text()).toBe('Sonnet 5')
+  })
+
+  it('escolher no menu o mesmo modelo também volta', async () => {
+    setup({ model_switch: SWITCH })
+    const w = await mountControls()
+    await button(w, 'Modelo').trigger('click')
+    await body().findAll('[role="menuitemradio"]').find((i) => labelOf(i) === 'Sonnet 5')!.trigger('click')
+    await flushPromises()
+    expect(patches).toEqual([{ model: 'sonnet' }])
+  })
+
+  it('sem escolha salva, volta para o padrão', async () => {
+    setup({ model: null, model_switch: SWITCH })
+    const w = await mountControls()
+    await back(w).trigger('click')
+    await flushPromises()
+    expect(patches).toEqual([{ model: 'default' }])
+  })
+
+  it('sem troca, escolher o mesmo modelo não manda nada', async () => {
+    setup()
+    const w = await mountControls()
+    expect(back(w).exists()).toBe(false)
+    await button(w, 'Modelo').trigger('click')
+    await body().findAll('[role="menuitemradio"]').find((i) => labelOf(i) === 'Sonnet 5')!.trigger('click')
+    await flushPromises()
+    expect(patches).toEqual([])
+  })
+})

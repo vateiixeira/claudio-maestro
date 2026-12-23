@@ -173,6 +173,31 @@ def test_scratchpad_rejects_links_hidden_files_and_untrusted_directories(api, sc
     assert api.get(scratchpad_url(sid, target)).status_code == 404
 
 
+def test_reads_files_in_folders_of_the_scratchpad(api, scratchpad):  # noqa: F811
+    sid, folder = scratchpad
+    target = folder / "prints" / "antes" / "tela 1.png"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"png")
+
+    def url(*names):
+        # The first key is the whole path of the entry in the scratchpad; the next ones, names.
+        first = sha256(os.fsencode(folder / names[0])).hexdigest()
+        return "/".join((f"/api/sessions/{sid}/scratchpad", ".".join(
+            [first, *(sha256(name.encode()).hexdigest() for name in names[1:])]
+        )))
+
+    assert api.get(url("prints", "antes", "tela 1.png")).content == b"png"
+    assert api.get(url("prints", "antes")).status_code == 404
+    assert api.get(url("prints", "antes", "..")).status_code == 404
+    outside = folder.parent / "fora"
+    outside.mkdir()
+    (outside / "segredo.txt").write_text("privado")
+    (folder / "atalho").symlink_to(outside, target_is_directory=True)
+    assert api.get(url("atalho", "segredo.txt")).status_code == 404
+    (folder / "prints").chmod(0o777)
+    assert api.get(url("prints", "antes", "tela 1.png")).status_code == 404
+
+
 def test_reads_project_file_without_allowing_outside_paths(api, home, tmp_path):  # noqa: F811
     root = home / "projeto"
     sid = make_session(api, root)
