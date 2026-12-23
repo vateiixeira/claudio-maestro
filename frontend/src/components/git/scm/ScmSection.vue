@@ -99,13 +99,14 @@ function startOpen(repo: RepoDetails): boolean {
       <p v-if="parts.length > 0" data-test="scm-summary" class="m-0 flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-0.5 text-sm text-fg-muted">
         <span v-for="part in parts" :key="part.part" data-test="scm-summary-part" :data-part="part.part" :class="partClass[part.part]">{{ part.text }}</span>
       </p>
-      <span class="grow" />
-      <slot name="header-actions" />
-      <button type="button" data-test="scm-fetch-all" title="Buscar em todos" :aria-busy="fetchingAll" :disabled="fetchingAll || !loaded" :class="BTN_QUIET" @click="fetchAll">Buscar em todos</button>
-      <button type="button" data-test="scm-refresh" title="Reler o estado git" :aria-busy="refreshing" :disabled="refreshing" :class="BTN_QUIET" @click="details.load(projectId)">Atualizar</button>
-      <button type="button" data-test="scm-collapse-all" aria-label="Recolher todos" title="Recolher todos" :class="GIT_ICON" @click="collapseAll++">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" /></svg>
-      </button>
+      <div class="ml-auto flex shrink-0 items-center gap-1">
+        <slot name="header-actions" />
+        <button type="button" data-test="scm-fetch-all" title="Buscar em todos" :aria-busy="fetchingAll" :disabled="fetchingAll || !loaded" :class="BTN_QUIET" @click="fetchAll">Buscar em todos</button>
+        <button type="button" data-test="scm-refresh" title="Reler o estado git" :aria-busy="refreshing" :disabled="refreshing" :class="BTN_QUIET" @click="details.load(projectId)">Atualizar</button>
+        <button type="button" data-test="scm-collapse-all" aria-label="Recolher todos" title="Recolher todos" :class="GIT_ICON" @click="collapseAll++">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" /></svg>
+        </button>
+      </div>
     </header>
     <p v-if="!loaded && !error" data-test="git-loading" class="m-0 px-1 text-sm text-fg-muted">Carregando…</p>
     <div v-else-if="!loaded" data-test="git-error" class="flex flex-col items-start gap-2 px-1">

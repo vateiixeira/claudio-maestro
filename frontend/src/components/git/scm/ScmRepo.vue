@@ -543,12 +543,12 @@ defineExpose({ ask, act, handlers })
       class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 py-1.5"
       :class="[REPO_ROW_GRID, quietRow ? 'min-h-9 @3xl:min-h-[2.375rem]' : 'min-h-10 @3xl:min-h-[2.875rem]', open ? 'rounded-t-xl border-b border-line bg-card' : 'rounded-md hover:bg-panel']"
     >
-      <button type="button" data-test="scm-repo-toggle" :title="name" :aria-expanded="open" class="order-1 flex min-w-0 flex-[1_1_calc(100%-3.5rem)] cursor-pointer items-center gap-1.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:order-none @xl:max-w-[35%] @xl:flex-none @3xl:col-span-2 @3xl:max-w-none @3xl:gap-3.5 pointer-coarse:min-h-11" @click="open = !open">
+      <button type="button" data-test="scm-repo-toggle" :title="name" :aria-expanded="open" class="order-1 flex min-w-0 flex-[1_1_calc(100%-3.5rem)] cursor-pointer items-center gap-1.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @3xl:order-none @3xl:col-span-2 @3xl:max-w-none @3xl:gap-3.5 pointer-coarse:min-h-11" @click="open = !open">
         <span class="flex w-3.5 shrink-0 justify-center"><IconChevron :open="open" :size="12" class="text-fg-subtle" /></span>
         <RepoName :name="name" :quiet="quietRow" />
         <span v-if="readOnly" data-test="read-only-tag" class="ml-1 text-xs text-fg-subtle">só leitura</span>
       </button>
-      <div class="order-3 flex min-w-0 items-center gap-2 @xl:order-none @xl:max-w-56 @3xl:max-w-full" :class="merging ? 'max-w-full' : 'max-w-[60%]'">
+      <div class="order-3 flex min-w-0 items-center gap-2 @3xl:order-none @3xl:max-w-full" :class="merging ? 'max-w-full' : 'max-w-[60%]'">
         <slot name="branch" :branch="branchName" :dirty="dirty">
           <button
             ref="chip"
@@ -562,9 +562,9 @@ defineExpose({ ask, act, handlers })
           <span v-if="merging" data-test="merging-tag" class="flex shrink-0 items-center gap-1 text-xs text-warning-soft"><IconAlert :size="12" />merge em andamento</span>
         </slot>
       </div>
-      <RepoStateBadges class="order-4 @xl:order-none" :sync="sync" :changes="repo.changed.staged + repo.changed.unstaged + repo.changed.untracked" :error="!!repo.error || !!error" :title="syncTitle" />
+      <RepoStateBadges class="order-4 @3xl:order-none" :sync="sync" :changes="repo.changed.staged + repo.changed.unstaged + repo.changed.untracked" :error="!!repo.error || !!error" :title="syncTitle" />
       <div v-if="!repo.error" class="contents">
-        <div class="order-5 ml-auto flex items-center justify-end gap-1.5 empty:hidden @xl:order-none @3xl:col-start-5 @3xl:empty:flex">
+        <div class="order-5 ml-auto flex items-center justify-end gap-1.5 empty:hidden @3xl:order-none @3xl:col-start-5 @3xl:empty:flex">
           <button
             v-if="showPull"
             type="button"
@@ -586,7 +586,7 @@ defineExpose({ ask, act, handlers })
             @click="pushNow"
           >Enviar <span v-if="aheadCount > 0" data-test="repo-push-count" class="tabular-nums">{{ aheadCount }}</span></button>
         </div>
-        <button ref="moreButton" type="button" data-test="repo-more" :class="GIT_ICON" class="order-2 @xl:order-none @3xl:col-start-6" aria-haspopup="menu" :aria-expanded="moreOpen" :aria-label="`Mais ações de ${name}`" title="Mais ações" @click="moreOpen = !moreOpen">
+        <button ref="moreButton" type="button" data-test="repo-more" :class="GIT_ICON" class="order-2 @3xl:order-none @3xl:col-start-6" aria-haspopup="menu" :aria-expanded="moreOpen" :aria-label="`Mais ações de ${name}`" title="Mais ações" @click="moreOpen = !moreOpen">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
         </button>
       </div>
