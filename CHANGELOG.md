@@ -27,6 +27,20 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - A pergunta que um bot faz num item aparece também no chat, num cartão no fim da conversa, com as opções e a resposta livre. Responder ali vale o mesmo que responder na página do item, e o campo de mensagem continua livre.
 - As conversas que um bot inicia sozinho (workers e rondas de automação) aparecem só na seção Bots do menu lateral, com o estado de cada uma, e não mais em "Conversas abertas". Se uma delas pede permissão ou resposta, aparece mesmo com o bot recolhido.
 
+### Alterado
+
+- Visual novo em todas as telas, com uma função para cada cor: marfim para agir e selecionar, âmbar só para o que espera você. Projetos, bots e agentes ganham emoji e cor próprios, iguais em todo lugar.
+- As telas principais passam para o topo, com a busca (Ctrl K) e o botão Criar sempre à vista. No celular, ficam numa barra inferior, e os diálogos sobem de baixo.
+- A conversa mostra cada pedido como título, com uma pauta do que foi feito nos horários reais; toque para ver os passos. Pedidos anteriores e respostas longas ficam dobrados. A linha junto do campo diz o que está rodando e há quanto tempo, com o botão Parar.
+- Uma conversa vazia traz exemplos de pedido, as mensagens ganham separador por dia e um envio que falhou pode ser usado de novo.
+- Início mostra a pauta do dia: quem trabalhou, quando, e quem espera você.
+- Caixa, Conversas, Entregas, Projetos, bots e Automações guardam busca e filtros no endereço. Recarregar, voltar ou copiar o link mantém a tela.
+- Finalizar, descartar, renomear, adiar ou esquecer um fato acontece na hora e oferece Desfazer.
+- A alma, a memória e os textos longos dos bots abrem por trechos, e dá para editar só um deles.
+- Cor e emoji do projeto mudam pela marca no cabeçalho dele.
+- Preferências ficam em nove assuntos, e a barra de salvar só aparece quando algo mudou.
+- Na interface, Inbox vira Caixa, Home Chat vira Conversa principal, worker vira ajudante e Look around vira Ronda.
+
 ### Removido
 
 - Removida a organização de agentes (agentes, tarefas, rotinas, decisões e avisos), e com ela as telas Agentes e Tarefas, o pedido pelo Início ("O que vamos resolver?"), a aba Organização do projeto, a aba GitHub e a preferência "Avisos dos agentes" das Preferências. Uma nova, baseada no Orca, vem nas próximas versões. As conversas que eram de agentes e estavam em "Sem perguntas" voltam ao modo padrão.

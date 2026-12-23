@@ -26,20 +26,31 @@ Leve, claro, calmo. Ferramenta que some na tarefa: neutra, com pouca cor e cada 
 - Gradientes chamativos, glassmorphism, neon sobre preto, cara de produto de IA genérico.
 - Cor usada como decoração: verde ou laranja em todo lugar até deixar de significar algo.
 - A marca "Claude Code" na interface.
+- Texto todo em maiúsculas, rótulo miúdo acima do título, pontos no meio (·) para juntar dados e nomes técnicos no lugar dos que a pessoa usa.
 
 ## Design Principles
 
 - **Organização antes de sessões.** Início reúne o que espera por você, o trabalho em andamento e o que foi entregue. A conversa fica a um clique, mas não é o ponto de partida.
 - **Leitura antes de tudo.** Diffs, saídas, tabelas e respostas longas precisam ser fáceis de ler; o resto serve a isso.
-- **Cor é sinal.** Verde para ação principal, execução e sucesso; laranja para o que espera o usuário; azul para links e caminhos; vermelho para erro. Todo o resto é neutro. Exceção: as ações da conversa levam um tom discreto por tipo (comando, arquivo, subagente, raciocínio) só no ícone, no rótulo e num fundo de 9%. Esse tom nunca indica estado.
-- **Estado de relance.** Cada estado tem forma própria além da cor (círculo rodando, triângulo esperando, visto finalizada), e o que pede o usuário salta sem virar ruído.
+- **Cor é sinal.** Marfim (`primary`) para agir, selecionar e focar; âmbar (`secondary`) só para o que espera a pessoa; verde (`ok`) para rodando e deu certo; azul (`info`) para novidades e links; vermelho para erro. Um alerta que não pede a pessoa (modo "Sem perguntas", contexto cheio) usa `warning-soft`. Todo o resto é neutro.
+- **Categoria tem cara própria.** Projetos, bots, agentes e tipos de trabalho têm emoji e cor definidos num lugar só (`identity.ts` e `projectIdentity.ts`) e desenhados por `KindMark` e `ProjectMark`. O nome vem sempre escrito ao lado, e a marca não se repete em toda linha de uma lista de iguais.
+- **Estado de relance.** Cada estado tem forma própria além da cor: pêndulo rodando, fermata esperando a pessoa, visto finalizada. A fermata é o único sinal que chama, e vale igual na Caixa, no Início, na coluna e na conversa.
 - **Leve, não IDE.** Na dúvida entre duas soluções, a que mantém o app leve e a leitura clara.
-- **Camadas, não caixas.** As áreas se separam por degraus de superfície e bordas finas, não por contêineres empilhados. Na conversa, as falas são texto e o trabalho entre elas fica numa linha de resumo clicável. Os detalhes ganham uma caixa só quando abertos; a lista de tarefas e a atividade atual ficam no fim do turno.
+- **Camadas, não caixas.** Seções se separam por espaço e uma linha fina. Cartão só para um objeto que se abre ou se responde, e nunca um cartão dentro de outro.
+- **A conversa é uma partitura.** O pedido abre o turno como título, sem balão. Abaixo dele, a pauta mostra o que foi feito em horário real e abre os passos ao toque. Pedidos anteriores e respostas longas ficam dobrados. Quem trabalha, no quê e há quanto tempo fica junto do campo, com o Parar.
+- **Desfazer antes de perguntar.** O que tem volta acontece na hora e oferece "Desfazer". Confirmação fica para o que apaga de vez. A barra de salvar só aparece quando algo mudou.
+- **O endereço guarda a tela.** Busca, aba e filtros ficam na URL (`useUrlFilter`).
+- **Movimento mostra mudança.** Anima só o que mudou por ação da pessoa ou do agente. O que já estava na tela não se anima ao abrir.
+
+## Visual
+
+Títulos e textos em Instrument Sans (88% de largura nos títulos), JetBrains Mono só para código, caminho e branch. Os tokens ficam em `frontend/src/style.css` (`@theme`) e os outros temas em `frontend/src/themes.css`. Peças comuns em `frontend/src/components/ui/`: quatro botões (`buttonStyles.ts`), `TextField`, `ChoiceList`, `ToggleSwitch`, `TextParts` (texto longo por trechos), `SaveBar`, `FigureStrip`, `BarRows`, `GroupHeader` e `PageFrame`.
 
 ## Accessibility & Inclusion
 
 - WCAG AA: texto com contraste mínimo de 4,5:1, indicador de foco com 3:1.
 - Foco de teclado sempre visível; navegação por teclado nos menus e no campo de mensagem.
+- Alvos de toque com 44 px. Abaixo de 1024 px as telas principais ficam numa barra inferior; no celular, os diálogos sobem de baixo.
 - Estados nunca dependem só da cor (forma do ícone e texto acompanham).
 - Respeita `prefers-reduced-motion`.
 - Leitores de tela ouvem respostas concluídas, não cada caractere transmitido.
