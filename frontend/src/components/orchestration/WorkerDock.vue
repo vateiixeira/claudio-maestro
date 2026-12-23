@@ -126,7 +126,7 @@ async function clearFailed() {
       aria-haspopup="true"
       aria-controls="worker-dock-list"
       :aria-expanded="open"
-      class="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-card px-3 text-xs font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-expanded:bg-elevated"
+      class="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-[0.8125rem] pointer-coarse:min-h-11 font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-expanded:bg-elevated"
       @click="open = !open"
     >
       <DockDot :tone="pill.tone" />
@@ -138,21 +138,21 @@ async function clearFailed() {
       id="worker-dock-list"
       data-test="worker-dock-list"
       role="region"
-      aria-label="Workers"
+      aria-label="Ajudantes"
       class="absolute bottom-full left-0 z-30 mb-2 flex max-h-[50vh] w-full flex-col overflow-y-auto rounded-lg border border-line-strong bg-card shadow-lg"
     >
-      <div class="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-        <h2 class="m-0 text-xs font-semibold text-fg-muted">Workers</h2>
+      <div class="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2">
+        <h2 class="m-0 text-sm font-semibold text-fg">Ajudantes</h2>
         <button
           v-if="hasFailure"
           type="button"
           data-test="worker-dock-clear-failed"
-          class="min-h-7 cursor-pointer rounded-md border border-line-strong bg-elevated px-2.5 text-xs font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
+          class="inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-lg border border-line-strong bg-transparent px-3 text-[0.8125rem] font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11"
           :disabled="clearingAll"
           @click="clearFailed"
         >Limpar falhas</button>
       </div>
-      <p v-if="listError" data-test="worker-dock-list-error" role="alert" class="m-0 px-3 pt-2 text-xs text-diff-del-fg">{{ listError }}</p>
+      <p v-if="listError" data-test="worker-dock-list-error" role="alert" class="m-0 px-3.5 pt-2 text-[0.8125rem] text-diff-del-fg">{{ listError }}</p>
       <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
         <WorkerDockRow
           v-for="entry in entries"

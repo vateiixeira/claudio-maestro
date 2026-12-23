@@ -13,14 +13,14 @@ const workerSession = computed(() => (props.entry.kind === 'start' ? props.entry
 </script>
 
 <template>
-  <div data-test="orchestration-timeline-row" :data-kind="entry.kind" class="flex min-w-0 flex-col py-[3px] text-xs text-fg-muted">
+  <div data-test="orchestration-timeline-row" :data-kind="entry.kind" class="flex min-w-0 flex-col py-[3px] text-[0.8125rem] text-fg-muted">
     <div class="flex min-w-0 items-center gap-2">
       <span class="min-w-0 truncate" :title="sentence.text">{{ sentence.text }}</span>
       <RouterLink
         v-if="workerSession"
         :to="`/sessions/${workerSession}`"
         data-test="orchestration-timeline-open"
-        class="shrink-0 font-medium text-ok-soft hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        class="shrink-0 font-medium text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >Abrir</RouterLink>
     </div>
     <span v-if="sentence.detail" data-test="orchestration-timeline-detail" class="break-words text-fg-subtle">{{ sentence.detail }}</span>

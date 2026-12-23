@@ -251,8 +251,8 @@ describe('marca de worker de orquestração', () => {
   it('conversa de worker ganha um ícone discreto no grupo de detalhes', async () => {
     const row = await mountRow({ orchestration_role: 'worker', display_state: 'waiting', state: 'idle' })
     const mark = row.get('[data-test="row-worker"]')
-    expect(mark.attributes('title')).toBe('Worker de orquestração')
-    expect(mark.attributes('aria-label')).toBe('Worker de orquestração')
+    expect(mark.attributes('title')).toBe('Ajudante de outra conversa')
+    expect(mark.attributes('aria-label')).toBe('Ajudante de outra conversa')
     expect(mark.classes()).toContain('row-detail')
     expect(mark.element.parentElement).toBe(row.get('[data-test="row-line"]').element)
   })
@@ -267,7 +267,7 @@ describe('marca de worker de orquestração', () => {
   it('entra no resumo compacto junto das outras marcas', async () => {
     useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'et1' })]
     const row = await mountRow({ orchestration_role: 'worker', label_ids: [1], display_state: 'waiting', state: 'idle' })
-    expect(row.get('[data-test="row-details"]').attributes('title')).toContain('Worker de orquestração')
+    expect(row.get('[data-test="row-details"]').attributes('title')).toContain('Ajudante de outra conversa')
   })
 
   it('worker parado não aparece como "Não lida", "Sua vez" nem "Em segundo plano"', async () => {

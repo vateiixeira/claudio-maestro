@@ -33,7 +33,7 @@ describe('rótulo do turno que começa com correio', () => {
 
   it('sem título conhecido usa o id; do coordenador diz "Coordenador"', () => {
     expect(mailTurnLabel([message()], () => undefined)).toBe('ctx_1, Relato, Terminei')
-    expect(mailTurnLabel([message({ from: 'run:r1', type: 'question', subject: 'Posso?' })], () => undefined)).toBe('Coordenador, Pergunta, Posso?')
+    expect(mailTurnLabel([message({ from: 'run:r1', type: 'question', subject: 'Posso?' })], () => undefined)).toBe('Quem coordena, Pergunta, Posso?')
   })
 
   it('sem mensagens devolve null', () => {

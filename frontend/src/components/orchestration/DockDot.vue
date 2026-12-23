@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import type { DockTone } from '../../orchestration/dockState'
+import IconAlert from '../icons/IconAlert.vue'
+import IconCheck from '../icons/IconCheck.vue'
+import IconCircle from '../icons/IconCircle.vue'
+import IconFermata from '../icons/IconFermata.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 
-// The colored dot of a worker or of the pill. Working is a dotted ring that turns (still when the person asks for less motion).
-defineProps<{ tone: DockTone }>()
+// The state of a helper, or of all of them in the pill: the same shapes as the rest of the app. The fermata is only for the
+// one that waits for the person.
+const props = defineProps<{ tone: DockTone }>()
+
+const MARKS = {
+  person: [IconFermata, 'text-secondary'],
+  red: [IconAlert, 'text-diff-del-fg'],
+  yellow: [IconCircle, 'text-warning-soft'],
+  working: [IconPendulum, 'text-ok'],
+  green: [IconCheck, 'text-fg-muted'],
+  gray: [IconCircle, 'text-fg-subtle'],
+} as const
 </script>
 
 <template>
-  <span
-    data-test="worker-dock-dot"
-    aria-hidden="true"
-    class="inline-block size-2.5 shrink-0 rounded-full"
-    :class="{
-      'bg-diff-del-fg': tone === 'red',
-      'bg-warning-soft': tone === 'yellow',
-      'bg-ok': tone === 'green',
-      'bg-fg-subtle': tone === 'gray',
-      'border-2 border-ok motion-safe:animate-pulse': tone === 'working',
-    }"
-  />
+  <component :is="MARKS[props.tone][0]" :size="14" data-test="worker-dock-mark" aria-hidden="true" class="shrink-0" :class="MARKS[props.tone][1]" />
 </template>

@@ -65,7 +65,7 @@ describe('pílula dos workers', () => {
     await flushPromises()
     const pill = w.get('[data-test="worker-dock-pill"]')
     expect(pill.text()).toContain('1 precisa de você')
-    expect(pill.attributes('data-tone')).toBe('red')
+    expect(pill.attributes('data-tone')).toBe('person')
   })
 
   it('404 (conversa apagada) não renderiza nada nem registra erro', async () => {
@@ -130,9 +130,9 @@ describe('lista dos workers', () => {
     await w.get('[data-test="worker-dock-pill"]').trigger('click')
     const row = w.get('[data-test="worker-dock-row"]')
     expect(row.text()).toContain('Migrar o banco')
-    expect(row.text()).toContain('Ocioso')
+    expect(row.text()).toContain('Parado')
     expect(row.attributes('data-state')).toBe('idle')
-    expect(row.find('[aria-label="Codex"]').exists()).toBe(true)
+    expect(row.text()).toContain('Codex')
     expect(row.get('a').attributes('href')).toBe('/sessions/w0')
   })
 
@@ -258,7 +258,7 @@ describe('falhas', () => {
     const w = mountDock()
     await flushPromises()
     await w.get('[data-test="worker-dock-pill"]').trigger('click')
-    expect(w.get('[data-test="worker-dock-list"]').text()).toContain('Workers')
+    expect(w.get('[data-test="worker-dock-list"]').text()).toContain('Ajudantes')
     await w.get('[data-test="worker-dock-clear-failed"]').trigger('click')
     await flushPromises()
     expect(calls).toEqual(['clear-failed'])

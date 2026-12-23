@@ -26,7 +26,7 @@ import { botRoute } from '../../bots/routes'
 import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
 
-const WORKER_LABEL = 'Worker de orquestração'
+const WORKER_LABEL = 'Ajudante de outra conversa'
 // `botId`: the row belongs to the conversations of a bot, which open on the page of the bot instead of their own page.
 // `automationRun`: a run of an automation opened the conversation, which the row marks with a calendar.
 const props = withDefaults(

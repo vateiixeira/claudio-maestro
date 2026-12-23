@@ -5,7 +5,7 @@ export type DockState =
   | 'starting' | 'running' | 'idle' | 'coordinator' | 'waiting'
   | 'needs-you' | 'failed' | 'unexpected' | 'stopping' | 'unavailable'
 
-export type DockTone = 'red' | 'yellow' | 'working' | 'green' | 'gray'
+export type DockTone = 'person' | 'red' | 'yellow' | 'working' | 'green' | 'gray'
 
 /** A worker that has been "starting" for longer than this is no longer believed. */
 const STARTING_MAX_MS = 60 * 60 * 1000
@@ -13,8 +13,8 @@ const STARTING_MAX_MS = 60 * 60 * 1000
 const LABELS: Record<DockState, string> = {
   starting: 'Iniciando',
   running: 'Rodando',
-  idle: 'Ocioso',
-  coordinator: 'Esperando o coordenador',
+  idle: 'Parado',
+  coordinator: 'Esperando quem coordena',
   waiting: 'No limite de uso',
   'needs-you': 'Esperando você',
   failed: 'Falhou',
@@ -29,7 +29,7 @@ const TONES: Record<DockState, DockTone> = {
   idle: 'green',
   coordinator: 'yellow',
   waiting: 'yellow',
-  'needs-you': 'red',
+  'needs-you': 'person',
   failed: 'red',
   unexpected: 'red',
   stopping: 'working',
@@ -72,9 +72,9 @@ export function dockState(row: DockRow, session: Session | undefined, now: numbe
   return 'idle'
 }
 
-const TONE_ORDER: DockTone[] = ['red', 'yellow', 'working', 'green', 'gray']
+const TONE_ORDER: DockTone[] = ['person', 'red', 'yellow', 'working', 'green', 'gray']
 
-/** The text and the dot color of the pill that closes the dock. */
+/** The text and the mark of the pill that closes the dock. */
 export function dockPill(states: DockState[]): { text: string; tone: DockTone } {
   const count = (...wanted: DockState[]) => states.filter((state) => wanted.includes(state)).length
   const needs = count('needs-you')
@@ -84,7 +84,7 @@ export function dockPill(states: DockState[]): { text: string; tone: DockTone } 
   if (needs > 0) text = needs === 1 ? '1 precisa de você' : `${needs} precisam de você`
   else if (failed > 0) text = failed === 1 ? '1 falhou' : `${failed} falharam`
   else if (running > 0) text = `${running} rodando`
-  else text = states.length === 1 ? '1 worker' : `${states.length} workers`
+  else text = states.length === 1 ? '1 ajudante' : `${states.length} ajudantes`
   const tones = states.map(dockTone)
   const tone = TONE_ORDER.find((candidate) => tones.includes(candidate)) ?? 'gray'
   return { text, tone }

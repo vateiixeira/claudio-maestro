@@ -115,8 +115,8 @@ describe('placeTimeline', () => {
 
 describe('texto das entradas', () => {
   it('início e follow-up', () => {
-    expect(timelineText(start(1)).text).toBe('Worker iniciado, Migrar o banco')
-    expect(timelineText(start(1, { followUp: true })).text).toBe('Follow-up, Migrar o banco')
+    expect(timelineText(start(1)).text).toBe('Ajudante começou, Migrar o banco')
+    expect(timelineText(start(1, { followUp: true })).text).toBe('Novo pedido ao ajudante, Migrar o banco')
   })
   it('aprovação da pessoa', () => {
     expect(timelineText(approval(1)).text).toBe('Você permitiu Bash para Limpar a pasta')
@@ -124,14 +124,14 @@ describe('texto das entradas', () => {
   })
   it('aprovação do coordenador, com o motivo', () => {
     const allowed = timelineText(approval(1, { by: 'coordinator', reason: 'É só leitura' }))
-    expect(allowed.text).toBe('O coordenador permitiu Bash para Limpar a pasta')
-    expect(allowed.detail).toBe('Motivo do coordenador: É só leitura')
-    expect(timelineText(approval(1, { by: 'coordinator', decision: 'deny' })).text).toBe('O coordenador negou Bash para Limpar a pasta')
+    expect(allowed.text).toBe('Quem coordena permitiu Bash para Limpar a pasta')
+    expect(allowed.detail).toBe('Motivo: É só leitura')
+    expect(timelineText(approval(1, { by: 'coordinator', decision: 'deny' })).text).toBe('Quem coordena negou Bash para Limpar a pasta')
     expect(timelineText(approval(1, { by: 'coordinator' })).detail).toBeNull()
   })
-  it('respondido no chat do worker e fechado porque o worker terminou', () => {
-    expect(timelineText(approval(1, { by: 'worker_chat' })).text).toBe('Bash para Limpar a pasta respondido no chat do worker')
-    expect(timelineText(approval(1, { by: 'worker_ended', decision: null })).text).toBe('Bash para Limpar a pasta fechado: o worker terminou')
+  it('respondido no chat do worker e fechado porque o ajudante terminou', () => {
+    expect(timelineText(approval(1, { by: 'worker_chat' })).text).toBe('Bash para Limpar a pasta respondido na conversa do ajudante')
+    expect(timelineText(approval(1, { by: 'worker_ended', decision: null })).text).toBe('Bash para Limpar a pasta fechado: o ajudante terminou')
   })
   it('sem título da tarefa ou do pedido, a frase continua inteira', () => {
     expect(timelineText(approval(1, { taskTitle: null })).text).toBe('Você permitiu Bash')
@@ -155,7 +155,7 @@ describe('linha da linha do tempo', () => {
   it('a aprovação mostra o motivo do coordenador', () => {
     const router = createAppRouter(createMemoryHistory())
     const w = mount(OrchestrationTimelineRow, { props: { entry: approval(1, { by: 'coordinator', reason: 'Seguro' }) }, global: { plugins: [router] } })
-    expect(w.get('[data-test="orchestration-timeline-row"]').text()).toContain('Motivo do coordenador: Seguro')
+    expect(w.get('[data-test="orchestration-timeline-row"]').text()).toContain('Motivo: Seguro')
   })
 })
 
@@ -186,8 +186,8 @@ describe('na conversa do coordenador', () => {
     const items = [user('u1', 100), reply('r1', 110), reply('r2', 130)]
     const w = await mountThread('coordinator', items, [start(120)])
     const html = w.get('[data-test="turn"]').html()
-    expect(html.indexOf('resposta r1')).toBeLessThan(html.indexOf('Worker iniciado'))
-    expect(html.indexOf('Worker iniciado')).toBeLessThan(html.indexOf('resposta r2'))
+    expect(html.indexOf('resposta r1')).toBeLessThan(html.indexOf('Ajudante começou'))
+    expect(html.indexOf('Ajudante começou')).toBeLessThan(html.indexOf('resposta r2'))
   })
 
   it('a conversa que não é de coordenador não mostra a linha do tempo', async () => {

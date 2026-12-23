@@ -79,10 +79,10 @@ const panelId = computed(() => `agent-mail-${props.item.id}`)
     :data-item-id="item.id"
     :data-highlighted="highlighted ? 'true' : undefined"
     tabindex="-1"
-    class="flex w-full flex-col gap-1 rounded-lg border border-line bg-card/60 px-3 py-1.5 text-xs outline-none"
+    class="flex w-full flex-col gap-1 rounded-lg border border-line bg-card/60 px-3 py-1.5 text-[0.8125rem] outline-none"
     :class="highlighted ? 'ring-2 ring-primary' : ''"
   >
-    <span class="sr-only">Correio de agente:</span>
+    <span class="sr-only">Mensagem entre agentes:</span>
     <div v-for="(message, index) in shown" :key="message.id" data-test="agent-mail-message" class="flex min-h-6 items-center gap-2">
       <span data-test="agent-mail-sender" class="max-w-[14rem] shrink-0 truncate font-medium text-fg">{{ sender(message) }}</span>
       <span data-test="agent-mail-type" class="shrink-0 rounded border border-line-strong px-1.5 text-xs leading-4 text-fg-muted">{{ typeWord(message.type) }}</span>
@@ -96,9 +96,9 @@ const panelId = computed(() => `agent-mail-${props.item.id}`)
         data-test="agent-mail-toggle"
         :aria-expanded="open"
         :aria-controls="panelId"
-        :aria-label="open ? 'Recolher o cartão' : 'Ler o cartão inteiro'"
-        :title="open ? 'Recolher o cartão' : 'Ler o cartão inteiro'"
-        class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        :aria-label="open ? 'Recolher a mensagem' : 'Ler a mensagem inteira'"
+        :title="open ? 'Recolher a mensagem' : 'Ler a mensagem inteira'"
+        class="flex size-7 pointer-coarse:size-11 shrink-0 cursor-pointer items-center justify-center rounded border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
         @click="open = !open"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="transition-transform" :class="open ? 'rotate-180' : ''" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -116,8 +116,8 @@ const panelId = computed(() => `agent-mail-${props.item.id}`)
       <span v-if="request.name" data-test="bot-request-name" class="font-medium text-fg">{{ request.name }}</span>
       <span v-if="request.reason" data-test="bot-request-reason" class="text-fg-subtle">{{ request.reason }}</span>
     </div>
-    <p v-if="hidden" data-test="agent-mail-more" class="m-0 text-fg-subtle">+{{ hidden }}, {{ messages.length }} mensagens</p>
-    <p v-if="pointer" data-test="agent-mail-pointer" class="m-0 text-fg-subtle">Mensagem grande demais para o chat: o agente lê com check</p>
+    <p v-if="hidden" data-test="agent-mail-more" class="m-0 text-fg-subtle">Mais {{ hidden }}, {{ messages.length }} mensagens ao todo</p>
+    <p v-if="pointer" data-test="agent-mail-pointer" class="m-0 text-fg-subtle">Mensagem grande demais para aparecer aqui: o agente lê inteira</p>
     <pre
       v-if="open"
       :id="panelId"

@@ -125,10 +125,10 @@ describe('rótulos e tons', () => {
   const cases: Array<[DockState, string, string]> = [
     ['starting', 'Iniciando', 'working'],
     ['running', 'Rodando', 'working'],
-    ['idle', 'Ocioso', 'green'],
-    ['coordinator', 'Esperando o coordenador', 'yellow'],
+    ['idle', 'Parado', 'green'],
+    ['coordinator', 'Esperando quem coordena', 'yellow'],
     ['waiting', 'No limite de uso', 'yellow'],
-    ['needs-you', 'Esperando você', 'red'],
+    ['needs-you', 'Esperando você', 'person'],
     ['failed', 'Falhou', 'red'],
     ['unexpected', 'Parou inesperadamente', 'red'],
     ['stopping', 'Parando…', 'working'],
@@ -162,12 +162,14 @@ describe('dockPill', () => {
   })
 
   it('o resto é a contagem de workers', () => {
-    expect(dockPill(['idle']).text).toBe('1 worker')
-    expect(dockPill(['idle', 'coordinator']).text).toBe('2 workers')
+    expect(dockPill(['idle']).text).toBe('1 ajudante')
+    expect(dockPill(['idle', 'coordinator']).text).toBe('2 ajudantes')
   })
 
-  it('o ponto leva o pior tom: red, yellow, working, green, gray', () => {
-    expect(dockPill(['running', 'needs-you', 'idle']).tone).toBe('red')
+  it('o ponto leva o pior tom: person, red, yellow, working, green, gray', () => {
+    expect(dockPill(['running', 'needs-you', 'idle']).tone).toBe('person')
+    expect(dockPill(['running', 'failed', 'needs-you']).tone).toBe('person')
+    expect(dockPill(['running', 'failed']).tone).toBe('red')
     expect(dockPill(['running', 'coordinator', 'idle']).tone).toBe('yellow')
     expect(dockPill(['running', 'idle']).tone).toBe('working')
     expect(dockPill(['idle', 'unavailable']).tone).toBe('green')

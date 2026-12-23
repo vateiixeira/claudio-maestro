@@ -321,7 +321,7 @@ describe('cartão de pedido entre bots', () => {
   it('correio de orquestração comum não ganha o cartão de pedido', () => {
     const w = mountCard(message({ from: 'run:r1', bot_request: null }))
     expect(w.find('[data-test="bot-request"]').exists()).toBe(false)
-    expect(w.get('[data-test="agent-mail-sender"]').text()).toBe('Coordenador')
+    expect(w.get('[data-test="agent-mail-sender"]').text()).toBe('Quem coordena')
   })
 })
 
@@ -335,7 +335,7 @@ describe('senderLabel', () => {
   })
 
   it('os outros endereços seguem como antes', () => {
-    expect(senderLabel('run:r1', none)).toBe('Coordenador')
+    expect(senderLabel('run:r1', none)).toBe('Quem coordena')
     expect(senderLabel('dispatch:d1', (id) => (id === 'd1' ? 'Migrar' : undefined))).toBe('Migrar')
     expect(senderLabel('algo:x', none)).toBe('algo:x')
   })

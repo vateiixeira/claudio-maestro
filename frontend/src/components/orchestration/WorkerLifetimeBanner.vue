@@ -71,7 +71,7 @@ async function keepOpen(keep: boolean) {
 }
 
 const buttonClass =
-  'min-h-7 shrink-0 cursor-pointer rounded-md border border-line-strong bg-elevated px-2.5 text-xs font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60'
+  'inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-lg border border-line-strong bg-transparent px-3 text-[0.8125rem] font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60 pointer-coarse:min-h-11'
 </script>
 
 <template>
@@ -79,20 +79,20 @@ const buttonClass =
     v-if="lifetime && strip"
     data-test="worker-lifetime-banner"
     :data-state="strip"
-    aria-label="Vida do worker"
-    class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-1.5 text-xs text-fg-muted"
+    aria-label="Quando esta conversa fecha"
+    class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-4 py-1.5 text-[0.8125rem] text-fg-muted"
   >
     <RouterLink
       v-if="lifetime.coordinatorSessionId"
       :to="{ name: 'session', params: { id: lifetime.coordinatorSessionId } }"
       data-test="worker-lifetime-coordinator"
       class="max-w-full truncate font-medium text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-    >Worker de {{ lifetime.coordinatorTitle || 'Conversa sem título' }}</RouterLink>
-    <span v-else data-test="worker-lifetime-coordinator" class="font-medium text-fg">Worker</span>
+    >Ajudante de {{ lifetime.coordinatorTitle || 'Conversa sem título' }}</RouterLink>
+    <span v-else data-test="worker-lifetime-coordinator" class="font-medium text-fg">Ajudante</span>
 
     <span data-test="worker-lifetime-text" class="min-w-0 grow">
       <template v-if="strip === 'working'">Fecha 2 min depois de terminar</template>
-      <template v-else-if="strip === 'armed'">Terminou, fecha em <span class=" tabular-nums">{{ countdown }}</span></template>
+      <template v-else-if="strip === 'armed'">Terminou, fecha em <span class="tabular-nums">{{ countdown }}</span></template>
       <template v-else-if="strip === 'kept'">Mantida aberta</template>
       <template v-else>Fica aberta</template>
     </span>

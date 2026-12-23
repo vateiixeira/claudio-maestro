@@ -47,7 +47,7 @@ describe('correio de agente', () => {
   it('mostra remetente, palavra do tipo, assunto e primeira linha', () => {
     const w = mountRow(mail([message(1, { from: 'run:r1', type: 'status', subject: 'Andamento', first_line: 'Metade pronta' })]))
     const row = w.get('[data-test="agent-mail-row"]')
-    expect(row.text()).toContain('Coordenador')
+    expect(row.text()).toContain('Quem coordena')
     expect(row.text()).toContain('Status')
     expect(row.text()).toContain('Andamento')
     expect(row.text()).toContain('Metade pronta')
@@ -89,10 +89,10 @@ describe('correio de agente', () => {
     expect(w.find('[data-test="agent-mail-text"]').exists()).toBe(false)
   })
 
-  it('um lote de 7 mostra 5 linhas, "+2" e "7 mensagens"', () => {
+  it('um lote de 7 mostra 5 linhas, "Mais 2" e "7 mensagens"', () => {
     const w = mountRow(mail(Array.from({ length: 7 }, (_, i) => message(i + 1))))
     expect(w.findAll('[data-test="agent-mail-message"]')).toHaveLength(5)
-    expect(w.get('[data-test="agent-mail-more"]').text()).toContain('+2')
+    expect(w.get('[data-test="agent-mail-more"]').text()).toContain('Mais 2')
     expect(w.get('[data-test="agent-mail-more"]').text()).toContain('7 mensagens')
   })
 
@@ -103,7 +103,7 @@ describe('correio de agente', () => {
   })
 
   it('o cartão que só aponta diz que a mensagem é grande demais', () => {
-    expect(mountRow(mail([message(1)], true)).text()).toContain('Mensagem grande demais para o chat: o agente lê com check')
+    expect(mountRow(mail([message(1)], true)).text()).toContain('Mensagem grande demais para aparecer aqui: o agente lê inteira')
     expect(mountRow(mail([message(1)], false)).text()).not.toContain('Mensagem grande demais')
   })
 

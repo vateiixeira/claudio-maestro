@@ -29,7 +29,7 @@ export function senderLabel(
 ): string {
   if (from.startsWith('bot:')) return botNameOf(from.slice('bot:'.length)) ?? 'Bot'
   if (from.startsWith('maestro:')) return botNameOf(from.slice('maestro:'.length)) ?? 'Maestro'
-  if (from.startsWith('run:')) return 'Coordenador'
+  if (from.startsWith('run:')) return 'Quem coordena'
   if (from.startsWith('dispatch:')) {
     const id = from.slice('dispatch:'.length)
     return titleOf(id) ?? id

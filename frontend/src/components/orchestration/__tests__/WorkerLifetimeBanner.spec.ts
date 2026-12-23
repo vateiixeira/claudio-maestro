@@ -189,7 +189,7 @@ describe('faixa de vida do worker', () => {
     vi.stubGlobal('fetch', routeFetch({ [WORKER]: () => jsonResponse(lifetime()) }))
     const { wrapper, router } = await mountBanner()
     const link = wrapper.get('[data-test="worker-lifetime-coordinator"]')
-    expect(link.text()).toBe('Worker de Migrar o banco')
+    expect(link.text()).toBe('Ajudante de Migrar o banco')
     expect(link.element.tagName).toBe('A')
     await link.trigger('click')
     await flushPromises()
@@ -201,7 +201,7 @@ describe('faixa de vida do worker', () => {
     vi.stubGlobal('fetch', routeFetch({ [WORKER]: () => jsonResponse(lifetime({ coordinatorSessionId: null, coordinatorTitle: null })) }))
     const { wrapper } = await mountBanner()
     const seal = wrapper.get('[data-test="worker-lifetime-coordinator"]')
-    expect(seal.text()).toBe('Worker')
+    expect(seal.text()).toBe('Ajudante')
     expect(seal.element.tagName).not.toBe('A')
     expect(wrapper.find('a').exists()).toBe(false)
   })
@@ -210,7 +210,7 @@ describe('faixa de vida do worker', () => {
     session('running')
     vi.stubGlobal('fetch', routeFetch({ [WORKER]: () => jsonResponse(lifetime({ coordinatorTitle: '' })) }))
     const { wrapper } = await mountBanner()
-    expect(wrapper.get('[data-test="worker-lifetime-coordinator"]').text()).toBe('Worker de Conversa sem título')
+    expect(wrapper.get('[data-test="worker-lifetime-coordinator"]').text()).toBe('Ajudante de Conversa sem título')
   })
 
   it('o worker que volta a trabalhar troca a contagem pelo aviso do fim', async () => {

@@ -59,7 +59,7 @@ const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 /** The sentence of an entry and, when it has one, a second line. */
 export function timelineText(entry: DockTimelineEntry): { text: string; detail: string | null } {
   if (entry.kind === 'start') {
-    return { text: `${entry.followUp ? 'Follow-up' : 'Worker iniciado'}, ${entry.title}`, detail: null }
+    return { text: `${entry.followUp ? 'Novo pedido ao ajudante' : 'Ajudante começou'}, ${entry.title}`, detail: null }
   }
   const what = `${subject(entry.title)}${entry.taskTitle ? ` para ${entry.taskTitle}` : ''}`
   const verb = entry.decision === 'allow' ? 'permitiu' : entry.decision === 'deny' ? 'negou' : 'respondeu'
@@ -67,10 +67,10 @@ export function timelineText(entry: DockTimelineEntry): { text: string; detail: 
     case 'person':
       return { text: `Você ${verb} ${what}`, detail: null }
     case 'coordinator':
-      return { text: `O coordenador ${verb} ${what}`, detail: entry.reason ? `Motivo do coordenador: ${entry.reason}` : null }
+      return { text: `Quem coordena ${verb} ${what}`, detail: entry.reason ? `Motivo: ${entry.reason}` : null }
     case 'worker_chat':
-      return { text: `${upper(what)} respondido no chat do worker`, detail: null }
+      return { text: `${upper(what)} respondido na conversa do ajudante`, detail: null }
     default:
-      return { text: `${upper(what)} fechado: o worker terminou`, detail: null }
+      return { text: `${upper(what)} fechado: o ajudante terminou`, detail: null }
   }
 }
