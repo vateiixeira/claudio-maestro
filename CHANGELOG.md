@@ -33,7 +33,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 - Visual novo em todas as telas, com uma função para cada cor: marfim para agir e selecionar, âmbar só para o que espera você. Projetos, bots e agentes ganham emoji e cor próprios, iguais em todo lugar.
 - As telas principais passam para o topo, com a busca (Ctrl K) e o botão Criar sempre à vista. No celular, ficam numa barra inferior, e os diálogos sobem de baixo.
-- A conversa mostra cada pedido como título, com uma pauta do que foi feito nos horários reais; toque para ver os passos. Pedidos anteriores e respostas longas ficam dobrados. A linha junto do campo diz o que está rodando e há quanto tempo, com o botão Parar.
+- A conversa tem cara de chat: as suas mensagens ficam à direita, em balão, e as respostas à esquerda, com o rosto, o nome e a hora de quem responde. Mensagens seguidas ficam juntas, e as que esperam na fila aparecem depois do trabalho em curso, só no contorno. Código e tabelas usam a largura toda da coluna, que ficou mais estreita em telas grandes. Cada resposta traz uma pauta do que foi feito nos horários reais, recolhida numa linha que abre ao toque. Pedidos anteriores e respostas longas ficam dobrados. A linha junto do campo diz o que está rodando e há quanto tempo, com o botão Parar.
 - Uma conversa vazia traz exemplos de pedido, as mensagens ganham separador por dia e um envio que falhou pode ser usado de novo.
 - Início mostra a pauta do dia: quem trabalhou, quando, e quem espera você.
 - Caixa, Conversas, Entregas, Projetos, bots e Automações guardam busca e filtros no endereço. Recarregar, voltar ou copiar o link mantém a tela.
