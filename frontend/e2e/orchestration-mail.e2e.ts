@@ -12,6 +12,9 @@ const CARD = [
   'Relato de Migrar o banco: terminei as migrations e rodei os testes, tudo verde.',
 ].join('\n')
 
+// A list still being read when the page closes is not an error of the test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 async function stage(page: Page, options: { role?: 'coordinator' | null; timeline?: (workerId: string) => unknown[]; origin?: Record<string, unknown> } = {}) {
   await page.routeWebSocket(/\/ws$/, () => {})
   const sessions = await page.request.get('/api/sessions', { headers: { 'X-Maestro': '1' } }).then((r) => r.json()) as Array<{ session_id: string; title: string }>
