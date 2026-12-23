@@ -13,7 +13,7 @@ import { groupNodeKind } from '../../conversation/work'
 import type { DockTimelineEntry } from '../../types/api'
 import type { ConversationItem, ToolItem } from '../../types/conversation'
 import type { TaskEntry } from '../../conversation/tasks'
-import { hasMarks, type TurnMarks } from '../../orchestration/timeline'
+import type { TurnMarks } from '../../orchestration/timeline'
 import OrchestrationTimelineRow from '../orchestration/OrchestrationTimelineRow.vue'
 
 /** The rail of one turn: its text, thinking and tool rows, with the work blocks folded. */
@@ -44,8 +44,8 @@ const props = defineProps<{
 const emit = defineEmits<{ toggle: [entry: { id: string; items: ToolItem[] }]; reveal: []; unfold: [] }>()
 
 /** An answer with nothing else in sight is just the words under the name: no thread, no dot. */
-const isPlain = (rows: { entry: TurnEntry }[]) =>
-  rows.length === 1 && rows[0]!.entry.kind === 'item' && rows[0]!.entry.item.type === 'text' && !hasMarks(props.marks)
+const isPlain = (rows: { entry: TurnEntry; index: number }[]) =>
+  rows.length === 1 && rows[0]!.entry.kind === 'item' && rows[0]!.entry.item.type === 'text' && !props.marks?.[rows[0]!.index]?.length
 /** The entries in at most two stretches: the folded one and the rest. */
 const stretches = computed(() => {
   const all = props.entries.map((entry, index) => ({ entry, index }))

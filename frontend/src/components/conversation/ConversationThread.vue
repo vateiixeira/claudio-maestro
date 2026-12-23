@@ -807,7 +807,7 @@ function resolvePrompt(promptId: string) {
                   </span>
                   <button v-if="foldable" type="button" data-test="turn-fold" :aria-expanded="unfolded.has(key)" class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-[0.8125rem] font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11" @click="toggleIn(unfolded, key)">
                     <TurnScore v-if="score && !unfolded.has(key)" compact :score="score" class="w-24 max-sm:hidden" />
-                    {{ unfolded.has(key) ? 'Esconder os passos' : 'Ver os passos' }}<IconChevron :open="unfolded.has(key)" :size="13" />
+                    <span v-if="unfolded.has(key)">Esconder<span class="max-sm:sr-only"> os passos</span></span><span v-else>Ver os passos</span><IconChevron :open="unfolded.has(key)" :size="13" />
                   </button>
                   <button v-else-if="wholeScore(done, score)" type="button" data-test="score-toggle" :aria-expanded="scoreOpen.has(key)" :aria-label="scoreOpen.has(key) ? 'Esconder a linha do tempo' : 'Ver a linha do tempo'" :title="scoreOpen.has(key) ? 'Esconder a linha do tempo' : 'Ver a linha do tempo'" class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11" @click="toggleIn(scoreOpen, key)">
                     <TurnScore compact :score="wholeScore(done, score)!" class="w-24 max-sm:w-14" /><IconChevron :open="scoreOpen.has(key)" :size="13" />
