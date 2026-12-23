@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DayMark from './DayMark.vue'
 import RailNode from './RailNode.vue'
 import ConversationBlock from './ConversationBlock.vue'
 import WorkBlock from './WorkBlock.vue'
@@ -26,6 +27,8 @@ const props = defineProps<{
   isOpen: (entry: { id: string; items: ToolItem[] }) => boolean
   /** Lines of the orchestration timeline, by the entry they go after (`-1`: before the first one). */
   marks?: TurnMarks
+  /** Days that start inside the turn (Unix seconds), by the entry they go before. */
+  days?: Record<number, number>
 }>()
 defineEmits<{ toggle: [entry: { id: string; items: ToolItem[] }]; reveal: [] }>()
 
@@ -50,6 +53,7 @@ const endOf = (index: number): number | null => {
       <OrchestrationTimelineRow class="min-w-0 grow" :entry="mark" />
     </div>
     <template v-for="(entry, index) in entries" :key="entryKey(entry)">
+    <DayMark v-if="days?.[index] !== undefined" :at="days[index]!" />
     <div data-test="turn-entry" class="relative flex items-start gap-3" :class="{ 'animate-enter': isLive(entryKey(entry)) }">
       <template v-if="entry.kind === 'group'">
         <RailNode :kind="groupNodeKind(entry.items, sessionActive, waitingIds)" align="group" :live="isLive(entryKey(entry))" />

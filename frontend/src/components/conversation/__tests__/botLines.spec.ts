@@ -5,6 +5,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../../router'
 import { jsonResponse, makeBot, makeBotChat, makeProject, makeSession, makeSnapshot, routeFetch } from '../../../test/factories'
+import { clockNow } from '../../../minuteClock'
 import { senderLabel } from '../../../orchestration/mail'
 import { SESSION_ID_KEY } from '../../../stores/changesPanel'
 import { useBotsStore } from '../../../stores/bots'
@@ -360,6 +361,39 @@ async function mountThread(items: unknown[], opts: { bot?: ReturnType<typeof bot
   await flushPromises()
   return w
 }
+
+describe('marcas de data', () => {
+  const NOW = new Date(2026, 11, 23, 10)
+  const at = (day: number, hour = 9) => new Date(2026, 11, day, hour).getTime() / 1000
+  const items = [
+    user({ id: 'u1', at: at(21) }), reply({ id: 'r1', at: at(21, 10) }), notice({ id: 'n1', at: at(22, 3) }), user({ id: 'u2', at: at(23) }),
+  ]
+  const labels = (w: Awaited<ReturnType<typeof mountThread>>) => w.findAll('[data-test="day-mark"]').map((mark) => mark.text())
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    clockNow.value = NOW.getTime()
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('o chat do bot mostra o dia de cada trecho, também no meio de um turno', async () => {
+    const w = await mountThread(items, { botRow: {} })
+    expect(labels(w)).toEqual(['Segunda-feira, 21 de dezembro', 'Ontem', 'Hoje'])
+    const html = w.html()
+    expect(html.indexOf('Ontem')).toBeGreaterThan(html.indexOf('Resposta'))
+    expect(html.indexOf('Ontem')).toBeLessThan(html.indexOf('aviso'))
+  })
+
+  it('"Hoje" vira "Ontem" quando o dia passa com o chat aberto', async () => {
+    const w = await mountThread(items, { botRow: {} })
+    clockNow.value = new Date(2026, 11, 24, 0, 1).getTime()
+    await flushPromises()
+    expect(labels(w)).toEqual(['Segunda-feira, 21 de dezembro', 'Terça-feira, 22 de dezembro', 'Ontem'])
+  })
+
+  it('conversa comum não tem marcas', async () => {
+    expect(labels(await mountThread(items, { bot: null }))).toEqual([])
+  })
+})
 
 describe('chat de um bot', () => {
   it('chat vazio mostra a tela vazia do bot, com a descrição da alma', async () => {

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref,
 import { SESSION_ID_KEY, useChangesPanelStore } from '../../stores/changesPanel'
 import { ApiError, errorMessage, markSessionSeen } from '../../api/http'
 import { useEventSocket } from '../../api/socket'
+import DayMark from './DayMark.vue'
 import MessageComposer from './MessageComposer.vue'
 import PromptCards from './PromptCards.vue'
 import TurnEntries from './TurnEntries.vue'
@@ -27,6 +28,7 @@ import { dispatchTitles, mailTurnLabel } from '../../orchestration/mail'
 import { findLastMessage, MESSAGE_FOCUS_KEY } from '../../conversation/find'
 import { buildItemTree, deriveSubagents, stripSubagents, SUBAGENT_FOCUS_KEY, waitingText, type SubagentFocus } from '../../conversation/subagents'
 import { buildTurns, summaryText, turnSummary, type Turn } from '../../conversation/turns'
+import { NO_DAYS, placeDays } from '../../conversation/dayMarks'
 import { waitingIdsOf } from '../../conversation/waiting'
 import { hasUnrecoveredFailure } from '../../conversation/work'
 import { liveActivity, liveDetail, showTurnTasks, turnTaskStates } from '../../conversation/liveTurn'
@@ -178,6 +180,8 @@ const timeline = computed(() => (isCoordinator.value ? orchestration.docks[props
 const turns = computed(() => {
   const list = buildTurns(rows.value)
   const marks = placeTimeline(list, timeline.value)
+  // The chat of a bot goes on for weeks: it says which day each stretch is from. An ordinary conversation does not.
+  const days = chatBot.value ? placeDays(list) : []
   const taskStates = turnTaskStates(list)
   // A pending decision or a connecting session is still inside the turn.
   const running = sessionActive.value || conv.value?.state === 'connecting'
@@ -193,6 +197,7 @@ const turns = computed(() => {
     return {
       turn, done, last, waiting, summary, stats, failed: done && !waiting && last && resultFailed.value,
       tasks: tasks.tasks, showTasks: showTurnTasks(tasks, done), marks: marksFor(marks, index),
+      days: days[index] ?? NO_DAYS,
     }
   })
 })
@@ -613,7 +618,8 @@ function resolvePrompt(promptId: string) {
           <p v-else-if="rows.length === 0" class="m-0 py-8 text-center text-sm text-fg-muted">
             Nenhuma mensagem ainda. Escreva abaixo para começar.
           </p>
-          <template v-for="({ turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks }) in turns" :key="turn.user?.id ?? 'before-first-message'">
+          <template v-for="({ turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks, days }) in turns" :key="turn.user?.id ?? 'before-first-message'">
+            <DayMark v-if="days.before !== null" :at="days.before" />
             <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="mt-1.5 flex scroll-mt-9 items-center gap-3 focus-visible:outline-2 focus-visible:outline-primary">
               <span data-test="turn-number" class="cap text-fg-subtle">Turno {{ turn.number }}</span>
               <span aria-hidden="true" class="h-px grow bg-line" />
@@ -643,6 +649,7 @@ function resolvePrompt(promptId: string) {
                 :is-live="isLive"
                 :is-open="blockOpen"
                 :marks="marks"
+                :days="days.entries"
                 @toggle="toggleBlock"
                 @reveal="onReveal"
               />
