@@ -57,7 +57,7 @@ const LITERALS: Record<string, string | string[]> = {
   EDITOR_PRECHECK: 'Comando de checagem',
   EDITOR_PRECHECK_TIMEOUT: 'Prazo da checagem',
   PRECHECK_TIMEOUTS: ['30 s', '1 min', '2 min', '5 min', '10 min'],
-  EDITOR_PRECHECK_PLACEHOLDER: "gh pr list --json number -q '.[0].number'",
+  EDITOR_PRECHECK_PLACEHOLDER: "gh pr view --json number",
   EDITOR_FOOTER: 'Depois de salva, roda sozinha até ser pausada.',
   EDITOR_SAVE_CREATE: 'Criar',
   EDITOR_SAVING: 'Salvando…',

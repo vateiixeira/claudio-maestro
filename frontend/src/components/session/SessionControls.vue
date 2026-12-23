@@ -161,7 +161,7 @@ function confirmBypass() {
 </script>
 
 <template>
-  <div v-if="options" class="flex min-w-0 grow flex-wrap items-center gap-0.5 max-sm:shrink-0 max-sm:flex-nowrap max-sm:[&_button]:whitespace-nowrap">
+  <div v-if="options" class="flex min-w-0 grow flex-wrap items-center gap-0.5 max-sm:contents max-sm:[&_button]:whitespace-nowrap">
     <RemoteControlChip
       v-if="provider === 'claude'"
       :state="remoteState"
@@ -203,7 +203,7 @@ function confirmBypass() {
       :disabled="saving"
       @select="selectMode"
     />
-    <ContextIndicator v-if="context" :session-id="sessionId" :context="context" :codex="provider === 'codex'" class="ml-auto" />
+    <ContextIndicator v-if="context" :session-id="sessionId" :context="context" :codex="provider === 'codex'" class="ml-auto max-sm:ml-0" />
     <span v-if="options.effort_pending" data-test="effort-pending" class="text-xs text-fg-subtle">vale a partir do próximo pedido</span>
     <p v-if="error" role="alert" class="m-0 w-full text-sm text-diff-del-fg">{{ error }}</p>
 

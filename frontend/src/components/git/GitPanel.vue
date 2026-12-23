@@ -95,7 +95,7 @@ const tab = 'h-8 rounded-md px-3 text-[0.8125rem] font-medium focus-visible:outl
       <span v-if="details.isLoaded(projectId)" data-test="git-match-count" class="text-xs text-fg-muted tabular-nums" aria-live="polite">{{ matching.length }} de {{ repos.length }}</span>
       <label class="flex h-9 min-w-40 flex-[1_1_12rem] items-center gap-2 rounded-lg border border-line-strong bg-panel px-3 text-fg-muted focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-primary @3xl:w-64 @3xl:flex-none pointer-coarse:h-11">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="shrink-0" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <input v-model="query" type="search" name="git-repository-search" autocomplete="off" data-test="git-repo-search" aria-label="Buscar repositórios ou branches" placeholder="Buscar repositório ou branch" class="min-w-0 flex-1 border-0 bg-transparent text-sm text-fg outline-none placeholder:text-fg-subtle pointer-coarse:text-base">
+        <input v-model="query" type="search" name="git-repository-search" autocomplete="off" data-test="git-repo-search" aria-label="Buscar repositórios ou branches" placeholder="Nome ou branch" class="min-w-0 flex-1 border-0 bg-transparent text-sm text-fg outline-none placeholder:text-fg-subtle pointer-coarse:text-base">
       </label>
       <FilterChip data-test="git-pending-filter" label="Só com pendências" :pressed="pendingOnly" @toggle="pendingOnly = !pendingOnly" />
     </div>

@@ -299,7 +299,7 @@ async function markAll() {
         <div class="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
           <div class="flex min-w-0 flex-col gap-1">
             <label for="inbox-search" class="text-[0.8125rem] text-fg-muted">Buscar</label>
-            <input id="inbox-search" v-model="search" name="inbox-search" data-test="inbox-search" type="search" placeholder="Título ou nome do bot" :class="[FILTER_FIELD, 'w-full sm:w-64']" />
+            <input id="inbox-search" v-model="search" name="inbox-search" data-test="inbox-search" type="search" placeholder="Título ou bot" :class="[FILTER_FIELD, 'w-full sm:w-64']" />
           </div>
           <div class="flex min-w-0 flex-col gap-1">
             <label for="inbox-project" class="text-[0.8125rem] text-fg-muted">Projeto</label>

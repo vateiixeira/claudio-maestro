@@ -109,7 +109,7 @@ describe('BotLookAroundSettings: ligado', () => {
     const input = wrapper.get<HTMLInputElement>('[data-test="look-around-focus"]')
     expect(input.element.value).toBe('PRs')
     expect(input.attributes('maxlength')).toBe('500')
-    expect(input.attributes('placeholder')).toBe('Pull requests esperando por mim, itens parados, issues desta semana')
+    expect(input.attributes('placeholder')).toBe('PRs esperando por mim, itens parados')
     expect(text(wrapper)).toContain('Opcional. Deixe vazio para procurar qualquer coisa que espere por você.')
     expect(text(wrapper)).toContain('O Maestro precisa estar rodando neste computador.')
   })

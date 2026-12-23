@@ -224,3 +224,21 @@ test('Claude completa /goal antes de skills com nomes parecidos', async ({ page 
   await expect(field).toHaveValue('/goal ')
   await expect(page.getByRole('listbox')).toHaveCount(0)
 })
+
+test('em 390 px o modelo e as outras opções aparecem inteiros, sem rolar para o lado', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openSeededSession(page)
+  const toolbar = page.getByTestId('composer-toolbar')
+  const box = (await toolbar.boundingBox())!
+  const buttons = toolbar.getByRole('button')
+  await expect(toolbar.getByRole('button', { name: /^Modelo: / })).toBeVisible()
+  for (const button of await buttons.all()) {
+    const own = (await button.boundingBox())!
+    expect(own.x).toBeGreaterThanOrEqual(box.x)
+    expect(own.x + own.width).toBeLessThanOrEqual(box.x + box.width)
+    expect(await button.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+  }
+  // Write and send share the last line, on the right.
+  const send = (await toolbar.getByTestId('send').boundingBox())!
+  expect(box.x + box.width - (send.x + send.width)).toBeLessThan(12)
+})

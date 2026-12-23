@@ -145,7 +145,7 @@ async function copyPath() {
   <div ref="root" class="min-h-full bg-surface text-fg">
     <header class="sticky top-0 z-10 border-b border-line bg-surface">
       <div class="mx-auto flex max-w-[80ch] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-        <div class="min-w-0 basis-0 grow">
+        <div class="min-w-0 basis-0 grow max-sm:basis-full">
           <h1 data-test="md-name" class="truncate text-sm font-semibold">{{ name }}</h1>
           <p data-test="md-path" class="truncate font-mono text-xs text-fg-subtle" :title="shownPath">{{ shownPath }}</p>
         </div>

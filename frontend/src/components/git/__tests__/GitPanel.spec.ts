@@ -60,7 +60,7 @@ it('a busca fica dentro de um label com a lupa e mantém nome acessível e place
   const wrapper = await setup()
   const input = wrapper.get('[data-test="git-repo-search"]')
   expect(input.attributes('aria-label')).toBe('Buscar repositórios ou branches')
-  expect(input.attributes('placeholder')).toBe('Buscar repositório ou branch')
+  expect(input.attributes('placeholder')).toBe('Nome ou branch')
   const label = input.element.closest('label')
   expect(label).not.toBeNull()
   expect(label?.querySelector('svg')).not.toBeNull()

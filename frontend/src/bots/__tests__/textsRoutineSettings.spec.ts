@@ -14,7 +14,7 @@ describe('textsRoutineSettings (TX 4)', () => {
     expect(texts.LOOK_PLAN_NOTE).toBe('Cada ronda usa o seu plano do Claude, como uma conversa curta.')
     expect(texts.LOOK_WEEKDAYS).toBe('Só em dias úteis')
     expect(texts.LOOK_FOCUS).toBe('Procurar por')
-    expect(texts.LOOK_FOCUS_PLACEHOLDER).toBe('Pull requests esperando por mim, itens parados, issues desta semana')
+    expect(texts.LOOK_FOCUS_PLACEHOLDER).toBe('PRs esperando por mim, itens parados')
     expect(texts.LOOK_FOCUS_HELP).toBe('Opcional. Deixe vazio para procurar qualquer coisa que espere por você.')
     expect(texts.LOOK_LAST).toBe('Última ronda')
     expect(texts.LOOK_LAST_LINE).toBe('{when}, levou {minutes} min, {count} sugestões')
