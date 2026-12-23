@@ -31,7 +31,8 @@ const groupToggle = ref<HTMLButtonElement | null>(null)
 const keyOf = (f: RepoFile) => `${f.status}:${f.path}`
 const selected = computed(() => props.files.find(file => keyOf(file) === selectedKey.value) ?? null)
 watch(selected, file => { if (!file) selectedKey.value = null })
-watch(() => [props.projectId, props.repo.path], () => { selectedKey.value = null })
+// Two sources, not one list: a list made in the getter is always new, and every reread of the state would close the diff.
+watch([() => props.projectId, () => props.repo.path], () => { selectedKey.value = null })
 function openDiff(file: RepoFile, trigger: HTMLElement) {
   opener.value = trigger
   selectedKey.value = keyOf(file)

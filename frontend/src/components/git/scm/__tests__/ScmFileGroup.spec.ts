@@ -62,6 +62,15 @@ describe('diff em modal no grupo de arquivos', () => {
     expect(document.activeElement).toBe(opener)
   })
 
+  it('continua aberto quando o estado do repositório é relido, e fecha quando o repositório é outro', async () => {
+    const w = show()
+    await w.get('[data-test="file-open"]').trigger('click'); await flushPromises()
+    await w.setProps({ repo: { ...repo }, files: [file()], revision: 1 }); await flushPromises()
+    expect(modal()).not.toBeNull()
+    await w.setProps({ repo: { ...repo, path: '/tmp/project/web' } }); await flushPromises()
+    expect(modal()).toBeNull()
+  })
+
   it('fecha por botão e fundo, mas não ao clicar no conteúdo', async () => {
     const w = show()
     await w.get('[data-test="file-open"]').trigger('click'); await flushPromises()
