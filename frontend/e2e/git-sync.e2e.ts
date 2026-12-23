@@ -40,7 +40,7 @@ async function ensureOpen(row: Locator): Promise<void> {
 test('sincronizar, publicar e buscar no remoto', async ({ page }) => {
   await openProject(page)
   const loja = repo(page, 'loja')
-  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar 1↓ 1↑')
+  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar')
   await loja.getByTestId('primary-action').click()
   await expect(loja.getByTestId('sync-counts')).toHaveText('em dia')
   await expect(loja.getByTestId('primary-action')).toHaveCount(0)
@@ -106,8 +106,8 @@ test('enviar puro: o botão largo e o ícone seguem o estado, e a seção Commit
   const local = await lojaPath(page)
   commitLocal(local, 'so-envio.md')
   await refreshRepo(page, loja)
-  // Only ahead: the repository starts collapsed and the row offers just Push, with the count.
-  await expect(loja.getByTestId('repo-push')).toHaveText('Push 1')
+  // Only ahead: the repository starts collapsed and the row offers just Enviar, with the count.
+  await expect(loja.getByTestId('repo-push')).toHaveText('Enviar 1')
   await expect(loja.getByTestId('repo-pull')).toHaveCount(0)
   await loja.getByTestId('scm-repo-toggle').click()
   await expect(loja.getByTestId('primary-action')).toHaveText('Enviar 1 commit')
@@ -116,13 +116,13 @@ test('enviar puro: o botão largo e o ícone seguem o estado, e a seção Commit
   await page.getByTestId('git-view-commits').click()
   const commits = page.getByTestId('commits-repo').filter({ hasText: 'loja' })
   await commits.getByTestId('commits-repo-toggle').click()
-  await expect(commits.getByTestId('group-outgoing')).toContainText('Para subir — 1 commit')
+  await expect(commits.getByTestId('group-outgoing')).toContainText('Para enviar, 1 commit')
   await page.getByTestId('git-view-changes').click()
   await loja.getByTestId('primary-action').click()
   await expect(loja.getByTestId('sync-counts')).toHaveText('em dia')
   await page.getByTestId('git-view-commits').click()
   await commits.getByTestId('apply-history-update').click()
-  await expect(commits.getByTestId('group-outgoing')).toContainText('Para subir — nenhum')
+  await expect(commits.getByTestId('group-outgoing')).toContainText('Para enviar, nenhum')
   await page.getByTestId('git-view-changes').click()
   await expect(loja.getByTestId('repo-push')).toBeDisabled()
   await expect(loja.getByTestId('repo-push')).toHaveAttribute('title', 'Nada para enviar')
@@ -134,8 +134,8 @@ test('baixar puro: o botão largo baixa e a seção Commits mostra o grupo Para 
   commitOnRemote(await lojaPath(page), 'so-baixar.md')
   await loja.getByTestId('repo-more').click()
   await page.getByTestId('menu-fetch').click()
-  // Only behind: the collapsed row offers just Pull, with the count.
-  await expect(loja.getByTestId('repo-pull')).toHaveText('Pull 1')
+  // Only behind: the collapsed row offers just Baixar, with the count.
+  await expect(loja.getByTestId('repo-pull')).toHaveText('Baixar 1')
   await expect(loja.getByTestId('repo-push')).toHaveCount(0)
   await ensureOpen(loja)
   await expect(loja.getByTestId('primary-action')).toHaveText('Baixar 1 commit')
@@ -143,13 +143,13 @@ test('baixar puro: o botão largo baixa e a seção Commits mostra o grupo Para 
   await page.getByTestId('git-view-commits').click()
   const commits = page.getByTestId('commits-repo').filter({ hasText: 'loja' })
   await commits.getByTestId('commits-repo-toggle').click()
-  await expect(commits.getByTestId('group-incoming')).toContainText('Para baixar — 1 commit')
+  await expect(commits.getByTestId('group-incoming')).toContainText('Para baixar, 1 commit')
   await page.getByTestId('git-view-changes').click()
   await loja.getByTestId('primary-action').click()
   await expect(loja.getByTestId('sync-counts')).toHaveText('em dia')
   await page.getByTestId('git-view-commits').click()
   await commits.getByTestId('apply-history-update').click()
-  await expect(commits.getByTestId('group-incoming')).toContainText('Para baixar — nenhum')
+  await expect(commits.getByTestId('group-incoming')).toContainText('Para baixar, nenhum')
 })
 
 test('envio recusado: o erro aparece com o repositório recolhido, mostra a saída e fecha', async ({ page, consoleErrors }) => {
@@ -160,10 +160,10 @@ test('envio recusado: o erro aparece com o repositório recolhido, mostra a saí
   commitLocal(local, 'local-atrasado.md')
   // Not fetched: the app still believes there is nothing to pull, so Enviar is on and git refuses.
   await refreshRepo(page, loja)
-  // `loja` was collapsed when the page loaded and stays so; the row offers Push with the count.
+  // `loja` was collapsed when the page loaded and stays so; the row offers Enviar with the count.
   await expect(loja.getByTestId('scm-body')).toHaveCount(0)
   await expect(loja.getByTestId('repo-push')).toBeEnabled()
-  await expect(loja.getByTestId('repo-push')).toHaveText('Push 1')
+  await expect(loja.getByTestId('repo-push')).toHaveText('Enviar 1')
   await loja.getByTestId('repo-push').click()
   const error = loja.getByTestId('scm-error')
   await expect(error).toBeVisible()
@@ -178,7 +178,7 @@ test('envio recusado: o erro aparece com o repositório recolhido, mostra a saí
   await ensureOpen(loja)
   await loja.getByTestId('repo-more').click()
   await page.getByTestId('menu-fetch').click()
-  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar 1↓ 1↑')
+  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar')
   await loja.getByTestId('primary-action').click()
   await expect(loja.getByTestId('sync-counts')).toHaveText('em dia')
 })
@@ -289,7 +289,7 @@ async function divergeLoja(page: Page, file: string): Promise<{ local: string; b
   await ensureOpen(loja)
   await loja.getByTestId('repo-more').click()
   await page.getByTestId('menu-fetch').click()
-  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar 1↓ 1↑')
+  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar')
   return { local, bare: git(local, 'remote', 'get-url', 'origin') }
 }
 
@@ -317,7 +317,7 @@ test('o ícone Baixar só baixa: faz o merge e não envia nada', async ({ page }
   await page.getByTestId('git-view-commits').click()
   const commits = page.getByTestId('commits-repo').filter({ hasText: 'loja' })
   if (await commits.getByTestId('group-outgoing').count() === 0) await commits.getByTestId('commits-repo-toggle').click()
-  await expect(commits.getByTestId('group-outgoing')).toContainText('Para subir — 2 commits')
+  await expect(commits.getByTestId('group-outgoing')).toContainText('Para enviar, 2 commits')
   expect(git(local, 'log', '--format=%s', 'origin/main..HEAD')).toContain('Local: icone-baixar-local.md')
 
   await syncLoja(page)
@@ -336,7 +336,7 @@ test('sem alterações locais, não há composer e Ctrl+Enter não sincroniza ne
   await expect(message).toHaveCount(0)
   await page.getByTestId('git-repo-search').focus()
   await page.keyboard.press('Control+Enter')
-  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar 1↓ 1↑')
+  await expect(loja.getByTestId('primary-action')).toHaveText('Sincronizar')
 
   expect(posts).toEqual([])
 

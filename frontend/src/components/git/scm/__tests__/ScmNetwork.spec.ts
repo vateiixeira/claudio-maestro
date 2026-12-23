@@ -41,7 +41,7 @@ describe('rede no repositório', () => {
   it('o botão largo sincroniza, envia, baixa e publica', async () => {
     const answer = () => jsonResponse({ repo: makeRepoDetails({ path: PATH }), conflicts: false, remote: 'origin' })
     for (const [repo, label, kind] of [
-      [makeRepoDetails({ path: PATH, ahead: 14, behind: 2 }), 'Sincronizar 2↓ 14↑', 'sync'],
+      [makeRepoDetails({ path: PATH, ahead: 14, behind: 2 }), 'Sincronizar', 'sync'],
       [makeRepoDetails({ path: PATH, ahead: 3, behind: 0 }), 'Enviar 3 commits', 'push'],
       [makeRepoDetails({ path: PATH, ahead: 0, behind: 1 }), 'Baixar 1 commit', 'pull'],
       [makeRepoDetails({ path: PATH, upstream: null, ahead: null, behind: null }), 'Publicar branch em origin', 'publish'],
@@ -78,7 +78,7 @@ describe('rede no repositório', () => {
     })
     await wrapper.find('[data-test="primary-action"]').trigger('click')
     const dialog = wrapper.find('[role="dialog"]')
-    expect(dialog.text()).toContain('Baixar agora muda os arquivos que a sessão está lendo e editando.')
+    expect(dialog.text()).toContain('Baixar agora muda os arquivos que a conversa está lendo e editando.')
     expect(dialog.find('[data-test="confirm-ok"]').text()).toBe('Sincronizar mesmo assim')
     await dialog.find('[data-test="confirm-cancel"]').trigger('click')
     await wrapper.find('[data-test="repo-push"]').trigger('click')

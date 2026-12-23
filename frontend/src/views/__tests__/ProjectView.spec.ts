@@ -9,6 +9,8 @@ import { useProjectsStore } from '../../stores/projects'
 import { useGitStore } from '../../stores/git'
 import { useNewConversationStore } from '../../stores/newConversation'
 import { useGroupsStore } from '../../stores/groups'
+import { useNoticeStore } from '../../stores/notice'
+import { reloadProjectEmojis } from '../../projectIdentity'
 
 enableAutoUnmount(afterEach)
 
@@ -219,7 +221,7 @@ describe('tela do projeto', () => {
     await flushPromises()
     await wrapper.get('[data-test="project-actions"]').trigger('click')
     await clickItem('rename')
-    expect(document.activeElement).toBe(wrapper.get('#rename-project').element)
+    expect(document.activeElement).toBe(wrapper.get('[data-test="rename-project"]').element)
     wrapper.unmount()
   })
 
@@ -344,7 +346,7 @@ describe('tela do projeto', () => {
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/projects/1/sessions': () => jsonResponse([]) }))
     const wrapper = await mountView()
 
-    expect(wrapper.text()).toContain('Nenhuma conversa em aberto neste filtro.')
+    expect(wrapper.text()).toContain('Nenhuma conversa em aberto. Comece uma em Nova conversa.')
     expect(wrapper.find('[data-test="conversation-row"]').exists()).toBe(false)
   })
 
@@ -417,12 +419,82 @@ describe('tela do projeto', () => {
 
     await wrapper.get('[data-test="project-actions"]').trigger('click')
     await clickItem('rename')
-    await wrapper.find('#rename-project').setValue('loja-nova')
+    await wrapper.find('[data-test="rename-project"]').setValue('loja-nova')
     await wrapper.find('[data-test="rename-form"]').trigger('submit')
     await flushPromises()
 
     expect(wrapper.find('h1').text()).toBe('loja-nova')
     expect(useProjectsStore(pinia).byId(1)?.name).toBe('loja-nova')
+  })
+
+  it('renomear avisa e oferece desfazer', async () => {
+    seed()
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/projects/1/sessions': () => jsonResponse([]),
+      'PATCH /api/projects/1': (init) => jsonResponse(makeProject({ id: 1, name: JSON.parse(init!.body as string).name })),
+    }))
+    const wrapper = await mountView()
+    await wrapper.get('[data-test="project-actions"]').trigger('click')
+    await clickItem('rename')
+    await wrapper.get('[data-test="rename-project"]').setValue('loja-nova')
+    await wrapper.get('[data-test="rename-form"]').trigger('submit')
+    await flushPromises()
+    expect(useNoticeStore().action?.label).toBe('Desfazer')
+    useNoticeStore().runAction()
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('loja-online')
+  })
+
+  it('a marca do projeto abre a escolha de emoji e cor, que valem na hora', async () => {
+    localStorage.clear()
+    reloadProjectEmojis()
+    seed()
+    const fetchMock = routeFetch({
+      'GET /api/projects/1/sessions': () => jsonResponse([]),
+      'PATCH /api/projects/1': (init) => jsonResponse(makeProject({ id: 1, color: JSON.parse(init!.body as string).color })),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(ProjectView, { props: { id: 1 }, attachTo: document.body, global: { plugins: [pinia, router] } })
+    await flushPromises()
+    const button = wrapper.get('[data-test="project-look"]')
+    const suggested = useProjectsStore().emojiOf(1)
+    await button.trigger('click')
+    await flushPromises()
+    const dialog = () => document.querySelector<HTMLElement>('[data-test="project-look-dialog"]')
+    const click = async (selector: string) => { dialog()!.querySelector<HTMLElement>(selector)!.click(); await flushPromises() }
+    expect(document.activeElement).toBe(dialog()!.querySelector('[data-test="project-look-done"]'))
+    // By dataset: jsdom's selectors do not match an emoji.
+    ;[...dialog()!.querySelectorAll<HTMLElement>('[data-test="look-emoji"]')].find((b) => b.dataset.value === '🐙')!.click()
+    await flushPromises()
+    expect(button.get('[data-test="project-mark"]').attributes('data-emoji')).toBe('🐙')
+    await click('[data-test="look-color"][data-value="#FF8FB1"]')
+    expect(JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')![1]!.body as string)).toEqual({ color: '#FF8FB1' })
+    expect(useProjectsStore().byId(1)?.color).toBe('#FF8FB1')
+    await click('[data-test="look-reset"]')
+    expect(useProjectsStore().emojiOf(1)).toBe(suggested)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(button.element)
+    wrapper.unmount()
+    localStorage.clear()
+    reloadProjectEmojis()
+  })
+
+  it('cor recusada volta à anterior e diz o que houve', async () => {
+    seed()
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/projects/1/sessions': () => jsonResponse([]),
+      'PATCH /api/projects/1': () => jsonResponse({ detail: 'Sem conexão.' }, 500),
+    }))
+    const wrapper = await mountView()
+    const before = useProjectsStore().byId(1)!.color
+    await wrapper.get('[data-test="project-look"]').trigger('click')
+    document.querySelector<HTMLElement>('[data-test="look-color"][data-value="#FFD166"]')!.click()
+    await flushPromises()
+    expect(useProjectsStore().byId(1)?.color).toBe(before)
+    expect(document.querySelector('[data-test="project-look-dialog"] [role="alert"]')?.textContent).toContain('Sem conexão.')
+    wrapper.unmount()
   })
 
   it('Esc no renomear fecha o formulário e consome o Esc', async () => {
@@ -432,7 +504,7 @@ describe('tela do projeto', () => {
     await wrapper.get('[data-test="project-actions"]').trigger('click')
     await clickItem('rename')
     const event = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true })
-    wrapper.find('#rename-project').element.dispatchEvent(event)
+    wrapper.find('[data-test="rename-project"]').element.dispatchEvent(event)
     await flushPromises()
     expect(event.defaultPrevented).toBe(true)
     expect(wrapper.find('[data-test="rename-form"]').exists()).toBe(false)
@@ -622,7 +694,7 @@ describe('tela do projeto', () => {
     const wrapper = await mountView()
     const repo = wrapper.find('[data-test="repos"] [data-test="scm-repo"]')
     expect(repo.text()).toContain('loja-online')
-    expect(repo.find('[data-test="sync-counts"]').attributes('aria-label')).toBe('0 para baixar, 1 para subir')
+    expect(repo.find('[data-test="sync-counts"]').attributes('aria-label')).toBe('0 para baixar, 1 para enviar')
     expect(repo.find('[data-test="scm-branch"]').text()).toBe('main')
     expect(repo.find('[data-test="scm-file"]').text()).toContain('a.py')
     expect(wrapper.find('[data-test="scm-section"]').exists()).toBe(true)

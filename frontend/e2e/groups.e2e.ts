@@ -132,25 +132,19 @@ test('remover pelo painel de detalhes da conversa', async ({ page }) => {
   await seedGroup(page)
   const select = await openConversation(page, B_TITLE)
   await select.selectOption({ label: `${GROUP}, ${A}` })
-  const open = page.getByTestId('prop-group-remove')
-  const confirm = page.getByTestId('group-confirm-remove')
+  const remove = page.getByTestId('prop-group-remove')
 
-  // Esc, then Cancelar: each returns focus to "Remover agrupador".
-  await open.click()
-  await expect(confirm.getByTestId('group-confirm-cancel')).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(confirm).toHaveCount(0)
-  await expect(open).toBeFocused()
-  await open.click()
-  await confirm.getByTestId('group-confirm-cancel').click()
-  await expect(open).toBeFocused()
-  await expect(select).toHaveValue(/\d+/)
-
-  await open.click()
-  await expect(confirm).toContainText('de 2 projetos')
-  await confirm.getByTestId('group-confirm-ok').click()
+  // At once, with the conversations of both projects released; "Desfazer" puts both back in a new group of the same name.
+  await remove.click()
   await expect(select).toHaveValue('')
-  await expect(open).toHaveCount(0)
+  await expect(remove).toHaveCount(0)
+  await expect(sidebar(page).getByTestId('sidebar-group')).toHaveCount(0)
+  await expect(page.getByTestId('notice-text')).toContainText('As 2 conversas dele continuam, soltas.')
+  await page.getByTestId('notice-action').click()
+  await expect(select).toHaveValue(/\d+/)
+  await expect(sidebar(page).getByTestId('sidebar-group')).toHaveCount(2)
+  await remove.click()
+  await expect(select).toHaveValue('')
   await expect(sidebar(page).getByTestId('sidebar-group')).toHaveCount(0)
 
   // The conversation of A was released too.

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorMessage, getBranchComparison } from '../../../api/http'
 import type { BranchComparison } from '../../../types/api'
+import { GIT_FOLD, GIT_MORE } from '../gitStyles'
 import IconChevron from '../../icons/IconChevron.vue'
 import HistoryRefMenu from './HistoryRefMenu.vue'
 import ComparisonDirection from './ComparisonDirection.vue'
@@ -75,22 +76,22 @@ watch(() => [props.projectId, props.repoPath, props.headRef, props.branch, props
 
 <template>
   <div data-test="branch-comparison" class="relative flex min-w-0 flex-col">
-    <div class="flex min-h-6 min-w-0 items-center gap-1">
-      <button type="button" data-test="comparison-toggle" :aria-expanded="open" class="flex min-w-0 grow items-center gap-1.5 text-left text-xs text-fg-muted hover:text-fg" :title="label" @click="toggle">
+    <div class="flex min-w-0 items-center gap-1">
+      <button type="button" data-test="comparison-toggle" :aria-expanded="open" :class="GIT_FOLD" class="grow" :title="label" @click="toggle">
         <IconChevron :open="open" :size="12" class="shrink-0 text-fg-subtle" /><span class="truncate">{{ label }}</span>
       </button>
-      <button type="button" data-test="comparison-select" :aria-expanded="choosing" aria-haspopup="listbox" aria-label="Escolher base de comparação" title="Escolher base sem trocar de branch" class="shrink-0 rounded px-1.5 text-xs text-fg-muted hover:bg-elevated" @click="choosing = !choosing">Base…</button>
-      <button v-if="open && comparison" type="button" aria-label="Atualizar comparação" class="shrink-0 rounded px-1.5 text-xs text-fg-muted hover:bg-elevated" @click="load">Atualizar</button>
+      <button type="button" data-test="comparison-select" :aria-expanded="choosing" aria-haspopup="listbox" aria-label="Escolher base de comparação" title="Escolher base sem trocar de branch" :class="GIT_MORE" class="shrink-0" @click="choosing = !choosing">Trocar base</button>
+      <button v-if="open && comparison" type="button" aria-label="Atualizar comparação" :class="GIT_MORE" class="shrink-0" @click="load">Atualizar</button>
     </div>
     <HistoryRefMenu v-if="choosing" :project-id="projectId" :repo-path="repoPath" :current="base" @select="select" @close="choosing = false" />
     <div v-if="open" class="min-w-0 pl-4">
-      <p v-if="loading" class="m-0 py-1 text-xs text-fg-muted">Carregando comparação…</p>
-      <p v-if="error" role="alert" class="m-0 py-1 text-xs text-diff-del-fg">{{ error }} <button type="button" class="underline" @click="load">Tentar novamente</button></p>
+      <p v-if="loading" class="m-0 py-1 text-[0.8125rem] text-fg-muted">Carregando comparação…</p>
+      <p v-if="error" role="alert" class="m-0 py-1 text-[0.8125rem] text-diff-del-fg">{{ error }} <button type="button" :class="GIT_MORE" @click="load">Tentar novamente</button></p>
       <template v-if="comparison">
         <p class="m-0 py-1 text-xs text-fg-subtle">Comparação das referências atuais.</p>
-        <p v-if="comparison.notice" class="m-0 py-1 text-xs text-fg-muted">{{ comparison.notice }}</p>
+        <p v-if="comparison.notice" class="m-0 py-1 text-[0.8125rem] text-fg-muted">{{ comparison.notice }}</p>
         <div v-for="direction in (['ahead', 'behind'] as const)" :key="direction">
-          <button type="button" :data-test="`comparison-${direction}-toggle`" :aria-expanded="expanded[direction]" class="flex min-h-6 w-full items-center gap-1.5 text-left text-xs text-fg-muted hover:text-fg" @click="expanded[direction] = !expanded[direction]">
+          <button type="button" :data-test="`comparison-${direction}-toggle`" :aria-expanded="expanded[direction]" :class="GIT_FOLD" class="w-full" @click="expanded[direction] = !expanded[direction]">
             <IconChevron :open="expanded[direction]" :size="12" class="text-fg-subtle" />
             {{ direction === 'ahead' ? 'Somente nesta branch' : 'Somente na base' }}, {{ direction === 'ahead' ? comparison.ahead_count : comparison.behind_count }} {{ (direction === 'ahead' ? comparison.ahead_count : comparison.behind_count) === 1 ? 'commit' : 'commits' }}
           </button>

@@ -56,8 +56,8 @@ describe('repositório na seção Alterações', () => {
 
   it('ações de rede mostram texto e contagem além dos ícones', () => {
     const { wrapper } = mountRepo(makeRepoDetails({ path: PATH, upstream: 'origin/main', ahead: 2, behind: 1 }))
-    expect(wrapper.get('[data-test="repo-pull"]').text()).toBe('Pull 1')
-    expect(wrapper.get('[data-test="repo-push"]').text()).toBe('Push 2')
+    expect(wrapper.get('[data-test="repo-pull"]').text()).toBe('Baixar 1')
+    expect(wrapper.get('[data-test="repo-push"]').text()).toBe('Enviar 2')
   })
 
   it.each([
@@ -302,23 +302,23 @@ const closedRepo = (overrides: Partial<RepoDetails> = {}) => {
 }
 
 describe('linha do repositório', () => {
-  it('fechado com commits para enviar: só o Push, com a contagem e o rótulo para leitor de tela', async () => {
+  it('fechado com commits para enviar: só o Enviar, com a contagem e o rótulo para leitor de tela', async () => {
     const wrapper = closedRepo({ ahead: 5 })
     expect(wrapper.find('[data-test="repo-pull"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="repo-push"]').attributes('aria-label')).toBe('Push 5 commits')
+    expect(wrapper.get('[data-test="repo-push"]').attributes('aria-label')).toBe('Enviar 5 commits')
     expect(wrapper.get('[data-test="repo-push-count"]').text()).toBe('5')
     await wrapper.setProps({ repo: makeRepoDetails({ path: PATH, upstream: 'origin/main', ahead: 1, behind: 0 }) })
-    expect(wrapper.get('[data-test="repo-push"]').attributes('aria-label')).toBe('Push 1 commit')
+    expect(wrapper.get('[data-test="repo-push"]').attributes('aria-label')).toBe('Enviar 1 commit')
   })
 
-  it('fechado com commits para baixar: só o Pull, com a contagem', () => {
+  it('fechado com commits para baixar: só o Baixar, com a contagem', () => {
     const wrapper = closedRepo({ behind: 2 })
     expect(wrapper.find('[data-test="repo-push"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="repo-pull"]').attributes('aria-label')).toBe('Pull 2 commits')
+    expect(wrapper.get('[data-test="repo-pull"]').attributes('aria-label')).toBe('Baixar 2 commits')
     expect(wrapper.get('[data-test="repo-pull-count"]').text()).toBe('2')
   })
 
-  it('fechado e em dia: sem Pull nem Push', () => {
+  it('fechado e em dia: sem Baixar nem Enviar', () => {
     const wrapper = closedRepo()
     expect(wrapper.find('[data-test="repo-pull"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="repo-push"]').exists()).toBe(false)
@@ -327,7 +327,7 @@ describe('linha do repositório', () => {
   it('aberto e em dia: os dois existem, desligados, com o motivo e sem contagem', async () => {
     const wrapper = closedRepo()
     await wrapper.get('[data-test="scm-repo-toggle"]').trigger('click')
-    for (const [test, label, title] of [['repo-pull', 'Pull', 'Nada para baixar'], ['repo-push', 'Push', 'Nada para enviar']]) {
+    for (const [test, label, title] of [['repo-pull', 'Baixar', 'Nada para baixar'], ['repo-push', 'Enviar', 'Nada para enviar']]) {
       const button = wrapper.get(`[data-test="${test}"]`)
       expect(button.attributes('disabled'), test).toBeDefined()
       expect(button.attributes('title'), test).toBe(title)
@@ -603,12 +603,12 @@ describe('Para enviar', () => {
   const outgoingCalls = (fetchMock: ReturnType<typeof logFetch>) => fetchMock.mock.calls.filter((c) => String(c[0]).includes('direction=outgoing'))
   const respondWith = (commits: LogCommit[], total: number) => () => jsonResponse(makeRepoLog({ direction: 'outgoing', head_sha: HEAD, upstream_sha: UPSTREAM, commits, outgoing_count: total }))
 
-  it('lista os commits que o Push leva, vindos do histórico, com o total', async () => {
+  it('lista os commits que vão para o remoto, vindos do histórico, com o total', async () => {
     const { wrapper, fetchMock } = mountOutgoing(makeRepoDetails({ ...base, ahead: 2 }), logFetch({ outgoing: respondWith(outgoingCommits(2), 2) }))
     await flushPromises()
     const section = wrapper.get('[data-test="scm-outgoing"]')
     expect(section.text()).toContain('Para enviar')
-    expect(section.text()).toContain('o que o Push leva para o remoto')
+    expect(section.text()).toContain('o que vai para o remoto')
     expect(wrapper.get('[data-test="scm-outgoing-count"]').text()).toBe('2')
     const rows = wrapper.findAll('[data-test="scm-outgoing-commit"]')
     expect(rows).toHaveLength(2)
@@ -810,7 +810,7 @@ describe('Para enviar', () => {
   })
 })
 
-describe('foco depois de Push e Pull pela linha fechada', () => {
+describe('foco depois de Enviar e Baixar pela linha fechada', () => {
   /** The repository comes from the store, as in the app: the answer of the action re-renders the row. */
   function mountFromStore(repo: RepoDetails, handlers: Record<string, () => Response | Promise<Response>>) {
     useGitDetailsStore(pinia).byProject[1] = { repos: [repo], limit_reached: false }
@@ -869,7 +869,7 @@ describe('cabeçalho aberto', () => {
     expect(header.className).not.toContain('bg-elevated')
   })
 
-  it('Pull, Push e Mais ações têm um hover que se vê sobre o cabeçalho (elevated, mais claro que card)', () => {
+  it('Baixar, Enviar e Mais ações têm um hover que se vê sobre o cabeçalho (elevated, mais claro que card)', () => {
     const { wrapper } = mountRepo(makeRepoDetails({ path: PATH, upstream: 'origin/main', ahead: 1, behind: 1 }))
     for (const test of ['repo-pull', 'repo-push', 'repo-more']) {
       const classes = wrapper.get(`[data-test="${test}"]`).classes()
@@ -892,6 +892,16 @@ describe('dica do atalho de commit', () => {
     const field = wrapper.get('[data-test="commit-message"]')
     expect(field.attributes('aria-describedby')).toBe(hint.attributes('id'))
     expect(field.attributes('aria-keyshortcuts')).toBe('Control+Enter')
+  })
+
+  it('perto do limite de 10.000 caracteres o contador aparece', async () => {
+    const { wrapper } = mountRepo(dirty())
+    const field = wrapper.get('[data-test="commit-message"]')
+    expect(field.attributes('maxlength')).toBe('10000')
+    await field.setValue('a'.repeat(8999))
+    expect(wrapper.find('[data-test="commit-counter"]').exists()).toBe(false)
+    await field.setValue('a'.repeat(9500))
+    expect(wrapper.get('[data-test="commit-counter"]').text()).toBe('9.500 de 10.000')
   })
 
   it('no Mac a dica mostra Cmd como texto e o atalho é Meta+Enter', () => {

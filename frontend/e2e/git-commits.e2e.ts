@@ -11,11 +11,11 @@ test('histórico de commits: grupos, abrir commit, carregar mais e escolher bran
   const section = page.getByTestId('commits-section')
   await expect(section).toBeVisible()
   const api = section.getByTestId('commits-repo').filter({ hasText: 'api' })
-  await expect(api.getByTestId('sync-counts')).toHaveAttribute('aria-label', '1 para baixar, 2 para subir')
+  await expect(api.getByTestId('sync-counts')).toHaveAttribute('aria-label', '1 para baixar, 2 para enviar')
 
   await api.getByTestId('commits-repo-toggle').click()
-  await expect(api.getByTestId('group-outgoing')).toContainText('Para subir — 2 commits')
-  await expect(api.getByTestId('group-incoming')).toContainText('Para baixar — 1 commit')
+  await expect(api.getByTestId('group-outgoing')).toContainText('Para enviar, 2 commits')
+  await expect(api.getByTestId('group-incoming')).toContainText('Para baixar, 1 commit')
   await expect(api.getByTestId('commit-row')).toHaveCount(30)
 
   await api.getByTestId('load-more').click()

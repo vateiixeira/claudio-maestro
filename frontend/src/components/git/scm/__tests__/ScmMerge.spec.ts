@@ -383,7 +383,7 @@ describe('branches e merge no repositório', () => {
     await flushPromises()
     const dialog = wrapper.find('[role="dialog"]')
     expect(dialog.find('[data-test="confirm-running"]').text()).toContain('Chatbot whatsapp')
-    expect(dialog.text()).toContain('Mesclar agora muda os arquivos que a sessão está lendo e editando.')
+    expect(dialog.text()).toContain('Mesclar agora muda os arquivos que a conversa está lendo e editando.')
     expect(dialog.text()).toContain('Entra 1 commit de feat/agente.')
     expect(dialog.find('[data-test="confirm-ok"]').text()).toBe('Mesclar mesmo assim')
     expect(dialog.classes().join(' ')).toContain('border-diff-del-fg')

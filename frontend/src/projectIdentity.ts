@@ -69,6 +69,9 @@ export function projectEmojis(projects: Pick<Project, 'id' | 'name'>[]): Map<num
   return map
 }
 
+/** Whether the person chose it (and so there is a suggestion to go back to). */
+export const isChosenEmoji = (projectId: number): boolean => !!chosen.value[projectId]
+
 /** Keeps the choice of the person; null goes back to the suggestion. */
 export function setProjectEmoji(projectId: number, emoji: string | null): void {
   const next = { ...chosen.value }

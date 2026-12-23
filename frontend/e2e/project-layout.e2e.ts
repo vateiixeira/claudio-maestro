@@ -95,13 +95,18 @@ test('busca e agrupador filtram uma lista única; gestão inline preserva conver
     await list.getByTestId('group-name-input').fill(renamed)
     await list.getByTestId('group-save').click()
     await expect(select.getByRole('option', { name: renamed, exact: true })).toHaveCount(1)
+    // Removing happens at once; "Desfazer" brings the group back (with another id) and removing again leaves it gone.
     await list.getByTestId('group-remove').click()
-    await expect(list.getByTestId('group-confirm-cancel')).toBeFocused()
-    await page.keyboard.press('Escape')
-    await expect(list.getByTestId('group-confirm-remove')).toHaveCount(0)
-    await expect(list.getByTestId('group-remove')).toBeFocused()
+    await expect(select.getByRole('option', { name: renamed, exact: true })).toHaveCount(0)
+    await expect(select).toHaveValue('all')
+    await expect(page.getByTestId('notice-text')).toContainText(`Agrupador ${renamed} removido`)
+    groupId = null
+    await page.getByTestId('notice-action').click()
+    await expect(select.getByRole('option', { name: renamed, exact: true })).toHaveCount(1)
+    await select.selectOption({ label: renamed })
+    groupId = await select.inputValue()
+    await expect(page).toHaveURL(new RegExp(`agrupador=${groupId}`))
     await list.getByTestId('group-remove').click()
-    await list.getByTestId('group-confirm-ok').click()
     await expect(select.getByRole('option', { name: renamed, exact: true })).toHaveCount(0)
     groupId = null
     await select.selectOption('all')
@@ -127,6 +132,31 @@ test('ações secundárias ficam no menu e cancelar remoção mantém o projeto'
   await page.getByTestId('confirm-remove-cancel').click()
   await expect(page.getByRole('heading', { name: 'Loja Demo', exact: true, level: 1 })).toBeVisible()
   await expect(menu).toBeFocused()
+})
+
+test('emoji e cor do projeto mudam pela marca, na hora, e o sugerido volta', async ({ page, request, baseURL }) => {
+  const data = await project(request, 'Loja Demo')
+  const read = async () => (await (await request.get('/api/projects', { headers: { 'X-Maestro': '1' } })).json() as { id: number; color: string }[]).find(item => item.id === data.id)!.color
+  const before = await read()
+  try {
+    await page.goto(`/projects/${data.id}?visao=conversas`)
+    const mark = page.getByTestId('project-look').getByTestId('project-mark')
+    const suggested = await mark.getAttribute('data-emoji')
+    await page.getByTestId('project-look').click()
+    const dialog = page.getByRole('dialog', { name: 'Emoji e cor de Loja Demo' })
+    await expect(dialog.getByTestId('project-look-done')).toBeFocused()
+    await dialog.locator('[data-test="look-emoji"][data-value="🐙"]').click()
+    await expect(mark).toHaveAttribute('data-emoji', '🐙')
+    await dialog.getByRole('button', { name: 'Amarelo', exact: true }).click()
+    await expect.poll(read).toBe('#FFD166')
+    await dialog.getByTestId('look-reset').click()
+    await expect(mark).toHaveAttribute('data-emoji', suggested!)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('project-look')).toBeFocused()
+  } finally {
+    await request.patch(`/api/projects/${data.id}`, { headers: { 'X-Maestro': '1', Origin: baseURL! }, data: { color: before } })
+  }
 })
 
 test('layout de abas cabe em 360, 768 e 1440 px e scratch não mostra Git', async ({ page, request }) => {
@@ -201,7 +231,7 @@ test('onze repositórios continuam distintos em temas e larguras diferentes', as
       const repo = page.getByTestId('scm-repo').first()
       // The first repository is `api`, which has commits to send and to pull: both buttons carry
       // their count and still fit the row.
-      for (const [testId, label] of [['repo-pull', /^Pull \d+$/], ['repo-push', /^Push \d+$/]] as const) {
+      for (const [testId, label] of [['repo-pull', /^Baixar \d+$/], ['repo-push', /^Enviar \d+$/]] as const) {
         const action = repo.getByTestId(testId)
         await expect(action).toHaveText(label)
         const box = (await action.boundingBox())!

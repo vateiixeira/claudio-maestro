@@ -2,6 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { errorMessage, getBranches } from '../../../api/http'
 import { formatActivity } from '../../../format'
+import { useMediaQuery } from '../../../useMediaQuery'
+import IconPlus from '../../icons/IconPlus.vue'
+import { GIT_MENU, GIT_MENU_SEARCH, PHONE } from '../gitStyles'
 import type { BranchList, BranchRef, RepoDetails } from '../../../types/api'
 
 const props = defineProps<{ projectId: number; repo: RepoDetails; mode: 'switch' | 'merge'; canMerge: boolean }>()
@@ -12,6 +15,7 @@ type Item =
   | { kind: 'branch'; id: string; branch: BranchRef; remote: boolean; current: boolean }
 
 const listId = useId()
+const phone = useMediaQuery(PHONE)
 const list = ref<BranchList | null>(null)
 const error = ref<string | null>(null)
 const query = ref('')
@@ -94,14 +98,16 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 const rowClass = (item: Item) => [
-  'group flex min-h-7 cursor-pointer items-center gap-2 rounded px-2 text-[0.8125rem]',
+  'group flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm pointer-coarse:min-h-11',
   indexOf(item) === active.value ? 'bg-elevated' : 'hover:bg-elevated',
 ]
 </script>
 
 <template>
+  <div class="contents"><Teleport to="body" :disabled="!phone">
   <div class="fixed inset-0 z-40" data-test="branch-menu-backdrop" @click="emit('close')" />
-  <div ref="panel" data-test="branch-menu" class="absolute top-7 right-0 z-50 flex w-80 max-w-[calc(100vw-32px)] flex-col rounded-lg border border-line-strong bg-panel p-1 shadow-2xl" @focusout="onFocusout">
+  <div class="menu-scrim" aria-hidden="true" @click="emit('close')" />
+  <div ref="panel" data-test="branch-menu" :class="GIT_MENU" class="top-10 w-80 max-w-[calc(100vw-32px)]" @focusout="onFocusout">
     <input
       ref="search"
       v-model="query"
@@ -120,15 +126,15 @@ const rowClass = (item: Item) => [
       :aria-activedescendant="items[active]?.id"
       :aria-label="mode === 'merge' ? `Escolher a branch para mesclar em ${branchName}` : 'Buscar branch'"
       :placeholder="mode === 'merge' ? `Mesclar em ${branchName}…` : 'Trocar para…'"
-      class="h-[30px] w-full rounded-md border border-line-strong bg-surface px-2 text-[0.8125rem] text-fg placeholder:text-fg-subtle focus:border-fg-muted focus:outline-none"
+      :class="GIT_MENU_SEARCH"
       @keydown="onKeydown"
     >
-    <p v-if="error" role="alert" class="m-0 px-2 py-1.5 text-xs text-diff-del-fg">{{ error }}</p>
-    <p v-else-if="!list" class="m-0 px-2 py-1.5 text-xs text-fg-muted">Carregando…</p>
-    <ul v-else :id="listId" role="listbox" class="m-0 mt-1 flex max-h-80 list-none flex-col overflow-y-auto p-0">
+    <p v-if="error" role="alert" class="m-0 px-2 py-1.5 text-[0.8125rem] text-diff-del-fg">{{ error }}</p>
+    <p v-else-if="!list" class="m-0 px-2 py-1.5 text-[0.8125rem] text-fg-muted">Carregando…</p>
+    <ul v-else :id="listId" role="listbox" class="m-0 mt-1 flex max-h-80 list-none flex-col overflow-y-auto p-0 scroll-thin max-sm:max-h-[55dvh]">
       <template v-for="item in items" :key="item.id">
         <li v-if="item.kind === 'create'" :id="item.id" role="option" :aria-selected="indexOf(item) === active" data-test="branch-create" :class="rowClass(item)" @click="choose(item)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="shrink-0 text-fg-muted"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          <IconPlus :size="14" class="shrink-0 text-fg-muted" />
           <span class="truncate">{{ createLabel }}</span>
         </li>
       </template>
@@ -145,7 +151,7 @@ const rowClass = (item: Item) => [
             data-test="branch-merge"
             :aria-label="`Mesclar ${item.branch.name} em ${branchName}`"
             :title="`Mesclar ${item.branch.name} em ${branchName}`"
-            class="flex size-[22px] shrink-0 items-center justify-center rounded text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-card hover:text-fg"
+            class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-card hover:text-fg pointer-coarse:size-11 pointer-coarse:opacity-100"
             :class="{ 'opacity-100': indexOf(item) === active }"
             @click.stop="emit('merge', item.branch)"
           ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" /></svg></button>
@@ -163,13 +169,14 @@ const rowClass = (item: Item) => [
             data-test="branch-merge"
             :aria-label="`Mesclar ${item.branch.name} em ${branchName}`"
             :title="`Mesclar ${item.branch.name} em ${branchName}`"
-            class="flex size-[22px] shrink-0 items-center justify-center rounded text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-card hover:text-fg"
+            class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-muted opacity-0 group-hover:opacity-100 hover:bg-card hover:text-fg pointer-coarse:size-11 pointer-coarse:opacity-100"
             :class="{ 'opacity-100': indexOf(item) === active }"
             @click.stop="emit('merge', item.branch)"
           ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M6 21V9a9 9 0 0 0 9 9" /></svg></button>
         </li>
       </template>
-      <li v-if="mode === 'merge' && items.length === 0" role="presentation" class="px-2 py-1.5 text-xs text-fg-muted">Nenhuma branch com esse nome.</li>
+      <li v-if="mode === 'merge' && items.length === 0" role="presentation" class="px-2 py-1.5 text-[0.8125rem] text-fg-muted">Nenhuma branch com esse nome.</li>
     </ul>
   </div>
+  </Teleport></div>
 </template>

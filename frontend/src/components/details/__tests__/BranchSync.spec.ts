@@ -43,7 +43,7 @@ describe('BranchSync (painel Detalhes)', () => {
   it('atrás e à frente: duas contagens e a remota em mono', () => {
     const w = mountSync({ behind: 1, ahead: 2, upstream: 'origin/develop', fetched_at: nowSec() })
     const line = w.get('[data-test="prop-branch-sync-line"]')
-    expect(line.text()).toBe('1 para baixar, 2 para subir, origin/develop')
+    expect(line.text()).toBe('1 para baixar, 2 para enviar, origin/develop')
     expect(line.classes()).toContain('text-info-soft')
     expect(line.findAll('svg')).toHaveLength(2)
     expect(line.get('.font-mono').text()).toBe('origin/develop')
@@ -51,9 +51,9 @@ describe('BranchSync (painel Detalhes)', () => {
 
   it('só à frente: em tom discreto', () => {
     const line = mountSync({ behind: 0, ahead: 2, upstream: 'origin/main', fetched_at: nowSec() }).get('[data-test="prop-branch-sync-line"]')
-    expect(line.text()).toBe('2 commits para subir para origin/main')
+    expect(line.text()).toBe('2 commits para enviar para origin/main')
     expect(line.classes()).toContain('text-fg-subtle')
-    expect(mountSync({ behind: 0, ahead: 1 }).get('[data-test="prop-branch-sync-line"]').text()).toBe('1 commit para subir para origin/main')
+    expect(mountSync({ behind: 0, ahead: 1 }).get('[data-test="prop-branch-sync-line"]').text()).toBe('1 commit para enviar para origin/main')
   })
 
   it('em dia', () => {

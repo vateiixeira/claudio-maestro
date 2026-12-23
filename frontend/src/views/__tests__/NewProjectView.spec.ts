@@ -5,6 +5,7 @@ import { createMemoryHistory, type Router } from 'vue-router'
 import NewProjectView from '../NewProjectView.vue'
 import { createAppRouter } from '../../router'
 import { jsonResponse, makeProject, routeFetch } from '../../test/factories'
+import { reloadProjectEmojis } from '../../projectIdentity'
 import { useProjectsStore } from '../../stores/projects'
 
 const home = {
@@ -102,10 +103,10 @@ describe('tela de novo projeto', () => {
     // Entering a folder also selects it.
     await entry(wrapper, 'dev').trigger('dblclick')
     await flushPromises()
-    expect(wrapper.find<HTMLInputElement>('#project-name').element.value).toBe('dev')
+    expect(wrapper.find<HTMLInputElement>('[data-test="project-name"]').element.value).toBe('dev')
 
     await entry(wrapper, 'loja-online').trigger('click')
-    const name = wrapper.find<HTMLInputElement>('#project-name')
+    const name = wrapper.find<HTMLInputElement>('[data-test="project-name"]')
     expect(name.element.value).toBe('loja-online')
     expect(entry(wrapper, 'loja-online').attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('[data-test="selected-path"]').text()).toBe('~/dev/loja-online')
@@ -113,6 +114,42 @@ describe('tela de novo projeto', () => {
 
     await name.setValue('Loja')
     expect(name.element.value).toBe('Loja')
+  })
+
+  it('o nome escrito pela pessoa fica quando ela escolhe outra pasta', async () => {
+    vi.stubGlobal('fetch', routeFetch(dirs))
+    const wrapper = await mountView()
+    await entry(wrapper, 'notas').trigger('click')
+    await wrapper.get('[data-test="project-name"]').setValue('Meu caderno')
+    await wrapper.findAll('[data-test="dir-enter"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="crumb"]').map((c) => c.text())).toEqual(['~', 'dev'])
+    await entry(wrapper, 'loja-online').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-test="project-name"]').element.value).toBe('Meu caderno')
+    expect(wrapper.get('[data-test="selected-path"]').text()).toBe('~/dev/loja-online')
+  })
+
+  it('o emoji segue o nome até a pessoa escolher um, e a escolha é guardada ao criar', async () => {
+    localStorage.clear()
+    reloadProjectEmojis()
+    const created = makeProject({ id: 7, name: 'notas', path: '/home/vi/notas' })
+    vi.stubGlobal('fetch', routeFetch({ ...dirs, 'POST /api/projects': () => jsonResponse(created, 201) }))
+    const wrapper = await mountView()
+    const mark = () => wrapper.get('[data-test="new-project-mark"]').attributes('data-emoji')
+    await entry(wrapper, 'notas').trigger('click')
+    await wrapper.get('[data-test="project-name"]').setValue('Loja')
+    expect(mark()).toBe('🛒')
+    expect(wrapper.find('[data-test="look-reset"]').exists()).toBe(false)
+    await wrapper.findAll('[data-test="look-emoji"]').find((b) => b.attributes('data-value') === '🦊')!.trigger('click')
+    expect(mark()).toBe('🦊')
+    await wrapper.get('[data-test="look-reset"]').trigger('click')
+    expect(mark()).toBe('🛒')
+    await wrapper.findAll('[data-test="look-emoji"]').find((b) => b.attributes('data-value') === '🐙')!.trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(useProjectsStore(pinia).emojiOf(7)).toBe('🐙')
+    localStorage.clear()
+    reloadProjectEmojis()
   })
 
   it('cria o projeto e vai para a tela dele', async () => {
@@ -126,7 +163,7 @@ describe('tela de novo projeto', () => {
     await entry(wrapper, 'dev').trigger('dblclick')
     await flushPromises()
     await entry(wrapper, 'loja-online').trigger('click')
-    await wrapper.find('#project-name').setValue('Loja')
+    await wrapper.find('[data-test="project-name"]').setValue('Loja')
     await wrapper.find('[aria-label="Turquesa"]').trigger('click')
 
     await wrapper.find('form').trigger('submit')
@@ -186,7 +223,7 @@ describe('tela de novo projeto', () => {
       await flushPromises()
 
       expect(wrapper.find('[data-test="selected-path"]').text()).toBe('~/dev/loja-online')
-      expect(wrapper.find<HTMLInputElement>('#project-name').element.value).toBe('loja-online')
+      expect(wrapper.find<HTMLInputElement>('[data-test="project-name"]').element.value).toBe('loja-online')
       const repos = wrapper.findAll('[data-test="found-repo"]').map((r) => r.text())
       expect(repos).toEqual(['loja-onlinemain', 'servicos/apiHEAD solto, abc1234'])
       expect(wrapper.find('[data-test="repo-limit"]').exists()).toBe(false)

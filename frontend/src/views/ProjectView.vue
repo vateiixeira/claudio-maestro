@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import ProjectMark from '../components/ui/ProjectMark.vue'
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import IconAlert from '../components/icons/IconAlert.vue'
+import BranchLabel from '../components/git/BranchLabel.vue'
+import IconPlus from '../components/icons/IconPlus.vue'
 import ProjectConversations from '../components/project/ProjectConversations.vue'
+import ProjectLookButton from '../components/project/ProjectLookButton.vue'
+import { renameProject } from '../components/project/renameProject'
+import { BTN, BTN_DANGER, BTN_PRIMARY, ERROR, LINK } from '../components/ui/buttonStyles'
+import MobileNavigationButton from '../components/ui/MobileNavigationButton.vue'
+import ProjectMark from '../components/ui/ProjectMark.vue'
+import TextField from '../components/ui/TextField.vue'
 import SplitDivider from '../components/SplitDivider.vue'
 import ConversationView from './ConversationView.vue'
 import GitPanel from '../components/git/GitPanel.vue'
 import MoreMenu, { type MoreMenuItem } from '../components/ui/MoreMenu.vue'
 import { useGitDetailsStore } from '../stores/gitDetails'
 import { errorMessage, openInEditor } from '../api/http'
-import { useGitStore } from '../stores/git'
+import { repoLabel, useGitStore } from '../stores/git'
 import { pendingCount } from '../git/pending'
 import { isScratch, useProjectsStore } from '../stores/projects'
 import { useNewConversationStore } from '../stores/newConversation'
@@ -18,13 +25,11 @@ import { useSessionsStore } from '../stores/sessions'
 import { isDiscarded } from '../conversation/marks'
 import { shortPath } from '../projectsList'
 import { readSplitPercent, writeSplitPercent } from '../projectSplitPref'
-import { MOBILE_NAVIGATION_KEY } from '../mobileNavigation'
 import { useMediaQuery } from '../useMediaQuery'
 
 // `session` is the conversation open beside the project (`?sessao=`).
 const props = defineProps<{ id: number; session?: string }>()
 
-const navigation = inject(MOBILE_NAVIGATION_KEY, undefined)
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const gitDetails = useGitDetailsStore()
@@ -83,6 +88,12 @@ async function tabKey(event: KeyboardEvent, index: number): Promise<void> {
   tabButtons.value[target]?.focus()
 }
 const summaryRepos = computed(() => git.reposFor(props.id))
+// Beside the path: the branch of the folder itself, or how many repositories it holds when it is not one.
+const branch = computed(() => {
+  const all = summaryRepos.value
+  const root = all.find(repo => repo.rel_path === '.') ?? (all.length === 1 ? all[0] : undefined)
+  return root ? repoLabel(root) : ''
+})
 // "N em aberto": this project's conversations that are neither finished nor discarded.
 const openConversations = computed(() => sessions.all.filter(session => session.project_id === props.id && session.display_state !== 'finished' && !isDiscarded(session)).length)
 // "N com pendências": repositories that ask for attention (see git/pending). No count until git has loaded.
@@ -102,7 +113,8 @@ const actionError = ref<string | null>(null)
 const renaming = ref(false)
 const renameValue = ref('')
 const renameError = ref<string | null>(null)
-const renameInput = ref<HTMLInputElement | null>(null)
+const savingName = ref(false)
+const renameInput = ref<InstanceType<typeof TextField> | null>(null)
 
 const confirmingRemove = ref(false)
 const cancelRemoveButton = ref<HTMLButtonElement | null>(null)
@@ -114,11 +126,14 @@ async function askRemove() {
   await nextTick()
   cancelRemoveButton.value?.focus()
 }
+function focusActions() {
+  const root = actionsRoot.value?.$el as HTMLElement | undefined
+  root?.querySelector<HTMLButtonElement>('[data-test="project-actions"]')?.focus()
+}
 async function cancelRemove() {
   confirmingRemove.value = false
   await nextTick()
-  const root = actionsRoot.value?.$el as HTMLElement | undefined
-  root?.querySelector<HTMLButtonElement>('[data-test="project-actions"]')?.focus()
+  focusActions()
 }
 const removing = ref(false)
 
@@ -192,20 +207,31 @@ async function startRename(): Promise<void> {
   renaming.value = true
   await nextTick()
   renameInput.value?.focus()
-  renameInput.value?.select()
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.select()
+}
+
+async function closeRename(): Promise<void> {
+  renaming.value = false
+  await nextTick()
+  focusActions()
 }
 
 async function saveRename(): Promise<void> {
+  if (savingName.value) return
   const name = renameValue.value.trim()
   if (!name) {
     renameError.value = 'O nome não pode ficar vazio.'
     return
   }
+  savingName.value = true
+  renameError.value = null
   try {
-    await projects.rename(props.id, name)
-    renaming.value = false
+    await renameProject(props.id, name)
+    await closeRename()
   } catch (e) {
     renameError.value = errorMessage(e)
+  } finally {
+    savingName.value = false
   }
 }
 
@@ -226,116 +252,65 @@ async function remove(): Promise<void> {
 
 <template>
   <div v-if="!project" class="px-4 py-8 sm:px-10">
-    <button v-if="navigation?.enabled.value" type="button" data-test="project-mobile-menu" class="flex size-9 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-card hover:text-fg" aria-label="Abrir navegação" :aria-expanded="navigation.open.value" @click="navigation.toggle($event.currentTarget as HTMLElement)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
-    <p v-if="projects.loaded" class="text-fg-muted">
-      Projeto não encontrado.
-      <RouterLink to="/inbox" class="text-info-soft hover:underline">Voltar ao início</RouterLink>
+    <MobileNavigationButton data-test="project-mobile-menu" />
+    <p v-if="projects.loaded" class="m-0 text-fg-muted">
+      Projeto não encontrado. Ele pode ter sido removido.
+      <RouterLink to="/projects" :class="[LINK, 'text-sm']">Ver os projetos</RouterLink>
     </p>
-    <p v-else class="text-fg-muted">Carregando…</p>
+    <p v-else role="status" class="m-0 text-fg-muted">Carregando…</p>
   </div>
 
   <div v-else :class="split ? 'flex h-full min-w-0' : 'contents'">
     <div
       data-test="project-pane"
-      class="flex flex-col gap-6"
-      :class="split ? 'min-w-0 shrink-0 overflow-y-auto px-6 py-6 [&>*]:shrink-0' : 'min-w-0 w-full px-4 py-6 sm:px-8'"
+      class="flex flex-col gap-5"
+      :class="split ? 'min-w-0 shrink-0 overflow-y-auto px-6 py-6 [&>*]:shrink-0' : 'min-w-0 w-full px-4 py-6 lg:px-10 lg:py-8'"
       :style="split ? { width: `${splitPercent}%` } : undefined"
     >
-      <nav v-if="!scratch" aria-label="Caminho do projeto" class="flex items-center gap-2 text-sm text-fg-muted">
-        <RouterLink to="/projects" class="rounded hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">Projetos</RouterLink>
-        <span aria-hidden="true">/</span><span class="truncate font-medium text-fg">{{ project.name }}</span>
-      </nav>
-      <header class="flex flex-wrap items-center gap-3">
-        <button v-if="navigation?.enabled.value" type="button" data-test="project-mobile-menu" class="flex size-9 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-card hover:text-fg" aria-label="Abrir navegação" :aria-expanded="navigation.open.value" @click="navigation.toggle($event.currentTarget as HTMLElement)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
-        <form
-          v-if="renaming && !scratch"
-          data-test="rename-form"
-          class="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-          @submit.prevent="saveRename"
-          @keydown.esc.prevent="renaming = false"
-        >
-          <label for="rename-project" class="sr-only">Nome do projeto</label>
-          <input
-            id="rename-project"
-            ref="renameInput"
-            v-model="renameValue"
-            type="text"
-            maxlength="100"
-            class="h-11 min-w-0 flex-1 rounded-lg border border-line-strong bg-elevated px-3.5 text-lg font-semibold text-fg outline-none focus:border-fg-muted"
-          />
-          <button type="submit" class="h-11 rounded-lg bg-primary px-4 font-semibold text-primary-fg hover:bg-primary-soft">
-            Salvar
-          </button>
-          <button
-            type="button"
-            class="h-11 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card"
-            @click="renaming = false"
-          >
-            Cancelar
-          </button>
-          <p v-if="renameError" role="alert" class="w-full text-sm text-diff-del-fg">{{ renameError }}</p>
-        </form>
-        <div v-else class="flex min-w-0 flex-1 items-center gap-3">
-          <ProjectMark :project-id="project.id" :size="30" />
-          <h1 class="m-0 min-w-0 truncate text-2xl font-semibold tracking-tight">{{ project.name }}</h1>
-          <span v-if="!scratch" data-test="project-path" :title="project.path" class="min-w-0 shrink-[2] truncate font-mono text-[0.78125rem] text-fg-subtle">{{ shortPath(project.path) }}</span>
-        </div>
+      <!-- The header measures its own pane: beside a conversation it is narrow on a wide screen too. -->
+      <div class="@container">
+        <header class="flex flex-col gap-4 @2xl:flex-row @2xl:items-start">
+          <div class="flex min-w-0 flex-1 items-start gap-3.5">
+            <MobileNavigationButton data-test="project-mobile-menu" />
+            <ProjectMark v-if="scratch" :project-id="project.id" :size="48" />
+            <ProjectLookButton v-else :key="project.id" :project="project" :size="48" />
+            <form
+              v-if="renaming && !scratch"
+              data-test="rename-form"
+              class="flex min-w-0 flex-1 flex-col gap-2.5 @2xl:max-w-xl"
+              @submit.prevent="saveRename"
+              @keydown.esc.prevent="closeRename"
+            >
+              <TextField ref="renameInput" v-model="renameValue" label="Nome do projeto" :max="100" :error="renameError" test="rename-project" />
+              <div class="flex gap-2">
+                <button type="submit" :class="BTN" :disabled="savingName">{{ savingName ? 'Salvando…' : 'Salvar' }}</button>
+                <button type="button" :class="BTN" @click="closeRename">Cancelar</button>
+              </div>
+            </form>
+            <div v-else class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+              <h1 class="m-0 w-full text-[1.625rem] leading-[1.15] font-semibold tracking-[-0.025em] [font-stretch:88%] [overflow-wrap:anywhere] @2xl:text-[1.875rem]">{{ project.name }}</h1>
+              <span v-if="!scratch" data-test="project-path" :title="project.path" class="max-w-full truncate font-mono text-xs text-fg-muted">{{ shortPath(project.path) }}</span>
+              <BranchLabel v-if="!scratch && branch" data-test="project-header-branch" :text="branch" muted class="max-w-full" />
+            </div>
+          </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            v-if="!scratch"
-            type="button"
-            data-test="open-editor"
-            class="inline-flex h-9 items-center rounded-[10px] border border-line-strong px-3.5 text-[0.84375rem] font-medium whitespace-nowrap text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            @click="openEditor"
-          >
-            Abrir no editor
-          </button>
-          <MoreMenu
-            v-if="!scratch"
-            ref="actionsRoot"
-            data-test="project-actions"
-            label="Mais ações do projeto"
-            :items="actionItems"
-            class="[&>button]:size-9 [&>button]:rounded-[10px] [&>button]:border [&>button]:border-line-strong [&>button]:text-fg-muted"
-            @select="runAction"
-          />
-          <button
-            type="button"
-            data-test="new-session"
-            class="inline-flex h-9 items-center gap-2 rounded-[10px] bg-primary px-3.5 text-[0.84375rem] font-semibold whitespace-nowrap text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-primary"
-            :disabled="!project.available"
-            :aria-describedby="project.available ? undefined : 'new-session-hint'"
-            @click="newSession"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Nova conversa
-          </button>
-        </div>
-      </header>
+          <div class="flex shrink-0 items-center gap-2">
+            <button type="button" data-test="new-session" :class="[BTN_PRIMARY, 'grow @2xl:order-last @2xl:grow-0']" :disabled="!project.available" :aria-describedby="project.available ? undefined : 'new-session-hint'" @click="newSession">
+              <IconPlus :size="14" />Nova conversa
+            </button>
+            <button v-if="!scratch" type="button" data-test="open-editor" :class="BTN" @click="openEditor">Abrir no editor</button>
+            <MoreMenu v-if="!scratch" ref="actionsRoot" data-test="project-actions" label="Mais ações do projeto" :items="actionItems" @select="runAction" />
+          </div>
+        </header>
+      </div>
 
-      <p
-        v-if="!project.available && !scratch"
-        id="new-session-hint"
-        class="flex items-start gap-2 rounded-lg border border-warning-soft/40 bg-card px-4 py-3 text-sm text-warning-soft"
-      >
-        <IconAlert :size="14" class="mt-0.5" />
-        <span>
-          A pasta deste projeto não existe mais, então não é possível abrir sessões.
-          Recrie a pasta no mesmo caminho ou remova o projeto.
-        </span>
+      <p v-if="!project.available && !scratch" id="new-session-hint" class="m-0 flex items-start gap-2 text-sm text-warning-soft">
+        <IconAlert :size="15" class="mt-0.5" />
+        <span>A pasta deste projeto não existe mais, então nenhuma conversa pode trabalhar nela. Recrie a pasta no mesmo caminho ou remova o projeto.</span>
       </p>
 
-      <p v-if="actionError" role="alert" class="rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-4 py-3 text-sm text-diff-del-fg">
-        {{ actionError }}
-      </p>
-
-      <p v-if="editorError" role="alert" class="rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-4 py-3 text-sm text-diff-del-fg">
-        {{ editorError }}
-      </p>
+      <p v-if="actionError" role="alert" :class="ERROR">{{ actionError }}</p>
+      <p v-if="editorError" role="alert" :class="ERROR">{{ editorError }}</p>
 
       <section
         v-if="confirmingRemove && !scratch"
@@ -343,52 +318,50 @@ async function remove(): Promise<void> {
         role="alertdialog"
         aria-labelledby="confirm-remove-title"
         aria-describedby="confirm-remove-text"
+        class="flex max-w-2xl flex-col gap-3 rounded-xl border border-diff-del-fg/50 bg-panel p-5"
         @keydown.esc.prevent="cancelRemove"
-        class="flex flex-col gap-3 rounded-lg border border-diff-del-fg/60 bg-card px-5 py-4"
       >
-        <h2 id="confirm-remove-title" class="m-0 text-base font-semibold">Remover o projeto {{ project.name }}?</h2>
+        <h2 id="confirm-remove-title" class="m-0 text-base font-semibold [overflow-wrap:anywhere]">Remover o projeto {{ project.name }}?</h2>
         <p id="confirm-remove-text" class="m-0 text-sm text-fg-muted">
           A pasta e as conversas não são apagadas. O projeto só deixa de aparecer no Maestro.
           <span class="font-mono text-xs break-all text-fg">{{ project.path }}</span>
           continua como está.
         </p>
-        <div class="flex gap-2">
-          <button
-            type="button"
-            data-test="confirm-remove-ok"
-            class="h-11 rounded-lg bg-diff-del-fg px-4 font-semibold text-bg hover:brightness-110 disabled:opacity-40"
-            :disabled="removing"
-            @click="remove"
-          >
-            {{ removing ? 'Removendo…' : 'Remover projeto' }}
-          </button>
-          <button
-            type="button"
-            ref="cancelRemoveButton"
-            data-test="confirm-remove-cancel"
-            class="h-11 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-elevated"
-            @click="cancelRemove"
-          >
-            Cancelar
-          </button>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-test="confirm-remove-ok" :class="BTN_DANGER" :disabled="removing" @click="remove">{{ removing ? 'Removendo…' : 'Remover projeto' }}</button>
+          <button ref="cancelRemoveButton" type="button" data-test="confirm-remove-cancel" :class="BTN" @click="cancelRemove">Cancelar</button>
         </div>
       </section>
 
-      <div v-if="!scratch" role="tablist" aria-label="Áreas do projeto" class="flex min-w-0 gap-1 overflow-x-auto border-b border-line">
-        <button v-for="(tab, index) in TABS" :key="tab.id" :ref="el => { if (el) tabButtons[index] = el as HTMLButtonElement }" :id="`project-tab-${tab.id}`" type="button" role="tab" :data-test="`project-tab-${tab.id}`" :aria-selected="activeTab === tab.id" aria-controls="project-tabpanel" :tabindex="activeTab === tab.id ? 0 : -1" class="-mb-px flex h-11 shrink-0 items-center gap-2 border-0 border-b-2 bg-transparent px-3 text-[0.90625rem] font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" :class="activeTab === tab.id ? 'border-primary text-fg' : 'border-transparent text-fg-muted hover:text-fg'" @click="selectTab(tab.id)" @keydown="tabKey($event, index)">
-          {{ tab.label }}<span v-if="tab.id === 'git' && gitTabCount" data-test="project-tab-git-count" class=" text-[0.71875rem] tabular-nums text-info-soft">{{ gitTabCount }}</span><span v-else-if="tab.id !== 'git' && tabCount[tab.id]" data-test="project-tab-count" class=" text-[0.71875rem] tabular-nums text-fg-subtle">{{ tabCount[tab.id] }}</span>
+      <div v-if="!scratch" role="tablist" aria-label="Áreas do projeto" class="flex min-w-0 gap-1 border-b border-line">
+        <button
+          v-for="(tab, index) in TABS"
+          :id="`project-tab-${tab.id}`"
+          :key="tab.id"
+          :ref="el => { if (el) tabButtons[index] = el as HTMLButtonElement }"
+          type="button"
+          role="tab"
+          :data-test="`project-tab-${tab.id}`"
+          :aria-selected="activeTab === tab.id"
+          aria-controls="project-tabpanel"
+          :tabindex="activeTab === tab.id ? 0 : -1"
+          class="-mb-px flex h-11 min-w-0 cursor-pointer items-center gap-2 border-0 border-b-2 bg-transparent px-3 text-[0.9375rem] whitespace-nowrap first:pl-0.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          :class="activeTab === tab.id ? 'border-primary font-semibold text-fg' : 'border-transparent font-medium text-fg-muted hover:text-fg'"
+          @click="selectTab(tab.id)"
+          @keydown="tabKey($event, index)"
+        >
+          {{ tab.label }}<span v-if="tab.id === 'git' && gitTabCount" data-test="project-tab-git-count" class="truncate text-xs font-normal text-info-soft tabular-nums">{{ gitTabCount }}</span><span v-else-if="tab.id !== 'git' && tabCount[tab.id]" data-test="project-tab-count" class="truncate text-xs font-normal text-fg-muted tabular-nums">{{ tabCount[tab.id] }}</span>
         </button>
       </div>
       <div id="project-tabpanel" :role="scratch ? undefined : 'tabpanel'" :aria-labelledby="scratch ? undefined : `project-tab-${activeTab}`" class="min-w-0">
         <ProjectConversations v-show="activeTab === 'conversas'" :project-id="id" :available="project.available" :row-target="rowTarget" :active-id="split ? session ?? null : null" :loading="sessionsLoading" :load-error="sessionsError" @retry="load" @error="actionError = $event" />
-      <section v-if="activeTab === 'git'" data-test="repos" class="flex flex-col gap-3">
-        <p v-if="gitDetails.isLoaded(id) && repos.length === 0 && !gitDetails.errorFor(id)" class="m-0 text-sm text-fg-muted">sem repositório git</p>
-        <GitPanel :project-id="id" />
-        <p v-if="gitDetails.byProject[id]?.limit_reached" data-test="repo-limit" class="m-0 text-xs text-fg-muted">
-          Mais de 50 repositórios; só os 50 primeiros são acompanhados.
-        </p>
-      </section>
-
+        <section v-if="activeTab === 'git'" data-test="repos" class="flex flex-col gap-3">
+          <p v-if="gitDetails.isLoaded(id) && repos.length === 0 && !gitDetails.errorFor(id)" class="m-0 text-sm text-fg-muted">sem repositório git</p>
+          <GitPanel :project-id="id" in-address />
+          <p v-if="gitDetails.byProject[id]?.limit_reached" data-test="repo-limit" class="m-0 text-xs text-fg-muted">
+            Mais de 50 repositórios; só os 50 primeiros são acompanhados.
+          </p>
+        </section>
       </div>
     </div>
     <template v-if="split && session">

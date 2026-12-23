@@ -62,7 +62,7 @@ describe('primaryAction', () => {
   })
 
   it('sincronizar, enviar e baixar', () => {
-    expect(primaryAction(makeRepoDetails({ ahead: 14, behind: 2 }), '').label).toBe('Sincronizar 2↓ 14↑')
+    expect(primaryAction(makeRepoDetails({ ahead: 14, behind: 2 }), '').label).toBe('Sincronizar')
     expect(primaryAction(makeRepoDetails({ ahead: 1, behind: 0 }), '').label).toBe('Enviar 1 commit')
     expect(primaryAction(makeRepoDetails({ ahead: 3, behind: 0 }), '').label).toBe('Enviar 3 commits')
     expect(primaryAction(makeRepoDetails({ ahead: 0, behind: 1 }), '').label).toBe('Baixar 1 commit')

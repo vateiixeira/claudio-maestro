@@ -60,7 +60,7 @@ describe('branches no cabeçalho da conversa', () => {
     await flushPromises()
     expect(w.find('header').text()).toContain('main')
     expect(w.find('header').text()).toContain('api, feat/x')
-    expect(w.find('header').text()).toContain('web, branch indisponível')
+    expect(w.get('[data-test="header-more-repos"]').attributes('title')).toBe('web, branch indisponível')
   })
 
   it('mostra a worktree no lugar do branch do projeto', async () => {

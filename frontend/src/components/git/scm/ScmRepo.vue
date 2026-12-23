@@ -9,7 +9,10 @@ import CreateBranchDialog from './CreateBranchDialog.vue'
 import MergeBanner from './MergeBanner.vue'
 import ScmRepoMenu from './ScmRepoMenu.vue'
 import RepoName from '../RepoName.vue'
+import { GIT_ICON, GIT_MORE } from '../gitStyles'
 import RepoStateBadges from '../RepoStateBadges.vue'
+import IconAlert from '../../icons/IconAlert.vue'
+import IconCheck from '../../icons/IconCheck.vue'
 import IconChevron from '../../icons/IconChevron.vue'
 import IconClose from '../../icons/IconClose.vue'
 import { compareBranch, errorMessage, getRepoLog, openInEditor, sendMessage } from '../../../api/http'
@@ -69,6 +72,10 @@ watch(message, (text) => writeDraft(props.repo.path, text))
 const action = computed(() => primaryAction(props.repo, message.value))
 const mac = isMacPlatform()
 const hintId = useId()
+const messageId = useId()
+/** What the server takes (`MAX_MESSAGE` in gitops.py); the counter only shows near it. */
+const MESSAGE_MAX = 10_000
+const nearLimit = computed(() => message.value.length >= MESSAGE_MAX * 0.9)
 const modifierName = mac ? 'Cmd' : 'Ctrl'
 // The hint belongs to the message field: without it (a clean repository) there is nothing to commit by keyboard.
 const showHint = computed(() => (dirty.value || merging.value) && (action.value.kind === 'commit' || action.value.kind === 'merge-continue'))
@@ -246,7 +253,7 @@ async function finishMerge(): Promise<void> {
   }
 }
 
-/** How many of the commits the Push takes along are listed; the rest is in the history. */
+/** How many of the commits the Enviar takes along are listed; the rest is in the history. */
 const OUTGOING_SHOWN = 10
 // Whether this repository has commits to send that the list should show: the body is open, a
 // branch with an upstream, and not read-only.
@@ -374,10 +381,10 @@ const behindCount = computed(() => props.repo.behind ?? 0)
 const showPull = computed(() => open.value || behindCount.value > 0)
 const showPush = computed(() => open.value || aheadCount.value > 0)
 const commitsLabel = (n: number) => (n === 1 ? '1 commit' : `${n} commits`)
-const pullLabel = computed(() => (behindCount.value > 0 ? `Pull ${commitsLabel(behindCount.value)}` : 'Pull'))
-const pushLabel = computed(() => (aheadCount.value > 0 ? `Push ${commitsLabel(aheadCount.value)}` : 'Push'))
+const pullLabel = computed(() => (behindCount.value > 0 ? `Baixar ${commitsLabel(behindCount.value)}` : 'Baixar'))
+const pushLabel = computed(() => (aheadCount.value > 0 ? `Enviar ${commitsLabel(aheadCount.value)}` : 'Enviar'))
 const quietRow = computed(() => props.quiet && !open.value)
-const syncTitle = computed(() => (sync.value.kind === 'diverged' ? `${sync.value.behind} para baixar, ${sync.value.ahead} para subir` : undefined))
+const syncTitle = computed(() => (sync.value.kind === 'diverged' ? `${sync.value.behind} para baixar, ${sync.value.ahead} para enviar` : undefined))
 
 const rootEl = ref<HTMLElement | null>(null)
 /** Whether the focus is on this row's button (a button the row takes away when its job is done). */
@@ -389,7 +396,7 @@ const focusLost = () => !document.activeElement || document.activeElement === do
 const toggleOfRepo = () => [...document.querySelectorAll<HTMLElement>('[data-test="scm-repo"]')]
   .find((el) => el.dataset.repo === props.repo.path)?.querySelector<HTMLElement>('[data-test="scm-repo-toggle"]') ?? null
 /**
- * The Pull or Push that worked leaves the row, and with it the focus. The row may be mounted again
+ * The Baixar or Enviar that worked leaves the row, and with it the focus. The row may be mounted again
  * in the other group of the list, so the repository's name is looked up by path, not by ref.
  */
 async function focusToggleAfter(hadFocus: boolean): Promise<void> {
@@ -515,8 +522,7 @@ const mergeReason = computed(() => {
 
 const networkIdle = 'border-line-strong text-fg-muted'
 const networkActive = 'border-fg-muted text-fg'
-const iconButton = 'flex size-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'
-const networkButton = 'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-panel px-2 text-xs font-medium hover:border-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-panel'
+const networkButton = 'inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border bg-panel px-2 text-xs font-medium hover:border-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50 disabled:hover:bg-panel pointer-coarse:h-11 pointer-coarse:px-3 pointer-coarse:text-sm'
 
 // For the tasks that fill this component further (branch menu, merge, conflicts, sync).
 defineExpose({ ask, act, handlers })
@@ -532,17 +538,17 @@ defineExpose({ ask, act, handlers })
     class="@container relative flex min-w-0 flex-col"
     :class="open ? 'rounded-xl border border-line-strong bg-panel' : 'border-b border-line'"
   >
+    <!-- Narrow, the first line is the name and the menu, and the second the branch, the state and what to do about it. -->
     <div
-      class="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 py-1.5"
       :class="[REPO_ROW_GRID, quietRow ? 'min-h-9 @3xl:min-h-[2.375rem]' : 'min-h-10 @3xl:min-h-[2.875rem]', open ? 'rounded-t-xl border-b border-line bg-card' : 'rounded-md hover:bg-panel']"
     >
-      <button type="button" data-test="scm-repo-toggle" :title="name" :aria-expanded="open" class="flex min-w-0 flex-[1_1_9rem] items-center gap-1.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:max-w-[35%] @xl:flex-none @3xl:col-span-2 @3xl:max-w-none @3xl:gap-3.5" @click="open = !open">
+      <button type="button" data-test="scm-repo-toggle" :title="name" :aria-expanded="open" class="order-1 flex min-w-0 flex-[1_1_calc(100%-3.5rem)] cursor-pointer items-center gap-1.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @xl:order-none @xl:max-w-[35%] @xl:flex-none @3xl:col-span-2 @3xl:max-w-none @3xl:gap-3.5 pointer-coarse:min-h-11" @click="open = !open">
         <span class="flex w-3.5 shrink-0 justify-center"><IconChevron :open="open" :size="12" class="text-fg-subtle" /></span>
         <RepoName :name="name" :quiet="quietRow" />
-
         <span v-if="readOnly" data-test="read-only-tag" class="ml-1 text-xs text-fg-subtle">só leitura</span>
       </button>
-      <div class="flex min-w-0 max-w-[45%] items-center gap-2 @xl:max-w-56 @3xl:max-w-full">
+      <div class="order-3 flex min-w-0 items-center gap-2 @xl:order-none @xl:max-w-56 @3xl:max-w-full" :class="merging ? 'max-w-full' : 'max-w-[60%]'">
         <slot name="branch" :branch="branchName" :dirty="dirty">
           <button
             ref="chip"
@@ -550,15 +556,15 @@ defineExpose({ ask, act, handlers })
             data-test="branch-chip"
             :disabled="!!readOnly || !!busyKind || preparingMerge || merging"
             :title="branchTitle"
-            class="min-w-0 truncate rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-xs text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:hover:bg-transparent"
+            class="h-7 min-w-0 cursor-pointer truncate rounded-md border border-line-strong bg-panel px-2 font-mono text-xs text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:border-line disabled:hover:bg-transparent pointer-coarse:h-11"
             @click="menu = 'switch'"
           ><span data-test="scm-branch" :title="repo.detached ? 'HEAD solto' : undefined">{{ branchName }}</span></button>
-          <span v-if="merging" data-test="merging-tag" class="flex shrink-0 items-center gap-1 text-xs text-warning-soft"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>merge em andamento</span>
+          <span v-if="merging" data-test="merging-tag" class="flex shrink-0 items-center gap-1 text-xs text-warning-soft"><IconAlert :size="12" />merge em andamento</span>
         </slot>
       </div>
-      <RepoStateBadges :sync="sync" :changes="repo.changed.staged + repo.changed.unstaged + repo.changed.untracked" :error="!!repo.error || !!error" :title="syncTitle" />
-      <div v-if="!repo.error" class="ml-auto flex shrink-0 items-center gap-1 @3xl:contents">
-        <div class="flex items-center justify-end gap-1.5 empty:hidden @3xl:col-start-5 @3xl:empty:flex">
+      <RepoStateBadges class="order-4 @xl:order-none" :sync="sync" :changes="repo.changed.staged + repo.changed.unstaged + repo.changed.untracked" :error="!!repo.error || !!error" :title="syncTitle" />
+      <div v-if="!repo.error" class="contents">
+        <div class="order-5 ml-auto flex items-center justify-end gap-1.5 empty:hidden @xl:order-none @3xl:col-start-5 @3xl:empty:flex">
           <button
             v-if="showPull"
             type="button"
@@ -568,7 +574,7 @@ defineExpose({ ask, act, handlers })
             :aria-label="pullLabel"
             :title="pullTitle"
             @click="bringIn('pull')"
-          ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>Pull <span v-if="behindCount > 0" data-test="repo-pull-count" class="tabular-nums">{{ behindCount }}</span></button>
+          >Baixar <span v-if="behindCount > 0" data-test="repo-pull-count" class="tabular-nums">{{ behindCount }}</span></button>
           <button
             v-if="showPush"
             type="button"
@@ -578,10 +584,10 @@ defineExpose({ ask, act, handlers })
             :aria-label="pushLabel"
             :title="pushTitle"
             @click="pushNow"
-          ><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" /></svg>Push <span v-if="aheadCount > 0" data-test="repo-push-count" class="tabular-nums">{{ aheadCount }}</span></button>
+          >Enviar <span v-if="aheadCount > 0" data-test="repo-push-count" class="tabular-nums">{{ aheadCount }}</span></button>
         </div>
-        <button ref="moreButton" type="button" data-test="repo-more" :class="iconButton" class="@3xl:col-start-6" aria-haspopup="menu" :aria-expanded="moreOpen" :aria-label="`Mais ações de ${name}`" title="Mais ações" @click="moreOpen = !moreOpen">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+        <button ref="moreButton" type="button" data-test="repo-more" :class="GIT_ICON" class="order-2 @xl:order-none @3xl:col-start-6" aria-haspopup="menu" :aria-expanded="moreOpen" :aria-label="`Mais ações de ${name}`" title="Mais ações" @click="moreOpen = !moreOpen">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
         </button>
       </div>
     </div>
@@ -616,64 +622,70 @@ defineExpose({ ask, act, handlers })
 
     <!-- Outside the body: the error of a fetch must show with the repository collapsed too. -->
     <div v-if="error" data-test="scm-error-area" class="flex flex-col gap-1.5 px-3 py-2">
-      <div data-test="scm-error" role="alert" class="flex items-start gap-1.5 text-xs leading-normal text-diff-del-fg">
+      <div data-test="scm-error" role="alert" class="flex items-start gap-1.5 text-[0.8125rem] leading-normal text-diff-del-fg">
         <span class="min-w-0 grow">{{ error.message }}
-          <button v-if="error.output" type="button" data-test="show-output" class="border-0 bg-transparent p-0 text-xs text-fg-muted underline" @click="showOutput = !showOutput">{{ showOutput ? 'Esconder saída do git' : 'Ver saída do git' }}</button>
+          <button v-if="error.output" type="button" data-test="show-output" :class="GIT_MORE" @click="showOutput = !showOutput">{{ showOutput ? 'Esconder saída do git' : 'Ver saída do git' }}</button>
         </span>
-        <button type="button" data-test="dismiss-error" class="flex size-5 shrink-0 items-center justify-center rounded text-fg-muted hover:bg-card" aria-label="Fechar aviso" @click="ops.dismiss(repo.path)"><IconClose :size="12" /></button>
+        <button type="button" data-test="dismiss-error" :class="GIT_ICON" aria-label="Fechar aviso" @click="ops.dismiss(repo.path)"><IconClose :size="12" /></button>
       </div>
-      <pre v-if="showOutput" data-test="scm-error-output" class="m-0 max-h-48 overflow-auto rounded-md border border-line bg-bg p-2 font-mono text-[0.6875rem] whitespace-pre-wrap text-fg-muted">{{ error.output }}</pre>
+      <pre v-if="showOutput" data-test="scm-error-output" class="m-0 max-h-48 overflow-auto rounded-md border border-line bg-bg p-2 font-mono text-xs whitespace-pre-wrap text-fg-muted">{{ error.output }}</pre>
     </div>
 
-    <p v-if="repo.error" data-test="scm-repo-error" role="alert" class="m-0 px-3 py-2 text-xs text-diff-del-fg">{{ repo.error }}</p>
-    <div v-else-if="open" data-test="scm-body" class="@container flex min-w-0 flex-col gap-2 px-3 py-2.5">
-      <p v-if="readOnly" data-test="read-only-note" class="m-0 text-xs leading-normal text-fg-subtle">{{ readOnly }}</p>
+    <p v-if="repo.error" data-test="scm-repo-error" role="alert" class="m-0 px-3 py-2 text-[0.8125rem] text-diff-del-fg">{{ repo.error }}</p>
+    <div v-else-if="open" data-test="scm-body" class="@container flex min-w-0 flex-col gap-3 px-3 py-3">
+      <p v-if="readOnly" data-test="read-only-note" class="m-0 text-[0.8125rem] leading-normal text-fg-muted">{{ readOnly }}</p>
       <template v-else>
         <slot name="merge-banner">
           <MergeBanner v-if="merging" :repo="repo" :busy="!!busyKind" :asking="asking" @ask="askClaude" @abort="abortMerge" />
-          <p v-if="claudeError" role="alert" class="m-0 text-xs text-diff-del-fg">{{ claudeError }}</p>
+          <p v-if="claudeError" role="alert" class="m-0 text-[0.8125rem] text-diff-del-fg">{{ claudeError }}</p>
         </slot>
       </template>
       <!-- The commit box comes first in the DOM (and in the tab order) and sits on the right when the container is wide. -->
       <div class="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3" :class="readOnly ? '' : hasLeft ? '@3xl:grid-cols-[minmax(0,1fr)_21rem] @3xl:items-start' : '@3xl:max-w-[21rem]'">
         <div v-if="!readOnly" data-test="scm-commit-box" class="flex min-w-0 flex-col gap-2" :class="hasLeft ? '@3xl:col-start-2 @3xl:row-start-1' : ''">
           <template v-if="dirty || merging">
-            <p data-test="commit-caption" class="m-0 text-xs font-semibold text-fg-muted">{{ merging ? 'Merge' : 'Commit' }} em {{ branchName }}</p>
+            <div class="flex items-baseline gap-3">
+              <label :for="messageId" data-test="commit-caption" class="min-w-0 truncate text-sm font-medium text-fg">{{ merging ? 'Merge' : 'Commit' }} em {{ branchName }}</label>
+              <span v-if="nearLimit" data-test="commit-counter" class="ml-auto shrink-0 text-xs text-fg tabular-nums">{{ message.length.toLocaleString('pt-BR') }} de {{ MESSAGE_MAX.toLocaleString('pt-BR') }}</span>
+            </div>
             <textarea
+              :id="messageId"
               v-model="message"
               data-test="commit-message"
               :aria-label="`Mensagem do commit em ${name}`"
               :placeholder="merging ? 'Mensagem do commit do merge' : 'Mensagem do commit'"
               :aria-keyshortcuts="mac ? 'Meta+Enter' : 'Control+Enter'"
               :aria-describedby="showHint ? hintId : undefined"
-              class="block h-[6.5rem] w-full resize-none rounded-[0.625rem] border border-line-strong bg-elevated px-3.5 py-3 text-sm text-fg placeholder:text-fg-muted focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              :maxlength="MESSAGE_MAX"
+              class="field field-grow block resize-y text-sm"
+              :style="{ '--rows': 3, '--max-rows': 14 }"
               @keydown="onMessageKeydown"
             />
           </template>
-          <div v-if="dirty || merging || busy || action.kind !== 'commit'" class="flex items-center gap-2">
-            <span v-if="showHint" :id="hintId" data-test="commit-hint" class="flex items-center gap-1.5" :title="`${modifierName}+Enter faz o commit`">
-              <kbd class="rounded-[0.3125rem] border border-line-strong px-1.5 py-px font-mono text-[0.6875rem] text-fg-muted">{{ modifierName }}</kbd>
-              <kbd class="rounded-[0.3125rem] border border-line-strong px-1.5 py-px font-mono text-[0.6875rem] text-fg-muted">Enter</kbd>
+          <div v-if="dirty || merging || busy || action.kind !== 'commit'" class="flex flex-wrap items-center gap-2">
+            <span v-if="showHint" :id="hintId" data-test="commit-hint" class="flex items-center gap-1 pointer-coarse:hidden" :title="`${modifierName}+Enter faz o commit`">
+              <kbd class="rounded-md border border-line-strong px-1.5 py-px font-sans text-xs text-fg-muted">{{ modifierName }}</kbd>
+              <kbd class="rounded-md border border-line-strong px-1.5 py-px font-sans text-xs text-fg-muted">Enter</kbd>
               <span class="sr-only">faz o commit</span>
             </span>
-            <span class="flex-1" />
-            <ScmPrimaryButton :action="action" :busy="busy" :available="!!handlers[action.kind]" @run="runPrimary" />
+            <span class="flex-1 @max-md:hidden" />
+            <ScmPrimaryButton class="@max-md:w-full" :action="action" :busy="busy" :available="!!handlers[action.kind]" @run="runPrimary" />
           </div>
-          <p v-else data-test="no-changes" class="m-0 text-xs text-fg-subtle">Nenhuma alteração local.</p>
-          <p v-if="(dirty || merging) && state?.has_hooks" data-test="hooks-note" class="m-0 text-xs text-fg-subtle">Este repositório tem hooks. O commit feito pelo app não os executa.</p>
-          <p v-if="(dirty || merging) && state?.gpgsign" data-test="gpg-note" class="m-0 text-xs text-fg-subtle">Seu git pede commits assinados. O commit feito pelo app sai sem assinatura.</p>
+          <p v-else data-test="no-changes" class="m-0 text-[0.8125rem] text-fg-muted">Nenhuma alteração local.</p>
+          <p v-if="(dirty || merging) && state?.has_hooks" data-test="hooks-note" class="m-0 text-[0.8125rem] text-fg-muted">Este repositório tem hooks. O commit feito pelo app não os executa.</p>
+          <p v-if="(dirty || merging) && state?.gpgsign" data-test="gpg-note" class="m-0 text-[0.8125rem] text-fg-muted">Seu git pede commits assinados. O commit feito pelo app sai sem assinatura.</p>
         </div>
-        <div v-if="hasLeft" class="flex min-w-0 flex-col gap-2 @3xl:col-start-1 @3xl:row-start-1">
-          <p v-if="editorError" role="alert" class="m-0 text-xs text-diff-del-fg">{{ editorError }}</p>
+        <div v-if="hasLeft" class="flex min-w-0 flex-col gap-3 @3xl:col-start-1 @3xl:row-start-1">
+          <p v-if="editorError" role="alert" class="m-0 text-[0.8125rem] text-diff-del-fg">{{ editorError }}</p>
           <slot name="groups" :revision="revision" :read-only="!!readOnly" :disabled="!!busyKind" :discard="discard" :editor="editor">
             <ScmFileGroup v-if="conflictFiles.length" :project-id="projectId" :repo="repo" group="conflict" title="Em conflito" :files="conflictFiles" :revision="revision" :read-only="!!readOnly" :disabled="!!busyKind" :conflict-labels="conflictLabels" @editor="editor">
               <template #group-actions />
               <template v-if="!merging" #note>
-                <p data-test="conflict-outside-note" class="m-0 pl-5 text-xs leading-normal text-fg-subtle">Há conflitos fora de um merge. Resolva pelo terminal.</p>
+                <p data-test="conflict-outside-note" class="m-0 pl-5 text-[0.8125rem] leading-normal text-fg-muted">Há conflitos fora de um merge. Resolva pelo terminal.</p>
               </template>
               <template #file-actions="{ file }">
-                <button v-if="merging" type="button" data-test="file-resolve" class="flex size-[22px] items-center justify-center rounded text-fg-muted hover:bg-card hover:text-fg disabled:opacity-50" :disabled="!!busyKind" aria-label="Marcar como resolvido" title="Marcar como resolvido" @click="act('resolve', { paths: [file.path] })">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
+                <button v-if="merging" type="button" data-test="file-resolve" :class="GIT_ICON" :disabled="!!busyKind" aria-label="Marcar como resolvido" title="Marcar como resolvido" @click="act('resolve', { paths: [file.path] })">
+                  <IconCheck :size="14" />
                 </button>
               </template>
             </ScmFileGroup>
@@ -684,28 +696,28 @@ defineExpose({ ask, act, handlers })
             </ScmFileGroup>
             <ScmFileGroup v-if="changes.length" :project-id="projectId" :repo="repo" group="changes" title="Alterações" :files="changes" :revision="revision" :read-only="!!readOnly" :disabled="!!busyKind" @stage="(p) => act('stage', { paths: p })" @unstage="(p) => act('unstage', { paths: p })" @discard="discard" @editor="editor" />
           </slot>
-          <section v-if="outgoing" data-test="scm-outgoing" class="mt-2 flex flex-col">
-            <div class="flex h-6 items-center gap-1.5 pl-1 pr-1">
-              <h3 class="m-0 text-xs font-semibold text-fg-muted">Para enviar</h3>
-              <span data-test="scm-outgoing-count" class="min-w-[18px] rounded-full bg-card px-1.5 text-center tabular-nums text-[0.6875rem] text-fg-muted">{{ outgoing.total }}</span>
+          <section v-if="outgoing" data-test="scm-outgoing" class="flex flex-col">
+            <div class="flex min-h-8 items-center gap-1.5 px-1">
+              <h3 class="m-0 text-[0.8125rem] font-semibold text-fg">Para enviar</h3>
+              <span data-test="scm-outgoing-count" class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ outgoing.total }}</span>
               <span class="flex-1" />
-              <span class="truncate text-xs text-fg-muted">o que o Push leva para o remoto</span>
+              <span class="truncate text-xs text-fg-muted">o que vai para o remoto</span>
             </div>
-            <p v-if="outgoing.loading" data-test="scm-outgoing-loading" class="m-0 h-7 px-1 text-xs leading-7 text-fg-muted">Carregando…</p>
-            <p v-else-if="outgoing.error" data-test="scm-outgoing-error" role="alert" class="m-0 px-1 py-1 text-xs leading-normal text-diff-del-fg">{{ outgoing.error }}
-              <button type="button" data-test="scm-outgoing-retry" class="rounded underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" @click="loadOutgoing">Tentar novamente</button>
+            <p v-if="outgoing.loading" data-test="scm-outgoing-loading" class="m-0 h-7 px-1 text-[0.8125rem] leading-7 text-fg-muted">Carregando…</p>
+            <p v-else-if="outgoing.error" data-test="scm-outgoing-error" role="alert" class="m-0 px-1 py-1 text-[0.8125rem] leading-normal text-diff-del-fg">{{ outgoing.error }}
+              <button type="button" data-test="scm-outgoing-retry" :class="GIT_MORE" @click="loadOutgoing">Tentar novamente</button>
             </p>
             <template v-else>
               <ul class="m-0 flex list-none flex-col p-0">
-                <li v-for="c in outgoing.commits" :key="c.full_hash" data-test="scm-outgoing-commit" class="flex h-7 min-w-0 items-center gap-2 pl-1 pr-1 text-[0.8125rem] text-fg" :title="c.subject">
-                  <span class="w-[3.625rem] shrink-0 text-xs tabular-nums text-fg-muted">{{ c.hash }}</span>
+                <li v-for="c in outgoing.commits" :key="c.full_hash" data-test="scm-outgoing-commit" class="flex h-7 min-w-0 items-center gap-2 px-1 text-[0.8125rem] text-fg" :title="c.subject">
+                  <span class="w-[3.75rem] shrink-0 font-mono text-xs text-fg-muted">{{ c.hash }}</span>
                   <span class="truncate">{{ c.subject }}</span>
                 </li>
               </ul>
-              <button v-if="outgoing.more > 0" type="button" data-test="scm-outgoing-more" class="mt-0.5 self-start rounded px-1 py-0.5 text-xs text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" @click="emit('history')">e mais {{ outgoing.more }} no histórico</button>
+              <button v-if="outgoing.more > 0" type="button" data-test="scm-outgoing-more" :class="GIT_MORE" class="self-start" @click="emit('history')">e mais {{ outgoing.more }} no histórico</button>
             </template>
           </section>
-          <p v-if="repo.files_truncated" class="m-0 text-xs text-fg-muted">Há mais arquivos alterados do que a lista mostra.</p>
+          <p v-if="repo.files_truncated" class="m-0 text-[0.8125rem] text-fg-muted">Há mais arquivos alterados do que a lista mostra.</p>
         </div>
       </div>
     </div>

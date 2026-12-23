@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { errorMessage } from '../../api/http'
-import { isDiscarded } from '../../conversation/marks'
-import { groupOptionLabel, selectorGroups, sessionsOf } from '../../groupList'
+import { groupOptionLabel, selectorGroups } from '../../groupList'
 import { useGroupsStore } from '../../stores/groups'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
-import GroupRemoveConfirm from './GroupRemoveConfirm.vue'
+import { LINK } from '../ui/buttonStyles'
+import { removeGroup } from './removeGroup'
 
 const props = defineProps<{ sessionId: string; projectId: number }>()
 
@@ -23,22 +23,6 @@ const current = computed(() => {
   return id != null && options.value.some((g) => g.id === id) ? String(id) : ''
 })
 const currentGroup = computed(() => options.value.find((g) => String(g.id) === current.value))
-const members = computed(() =>
-  currentGroup.value ? sessionsOf(currentGroup.value.id, sessions.all.filter((s) => !isDiscarded(s))) : [],
-)
-
-const confirming = ref(false)
-const removeButton = ref<HTMLButtonElement | null>(null)
-// Watch the id only: a groups reload rebuilds the objects and must not close the confirmation.
-watch(() => currentGroup.value?.id, () => {
-  confirming.value = false
-})
-async function cancelRemove() {
-  confirming.value = false
-  await nextTick()
-  removeButton.value?.focus()
-}
-
 const busy = ref(false)
 const error = ref<string | null>(null)
 const creating = ref(false)
@@ -57,6 +41,16 @@ async function run(call: () => Promise<void>): Promise<boolean> {
     return false
   } finally {
     busy.value = false
+  }
+}
+
+// The group is gone from the select; the notice offers to undo it.
+async function remove() {
+  const group = currentGroup.value
+  if (!group) return
+  if (await run(() => removeGroup(group))) {
+    await nextTick()
+    select.value?.focus()
   }
 }
 
@@ -97,15 +91,14 @@ async function createAndMove() {
       aria-label="Agrupador"
       :value="current"
       :disabled="busy"
-      class="h-8 rounded-md border border-line-strong bg-elevated px-2 text-sm text-fg"
+      class="h-9 min-w-0 rounded-lg border border-line-strong bg-panel px-2 text-sm text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11"
       @change="onChange"
     >
       <option value="">Nenhum</option>
       <option v-for="g in options" :key="g.id" :value="String(g.id)">{{ groupOptionLabel(g, projectId, projects.projects) }}</option>
       <option :value="NEW">Novo agrupador…</option>
     </select>
-    <button v-if="currentGroup && !confirming" ref="removeButton" type="button" data-test="prop-group-remove" class="self-start text-xs text-fg-muted underline hover:text-fg" @click="confirming = true">Remover agrupador</button>
-    <GroupRemoveConfirm v-if="currentGroup && confirming" :group="currentGroup" :sessions="members" @cancel="cancelRemove" @removed="confirming = false" @error="error = $event" />
+    <button v-if="currentGroup" type="button" data-test="prop-group-remove" :disabled="busy" :class="[LINK, 'cursor-pointer self-start border-0 bg-transparent p-0 disabled:opacity-50 pointer-coarse:min-h-11']" @click="remove">Remover agrupador</button>
     <input
       v-if="creating"
       ref="nameInput"
@@ -117,10 +110,10 @@ async function createAndMove() {
       placeholder="Nome do agrupador"
       maxlength="80"
       :disabled="busy"
-      class="h-8 rounded-md border border-line-strong bg-elevated px-2 text-sm text-fg outline-none focus:border-fg-muted"
+      class="field h-9 text-sm"
       @keydown.enter.prevent="createAndMove"
       @keydown.esc.prevent="creating = false"
     />
-    <p v-if="error" role="alert" class="m-0 text-xs text-diff-del-fg">{{ error }}</p>
+    <p v-if="error" role="alert" class="m-0 text-[0.8125rem] text-diff-del-fg">{{ error }}</p>
   </dd>
 </template>

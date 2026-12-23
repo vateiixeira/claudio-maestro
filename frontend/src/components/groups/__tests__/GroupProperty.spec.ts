@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import GroupProperty from '../GroupProperty.vue'
 import { useGroupsStore } from '../../../stores/groups'
+import { useNoticeStore } from '../../../stores/notice'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
 import { jsonResponse, makeGroup, makeProject, makeSession, routeFetch } from '../../../test/factories'
@@ -67,49 +67,34 @@ describe('propriedade Agrupador', () => {
     expect(wrapper.find('[data-test="prop-group-remove"]').exists()).toBe(false)
   })
 
-  it('Remover agrupador pede confirmação, devolve o foco ao cancelar e remove ao confirmar', async () => {
-    const { wrapper, fetchMock } = mountProperty({ 'DELETE /api/groups/2': () => new Response(null, { status: 204 }) }, 2)
+  it('Remover agrupador tira na hora e oferece desfazer, que recria o agrupador com a conversa', async () => {
+    const { wrapper, fetchMock } = mountProperty({
+      'DELETE /api/groups/2': () => new Response(null, { status: 204 }),
+      'POST /api/projects/1/groups': () => jsonResponse(makeGroup({ id: 9, name: 'B', project_id: 1 }), 201),
+      'PATCH /api/sessions/s1': (init) => jsonResponse(makeSession({ session_id: 's1', group_id: JSON.parse(String(init?.body)).group_id })),
+    }, 2)
     await wrapper.find('[data-test="prop-group-remove"]').trigger('click')
-    expect(wrapper.find('[data-test="group-confirm-remove"]').text()).toContain('Remover o agrupador B?')
-
-    await wrapper.find('[data-test="group-confirm-cancel"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-test="group-confirm-remove"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(wrapper.find('[data-test="prop-group-remove"]').element)
-
-    await wrapper.find('[data-test="prop-group-remove"]').trigger('click')
-    await wrapper.find('[data-test="group-confirm-ok"]').trigger('click')
     await flushPromises()
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/groups/2' && init?.method === 'DELETE')).toBe(true)
     expect(useGroupsStore(pinia).byId(2)).toBeUndefined()
+    expect(document.activeElement).toBe(wrapper.find('[data-test="prop-group"]').element)
+    const notice = useNoticeStore(pinia)
+    expect(notice.message).toBe('Agrupador B removido. A conversa dele continua, solta.')
+    expect(notice.action?.label).toBe('Desfazer')
+    notice.runAction()
+    await flushPromises()
+    expect(bodies(fetchMock, 'POST /api/projects/1/groups')).toEqual([{ name: 'B' }])
+    expect(bodies(fetchMock, 'PATCH /api/sessions/s1')).toEqual([{ group_id: 9 }])
+    expect((wrapper.find('[data-test="prop-group"]').element as HTMLSelectElement).value).toBe('9')
   })
 
-  it('recarregar a lista de agrupadores não fecha a confirmação de remoção', async () => {
-    const { wrapper } = mountProperty({}, 2)
+  it('erro ao remover aparece no lugar e o agrupador fica', async () => {
+    const { wrapper } = mountProperty({ 'DELETE /api/groups/2': () => jsonResponse({ detail: 'Falhou.' }, 500) }, 2)
     await wrapper.find('[data-test="prop-group-remove"]').trigger('click')
-    expect(wrapper.find('[data-test="group-confirm-remove"]').exists()).toBe(true)
-
-    // A groups.changed reload builds new objects with the same ids.
-    useGroupsStore(pinia).groups = [
-      makeGroup({ id: 1, name: 'A', project_id: 1, created_at: 200 }),
-      makeGroup({ id: 2, name: 'B2', project_id: 1, created_at: 100 }),
-      makeGroup({ id: 3, name: 'X', project_id: 2 }),
-    ]
-    await nextTick()
     await flushPromises()
-    expect(wrapper.find('[data-test="group-confirm-remove"]').exists()).toBe(true)
-  })
-
-  it('trocar a sessão para outro agrupador fecha a confirmação de remoção', async () => {
-    const { wrapper } = mountProperty({}, 2)
-    await wrapper.find('[data-test="prop-group-remove"]').trigger('click')
-    expect(wrapper.find('[data-test="group-confirm-remove"]').exists()).toBe(true)
-
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', group_id: 1 })])
-    await nextTick()
-    await flushPromises()
-    expect(wrapper.find('[data-test="group-confirm-remove"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="prop-group-remove"]').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').text()).toBe('Falhou.')
+    expect(useGroupsStore(pinia).byId(2)).toBeDefined()
+    expect(useNoticeStore(pinia).message).toBeNull()
   })
 
   it('move a sessão e tira do agrupador', async () => {

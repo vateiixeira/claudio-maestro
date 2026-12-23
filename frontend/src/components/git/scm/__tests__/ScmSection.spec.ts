@@ -208,7 +208,7 @@ describe('seção Alterações', () => {
     })
   })
 
-  describe('foco depois de Push e Pull', () => {
+  describe('foco depois de Enviar e Baixar', () => {
     const toggle = (path: string) => document.querySelector(`[data-repo="${path}"] [data-test="scm-repo-toggle"]`)
 
     it.each([

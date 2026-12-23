@@ -7,6 +7,7 @@ import { createAppRouter } from '../../../router'
 import { useSessionsStore } from '../../../stores/sessions'
 import { useGroupsStore } from '../../../stores/groups'
 import { useProjectsStore } from '../../../stores/projects'
+import { useNoticeStore } from '../../../stores/notice'
 import { useNewConversationStore } from '../../../stores/newConversation'
 import { makeGroup, makeProject, makeSession, jsonResponse, routeFetch } from '../../../test/factories'
 
@@ -29,11 +30,16 @@ beforeEach(() => {
   ])
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
-const show = (extra: Record<string, unknown> = {}) => mount(ProjectConversations, {
+const show = (extra: Record<string, unknown> = {}, router = createAppRouter(createMemoryHistory())) => mount(ProjectConversations, {
   props: { projectId: 1, available: true, ...extra },
   attachTo: document.body,
-  global: { plugins: [createAppRouter(createMemoryHistory())] },
+  global: { plugins: [router] },
 })
+async function at(address: string) {
+  const router = createAppRouter(createMemoryHistory())
+  await router.push(address)
+  return router
+}
 const titles = (w: ReturnType<typeof show>) => w.findAll('[data-test="row-link"]').map(row => row.text())
 
 describe('conversas do projeto', () => {
@@ -147,26 +153,77 @@ describe('conversas do projeto', () => {
     expect(groups.rename).toHaveBeenCalledWith(30, 'Nome melhor')
   })
 
-  it('remover agrupador confirma que as conversas não são apagadas', async () => {
-    const remove = vi.spyOn(useGroupsStore(), 'remove').mockResolvedValue()
+  it('remover agrupador é na hora, com desfazer que recria e devolve as conversas', async () => {
+    const groups = useGroupsStore()
+    const sessions = useSessionsStore()
+    vi.stubGlobal('fetch', routeFetch({ 'DELETE /api/groups/20': () => new Response(null, { status: 204 }) }))
     const w = show()
     await w.get('[data-test="conversation-group-filter"]').setValue('20')
     await w.get('[data-test="group-remove"]').trigger('click')
-    expect(w.get('[data-test="group-confirm-remove"]').text()).toContain('nenhuma é apagada')
-    await w.get('[data-test="group-confirm-ok"]').trigger('click')
     await flushPromises()
-    expect(remove).toHaveBeenCalledWith(20)
-    expect(useSessionsStore().all).toHaveLength(7)
+    expect(groups.byId(20)).toBeUndefined()
+    expect(sessions.all).toHaveLength(7)
+    expect((w.get('[data-test="conversation-group-filter"]').element as HTMLSelectElement).value).toBe('all')
+    expect(document.activeElement).toBe(w.get('[data-test="conversation-group-filter"]').element)
+    const notice = useNoticeStore()
+    expect(notice.message).toBe('Agrupador Integração removido. As 2 conversas dele continuam, soltas.')
+    const create = vi.spyOn(groups, 'create').mockResolvedValue(makeGroup({ id: 21, project_id: 2, name: 'Integração' }))
+    const setGroup = vi.spyOn(sessions, 'setGroup').mockResolvedValue()
+    notice.runAction()
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith(2, 'Integração')
+    expect(setGroup.mock.calls.map(([id, group]) => [id, group]).sort()).toEqual([['foreign', 21], ['run', 21]])
+  })
+
+  it('erro ao remover aparece aqui e o agrupador continua escolhido', async () => {
+    vi.stubGlobal('fetch', routeFetch({ 'DELETE /api/groups/20': () => jsonResponse({ detail: 'Sem conexão.' }, 500) }))
+    const w = show()
+    await w.get('[data-test="conversation-group-filter"]').setValue('20')
+    await w.get('[data-test="group-remove"]').trigger('click')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('Sem conexão.')
+    expect((w.get('[data-test="conversation-group-filter"]').element as HTMLSelectElement).value).toBe('20')
+    expect(useNoticeStore().message).toBeNull()
+  })
+
+  it('os filtros vêm do endereço, voltam para ele e "Limpar filtros" os tira', async () => {
+    const router = await at('/projects/1?visao=conversas&busca=revisar&agrupador=10&estado=todas')
+    const w = show({}, router)
+    expect((w.get('[data-test="conversation-search"]').element as HTMLInputElement).value).toBe('revisar')
+    expect((w.get('[data-test="conversation-group-filter"]').element as HTMLSelectElement).value).toBe('10')
+    expect(w.get('[data-test="filter-all"]').attributes('aria-pressed')).toBe('true')
+    expect(titles(w)).toEqual(['Revisar cadastro'])
+    await w.get('[data-test="filter-finished"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ visao: 'conversas', busca: 'revisar', agrupador: '10', estado: 'finalizadas' })
+    await w.get('[data-test="conversations-clear"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ visao: 'conversas', estado: 'finalizadas' })
+    expect(titles(w)).toEqual(['Tarefa finalizada'])
+  })
+
+  it('agrupador do endereço que não existe mais sai do filtro só depois de a lista chegar', async () => {
+    useGroupsStore().loaded = false
+    const router = await at('/projects/1?agrupador=77')
+    show({}, router)
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ agrupador: '77' })
+    useGroupsStore().loaded = true
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
   })
 
   it('trocar projeto durante criação descarta erro tardio e limpa filtros', async () => {
     let reject!: (error: Error) => void
     vi.spyOn(useGroupsStore(), 'create').mockImplementation(() => new Promise((_done, fail) => { reject = fail }))
-    const w = show()
+    const router = await at('/projects/1')
+    const w = show({}, router)
     await w.get('[data-test="conversation-search"]').setValue('cadastro')
+    await flushPromises()
     await w.get('[data-test="group-new"]').trigger('click')
     await w.get('[data-test="group-name-input"]').setValue('Grupo antigo')
     await w.get('[data-test="group-name-form"]').trigger('submit')
+    await router.push('/projects/2')
     await w.setProps({ projectId: 2 })
     reject(new Error('Erro antigo'))
     await flushPromises()

@@ -160,10 +160,10 @@ describe('nenhuma cor fixa escapa do tema', () => {
   })
 
   it('nenhum componente ou módulo usa hex ou rgb() literal', () => {
-    // NewProjectView.vue: cores de projeto escolhidas pelo usuário. theme.ts: amostras dos cartões de tema.
+    // projectColors.ts: cores de projeto escolhidas pelo usuário. theme.ts: amostras dos cartões de tema.
     // labelColor.ts: cores de etiqueta escolhidas pelo usuário (paleta fixa e cinza de reserva).
     // mascots.ts: as 11 cores de fundo que a pessoa escolhe para o bot (a mesma lista do backend).
-    const allowed = ['NewProjectView.vue', 'theme.ts', 'labelColor.ts', 'mascots.ts']
+    const allowed = ['projectColors.ts', 'theme.ts', 'labelColor.ts', 'mascots.ts']
     const files = (readdirSync(srcDir, { recursive: true }) as string[]).filter(
       (f) =>
         /\.(vue|ts)$/.test(f) &&

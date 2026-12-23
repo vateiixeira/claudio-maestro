@@ -9,7 +9,7 @@ describe('estados resumidos do repositório', () => {
   it('expõe alterações e os dois sentidos sem depender da cor', () => {
     const wrapper = mount(RepoStateBadges, { props: { changes: 3, sync: { kind: 'diverged', ahead: 4, behind: 2 } } })
     expect(wrapper.get('[data-test="repo-changes"]').text()).toBe('3 alterações')
-    expect(wrapper.get('[data-test="sync-counts"]').attributes('aria-label')).toBe('2 para baixar, 4 para subir')
+    expect(wrapper.get('[data-test="sync-counts"]').attributes('aria-label')).toBe('2 para baixar, 4 para enviar')
     expect(wrapper.get('[data-test="sync-behind"]').text()).toBe('2 para baixar')
     expect(wrapper.get('[data-test="sync-ahead"]').text()).toBe('4 para enviar')
   })

@@ -8,6 +8,7 @@ import { clockNow } from '../../minuteClock'
 import { useSessionsStore } from '../../stores/sessions'
 import { useProjectsStore } from '../../stores/projects'
 import { useGitStore } from '../../stores/git'
+import { useNoticeStore } from '../../stores/notice'
 import { jsonResponse, makeGitRepo, makeProject, makeSession, routeFetch } from '../../test/factories'
 
 enableAutoUnmount(afterEach)
@@ -21,13 +22,13 @@ async function clickRename() {
   await flushPromises()
 }
 
-async function mountView(seedGit = true) {
+async function mountView(seedGit = true, address = '/projects') {
   if (seedGit) {
     const git = useGitStore()
     for (const p of useProjectsStore().regular) if (!git.isLoaded(p.id)) git.set(p.id, [])
   }
   const router = createAppRouter(createMemoryHistory())
-  await router.push('/projects')
+  await router.push(address)
   return mount(ProjectsView, { global: { plugins: [router] }, attachTo: document.body })
 }
 
@@ -45,11 +46,12 @@ it('lista todos os projetos, inclusive pastas indisponíveis, com links e caminh
   expect(w.get('[href="/projects/new"]').text()).toContain('Novo projeto')
 })
 
-it('renomeia só o cadastro e atualiza o store compartilhado', async () => {
+it('renomeia só o cadastro, avisa e oferece desfazer', async () => {
   const store = useProjectsStore()
   store.loaded = true
   store.projects = [makeProject()]
-  const fetchMock = routeFetch({ 'PATCH /api/projects/1': () => jsonResponse(makeProject({ name: 'Minha loja' })) })
+  let name = 'Minha loja'
+  const fetchMock = routeFetch({ 'PATCH /api/projects/1': () => jsonResponse(makeProject({ name })) })
   vi.stubGlobal('fetch', fetchMock)
   const w = await mountView()
   await w.get('[data-test="project-actions"]').trigger('click')
@@ -62,7 +64,14 @@ it('renomeia só o cadastro e atualiza o store compartilhado', async () => {
   expect(store.byId(1)?.name).toBe('Minha loja')
   expect(store.byId(1)?.path).toBe('/home/vi/dev/loja-online')
   expect(w.find('form').exists()).toBe(false)
-  expect(w.get('[role="status"]').text()).toContain('Nome do projeto atualizado')
+  const notice = useNoticeStore()
+  expect(notice.message).toBe('Nome do projeto atualizado.')
+  expect(notice.action?.label).toBe('Desfazer')
+  name = 'loja-online'
+  notice.runAction()
+  await flushPromises()
+  expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)).toEqual({ name: 'loja-online' })
+  expect(store.byId(1)?.name).toBe('loja-online')
 })
 
 it('rejeita nome vazio, limita a 100 caracteres e permite cancelar com Escape', async () => {
@@ -400,4 +409,43 @@ it('o botão de ações fica desligado enquanto o nome é editado', async () => 
   await clickRename()
   expect(w.find('form').exists()).toBe(true)
   expect(w.get('[data-test="project-actions"]').attributes('disabled')).toBeDefined()
+})
+
+it('a busca vem do endereço e volta para ele', async () => {
+  useProjectsStore().projects = [makeProject(), makeProject({ id: 2, name: 'Notas', path: '/docs/notas' })]
+  const w = await mountView(true, '/projects?busca=notas')
+  expect(w.get<HTMLInputElement>('[data-test="project-search"]').element.value).toBe('notas')
+  expect(w.findAll('[data-test="project-row"]')).toHaveLength(1)
+  await w.get('[data-test="project-search"]').setValue('loja')
+  await flushPromises()
+  expect(w.vm.$router.currentRoute.value.query).toEqual({ busca: 'loja' })
+  await w.get('[data-test="project-search"]').setValue('')
+  await flushPromises()
+  expect(w.vm.$router.currentRoute.value.query).toEqual({})
+})
+
+it('mostra o que espera a pessoa e o que falta enviar ou baixar, com quem espera na frente', async () => {
+  useFixedNow()
+  const store = useProjectsStore()
+  store.loaded = true
+  store.projects = [makeProject({ id: 1, name: 'recente' }), makeProject({ id: 2, name: 'esperando' })]
+  const git = useGitStore()
+  git.set(1, [makeGitRepo()])
+  git.set(2, [makeGitRepo({ ahead: 2, behind: 1 }), makeGitRepo({ path: '/x', rel_path: 'x', ahead: 1, behind: null })])
+  const sessions = useSessionsStore()
+  sessions.setForProject(1, [makeSession({ session_id: 'a', display_state: 'running', last_activity_at: secondsAgo(5) })])
+  sessions.setForProject(2, [
+    makeSession({ session_id: 'b', display_state: 'waiting', unread: true, last_activity_at: secondsAgo(3600) }),
+    makeSession({ session_id: 'c', display_state: 'waiting', unread: false, last_activity_at: secondsAgo(3600) }),
+  ])
+  sessions.loaded = true
+  const w = await mountView()
+  const rows = w.findAll('[data-test="project-row"]')
+  expect(rows.map(r => r.get('a').text())).toEqual(['esperando', 'recente'])
+  expect(rows[0]!.get('[data-test="project-waiting"]').text()).toBe('1 espera você')
+  expect(rows[0]!.get('[data-test="project-waiting"]').classes()).toContain('text-secondary')
+  expect(rows[0]!.get('[data-test="project-remote"]').text()).toBe('3 para enviar, 1 para baixar')
+  expect(rows[1]!.find('[data-test="project-waiting"]').exists()).toBe(false)
+  expect(rows[1]!.find('[data-test="project-remote"]').exists()).toBe(false)
+  expect(w.text()).toContain('2 projetos cadastrados, 1 com conversa esperando você e 1 com trabalho em andamento.')
 })

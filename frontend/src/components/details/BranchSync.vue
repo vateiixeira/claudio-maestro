@@ -36,10 +36,10 @@ const status = computed(() => {
         :class="state.kind === 'behind' || state.kind === 'diverged' ? 'text-info-soft' : 'text-fg-subtle'"
       >
         <template v-if="state.kind === 'diverged'">
-          <span class="inline-flex items-center gap-1 align-middle"><IconArrowDown :size="11" class="shrink-0" />{{ state.behind }} para baixar</span>, <span class="inline-flex items-center gap-1 align-middle"><IconArrowUp :size="11" class="shrink-0" />{{ state.ahead }} para subir</span>, <span class="font-mono">{{ state.upstream }}</span>
+          <span class="inline-flex items-center gap-1 align-middle"><IconArrowDown :size="11" class="shrink-0" />{{ state.behind }} para baixar</span>, <span class="inline-flex items-center gap-1 align-middle"><IconArrowUp :size="11" class="shrink-0" />{{ state.ahead }} para enviar</span>, <span class="font-mono">{{ state.upstream }}</span>
         </template>
         <span v-else-if="state.kind === 'behind'" class="inline-flex items-center gap-1 align-middle"><IconArrowDown :size="11" class="shrink-0" />{{ commitsText(state.behind) }} para baixar de {{ state.upstream }}</span>
-        <template v-else-if="state.kind === 'ahead'">{{ commitsText(state.ahead) }} para subir para {{ state.upstream }}</template>
+        <template v-else-if="state.kind === 'ahead'">{{ commitsText(state.ahead) }} para enviar para {{ state.upstream }}</template>
         <template v-else>em dia com {{ state.upstream }}</template>
       </span>
       <span data-test="prop-branch-checked">{{ status }}{{ status ? ', ' : '' }}<button

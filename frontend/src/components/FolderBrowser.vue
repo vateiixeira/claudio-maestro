@@ -74,14 +74,12 @@ onMounted(() => load())
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-2.5">
-    <div class=" text-xs text-fg-subtle">Escolha a pasta</div>
-
-    <div class="flex min-w-0 items-center gap-1 font-mono text-[0.8125rem]">
+  <div class="flex min-w-0 flex-col gap-2">
+    <div class="flex min-w-0 items-center gap-1 text-[0.8125rem]">
       <button
         type="button"
         data-test="dir-up"
-        class="flex size-11 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-card hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent"
+        class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:size-11"
         aria-label="Pasta de cima"
         title="Pasta de cima"
         :disabled="!listing?.parent || loading"
@@ -91,13 +89,13 @@ onMounted(() => load())
           <path d="M12 19V5M5 12l7-7 7 7" />
         </svg>
       </button>
-      <nav aria-label="Caminho da pasta" class="flex min-w-0 flex-wrap items-center gap-0.5">
+      <nav aria-label="Caminho da pasta" class="flex min-w-0 flex-wrap items-center gap-0.5 font-mono">
         <template v-for="(crumb, index) in crumbs" :key="crumb.path">
-          <span v-if="index > 0" class="text-fg-muted/50" aria-hidden="true">/</span>
+          <span v-if="index > 0" class="text-fg-subtle" aria-hidden="true">/</span>
           <button
             type="button"
             data-test="crumb"
-            class="h-11 rounded-md px-2.5 hover:bg-card"
+            class="h-9 cursor-pointer rounded-lg border-0 bg-transparent px-2 hover:bg-card focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11"
             :class="index === crumbs.length - 1 ? 'text-fg' : 'text-fg-muted'"
             :aria-current="index === crumbs.length - 1 ? 'location' : undefined"
             @click="load(crumb.path)"
@@ -108,59 +106,56 @@ onMounted(() => load())
       </nav>
     </div>
 
-    <p v-if="error" class="rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg" role="alert">
+    <p v-if="error" class="m-0 text-sm text-diff-del-fg" role="alert">
       {{ error }}
     </p>
 
     <div
       v-else
       data-test="dir-list"
-      class="flex max-h-[352px] min-h-11 flex-col overflow-y-auto rounded-lg border border-line bg-surface"
+      class="scroll-thin flex max-h-[22rem] min-h-11 flex-col overflow-y-auto border-y border-line"
       :aria-busy="loading"
+      :class="{ 'is-stale': loading && listing }"
     >
-      <p v-if="listing && listing.entries.length === 0" class="px-3.5 py-3 text-sm text-fg-muted">
-        Nenhuma subpasta aqui.
+      <p v-if="listing && listing.entries.length === 0" class="m-0 py-3 text-sm text-fg-muted">
+        Nenhuma pasta dentro desta.
       </p>
-      <button
-        v-for="entry in listing?.entries ?? []"
-        :key="entry.path"
-        type="button"
-        data-test="dir"
-        class="flex min-h-11 shrink-0 items-center gap-2.5 border-b border-line px-3.5 text-left text-sm last:border-b-0"
-        :class="selected === entry.path ? 'bg-elevated font-semibold text-fg' : 'text-fg hover:bg-card'"
-        :aria-pressed="selected === entry.path"
-        @click="select(entry)"
-        @dblclick="enter(entry)"
-        @keydown.enter.prevent="enter(entry)"
-      >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          :class="selected === entry.path ? 'stroke-ok' : 'stroke-fg-subtle'"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+      <div v-for="entry in listing?.entries ?? []" :key="entry.path" class="flex shrink-0 items-stretch border-b border-line last:border-b-0" :class="selected === entry.path ? 'bg-card' : 'hover:bg-panel'">
+        <button
+          type="button"
+          data-test="dir"
+          class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent px-2.5 text-left text-sm text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          :class="{ 'font-semibold': selected === entry.path }"
+          :aria-pressed="selected === entry.path"
+          @click="select(entry)"
+          @dblclick="enter(entry)"
+          @keydown.enter.prevent="enter(entry)"
         >
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        </svg>
-        <span data-test="dir-name" class="min-w-0 flex-1 truncate">{{ entry.name }}</span>
-        <BranchLabel
-          v-if="entry.git && entry.branch"
-          data-test="dir-branch"
-          :text="dirBranchText(entry.branch, entry.detached === true)"
-          muted
-          class="max-w-[45%] font-normal"
-        />
-        <span
-          v-else-if="entry.git"
-          class="font-mono text-xs font-normal text-fg-subtle"
-        >git</span>
-      </button>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="shrink-0" :class="selected === entry.path ? 'stroke-primary' : 'stroke-fg-subtle'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          </svg>
+          <span data-test="dir-name" class="min-w-0 flex-1 truncate">{{ entry.name }}</span>
+          <BranchLabel
+            v-if="entry.git && entry.branch"
+            data-test="dir-branch"
+            :text="dirBranchText(entry.branch, entry.detached === true)"
+            muted
+            class="max-w-[45%] font-normal"
+          />
+          <span v-else-if="entry.git" class="text-xs font-normal text-fg-subtle">git</span>
+        </button>
+        <!-- A double click says nothing on a phone: the way in is a button of its own. -->
+        <button
+          type="button"
+          data-test="dir-enter"
+          :aria-label="`Ver as pastas de ${entry.name}`"
+          :title="`Ver as pastas de ${entry.name}`"
+          class="grid w-11 shrink-0 cursor-pointer place-items-center border-0 bg-transparent text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          @click="enter(entry)"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </button>
+      </div>
     </div>
-
-    <p class="text-xs text-fg-muted">Clique duas vezes em uma pasta, ou tecle Enter, para entrar nela.</p>
   </div>
 </template>

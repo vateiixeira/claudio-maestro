@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import GitPanel from '../GitPanel.vue'
 import { jsonResponse, makeRepoDetails, routeFetch } from '../../../test/factories'
 
@@ -155,4 +156,49 @@ it('o repositório focado começa aberto mesmo limpo; sem foco, os limpos seguem
   localStorage.clear()
   const plain = await setup()
   expect(plain.get('[data-repo="/p/web"] [data-test="scm-repo-toggle"]').attributes('aria-expanded')).toBe('false')
+})
+
+describe('na tela do projeto, com os filtros no endereço', () => {
+  async function setupAt(path: string) {
+    const repos = [
+      makeRepoDetails({ path: '/p/api', rel_path: 'api', ahead: 2 }),
+      makeRepoDetails({ path: '/p/web', rel_path: 'web', ahead: 0, behind: 0 }),
+    ]
+    vi.stubGlobal('fetch', routeFetch({ 'GET /api/projects/1/git/details': () => jsonResponse({ repos, limit_reached: false }) }))
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/projects/:id', name: 'project', component: { template: '<div />' } }] })
+    await router.push(path)
+    await router.isReady()
+    const wrapper = mount(GitPanel, { props: { projectId: 1, inAddress: true }, global: { plugins: [createPinia(), router] } })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('escreve a busca e "Só com pendências" sem mexer no resto do endereço', async () => {
+    const { wrapper, router } = await setupAt('/projects/1?visao=git')
+    await wrapper.get('[data-test="git-pending-filter"]').trigger('click')
+    await wrapper.get('[data-test="git-repo-search"]').setValue('api')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ visao: 'git', pendencias: '1', repositorio: 'api' })
+    await wrapper.get('[data-test="git-repo-search"]').setValue('')
+    await wrapper.get('[data-test="git-pending-filter"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ visao: 'git' })
+  })
+
+  it('abre com o que o endereço pede', async () => {
+    const { wrapper } = await setupAt('/projects/1?pendencias=1&repositorio=api')
+    expect(wrapper.get('[data-test="git-pending-filter"]').attributes('aria-pressed')).toBe('true')
+    expect((wrapper.get('[data-test="git-repo-search"]').element as HTMLInputElement).value).toBe('api')
+    expect(wrapper.findAll('[data-test="scm-repo"]').map((r) => r.attributes('data-repo'))).toEqual(['/p/api'])
+  })
+
+  it('abre nos commits quando o endereço diz, e volta às alterações', async () => {
+    const { wrapper, router } = await setupAt('/projects/1?git=commits')
+    expect(wrapper.get('[data-test="git-view-commits"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('[data-test="commits-repo"]')).toHaveLength(2)
+    await wrapper.get('[data-test="git-view-changes"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(wrapper.get('[data-test="git-view-changes"]').attributes('aria-pressed')).toBe('true')
+  })
 })

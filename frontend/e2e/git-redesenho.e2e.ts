@@ -71,7 +71,7 @@ test('caixa de commit: rascunho de várias linhas sobrevive ao recarregar e Ente
   }
 })
 
-test('repositório aberto lista o que o Push leva e o menu abre o histórico', async ({ page, request }) => {
+test('repositório aberto lista o que vai para o remoto e o menu abre o histórico', async ({ page, request }) => {
   const project = await projectOf(request, 'Histórico Demo')
   await page.goto(`/projects/${project.id}?visao=git`)
 
@@ -83,11 +83,11 @@ test('repositório aberto lista o que o Push leva e o menu abre o histórico', a
   // `api` has commits to send and to pull at once, so it starts open.
   const api = repoRow(page, 'api')
   await expect(api.getByTestId('scm-body')).toBeVisible()
-  await expect(api.getByTestId('primary-action')).toHaveText('Sincronizar 1↓ 2↑')
+  await expect(api.getByTestId('primary-action')).toHaveText('Sincronizar')
   const outgoing = api.getByTestId('scm-outgoing')
   await expect(outgoing).toContainText('Para enviar')
   await expect(outgoing.getByTestId('scm-outgoing-count')).toHaveText('2')
-  await expect(outgoing).toContainText('o que o Push leva para o remoto')
+  await expect(outgoing).toContainText('o que vai para o remoto')
   await expect(outgoing.getByTestId('scm-outgoing-commit')).toHaveText([/Ajustar a rota 35/, /Ajustar a rota 34/])
 
   // "⋯" > "Ver commits" opens the history of that repository only.
@@ -98,12 +98,12 @@ test('repositório aberto lista o que o Push leva e o menu abre o histórico', a
   await expect(page.getByTestId('commit-row').first()).toBeVisible()
 })
 
-test('linha do repositório: Pull e Push com a contagem cabem em 360, 768, 1024 e 1440', async ({ page, request }) => {
+test('linha do repositório: Baixar e Enviar com a contagem cabem em 360, 768, 1024 e 1440', async ({ page, request }) => {
   const project = await projectOf(request, 'Histórico Demo')
   await page.goto(`/projects/${project.id}?visao=git`)
   const api = repoRow(page, 'api')
-  await expect(api.getByTestId('repo-pull')).toHaveText(/^Pull 1$/)
-  await expect(api.getByTestId('repo-push')).toHaveText(/^Push 2$/)
+  await expect(api.getByTestId('repo-pull')).toHaveText(/^Baixar 1$/)
+  await expect(api.getByTestId('repo-push')).toHaveText(/^Enviar 2$/)
   for (const width of [360, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     expect(await noHorizontalScroll(page)).toBe(true)
@@ -187,4 +187,48 @@ test('muitos repositórios: um repositório com alteração sobe para o grupo "C
   await page.getByTestId('scm-refresh').click()
   await expect(page.getByRole('group', { name: 'Com pendências' })).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Sem pendências' }).getByTestId('group-header-count')).toHaveText('3')
+})
+
+test('a busca, "Só com pendências" e a visão de commits ficam no endereço e voltam ao recarregar', async ({ page, request }) => {
+  const project = await projectOf(request, 'Histórico Demo')
+  await page.goto(`/projects/${project.id}?visao=git`)
+  await expect(repoRow(page, 'web')).toBeVisible()
+  await page.getByTestId('git-pending-filter').click()
+  await page.getByTestId('git-repo-search').fill('api')
+  await expect(page).toHaveURL(/pendencias=1/)
+  await expect(page).toHaveURL(/repositorio=api/)
+  await page.reload()
+  await expect(page.getByTestId('git-repo-search')).toHaveValue('api')
+  await expect(page.getByTestId('git-pending-filter')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('scm-repo')).toHaveCount(1)
+  await page.getByTestId('git-view-commits').click()
+  await expect(page).toHaveURL(/git=commits/)
+  await page.reload()
+  await expect(page.getByTestId('commits-repo')).toHaveCount(1)
+})
+
+test.describe('no celular', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('nada passa da largura, as ações têm 44 px e o menu sobe da borda de baixo', async ({ page, request }) => {
+    const project = await projectOf(request, 'Histórico Demo')
+    await page.goto(`/projects/${project.id}?visao=git`)
+    const api = repoRow(page, 'api')
+    await expect(api.getByTestId('repo-push')).toBeVisible()
+    expect(await noHorizontalScroll(page)).toBe(true)
+    for (const id of ['repo-pull', 'repo-push', 'repo-more', 'branch-chip', 'scm-repo-toggle']) {
+      const box = (await api.getByTestId(id).boundingBox())!
+      expect(box.height, id).toBeGreaterThanOrEqual(44)
+      expect(box.x + box.width, id).toBeLessThanOrEqual(390)
+    }
+    await api.getByTestId('repo-more').click()
+    const menu = page.getByTestId('repo-menu')
+    await expect(menu).toBeVisible()
+    await expect.poll(async () => {
+      const box = (await menu.boundingBox())!
+      return Math.round(box.y + box.height)
+    }).toBe(844)
+    await page.mouse.click(195, 80)
+    await expect(menu).toHaveCount(0)
+  })
 })

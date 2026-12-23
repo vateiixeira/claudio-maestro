@@ -3,19 +3,18 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import FolderBrowser from '../components/FolderBrowser.vue'
 import BranchLabel from '../components/git/BranchLabel.vue'
+import ProjectLook from '../components/project/ProjectLook.vue'
+import { PROJECT_COLORS } from '../components/project/projectColors'
+import { BTN, BTN_PRIMARY, ERROR } from '../components/ui/buttonStyles'
+import KindMark from '../components/ui/KindMark.vue'
+import PageFrame from '../components/ui/PageFrame.vue'
+import TextField from '../components/ui/TextField.vue'
 import { errorMessage, listRepos, pickFolder } from '../api/http'
 import { tildePath } from '../format'
+import { projectEmojis, setProjectEmoji } from '../projectIdentity'
 import { dirBranchText } from '../stores/git'
 import type { FoundRepo } from '../types/api'
 import { useProjectsStore } from '../stores/projects'
-
-const COLORS = [
-  { value: '#B28CFF', label: 'Violeta' },
-  { value: '#4FD1C5', label: 'Turquesa' },
-  { value: '#FF8FB1', label: 'Rosa' },
-  { value: '#FFD166', label: 'Amarelo' },
-  { value: '#7CB7FF', label: 'Azul' },
-]
 
 const projects = useProjectsStore()
 const router = useRouter()
@@ -33,7 +32,11 @@ const pickError = ref<string | null>(null)
 const name = ref('')
 // Start with a color no project uses yet, so new projects stand apart in the menu.
 const used = new Set(projects.projects.map((p) => p.color.toUpperCase()))
-const color = ref((COLORS.find((c) => !used.has(c.value)) ?? COLORS[0]!).value)
+const color = ref((PROJECT_COLORS.find((c) => !used.has(c.value)) ?? PROJECT_COLORS[0]!).value)
+// The emoji follows the name until the person picks one. The new project gets the highest id, so it suggests last.
+const chosenEmoji = ref<string | null>(null)
+const NEW_ID = Number.MAX_SAFE_INTEGER
+const emoji = computed(() => chosenEmoji.value ?? projectEmojis([...projects.projects, { id: NEW_ID, name: name.value }]).get(NEW_ID) ?? '')
 const submitting = ref(false)
 const error = ref<string | null>(null)
 
@@ -80,9 +83,12 @@ function repoBranch(repo: FoundRepo): string {
   return repo.branch ? dirBranchText(repo.branch, repo.detached) : 'branch indisponível'
 }
 
+// The folder suggests the name; a name the person wrote stays when they pick another folder.
+let suggested = ''
 function choose(selected: Folder): void {
   folder.value = selected
-  name.value = selected.name
+  if (!name.value.trim() || name.value === suggested) name.value = selected.name.slice(0, 100)
+  suggested = selected.name.slice(0, 100)
   error.value = null
   pickError.value = null
   void loadRepos(selected.path)
@@ -122,6 +128,7 @@ async function submit(): Promise<void> {
   error.value = null
   try {
     const project = await projects.create({ name: name.value.trim(), path: folder.value.path, color: color.value })
+    if (chosenEmoji.value) setProjectEmoji(project.id, chosenEmoji.value)
     await router.push({ name: 'project', params: { id: project.id } })
   } catch (e) {
     error.value = errorMessage(e)
@@ -137,129 +144,71 @@ function cancel(): void {
 </script>
 
 <template>
-  <div class="flex min-h-full items-start justify-center px-6 py-10">
-    <form
-      class="flex w-full max-w-[880px] flex-col rounded-xl border border-line-strong bg-panel"
-      aria-labelledby="new-project-title"
-      @submit.prevent="submit"
-    >
-      <header class="flex flex-col gap-1 border-b border-line px-7 pt-6 pb-5">
-        <h1 id="new-project-title" class="m-0 text-[1.375rem] font-semibold tracking-tight">Novo projeto</h1>
-        <p class="m-0 text-fg-muted">
-          Um projeto aponta para uma pasta. As sessões rodam nela e enxergam tudo o que estiver dentro.
-        </p>
-      </header>
-
-      <div class="grid grid-cols-1 gap-7 px-7 py-6 md:grid-cols-2">
-        <div class="flex min-w-0 flex-col gap-3">
-          <div class="flex flex-col gap-2">
-            <button
-              type="button"
-              data-test="pick-folder"
-              class="flex h-11 items-center justify-center gap-2 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-              :disabled="picking"
-              @click="pickFolderNative"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-              </svg>
-              {{ picking ? 'Aguardando a escolha…' : 'Escolher pasta…' }}
-            </button>
-            <p v-if="pickError" data-test="pick-error" role="alert" class="m-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">
-              {{ pickError }}
-            </p>
-            <p v-else class="m-0 text-xs text-fg-muted">Abre o seletor de pastas do sistema. Ou navegue pela lista abaixo.</p>
-          </div>
-          <FolderBrowser :selected="folder?.path ?? null" @select="onSelect" @home="home = $event" />
-        </div>
-
-        <div class="flex flex-col gap-5">
-          <div class="flex flex-col gap-2">
-            <label for="project-name" class=" text-xs text-fg-subtle">Nome</label>
-            <input
-              id="project-name"
-              v-model="name"
-              type="text"
-              maxlength="100"
-              autocomplete="off"
-              class="h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text-sm text-fg outline-none placeholder:text-fg-muted focus:border-fg-muted"
-              placeholder="Selecione uma pasta"
-            />
-            <div data-test="selected-path" class="font-mono text-xs break-all text-fg-muted">
-              {{ folder?.display ?? 'Nenhuma pasta selecionada' }}
-            </div>
-          </div>
-
-          <div v-if="folder" data-test="found-repos" class="flex flex-col gap-2">
-            <div class="flex items-center gap-2 text-xs text-fg-subtle">
-              <span class="grow">Repositórios encontrados</span>
-              <span v-if="!reposLoading && !reposError" class="normal-case tracking-normal">{{ found.length === 1 ? '1 repositório' : `${found.length} repositórios` }}</span>
-            </div>
-            <p v-if="reposLoading" role="status" class="m-0 text-sm text-fg-muted">Procurando repositórios…</p>
-            <p v-else-if="reposError" data-test="repos-error" role="status" class="m-0 text-sm text-diff-del-fg">Não foi possível procurar os repositórios. {{ reposError }}</p>
-            <p v-else-if="found.length === 0" class="m-0 text-sm text-fg-muted">sem repositório git</p>
-            <ul v-else class="m-0 flex list-none flex-col rounded-lg border border-line p-0">
-              <li
-                v-for="repo in found"
-                :key="repo.path"
-                data-test="found-repo"
-                class="flex min-h-9 items-center gap-3 border-b border-line px-3 last:border-b-0"
-              >
-                <span class="min-w-0 grow truncate font-mono text-xs">{{ repoName(repo) }}</span>
-                <BranchLabel :text="repoBranch(repo)" muted />
-              </li>
-            </ul>
-            <p v-if="limitReached" data-test="repo-limit" class="m-0 text-xs text-fg-muted">
-              Mais de 50 repositórios; só os 50 primeiros serão acompanhados.
-            </p>
-          </div>
-
-          <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend class="mb-2 p-0 text-xs text-fg-subtle">Cor no menu</legend>
-            <div class="flex gap-2">
-              <button
-                v-for="option in COLORS"
-                :key="option.value"
-                type="button"
-                :aria-label="option.label"
-                :aria-pressed="color === option.value"
-                class="flex size-11 items-center justify-center rounded-lg bg-elevated"
-                :class="color === option.value ? 'border-2 border-fg' : 'border border-line-strong hover:border-fg-muted'"
-                @click="color = option.value"
-              >
-                <span class="size-5 rounded-[5px]" :style="{ backgroundColor: option.value }" />
+  <PageFrame title="Novo projeto" lead="Um projeto é uma pasta desta máquina. As conversas trabalham nela e enxergam tudo o que estiver dentro.">
+    <form aria-label="Novo projeto" @submit.prevent="submit">
+      <div class="@container">
+        <div class="grid grid-cols-1 gap-x-14 gap-y-9 @3xl:grid-cols-2">
+          <section aria-labelledby="new-project-folder" class="flex min-w-0 flex-col gap-3">
+            <h2 id="new-project-folder" class="m-0 text-base font-semibold">Pasta</h2>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <button type="button" data-test="pick-folder" :class="BTN" :disabled="picking" @click="pickFolderNative">
+                {{ picking ? 'Aguardando a escolha…' : 'Escolher pasta…' }}
               </button>
+              <span class="text-[0.8125rem] text-fg-muted">Abre o seletor do sistema. Ou escolha na lista.</span>
             </div>
-          </fieldset>
+            <p v-if="pickError" data-test="pick-error" role="alert" :class="ERROR">{{ pickError }}</p>
+            <FolderBrowser :selected="folder?.path ?? null" @select="onSelect" @home="home = $event" />
+          </section>
+
+          <section aria-labelledby="new-project-look" class="flex min-w-0 flex-col gap-6">
+            <h2 id="new-project-look" class="sr-only">Nome, emoji e cor</h2>
+            <!-- How the project will show in the lists, as the choices are made. -->
+            <div class="flex min-w-0 items-center gap-3.5">
+              <KindMark data-test="new-project-mark" :identity="{ emoji, color }" :size="52" />
+              <div class="min-w-0">
+                <div class="truncate text-lg font-semibold" :class="{ 'text-fg-subtle': !name.trim() }">{{ name.trim() || 'Escolha uma pasta' }}</div>
+                <div data-test="selected-path" class="text-xs break-all text-fg-muted" :class="{ 'font-mono': folder }">
+                  {{ folder?.display ?? 'Nenhuma pasta selecionada' }}
+                </div>
+              </div>
+            </div>
+
+            <TextField v-model="name" label="Nome" :max="100" test="project-name" placeholder="A pasta sugere um nome" />
+
+            <div v-if="folder" data-test="found-repos" class="flex flex-col gap-1.5">
+              <div class="flex items-baseline gap-3 text-sm">
+                <span class="grow font-medium text-fg">Repositórios encontrados</span>
+                <span v-if="!reposLoading && !reposError && found.length" class="text-xs text-fg-muted">{{ found.length === 1 ? '1 repositório' : `${found.length} repositórios` }}</span>
+              </div>
+              <p v-if="reposLoading" role="status" class="m-0 text-sm text-fg-muted">Procurando repositórios…</p>
+              <p v-else-if="reposError" data-test="repos-error" role="status" class="m-0 text-sm text-diff-del-fg">Não foi possível procurar os repositórios. {{ reposError }}</p>
+              <p v-else-if="found.length === 0" class="m-0 text-sm text-fg-muted">sem repositório git</p>
+              <ul v-else class="scroll-thin m-0 flex max-h-56 list-none flex-col overflow-y-auto border-t border-line p-0">
+                <li v-for="repo in found" :key="repo.path" data-test="found-repo" class="flex min-h-9 shrink-0 items-center gap-3 border-b border-line">
+                  <span class="min-w-0 grow truncate font-mono text-xs">{{ repoName(repo) }}</span>
+                  <BranchLabel :text="repoBranch(repo)" muted class="max-w-[50%]" />
+                </li>
+              </ul>
+              <p v-if="limitReached" data-test="repo-limit" class="m-0 text-xs text-fg-muted">
+                Mais de 50 repositórios; só os 50 primeiros serão acompanhados.
+              </p>
+            </div>
+
+            <ProjectLook :emoji="emoji" :color="color" :resettable="chosenEmoji !== null" @emoji="chosenEmoji = $event" @color="color = $event" @reset="chosenEmoji = null" />
+          </section>
         </div>
       </div>
 
-      <p
-        v-if="error"
-        role="alert"
-        class="mx-7 mb-4 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg"
-      >
-        {{ error }}
-      </p>
-
-      <footer class="flex justify-end gap-2.5 border-t border-line px-7 pt-4 pb-5">
-        <button
-          type="button"
-          data-test="cancel"
-          class="h-11 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-card"
-          @click="cancel"
-        >
-          Cancelar
-        </button>
-        <button
-          type="submit"
-          data-test="create"
-          class="h-11 rounded-lg bg-primary px-[18px] font-semibold text-primary-fg hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-primary"
-          :disabled="!canSubmit"
-        >
-          {{ submitting ? 'Criando…' : 'Criar projeto' }}
-        </button>
+      <!-- Always in reach: the list of folders and the emojis are longer than the screen of a phone. -->
+      <footer class="sticky bottom-0 mt-8 flex flex-col gap-2 border-t border-line bg-surface py-3">
+        <p v-if="error" role="alert" :class="ERROR">{{ error }}</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" data-test="cancel" :class="BTN" @click="cancel">Cancelar</button>
+          <button type="submit" data-test="create" :class="[BTN_PRIMARY, 'max-sm:grow']" :disabled="!canSubmit">
+            {{ submitting ? 'Criando…' : 'Criar projeto' }}
+          </button>
+        </div>
       </footer>
     </form>
-  </div>
+  </PageFrame>
 </template>

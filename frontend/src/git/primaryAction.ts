@@ -67,7 +67,7 @@ export function primaryAction(repo: RepoDetails, message: string): PrimaryAction
     const ahead = repo.ahead ?? 0
     const behind = repo.behind ?? 0
     const noMerge = state?.no_merge ?? null
-    if (behind > 0 && ahead > 0) return { kind: 'sync', label: `Sincronizar ${behind}↓ ${ahead}↑`, disabled: noMerge != null, reason: noMerge }
+    if (behind > 0 && ahead > 0) return { kind: 'sync', label: 'Sincronizar', disabled: noMerge != null, reason: noMerge }
     if (ahead > 0) return { kind: 'push', label: `Enviar ${commits(ahead)}`, disabled: false, reason: null }
     if (behind > 0) return { kind: 'pull', label: `Baixar ${commits(behind)}`, disabled: noMerge != null, reason: noMerge }
   }

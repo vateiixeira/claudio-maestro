@@ -37,9 +37,7 @@ test('lista de projetos e navegação cabem no celular', async ({ page }, testIn
   await expect(page.getByTestId('project-row').first()).toBeVisible()
   // The conversations load after the page: until they do every project sits in "Parados" and rows jump groups.
   await expect(page.locator('[data-test="project-group"][data-group="active"]')).toBeVisible()
-  await page.getByRole('button', { name: 'Abrir navegação', exact: true }).click()
-  await expect(page.getByTestId('nav-projects')).toBeVisible()
-  await page.getByRole('button', { name: 'Fechar navegação', exact: true }).click({ position: { x: 380, y: 400 } })
+  await expect(page.getByTestId('bottom-bar').getByTestId('nav-projects')).toBeVisible()
   const row = page.getByTestId('project-row').first()
   await row.getByTestId('project-actions').click()
   await page.getByTestId('more-menu-item').and(page.locator('[data-id="rename"]')).click()
@@ -48,6 +46,19 @@ test('lista de projetos e navegação cabem no celular', async ({ page }, testIn
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('projetos-celular.png'), fullPage: true })
   await row.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  // The name keeps its room: nothing of the row runs over it or leaves the screen.
+  const name = (await row.getByRole('link').boundingBox())!
+  const actions = (await row.getByTestId('project-actions').boundingBox())!
+  expect(name.x + name.width).toBeLessThanOrEqual(actions.x)
+})
+
+test('a busca de projetos fica no endereço', async ({ page }) => {
+  await page.goto('/projects')
+  await page.getByTestId('project-search').fill('Painel Demo')
+  await expect(page).toHaveURL(/busca=Painel/)
+  await page.reload()
+  await expect(page.getByTestId('project-search')).toHaveValue('Painel Demo')
+  await expect(page.getByTestId('project-row')).toHaveCount(1)
 })
 
 test('a tabela agrupa os projetos por atividade e mostra conversas e tempo de cada um', async ({ page }) => {

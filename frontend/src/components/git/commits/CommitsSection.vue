@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import CommitsRepo from './CommitsRepo.vue'
+import { GIT_ICON } from '../gitStyles'
 import { useGitDetailsStore } from '../../../stores/gitDetails'
 
 const props = withDefaults(defineProps<{ projectId: number; repoPaths?: string[]; focusPath?: string | null; active?: boolean }>(), { active: true })
@@ -21,18 +22,18 @@ watch(
 
 <template>
   <section v-if="repos.length > 0" data-test="commits-section" aria-labelledby="commits-title" class="flex min-w-0 flex-col gap-2">
-    <header class="flex min-h-8 items-center gap-2 px-1">
-      <h2 id="commits-title" data-test="commits-title" class="m-0 text-xs font-semibold text-fg-muted">Commits</h2>
+    <header class="flex min-h-9 items-center gap-2 px-1">
+      <h2 id="commits-title" data-test="commits-title" class="m-0 text-sm font-semibold text-fg">Commits</h2>
       <span data-test="commits-count" class="text-xs text-fg-subtle">{{ countText }}</span>
       <span class="grow" />
-      <button type="button" data-test="commits-refresh" aria-label="Atualizar" title="Reler o estado git" class="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-elevated hover:text-fg" @click="details.load(projectId)">
+      <button type="button" data-test="commits-refresh" aria-label="Atualizar" title="Reler o estado git" :class="GIT_ICON" @click="details.load(projectId)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
       </button>
-      <button type="button" data-test="commits-collapse-all" aria-label="Recolher todos" title="Recolher todos" class="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-elevated hover:text-fg" @click="collapseAll++">
+      <button type="button" data-test="commits-collapse-all" aria-label="Recolher todos" title="Recolher todos" :class="GIT_ICON" @click="collapseAll++">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5" /><path d="m7 4 5 5 5-5" /></svg>
       </button>
     </header>
-    <ul class="m-0 flex list-none flex-col gap-2 p-0">
+    <ul class="m-0 flex list-none flex-col p-0">
       <CommitsRepo v-for="repo in repos" :key="`${projectId}:${repo.path}`" :project-id="projectId" :repo="repo" :collapse-all="collapseAll" :start-open="repos.length === 1" :force-open="repo.path === focusPath" :active="active" />
     </ul>
   </section>
