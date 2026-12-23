@@ -50,8 +50,8 @@ const lastInteraction = computed(() => `Última interação ${formatActivity(pro
 const status = computed(() => {
   const session = props.session
   if (session.display_state === 'running' && session.stalled_since != null) return { label: 'Parece parada', tone: 'text-warning-soft' }
-  if (session.display_state === 'running') return { label: 'Rodando', tone: 'text-primary-soft' }
-  if (session.display_state === 'background') return { label: 'Em segundo plano', tone: 'text-primary-soft' }
+  if (session.display_state === 'running') return { label: 'Rodando', tone: 'text-ok-soft' }
+  if (session.display_state === 'background') return { label: 'Em segundo plano', tone: 'text-ok-soft' }
   if (session.display_state === 'waiting' && hasRequest(session) && !isRestingWorker(session)) return { label: 'Sua vez', tone: 'text-secondary-soft' }
   if (session.interrupted) return { label: 'Interrompida', tone: 'text-fg-muted' }
   if (session.unread) return { label: 'Não lida', tone: 'text-info-soft' }
@@ -60,7 +60,7 @@ const status = computed(() => {
 const statusHint = computed(() => {
   const attention = isWorking(props.session) ? attentionActivity(props.session, now.value / 1000) : null
   const reason = status.value?.label === 'Sua vez' ? waitingReason(props.session) : attention?.text ?? null
-  return reason ? `${reason} · ${lastInteraction.value}` : lastInteraction.value
+  return reason ? `${reason}, ${lastInteraction.value}` : lastInteraction.value
 })
 const markTitle = computed(() => markChipText(props.session, new Date(now.value)) ?? undefined)
 const until = computed(() =>
@@ -78,7 +78,7 @@ const compactDetails = computed(() => {
     verdict ? CLOSURE_LABELS[verdict] : null, !props.hideProject ? project.value?.name : null,
     worktree.value, props.session.orchestration_role === 'worker' ? WORKER_LABEL : null,
   ].filter(Boolean)
-  return details.length > 1 || until.value ? details.join(' · ') : null
+  return details.length > 1 || until.value ? details.join(', ') : null
 })
 const rowClass = computed(() =>
   props.nested ? sidebarNestedItemClass(active.value, prominent.value) : sidebarItemClass(active.value),
@@ -137,7 +137,7 @@ const titleClass = computed(() => [
         </svg>
       </span>
       <span v-if="status" data-test="row-status" :title="statusHint" class="shrink-0 text-[0.6875rem] whitespace-nowrap" :class="status.tone">{{ status.label }}</span>
-      <span v-else data-test="row-age" :title="lastInteraction" class="shrink-0 font-mono text-[0.6875rem] text-fg-subtle tabular-nums">{{ age }}</span>
+      <span v-else data-test="row-age" :title="lastInteraction" class="shrink-0 text-[0.6875rem] text-fg-subtle tabular-nums">{{ age }}</span>
     </span>
     <!-- Teleported to the body, so the row keeps a single root and the attributes its parents pass. -->
     <MarkPopover v-if="menuAt" :session="session" :x="menuAt.x" :y="menuAt.y" @close="menuAt = null" />

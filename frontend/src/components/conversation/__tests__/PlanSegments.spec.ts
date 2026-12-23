@@ -32,19 +32,19 @@ describe('PlanSegments', () => {
   it('parado, o segmento atual fica neutro e não verde', () => {
     const running = mount(PlanSegments, { props: { plan } }).findAll('[data-test="plan-segment"]')[2]!
     expect(running.attributes('data-state')).toBe('current')
-    expect(running.classes()).toContain('bg-primary/50')
+    expect(running.classes()).toContain('bg-ok/50')
     const stopped = mount(PlanSegments, { props: { plan, stopped: true } }).findAll('[data-test="plan-segment"]')[2]!
     expect(stopped.attributes('data-state')).toBe('current')
     expect(stopped.classes()).toContain('bg-fg-muted/50')
-    expect(stopped.classes()).not.toContain('bg-primary/50')
+    expect(stopped.classes()).not.toContain('bg-ok/50')
   })
 
   it('parado, os segmentos feitos ficam neutros', () => {
     const running = mount(PlanSegments, { props: { plan } })
-    expect(running.findAll('[data-test="plan-segment"]')[0].classes()).toContain('bg-primary')
+    expect(running.findAll('[data-test="plan-segment"]')[0].classes()).toContain('bg-ok')
     const stopped = mount(PlanSegments, { props: { plan, stopped: true } })
     const first = stopped.findAll('[data-test="plan-segment"]')[0]
     expect(first.classes()).toContain('bg-fg-muted')
-    expect(first.classes()).not.toContain('bg-primary')
+    expect(first.classes()).not.toContain('bg-ok')
   })
 })

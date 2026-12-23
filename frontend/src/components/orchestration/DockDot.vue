@@ -13,9 +13,9 @@ defineProps<{ tone: DockTone }>()
     :class="{
       'bg-diff-del-fg': tone === 'red',
       'bg-warning-soft': tone === 'yellow',
-      'bg-primary': tone === 'green',
+      'bg-ok': tone === 'green',
       'bg-fg-subtle': tone === 'gray',
-      'border-2 border-dotted border-primary motion-safe:animate-spin': tone === 'working',
+      'border-2 border-dotted border-ok motion-safe:animate-spin': tone === 'working',
     }"
   />
 </template>

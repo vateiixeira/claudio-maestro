@@ -92,7 +92,7 @@ watch(() => [props.projectId, props.repoPath, props.headRef, props.branch, props
         <div v-for="direction in (['ahead', 'behind'] as const)" :key="direction">
           <button type="button" :data-test="`comparison-${direction}-toggle`" :aria-expanded="expanded[direction]" class="flex min-h-6 w-full items-center gap-1.5 text-left text-xs text-fg-muted hover:text-fg" @click="expanded[direction] = !expanded[direction]">
             <IconChevron :open="expanded[direction]" :size="12" class="text-fg-subtle" />
-            {{ direction === 'ahead' ? 'Somente nesta branch' : 'Somente na base' }} · {{ direction === 'ahead' ? comparison.ahead_count : comparison.behind_count }} {{ (direction === 'ahead' ? comparison.ahead_count : comparison.behind_count) === 1 ? 'commit' : 'commits' }}
+            {{ direction === 'ahead' ? 'Somente nesta branch' : 'Somente na base' }}, {{ direction === 'ahead' ? comparison.ahead_count : comparison.behind_count }} {{ (direction === 'ahead' ? comparison.ahead_count : comparison.behind_count) === 1 ? 'commit' : 'commits' }}
           </button>
           <ComparisonDirection v-if="expanded[direction]" :key="`${comparison.head_sha}:${comparison.base_sha}:${direction}`" :project-id="projectId" :repo-path="repoPath" :comparison="comparison" :direction="direction" :user-email="userEmail" />
         </div>

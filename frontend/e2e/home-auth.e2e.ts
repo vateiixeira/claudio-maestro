@@ -37,7 +37,7 @@ test('Início identifica API pela origem ativa, inclusive com pasta igual à pad
   } }))
   await page.goto('/inicio')
   const status = page.getByTestId('home-auth')
-  await expect(status.getByTestId('auth-active')).toContainText('API · pasta alternativa')
+  await expect(status.getByTestId('auth-active')).toContainText('API, pasta alternativa')
   // The folder shows with "~" for the home, and the full path stays in the tooltip.
   const folder = status.getByTestId('auth-active').locator('span[title]')
   await expect(folder).toHaveText('~/.claude')

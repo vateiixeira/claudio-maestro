@@ -65,7 +65,7 @@ describe('rodapé do turno', () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), tool('e1', 'Edit'), tool('r1', 'Read')] })
     const end = ends(w)[0]!
     expect(end.text().replace(/\s+/g, ' ')).toBe('Concluído')
-    expect(w.find('[data-test="turn-stats"]').text()).toBe('2 ações · 1 arquivo alterado')
+    expect(w.find('[data-test="turn-stats"]').text()).toBe('2 ações, 1 arquivo alterado')
     expect(end.find('svg').exists()).toBe(true)
     expect(end.classes()).not.toEqual(expect.arrayContaining(['bg-panel']))
     expect(end.classes().some((c) => c.startsWith('border') || c === 'rounded-lg')).toBe(false)
@@ -77,8 +77,8 @@ describe('rodapé do turno', () => {
     fake.session.get('s1')!(makeEvent('turn.result', { subtype: 'success', is_error: false, duration_ms: 12300, total_cost_usd: 0.12 }, 2))
     await flushPromises()
     const [old, last] = ends(w)
-    expect(last!.find('[data-test="turn-end-summary"]').text()).toBe('· 12,3 s · US$ 0,12')
-    expect(last!.text().replace(/\s+/g, ' ')).toBe('Concluído · 12,3 s · US$ 0,12')
+    expect(last!.find('[data-test="turn-end-summary"]').text()).toBe(', 12,3 s, US$ 0,12')
+    expect(last!.text().replace(/\s+/g, ' ')).toBe('Concluído, 12,3 s, US$ 0,12')
     expect(old!.find('[data-test="turn-end-summary"]').exists()).toBe(false)
   })
 
@@ -87,10 +87,10 @@ describe('rodapé do turno', () => {
     fake.session.get('s1')!(makeEvent('turn.result', { subtype: 'success', is_error: false, duration_ms: 1000, total_cost_usd: null }, 2))
     await flushPromises()
     const [old, last] = ends(w)
-    expect(old!.find('.text-primary, .text-primary-soft').exists()).toBe(false)
+    expect(old!.find('.text-ok, .text-ok-soft').exists()).toBe(false)
     expect(old!.find('.text-fg-subtle').exists()).toBe(true)
-    expect(last!.find('svg').classes()).toContain('text-primary')
-    expect(last!.find('[data-test="turn-end-label"]').classes()).toContain('text-primary-soft')
+    expect(last!.find('svg').classes()).toContain('text-ok')
+    expect(last!.find('[data-test="turn-end-label"]').classes()).toContain('text-ok-soft')
     expect(last!.find('[data-test="turn-end-summary"]').classes()).toContain('text-fg-subtle')
   })
 
@@ -119,11 +119,11 @@ describe('rodapé aguardando background', () => {
     expect(end.text()).not.toContain('Concluído')
     const dot = end.find('[data-test="turn-waiting-dot"]')
     expect(dot.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'animate-pulse', 'motion-reduce:animate-none']))
-    expect(dot.classes()).not.toContain('bg-primary')
+    expect(dot.classes()).not.toContain('bg-ok')
     expect(dot.attributes('aria-hidden')).toBe('true')
     // Espera é aviso discreto: o texto fica neutro e nada nele é verde.
     expect(end.find('[data-test="turn-waiting"]').classes()).toContain('text-fg-muted')
-    expect(end.find('.text-primary, .text-primary-soft, .bg-primary').exists()).toBe(false)
+    expect(end.find('.text-ok, .text-ok-soft, .bg-ok').exists()).toBe(false)
     expect(end.find('svg').exists()).toBe(false)
   })
 

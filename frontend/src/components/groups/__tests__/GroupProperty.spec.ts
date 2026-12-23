@@ -44,7 +44,7 @@ describe('propriedade Agrupador', () => {
   it('lista Nenhum, os agrupadores do projeto, os dos outros projetos e Novo agrupador', () => {
     const { wrapper } = mountProperty()
     const labels = wrapper.findAll('[data-test="prop-group"] option').map((o) => o.text())
-    expect(labels).toEqual(['Nenhum', 'A', 'B', 'X · api', 'Novo agrupador…'])
+    expect(labels).toEqual(['Nenhum', 'A', 'B', 'X, api', 'Novo agrupador…'])
   })
 
   it('seleciona o agrupador da sessão e ignora um desconhecido', () => {
@@ -59,7 +59,7 @@ describe('propriedade Agrupador', () => {
     const { wrapper } = mountProperty({}, 3)
     const select = wrapper.find('[data-test="prop-group"]').element as HTMLSelectElement
     expect(select.value).toBe('3')
-    expect(select.selectedOptions[0]?.text).toBe('X · api')
+    expect(select.selectedOptions[0]?.text).toBe('X, api')
   })
 
   it('sem agrupador na sessão não oferece Remover', () => {

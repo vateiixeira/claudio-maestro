@@ -28,12 +28,12 @@ describe('títulos das Tasks por Dispatch', () => {
 describe('rótulo do turno que começa com correio', () => {
   it('usa o remetente (pelo título da Task), a palavra do tipo e o assunto da primeira mensagem', () => {
     const label = mailTurnLabel([message()], (id) => (id === 'ctx_1' ? 'Migrar o banco' : undefined))
-    expect(label).toBe('Migrar o banco · Relato · Terminei')
+    expect(label).toBe('Migrar o banco, Relato, Terminei')
   })
 
   it('sem título conhecido usa o id; do coordenador diz "Coordenador"', () => {
-    expect(mailTurnLabel([message()], () => undefined)).toBe('ctx_1 · Relato · Terminei')
-    expect(mailTurnLabel([message({ from: 'run:r1', type: 'question', subject: 'Posso?' })], () => undefined)).toBe('Coordenador · Pergunta · Posso?')
+    expect(mailTurnLabel([message()], () => undefined)).toBe('ctx_1, Relato, Terminei')
+    expect(mailTurnLabel([message({ from: 'run:r1', type: 'question', subject: 'Posso?' })], () => undefined)).toBe('Coordenador, Pergunta, Posso?')
   })
 
   it('sem mensagens devolve null', () => {

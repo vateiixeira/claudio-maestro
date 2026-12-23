@@ -238,7 +238,7 @@ describe('lista de tarefas', () => {
 describe('cartão genérico', () => {
   it('MCP mostra nome legível', () => {
     const w = mount(ConversationBlock, { props: { item: tool('mcp__github__create_issue', { title: 'x' }) } })
-    expect(w.text()).toContain('github · create_issue')
+    expect(w.text()).toContain('github, create_issue')
     expect(w.text()).not.toContain('mcp__')
   })
 })

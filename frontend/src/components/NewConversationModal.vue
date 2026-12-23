@@ -183,7 +183,7 @@ const modelText = computed(() => {
   if (explicit) return selectedModel.value?.displayName ?? explicit
   if (provider.value !== 'codex') return 'Padrão'
   const fallback = selectedModel.value?.displayName ?? codexCli.info?.default_model
-  return fallback ? `Padrão · ${fallback}` : 'Padrão'
+  return fallback ? `Padrão, ${fallback}` : 'Padrão'
 })
 const modelOptions = computed<MenuOption[]>(() => [
   { value: INHERIT, label: 'Padrão' },
@@ -201,7 +201,7 @@ const effortText = computed(() => {
   const cliDefault = provider.value === 'codex'
     ? (draft.value.model || savedModel.value ? selectedModel.value?.defaultEffort : (codexCli.info?.default_effort ?? selectedModel.value?.defaultEffort))
     : null
-  return cliDefault ? `Raciocínio padrão · ${EFFORT_LABELS[cliDefault]}` : 'Raciocínio padrão'
+  return cliDefault ? `Raciocínio padrão, ${EFFORT_LABELS[cliDefault]}` : 'Raciocínio padrão'
 })
 const effectiveMode = computed(() => draft.value.permissionMode ?? ({ claude: prefMode.value, kimi: null, codex: prefCodexMode.value })[provider.value])
 const modeText = computed(() => {
@@ -610,7 +610,7 @@ function onKeydown(event: KeyboardEvent) {
                 :aria-pressed="dictation.recording.value"
                 :title="dictation.recording.value ? 'Parar ditado' : 'Ditar mensagem'"
                 class="flex size-8 cursor-pointer items-center justify-center rounded-lg border-none focus-visible:outline-2 focus-visible:outline-primary"
-                :class="dictation.recording.value ? 'bg-secondary-tint text-secondary' : 'bg-transparent text-fg-muted hover:bg-elevated hover:text-fg'"
+                :class="dictation.recording.value ? 'bg-diff-del-bg text-diff-del-fg' : 'bg-transparent text-fg-muted hover:bg-elevated hover:text-fg'"
                 @click="dictation.toggle"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
@@ -637,7 +637,7 @@ function onKeydown(event: KeyboardEvent) {
             </div>
           </div>
           <p v-if="images.length" data-test="nc-images-note" class="m-0 text-xs text-fg-muted">As imagens não ficam guardadas no rascunho: se você fechar o modal, elas se perdem.</p>
-          <span v-if="dictation.recording.value" data-test="nc-recording" role="status" class="flex items-center gap-1.5 text-xs text-secondary">
+          <span v-if="dictation.recording.value" data-test="nc-recording" role="status" class="flex items-center gap-1.5 text-xs text-diff-del-fg">
             <span class="size-2 animate-pulse rounded-full bg-secondary" aria-hidden="true" />Gravando… clique no microfone para parar
           </span>
           <p v-else-if="dictation.error.value" role="alert" class="m-0 text-sm text-diff-del-fg">{{ dictation.error.value }}</p>
@@ -651,7 +651,7 @@ function onKeydown(event: KeyboardEvent) {
           <span class="text-xs text-fg-subtle">O rascunho fica guardado ao fechar.</span>
           <button type="button" data-test="nc-discard" aria-label="Descartar rascunho" :disabled="submitting" class="h-9 rounded-md px-1 text-xs text-fg-muted underline underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40" @click="discard">Descartar</button>
           <span class="grow" />
-          <span data-test="nc-hint" class="font-mono text-xs text-fg-subtle">Enter envia · Ctrl+Enter quebra linha</span>
+          <span data-test="nc-hint" class="font-mono text-xs text-fg-subtle">Enter envia, Ctrl+Enter quebra linha</span>
           <button type="button" data-test="nc-submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40" :disabled="!canSubmit" @click="submit">{{ submitting ? 'Iniciando…' : 'Iniciar conversa' }}</button>
         </footer>
       </template>

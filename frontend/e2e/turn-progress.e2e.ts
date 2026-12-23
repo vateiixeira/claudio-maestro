@@ -281,7 +281,7 @@ test('recarregar a página no meio do turno mantém a lista, o tempo e os tokens
   expect(await marks(page)).toEqual(['completed', 'in_progress'])
   await expect(live.getByTestId('turn-live-meta')).toContainText('2,4 mil tokens')
   // The time keeps counting from the start of the turn (65 s before the stage), not from zero.
-  await expect(live.getByTestId('turn-live-meta')).toHaveText(/^1 min \d+ s · /)
+  await expect(live.getByTestId('turn-live-meta')).toHaveText(/^1 min \d+ s, /)
 })
 
 test('um turno só com TodoWrite não deixa trilho vazio', async ({ page }) => {

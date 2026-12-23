@@ -44,7 +44,7 @@ async function finish() {
 <template>
   <section v-if="visible" data-test="details-closure" aria-labelledby="closure-title" class="flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3">
     <div class="flex items-center gap-2">
-      <h4 id="closure-title" class="m-0 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">Fechamento</h4>
+      <h4 id="closure-title" class="m-0 text-xs font-semibold text-fg-subtle">Fechamento</h4>
       <span v-if="verdict" data-test="closure-badge" class="rounded-full border px-2 text-[0.6875rem]" :class="CLOSURE_BADGE_CLASS[verdict]">{{ CLOSURE_LABELS[verdict] }}</span>
     </div>
 
@@ -76,7 +76,7 @@ async function finish() {
         </ul>
       </div>
       <p v-if="closure.checked_at" data-test="closure-checked" class="m-0 text-xs text-fg-muted">
-        Verificado {{ formatActivity(closure.checked_at) }}<template v-if="closure.evidence"> · {{ closure.evidence }}</template>
+        Verificado {{ formatActivity(closure.checked_at) }}<template v-if="closure.evidence">, {{ closure.evidence }}</template>
       </p>
     </template>
 
@@ -84,7 +84,7 @@ async function finish() {
       v-if="verdict === 'can_close'"
       type="button"
       data-test="closure-finish"
-      class="h-8 self-start rounded-md border border-primary/50 px-2.5 text-xs font-medium text-primary-soft hover:bg-primary-tint disabled:opacity-40"
+      class="h-8 self-start rounded-md border border-ok/50 px-2.5 text-xs font-medium text-ok-soft hover:bg-ok-tint disabled:opacity-40"
       :disabled="finishing"
       @click="finish"
     >Finalizar conversa</button>

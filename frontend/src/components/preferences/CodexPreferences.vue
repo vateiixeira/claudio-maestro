@@ -41,7 +41,7 @@ const cliDefault = computed(() => codexDefaultModel(models.codexModels, cli.info
 const currentModel = computed(() => model.value ? models.codexModels.find((entry) => entry.value === model.value) : cliDefault.value)
 const defaultModelLabel = computed(() => {
   const label = cliDefault.value?.displayName ?? cli.info?.default_model
-  return label ? `Padrão · ${label}` : 'Padrão'
+  return label ? `Padrão, ${label}` : 'Padrão'
 })
 const modelOptions = computed<MenuOption[]>(() => [
   { value: INHERIT, label: defaultModelLabel.value },
@@ -55,7 +55,7 @@ const effortOptions = computed<MenuOption[]>(() => [
 const defaultEffort = computed(() => model.value ? currentModel.value?.defaultEffort : (cli.info?.default_effort ?? currentModel.value?.defaultEffort))
 const effortText = computed(() => {
   if (effort.value) return `Raciocínio ${EFFORT_LABELS[effort.value]}`
-  return defaultEffort.value ? `Raciocínio padrão · ${EFFORT_LABELS[defaultEffort.value]}` : 'Raciocínio padrão'
+  return defaultEffort.value ? `Raciocínio padrão, ${EFFORT_LABELS[defaultEffort.value]}` : 'Raciocínio padrão'
 })
 
 function selectModel(value: string) {

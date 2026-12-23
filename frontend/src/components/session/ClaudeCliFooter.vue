@@ -12,7 +12,7 @@ onMounted(() => {
 const versionText = computed(() => {
   const inUse = store.info?.in_use
   if (!inUse) return ''
-  return inUse.source === 'bundled' ? `embutido · ${inUse.version}` : inUse.version
+  return inUse.source === 'bundled' ? `embutido, ${inUse.version}` : inUse.version
 })
 
 // Not `disabled`: a disabled button loses the focus, and Esc would stop closing the menu.
@@ -40,7 +40,7 @@ function onUpdate(): void {
         <template v-else>
           <span>Atualizar o Claude</span>
           <span class="text-fg-subtle">
-            {{ versionText }}<span v-if="store.info.update_available && store.info.latest" class="text-secondary"> · {{ store.info.latest.version }} disponível</span>
+            {{ versionText }}<span v-if="store.info.update_available && store.info.latest" class="text-info">, {{ store.info.latest.version }} disponível</span>
           </span>
         </template>
       </button>
@@ -50,7 +50,7 @@ function onUpdate(): void {
       data-test="claude-cli-result"
       role="status"
       class="max-w-64 px-1.5 pb-1"
-      :class="store.result.ok ? 'text-primary' : 'text-diff-del-fg'"
+      :class="store.result.ok ? 'text-ok' : 'text-diff-del-fg'"
     >{{ store.result.message }}</p>
   </div>
 </template>

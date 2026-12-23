@@ -115,7 +115,7 @@ const moreThanShown = computed(() => own.value.length > AUTOMATION_CARD_CAP)
 const allText = computed(() => {
   const all = fill(GROUP_ALL, { count: own.value.length })
   if (pausedCount.value === 0) return all
-  return `${all} · ${pausedCount.value === 1 ? GROUP_PAUSED_COUNT_ONE : fill(GROUP_PAUSED_COUNT, { count: pausedCount.value })}`
+  return `${all}, ${pausedCount.value === 1 ? GROUP_PAUSED_COUNT_ONE : fill(GROUP_PAUSED_COUNT, { count: pausedCount.value })}`
 })
 
 /** Folded, only the rows in trouble stay. */
@@ -161,7 +161,7 @@ async function remove(automation: Automation): Promise<void> {
             width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
             class="shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-90' : ''"
           ><path d="m9 6 6 6-6 6" /></svg>
-          <span data-test="automations-title" class="truncate text-xs font-semibold tracking-wide uppercase">{{ GROUP_TITLE }}</span>
+          <span data-test="automations-title" class="truncate text-xs font-semibold">{{ GROUP_TITLE }}</span>
         </button>
       </h3>
       <button

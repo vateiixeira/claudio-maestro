@@ -45,7 +45,7 @@ describe('branches no menu lateral', () => {
     const w = mount(AppSidebar, { global: { plugins: [pinia, createAppRouter(createMemoryHistory())] } })
     expect(w.get('[data-test="project"] [data-test="project-branch"]').text()).toBe('main')
     const [solta, nada] = w.findAll('[data-test="other-project"]')
-    expect(solta!.find('[data-test="other-project-branch"]').text()).toBe('HEAD solto · abc1234')
+    expect(solta!.find('[data-test="other-project-branch"]').text()).toBe('HEAD solto, abc1234')
     expect(nada!.find('[data-test="other-project-branch"]').exists()).toBe(false)
     setSectionOpened('others', false)
   })
@@ -59,8 +59,8 @@ describe('branches no cabeçalho da conversa', () => {
     const w = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     await flushPromises()
     expect(w.find('header').text()).toContain('main')
-    expect(w.find('header').text()).toContain('api · feat/x')
-    expect(w.find('header').text()).toContain('web · branch indisponível')
+    expect(w.find('header').text()).toContain('api, feat/x')
+    expect(w.find('header').text()).toContain('web, branch indisponível')
   })
 
   it('mostra a worktree no lugar do branch do projeto', async () => {
@@ -70,7 +70,7 @@ describe('branches no cabeçalho da conversa', () => {
     const w = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     await flushPromises()
     const header = w.find('[data-test="header-worktree"]')
-    expect(header.text()).toBe('worktree melhorias · worktree-melhorias')
+    expect(header.text()).toBe('worktree melhorias, worktree-melhorias')
     expect(header.attributes('title')).toBe('/p/.claude/worktrees/melhorias')
     expect(w.text()).not.toContain('main') // the project's repo branch is not shown
     expect(w.text()).not.toContain('feat/x')
@@ -185,7 +185,7 @@ describe('novo projeto', () => {
     await flushPromises()
     const dirs = w.findAll('[data-test="dir"]')
     expect(dirs[0]!.find('[data-test="dir-branch"]').text()).toBe('main')
-    expect(dirs[1]!.find('[data-test="dir-branch"]').text()).toBe('HEAD solto · abc1234')
+    expect(dirs[1]!.find('[data-test="dir-branch"]').text()).toBe('HEAD solto, abc1234')
     expect(dirs[2]!.find('[data-test="dir-branch"]').exists()).toBe(false)
     await dirs[0]!.trigger('click')
     await flushPromises()

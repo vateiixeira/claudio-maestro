@@ -71,8 +71,8 @@ const metrics = computed(() => {
   >
     <WorkHeader v-if="!headless" kind="agent" :tag="kind || undefined" :model="model" :desc="description" :status="headerStatus" :tint="false" />
     <div v-if="(status === 'running' && sub?.last_activity) || metrics.length || sub?.summary" class="flex flex-col gap-1.5 px-3 pb-2.5" :class="{ 'pt-2.5': headless }">
-      <p v-if="status === 'running' && sub?.last_activity" class="m-0 truncate font-mono text-xs text-secondary-soft">{{ sub.last_activity }}</p>
-      <p v-if="metrics.length" class="m-0 font-mono text-xs text-fg-subtle">{{ metrics.join(' · ') }}</p>
+      <p v-if="status === 'running' && sub?.last_activity" class="m-0 truncate font-mono text-xs text-ok-soft">{{ sub.last_activity }}</p>
+      <p v-if="metrics.length" class="m-0 tabular-nums text-xs text-fg-subtle">{{ metrics.join(', ') }}</p>
       <p v-if="sub?.summary" data-test="subagent-summary" class="m-0 text-sm whitespace-pre-wrap text-fg">{{ sub.summary }}</p>
     </div>
     <template v-if="childCount > 0">

@@ -115,8 +115,8 @@ describe('placeTimeline', () => {
 
 describe('texto das entradas', () => {
   it('início e follow-up', () => {
-    expect(timelineText(start(1)).text).toBe('Worker iniciado · Migrar o banco')
-    expect(timelineText(start(1, { followUp: true })).text).toBe('Follow-up · Migrar o banco')
+    expect(timelineText(start(1)).text).toBe('Worker iniciado, Migrar o banco')
+    expect(timelineText(start(1, { followUp: true })).text).toBe('Follow-up, Migrar o banco')
   })
   it('aprovação da pessoa', () => {
     expect(timelineText(approval(1)).text).toBe('Você permitiu Bash para Limpar a pasta')

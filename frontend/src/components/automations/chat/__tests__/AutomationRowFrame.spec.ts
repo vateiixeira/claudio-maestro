@@ -13,9 +13,9 @@ function frame(props: Record<string, unknown> = {}, slots: Record<string, string
 }
 
 describe('AutomationRowFrame', () => {
-  it('escreve lead · nome · status e a hora à direita', () => {
+  it('escreve lead, nome, status e a hora à direita', () => {
     const w = frame()
-    expect(w.get('[data-test="automation-row-summary"]').text()).toBe('Agendada · Resumo · Todo dia às 08:30')
+    expect(w.get('[data-test="automation-row-summary"]').text()).toBe('Agendada, Resumo, Todo dia às 08:30')
     expect(w.get('[data-test="automation-row-time"]').text()).toBe('08:30')
   })
 

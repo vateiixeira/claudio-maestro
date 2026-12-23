@@ -92,7 +92,7 @@ describe('ContextBreakdown', () => {
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('true')
     const details = w.find('[data-test="ctx-details"]')
-    expect(details.text()).toContain('claude-mem · smart_search')
+    expect(details.text()).toContain('claude-mem, smart_search')
     expect(details.text()).toContain('1,9 mil')
     expect(details.text()).not.toContain('Claude Docs')
     await toggle.trigger('click')

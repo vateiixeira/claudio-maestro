@@ -26,7 +26,7 @@ onBeforeUnmount(() => {
 
 const confirmClass = computed(() => ({
   danger: 'border border-diff-del-fg/45 bg-transparent text-diff-del-fg hover:bg-diff-del-bg',
-  warn: 'border-0 bg-secondary text-secondary-fg hover:bg-secondary-soft',
+  warn: 'border-0 bg-diff-del-fg text-bg hover:brightness-110',
   primary: 'border-0 bg-primary text-primary-fg hover:bg-primary-soft',
 })[props.tone])
 
@@ -63,7 +63,7 @@ function onKeydown(event: KeyboardEvent): void {
       aria-modal="true"
       :aria-labelledby="titleId"
       class="flex w-full max-w-[480px] flex-col gap-3.5 rounded-2xl border bg-panel p-5 shadow-2xl"
-      :class="tone === 'warn' ? 'border-secondary/50' : 'border-line-strong'"
+      :class="tone === 'warn' ? 'border-diff-del-fg/50' : 'border-line-strong'"
     >
       <h2 :id="titleId" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
       <slot />

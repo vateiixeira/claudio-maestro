@@ -169,7 +169,7 @@ onMounted(load)
 
     <div class="flex flex-col gap-7 px-7 py-6" :aria-busy="loading">
       <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :disabled="!ready" aria-describedby="pref-new-help">
-        <legend class="mb-2 p-0 font-mono text-xs tracking-[0.08em] text-fg-muted uppercase">Conversas novas</legend>
+        <legend class="mb-2 p-0 text-xs text-fg-muted">Conversas novas</legend>
         <div class="flex flex-wrap items-center gap-2">
           <OptionMenu
             data-test="pref-new-model"
@@ -207,7 +207,7 @@ onMounted(load)
       </fieldset>
 
       <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :disabled="!ready" aria-describedby="pref-kimi-help">
-        <legend class="mb-2 p-0 font-mono text-xs tracking-[0.08em] text-fg-muted uppercase">Agentes</legend>
+        <legend class="mb-2 p-0 text-xs text-fg-muted">Agentes</legend>
         <label class="flex cursor-pointer items-center gap-2.5 text-sm text-fg has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fg-muted">
           <input
             v-model="kimiEnabled"
@@ -225,7 +225,7 @@ onMounted(load)
           <template v-else-if="kimiInstalled === false">O comando <span class="font-mono">kimi</span> não foi encontrado nesta máquina.</template>
         </p>
         <div v-if="kimiEnabled" class="mt-1 flex flex-col gap-2">
-          <span class="font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Conversas novas do Kimi</span>
+          <span class=" text-xs text-fg-subtle">Conversas novas do Kimi</span>
           <div class="flex flex-wrap items-center gap-2">
             <OptionMenu
               data-test="pref-kimi-model"
@@ -273,7 +273,7 @@ onMounted(load)
     </p>
 
     <footer class="flex items-center justify-end gap-3 border-t border-line px-7 pt-4 pb-5">
-      <p v-if="saved" data-test="saved" role="status" class="m-0 flex items-center gap-1.5 text-sm text-primary-soft">
+      <p v-if="saved" data-test="saved" role="status" class="m-0 flex items-center gap-1.5 text-sm text-ok-soft">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M5 12l5 5 9-10" />
         </svg>

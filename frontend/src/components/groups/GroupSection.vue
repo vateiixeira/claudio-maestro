@@ -30,7 +30,7 @@ const active = computed(() => props.sessions.filter(isActive).length)
 const countText = computed(() => {
   const n = props.sessions.length
   if (n === 0) return 'Nenhuma conversa'
-  return `${n} ${n === 1 ? 'conversa' : 'conversas'} · ${active.value} ${active.value === 1 ? 'ativa' : 'ativas'}`
+  return `${n} ${n === 1 ? 'conversa' : 'conversas'}, ${active.value} ${active.value === 1 ? 'ativa' : 'ativas'}`
 })
 
 const renaming = ref(false)

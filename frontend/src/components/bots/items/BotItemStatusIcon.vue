@@ -26,7 +26,7 @@ const color = computed(() => {
   switch (props.status) {
     case 'needs_you': return props.stale ? 'text-fg-subtle' : 'text-secondary'
     case 'in_progress':
-    case 'done': return 'text-primary'
+    case 'done': return 'text-ok'
     default: return 'text-fg-subtle'
   }
 })

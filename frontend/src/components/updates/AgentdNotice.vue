@@ -30,7 +30,7 @@ onBeforeUnmount(() => clearInterval(timer))
     class="mx-2.5 mb-2 flex shrink-0 flex-col gap-2 rounded-lg border border-line bg-elevated px-3 py-2.5 text-xs leading-[1.5] text-fg-muted"
   >
     <p class="m-0 flex items-start gap-1.5">
-      <IconAlert :size="13" class="mt-[3px] text-secondary" />
+      <IconAlert :size="13" class="mt-[3px] text-warning-soft" />
       <span>
         O agentd mudou nesta versão. Reinicie-o quando nenhuma sessão estiver rodando.
         <template v-if="updates.agentdBusy">{{ busyText }}</template>

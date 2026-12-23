@@ -128,15 +128,15 @@ describe('ImageViewer', () => {
     expect(dialog.getAttribute('role')).toBe('dialog')
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(q('image-viewer-counter')!.textContent).toBe('2 de 3')
-    expect(q('image-viewer-caption')!.textContent).toBe('Read · tela.png')
+    expect(q('image-viewer-caption')!.textContent).toBe('Read, tela.png')
     expect(fetchMock).toHaveBeenCalledWith('s1', 'tu-a', 1)
     expect(q('image-viewer-image')!.getAttribute('src')).toBe('blob:img-1')
   })
 
-  it('a legenda de uma ferramenta MCP usa servidor · ferramenta', async () => {
+  it('a legenda de uma ferramenta MCP usa servidor, ferramenta', async () => {
     open(2)
     await flushPromises()
-    expect(q('image-viewer-caption')!.textContent).toBe('playwright · browser_take_screenshot')
+    expect(q('image-viewer-caption')!.textContent).toBe('playwright, browser_take_screenshot')
   })
 
   it('setas do teclado e botões navegam e param nas pontas', async () => {
@@ -203,7 +203,7 @@ describe('ImageViewer', () => {
     await w.setProps({ entries: all.slice(0, 2) })
     await flushPromises()
     expect(q('image-viewer-counter')!.textContent).toBe('2 de 2')
-    expect(q('image-viewer-caption')!.textContent).toBe('Read · tela.png')
+    expect(q('image-viewer-caption')!.textContent).toBe('Read, tela.png')
     expect(w.emitted('close')).toBeUndefined()
     await w.setProps({ entries: [] })
     await flushPromises()
@@ -233,10 +233,10 @@ describe('onde a faixa aparece', () => {
     expect(w.findAll('[data-test="work-row"]')).toHaveLength(0)
     await w.findAll('[data-test="tool-image"]')[2]!.trigger('click')
     expect(q('image-viewer-counter')!.textContent).toBe('3 de 3')
-    expect(q('image-viewer-caption')!.textContent).toBe('pw · shot')
+    expect(q('image-viewer-caption')!.textContent).toBe('pw, shot')
     key('ArrowLeft')
     await flushPromises()
-    expect(q('image-viewer-caption')!.textContent).toBe('Read · tela.png')
+    expect(q('image-viewer-caption')!.textContent).toBe('Read, tela.png')
   })
 
   it('WorkBlock sem imagens não mostra faixa', async () => {

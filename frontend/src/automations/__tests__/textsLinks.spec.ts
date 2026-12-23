@@ -5,7 +5,7 @@ import { SETTINGS_NOTIFY_COULD_NOT_FINISH_DESCRIPTION, SETTINGS_NOTIFY_TASK_COMP
 // Each constant against the literal of the plan (TX 7), so a text never changes by accident.
 const LITERALS: Record<string, string> = {
   LINK_AUTOMATION: 'Automação',
-  LINK_AUTOMATION_PAUSED: '{name} · pausada',
+  LINK_AUTOMATION_PAUSED: '{name}, pausada',
   LINK_AUTOMATION_GONE: 'Automação apagada',
   CHAT_KIND_AUTOMATION: 'Run de automação',
 }

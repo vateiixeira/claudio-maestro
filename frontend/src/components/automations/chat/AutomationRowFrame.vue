@@ -22,7 +22,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const bodyId = `automation-row-${useId()}`
 const toggle = ref<HTMLButtonElement | null>(null)
-const summary = computed(() => [props.lead, props.name, props.status].filter((part) => part).join(' · '))
+const summary = computed(() => [props.lead, props.name, props.status].filter((part) => part).join(', '))
 
 // Esc folds an open line and gives the focus back to the button that opened it.
 function onEsc(event: KeyboardEvent) {

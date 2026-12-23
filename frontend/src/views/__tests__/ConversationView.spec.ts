@@ -701,8 +701,8 @@ describe('resumo ao voltar', () => {
   it('aparece no topo com o tempo e as contagens desde a última vez que viu', async () => {
     stubSession()
     const { wrapper } = await mountAway()
-    expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora · há 42 min')
-    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno · 2 ações · 1 arquivo alterado')
+    expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
+    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno, 2 ações, 1 arquivo alterado')
     // Above the thread, not inside its scroller.
     expect(wrapper.find('[data-test="conversation-scroller"] [data-test="away-summary"]').exists()).toBe(false)
   })
@@ -718,8 +718,8 @@ describe('resumo ao voltar', () => {
       expect(seenPosts).toBeGreaterThan(0)
       useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', last_seen_at: NOW, last_activity_at: NOW - 60 })])
       await flushPromises()
-      expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora · há 42 min')
-      expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno · 2 ações · 1 arquivo alterado')
+      expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
+      expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno, 2 ações, 1 arquivo alterado')
     } finally {
       vi.useRealTimers()
     }
@@ -728,12 +728,12 @@ describe('resumo ao voltar', () => {
   it('na carga a frio a lista de sessões chega depois de marcar como vista e o card aparece', async () => {
     useSessionsStore(pinia).setForProject(1, [])
     const { wrapper } = await mountAway()
-    expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora · há 42 min')
+    expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
     // The list loads after the thread told the backend it was seen: it already carries the new moment.
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', last_seen_at: NOW, last_activity_at: NOW - 60 })])
     await flushPromises()
-    expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora · há 42 min')
-    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno · 2 ações · 1 arquivo alterado')
+    expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
+    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno, 2 ações, 1 arquivo alterado')
   })
 
   it('não aparece com menos de 15 minutos', async () => {

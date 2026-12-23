@@ -251,8 +251,8 @@ describe('etiqueta de commits para baixar', () => {
     useGitStore(pinia).set(1, [makeGitRepo({ branch: 'main', upstream: 'origin/main', behind: 3, fetched_at: nowSec() - 150 })])
     const tag = mountHeader(null).get('[data-test="header-meta"] [data-test="header-behind"]')
     expect(tag.text()).toBe('3 para baixar')
-    expect(tag.attributes('title')).toBe('3 commits para baixar de origin/main · verificado há 2 min')
-    expect(tag.classes()).toEqual(expect.arrayContaining(['rounded-full', 'border-line-strong', 'text-secondary-soft', 'font-mono', 'tabular-nums']))
+    expect(tag.attributes('title')).toBe('3 commits para baixar de origin/main, verificado há 2 min')
+    expect(tag.classes()).toEqual(expect.arrayContaining(['rounded-full', 'border-line-strong', 'text-info-soft', 'tabular-nums']))
     expect(tag.get('svg').attributes('width')).toBe('11')
   })
 
@@ -434,7 +434,7 @@ describe('grupo de ações da conversa', () => {
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     const reopen = wrapper.get('[data-test="header-actions-group"] [data-test="toggle-finished"]')
     expect(reopen.text()).toBe('Reabrir')
-    expect(reopen.classes()).toContain('text-primary-soft')
+    expect(reopen.classes()).toContain('text-ok-soft')
   })
 
   it('separa os botões por divisória, sem borda própria', () => {

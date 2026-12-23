@@ -92,7 +92,7 @@ const buttonClass =
 
     <span data-test="worker-lifetime-text" class="min-w-0 grow">
       <template v-if="strip === 'working'">Fecha 2 min depois de terminar</template>
-      <template v-else-if="strip === 'armed'">Terminou · fecha em <span class="font-mono tabular-nums">{{ countdown }}</span></template>
+      <template v-else-if="strip === 'armed'">Terminou, fecha em <span class=" tabular-nums">{{ countdown }}</span></template>
       <template v-else-if="strip === 'kept'">Mantida aberta</template>
       <template v-else>Fica aberta</template>
     </span>
@@ -107,7 +107,7 @@ const buttonClass =
       :aria-valuenow="progress"
       class="h-1 w-24 shrink-0 overflow-hidden rounded-full bg-card"
     >
-      <div class="h-full bg-primary" :style="{ width: `${progress}%` }" />
+      <div class="h-full bg-ok" :style="{ width: `${progress}%` }" />
     </div>
 
     <button

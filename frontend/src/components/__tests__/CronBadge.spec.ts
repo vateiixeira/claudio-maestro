@@ -9,13 +9,13 @@ describe('selo de agendamento', () => {
   it('um agendamento', () => {
     const w = mount(CronBadge, { props: { session: makeSession({ crons: [cron('a')] }) } })
     expect(w.get('[data-test="cron-badge"]').text()).toBe('1 agendamento')
-    expect(w.get('[data-test="cron-badge"]').attributes('title')).toBe('*/5 * * * * · diga oi')
+    expect(w.get('[data-test="cron-badge"]').attributes('title')).toBe('*/5 * * * *, diga oi')
   })
 
   it('vários, com cada um na dica', () => {
     const w = mount(CronBadge, { props: { session: makeSession({ crons: [cron('a'), cron('b', 'rode os testes'), cron('c')] }) } })
     expect(w.text()).toBe('3 agendamentos')
-    expect(w.get('[data-test="cron-badge"]').attributes('title')).toBe('*/5 * * * * · diga oi\n*/5 * * * * · rode os testes\n*/5 * * * * · diga oi')
+    expect(w.get('[data-test="cron-badge"]').attributes('title')).toBe('*/5 * * * *, diga oi\n*/5 * * * *, rode os testes\n*/5 * * * *, diga oi')
   })
 
   it('só o indício, sem lista ainda', () => {
@@ -31,6 +31,6 @@ describe('selo de agendamento', () => {
 
   it('o prompt longo é cortado na dica', () => {
     const w = mount(CronBadge, { props: { session: makeSession({ crons: [cron('a', 'x'.repeat(200))] }) } })
-    expect(w.get('[data-test="cron-badge"]').attributes('title')).toBe(`*/5 * * * * · ${'x'.repeat(80)}…`)
+    expect(w.get('[data-test="cron-badge"]').attributes('title')).toBe(`*/5 * * * *, ${'x'.repeat(80)}…`)
   })
 })

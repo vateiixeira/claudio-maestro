@@ -213,11 +213,11 @@ onBeforeUnmount(() => {
               <DisplayStateIcon :display="session.display_state" :size="11" :quiet="!needsYou(session)" />
               {{ displayStateLabel(session) }}
             </span>
-            <span class="ml-auto shrink-0 font-mono">{{ formatActivity(session.last_activity_at) }}</span>
+            <span class="ml-auto shrink-0 tabular-nums">{{ formatActivity(session.last_activity_at) }}</span>
           </span>
           <span v-if="session.match" data-test="search-snippet" class="w-full min-w-0 text-xs leading-snug break-words text-fg-muted line-clamp-2">
             <template v-for="(part, index) in session.match.parts" :key="index">
-              <mark v-if="part.hit" class="rounded-[2px] bg-secondary/25 px-px text-fg">{{ part.text }}</mark>
+              <mark v-if="part.hit" class="rounded-[2px] bg-info/25 px-px text-fg">{{ part.text }}</mark>
               <template v-else>{{ part.text }}</template>
             </template>
           </span>

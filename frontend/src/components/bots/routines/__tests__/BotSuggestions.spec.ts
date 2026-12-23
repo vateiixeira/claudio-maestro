@@ -110,16 +110,16 @@ describe('Sugestões: quando aparece', () => {
 })
 
 describe('Sugestões: dobrar', () => {
-  it('dobrada mostra o total e as novas: 3 · 1 nova', async () => {
+  it('dobrada mostra o total e as novas: 3, 1 nova', async () => {
     const { wrapper } = await mountPanel(threeWithOneNew(), { folded: true })
-    expect(wrapper.get('[data-test="suggestions-summary"]').text()).toBe('3 · 1 nova')
+    expect(wrapper.get('[data-test="suggestions-summary"]').text()).toBe('3, 1 nova')
     expect(wrapper.find('[data-test="suggestion-row"]').exists()).toBe(false)
   })
 
-  it('várias novas: 3 · 2 novas; nenhuma nova: só o total', async () => {
+  it('várias novas: 3, 2 novas; nenhuma nova: só o total', async () => {
     const two = makeUpNext({ seenAt: SEEN }, [sg('1'), sg('2', { createdAt: SEEN + 1 }), sg('3', { createdAt: SEEN + 2 })])
     const first = await mountPanel(two, { folded: true })
-    expect(first.wrapper.get('[data-test="suggestions-summary"]').text()).toBe('3 · 2 novas')
+    expect(first.wrapper.get('[data-test="suggestions-summary"]').text()).toBe('3, 2 novas')
     first.wrapper.unmount()
     const none = await mountPanel(makeUpNext({ seenAt: SEEN }, [sg('1'), sg('2'), sg('3')]), { folded: true })
     expect(none.wrapper.get('[data-test="suggestions-summary"]').text()).toBe('3')
@@ -145,11 +145,11 @@ describe('Sugestões: Olhar agora', () => {
     const { wrapper } = await mountPanel(makeUpNext({ lastLookedAt: at }, [sg('1')]))
     const button = wrapper.get('[data-test="suggestions-look"]')
     expect(button.text()).toBe('Olhar agora')
-    expect(button.attributes('title')).toBe('Olhar agora · Olhou 08:30')
+    expect(button.attributes('title')).toBe('Olhar agora, Olhou 08:30')
     expect(button.attributes('disabled')).toBeUndefined()
   })
 
-  it('olhando sem a conversa do look ainda, o title é só "Olhando…" (sem "Olhar agora · Olhou")', async () => {
+  it('olhando sem a conversa do look ainda, o title é só "Olhando…" (sem "Olhar agora, Olhou")', async () => {
     const at = new Date(2026, 11, 16, 8, 30, 0).getTime()
     const { wrapper } = await mountPanel(makeUpNext({ running: true, lastLookedAt: at }, [sg('1')]))
     const button = wrapper.get('[data-test="suggestions-look"]')

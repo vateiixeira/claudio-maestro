@@ -21,7 +21,7 @@ function marker(text: string): 'ours' | 'theirs' | 'middle' | null {
       :data-kind="line.kind"
       :data-marker="marker(line.text) ?? undefined"
       class="flex min-w-fit"
-      :class="marker(line.text) ? 'bg-secondary-tint text-secondary' : {
+      :class="marker(line.text) ? 'bg-info-tint text-info' : {
         'text-fg-muted': line.kind === 'context',
         'bg-diff-add-bg text-diff-add-fg': line.kind === 'add',
         'bg-diff-del-bg text-diff-del-fg': line.kind === 'del',

@@ -53,7 +53,7 @@ const endText = computed(() => {
 /** "Próximo Hoje às 12h · dias úteis, ...", or how often it runs; before the first look, what it waits for. */
 const whenFact = computed(() => {
   const every = everyText(props.bot.look_around)
-  if (nextAt.value !== undefined) return `${ROW_NEXT} ${upcomingAt(nextAt.value, props.now)} · ${every}`
+  if (nextAt.value !== undefined) return `${ROW_NEXT} ${upcomingAt(nextAt.value, props.now)}, ${every}`
   if (lastLookedAt.value === undefined && on.value) return fill(ROW_LOOK_FIRST, { every })
   return fill(ROW_RUNS_EVERY, { every })
 })

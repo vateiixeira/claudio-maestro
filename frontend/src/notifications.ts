@@ -223,7 +223,7 @@ export function notifyItemAsked(data: unknown, open: (botId: string, uid: string
   const prefs = notificationPrefs.value
   if (!prefs.permission) return false
   if (prefs.onlyWhenHidden && !document.hidden) return false
-  const body = `#${asked.number} ${asked.title}${asked.question ? ` · ${asked.question}` : ''}`
+  const body = `#${asked.number} ${asked.title}${asked.question ? `, ${asked.question}` : ''}`
   const shown = show(fill(NOTICE_ASKED_YOU, { bot: bot.name }), body, `bot-item:${asked.uid}`)
   if (!shown) return false
   shown.onclick = () => {

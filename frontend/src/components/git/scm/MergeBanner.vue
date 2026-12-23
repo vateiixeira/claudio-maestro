@@ -11,12 +11,12 @@ const files = computed(() => (left.value === 1 ? '1 arquivo' : `${left.value} ar
 </script>
 
 <template>
-  <div data-test="merge-banner" class="flex flex-col gap-2 rounded-lg border border-secondary/40 bg-secondary-tint p-2.5">
+  <div data-test="merge-banner" class="flex flex-col gap-2 rounded-lg border border-warning-soft/40 bg-elevated p-2.5">
     <p v-if="left > 0" class="m-0 text-[0.8125rem] leading-normal text-fg">O merge de <span class="font-mono">{{ incoming }}</span> em <span class="font-mono">{{ current }}</span> parou em {{ files }} com conflito.</p>
     <p v-else class="m-0 text-[0.8125rem] leading-normal text-fg">Conflitos resolvidos. Revise a mensagem e conclua o merge de <span class="font-mono">{{ incoming }}</span> em <span class="font-mono">{{ current }}</span>.</p>
     <div class="flex gap-2">
-      <button v-if="left > 0" type="button" data-test="ask-claude" :disabled="busy || asking" class="inline-flex h-[30px] flex-1 items-center justify-center gap-1.5 rounded-md bg-secondary px-3 text-[0.8125rem] font-semibold text-secondary-fg hover:bg-secondary-soft disabled:opacity-60" @click="emit('ask')">{{ asking ? 'Abrindo a sessão…' : 'Pedir ao Claude para resolver' }}</button>
-      <button type="button" data-test="merge-abort" :disabled="busy" class="inline-flex h-[30px] flex-1 items-center justify-center rounded-md border border-secondary/50 bg-transparent px-3 text-[0.8125rem] font-medium text-secondary hover:bg-secondary-tint disabled:opacity-60" @click="emit('abort')">Abortar merge</button>
+      <button v-if="left > 0" type="button" data-test="ask-claude" :disabled="busy || asking" class="inline-flex h-[30px] flex-1 items-center justify-center gap-1.5 rounded-md bg-warning-soft px-3 text-[0.8125rem] font-semibold text-primary-fg hover:bg-warning-soft disabled:opacity-60" @click="emit('ask')">{{ asking ? 'Abrindo a sessão…' : 'Pedir ao Claude para resolver' }}</button>
+      <button type="button" data-test="merge-abort" :disabled="busy" class="inline-flex h-[30px] flex-1 items-center justify-center rounded-md border border-warning-soft/50 bg-transparent px-3 text-[0.8125rem] font-medium text-warning-soft hover:bg-elevated disabled:opacity-60" @click="emit('abort')">Abortar merge</button>
     </div>
   </div>
 </template>

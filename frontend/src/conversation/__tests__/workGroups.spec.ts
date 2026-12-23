@@ -30,7 +30,7 @@ describe('workGroups', () => {
     ].map(rowOf)
     const groups = workGroups(rows)
     expect(groups.map(({ label, where, rows: r }) => [label, where, r.length])).toEqual([
-      ['Comandos', 'em ~/dev/a', 2], ['Comandos', 'em ~/dev/b', 1], ['Ferramenta', 'banco · query', 2], ['Leituras', '', 1],
+      ['Comandos', 'em ~/dev/a', 2], ['Comandos', 'em ~/dev/b', 1], ['Ferramenta', 'banco, query', 2], ['Leituras', '', 1],
     ])
     expect(groups.map((g) => g.key)).toEqual(['a', 'c', 'd', 'f'])
     expect(groups[0]!.kind).toBe('bash')
@@ -104,7 +104,7 @@ describe('workArtifacts', () => {
 
   it('subagentes: duração, tokens e estado', () => {
     const sub = (extra = {}) => ({
-      task_id: 't', subagent_type: 'Explore', description: 'Tarefa 1 · tela inicial', status: 'completed' as const,
+      task_id: 't', subagent_type: 'Explore', description: 'Tarefa 1, tela inicial', status: 'completed' as const,
       last_activity: null, usage: null, summary: null, ...extra,
     })
     const items = [
@@ -112,7 +112,7 @@ describe('workArtifacts', () => {
       tool('a2', 'Agent', {}, { subagent: sub({ description: 'Outra', started_at: 100, last_activity_at: 160, status: 'running' }) }),
     ]
     expect(workArtifacts(items, false).agents).toEqual([
-      { itemId: 'a1', description: 'Tarefa 1 · tela inicial', status: 'completed', seconds: 228, startedAt: null, tokens: 31000 },
+      { itemId: 'a1', description: 'Tarefa 1, tela inicial', status: 'completed', seconds: 228, startedAt: null, tokens: 31000 },
       { itemId: 'a2', description: 'Outra', status: 'running', seconds: 60, startedAt: 100, tokens: null },
     ])
   })

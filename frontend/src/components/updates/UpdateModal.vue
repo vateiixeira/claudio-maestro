@@ -159,7 +159,7 @@ function onKeydown(event: KeyboardEvent): void {
         <div class="flex min-w-0 grow flex-col gap-0.5">
           <h2 id="update-heading" class="m-0 text-base font-semibold text-fg">Versão {{ latest.version }} disponível</h2>
           <p class="m-0 text-xs text-fg-muted">
-            Você está na {{ updates.state?.current }}<template v-if="published"> · publicada em {{ published }}</template>
+            Você está na {{ updates.state?.current }}<template v-if="published">, publicada em {{ published }}</template>
           </p>
         </div>
         <button ref="closeEl" type="button" data-test="update-close" aria-label="Fechar" class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-none bg-transparent text-fg-muted hover:bg-card" @click="close">
@@ -171,7 +171,7 @@ function onKeydown(event: KeyboardEvent): void {
         <div data-test="update-notes" class="markdown text-sm leading-[1.6]" v-html="notesHtml" />
 
         <section v-if="showSteps" class="flex flex-col gap-3" aria-labelledby="update-progress">
-          <h3 id="update-progress" class="m-0 font-mono text-xs tracking-[0.08em] text-fg-muted uppercase">
+          <h3 id="update-progress" class="m-0 text-xs text-fg-muted">
             {{ job?.rolling_back ? 'Desfazendo…' : failed ? 'Atualização interrompida' : 'Atualizando' }}
           </h3>
           <ol data-test="update-steps" class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
@@ -181,20 +181,20 @@ function onKeydown(event: KeyboardEvent): void {
               :data-test="`update-step-${s.id}`"
               :data-status="stepStatus(s.id)"
               class="flex items-center gap-2"
-              :class="stepStatus(s.id) === 'pending' ? 'text-fg-subtle' : stepStatus(s.id) === 'failed' ? 'text-secondary-soft' : 'text-fg'"
+              :class="stepStatus(s.id) === 'pending' ? 'text-fg-subtle' : stepStatus(s.id) === 'failed' ? 'text-diff-del-fg' : 'text-fg'"
             >
               <span
                 class="flex w-4 shrink-0 justify-center"
-                :class="[stepStatus(s.id) === 'running' && 'motion-safe:animate-pulse', stepStatus(s.id) === 'done' && 'text-primary', stepStatus(s.id) === 'failed' && 'text-secondary']"
+                :class="[stepStatus(s.id) === 'running' && 'motion-safe:animate-pulse', stepStatus(s.id) === 'done' && 'text-ok', stepStatus(s.id) === 'failed' && 'text-diff-del-fg']"
               ><component :is="STATUS_ICON[stepStatus(s.id)]" :size="14" /></span>
               <span>{{ s.label }}</span>
               <span class="sr-only">({{ STATUS_TEXT[stepStatus(s.id)] }})</span>
             </li>
           </ol>
-          <pre v-if="job?.lines.length" data-test="update-output" class="scroll-thin m-0 max-h-40 overflow-y-auto rounded-lg border border-line bg-elevated px-3.5 py-3 font-mono text-xs whitespace-pre-wrap text-fg-muted">{{ job.lines.join('\n') }}</pre>
+          <pre v-if="job?.lines.length" data-test="update-output" class="scroll-thin m-0 max-h-40 overflow-y-auto rounded-lg border border-line bg-elevated px-3.5 py-3 tabular-nums text-xs whitespace-pre-wrap text-fg-muted">{{ job.lines.join('\n') }}</pre>
         </section>
 
-        <div v-if="failed" data-test="update-failed" role="alert" class="flex flex-col gap-1.5 rounded-lg border border-secondary/50 bg-secondary-tint px-3.5 py-3 text-sm text-fg">
+        <div v-if="failed" data-test="update-failed" role="alert" class="flex flex-col gap-1.5 rounded-lg border border-diff-del-fg/50 bg-diff-del-bg px-3.5 py-3 text-sm text-fg">
           <p v-if="job?.error" class="m-0 font-medium">{{ job.error }}</p>
           <p class="m-0">
             <template v-if="job?.state === 'rolled-back-failed'">Não foi possível desfazer. Rode os comandos abaixo.</template>
@@ -205,7 +205,7 @@ function onKeydown(event: KeyboardEvent): void {
 
         <template v-if="job?.state === 'restarting'">
           <p data-test="update-restarting" role="status" class="m-0 text-sm text-fg">Reiniciando… a página recarrega sozinha quando o app voltar.</p>
-          <p v-if="updates.restartTimedOut" data-test="update-timeout" role="alert" class="m-0 rounded-lg border border-secondary/50 bg-secondary-tint px-3.5 py-3 text-sm text-fg">
+          <p v-if="updates.restartTimedOut" data-test="update-timeout" role="alert" class="m-0 rounded-lg border border-diff-del-fg/50 bg-diff-del-bg px-3.5 py-3 text-sm text-fg">
             O app não voltou. Veja o log: {{ job.log_path }}
           </p>
         </template>
@@ -217,7 +217,7 @@ function onKeydown(event: KeyboardEvent): void {
           <RunModeNotice v-if="selfUpdate?.can && !job && updates.state?.run_mode" :run-mode="updates.state.run_mode" :port="updates.state.port" />
           <component :is="foldManual ? 'details' : 'div'" data-test="update-manual" class="flex flex-col gap-2">
             <summary v-if="foldManual" class="cursor-pointer text-xs text-fg-muted hover:text-fg">Atualizar à mão</summary>
-            <h3 v-else id="update-how" class="m-0 font-mono text-xs tracking-[0.08em] text-fg-muted uppercase">Para atualizar</h3>
+            <h3 v-else id="update-how" class="m-0 text-xs text-fg-muted">Para atualizar</h3>
             <div class="relative mt-2 rounded-lg border border-line bg-elevated">
               <pre data-test="update-commands" class="m-0 overflow-x-auto px-3.5 py-3 font-mono text-xs text-fg">{{ commands }}</pre>
               <button type="button" data-test="update-copy" class="absolute top-2 right-2 h-7 cursor-pointer rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-card hover:text-fg" @click="copyCommands">
@@ -232,14 +232,14 @@ function onKeydown(event: KeyboardEvent): void {
         </template>
       </div>
 
-      <p v-if="updates.applyError" data-test="update-apply-error" role="alert" class="m-0 border-t border-line px-6 py-2 text-xs text-secondary-soft">{{ updates.applyError }}</p>
+      <p v-if="updates.applyError" data-test="update-apply-error" role="alert" class="m-0 border-t border-line px-6 py-2 text-xs text-diff-del-fg">{{ updates.applyError }}</p>
 
       <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-3">
         <button type="button" data-test="update-dismiss" :disabled="running" class="h-9 cursor-pointer rounded-lg border-none bg-transparent px-3.5 text-sm text-fg-muted hover:bg-card hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted" @click="updates.dismiss()">Dispensar</button>
         <template v-if="canApply">
           <template v-if="confirming">
             <span class="text-xs text-fg-muted">{{ dropCount === 1 ? '1 sessão em andamento será encerrada.' : `${dropCount} sessões em andamento serão encerradas.` }}</span>
-            <button ref="confirmEl" type="button" data-test="update-confirm-drop" :disabled="updates.applying" class="h-9 cursor-pointer rounded-lg border-none bg-secondary px-3.5 text-sm font-semibold text-secondary-fg disabled:cursor-default disabled:opacity-60" @click="startUpdate">Atualizar mesmo assim</button>
+            <button ref="confirmEl" type="button" data-test="update-confirm-drop" :disabled="updates.applying" class="h-9 cursor-pointer rounded-lg border-none bg-diff-del-fg px-3.5 text-sm font-semibold text-bg disabled:cursor-default disabled:opacity-60" @click="startUpdate">Atualizar mesmo assim</button>
           </template>
           <button v-else type="button" data-test="update-apply" :disabled="updates.applying" class="h-9 cursor-pointer rounded-lg border-none bg-primary px-3.5 text-sm font-semibold text-primary-fg hover:bg-primary-soft disabled:cursor-default disabled:opacity-60 disabled:hover:bg-primary" @click="startUpdate">{{ failed ? 'Tentar de novo' : 'Atualizar agora' }}</button>
         </template>

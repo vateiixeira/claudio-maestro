@@ -34,13 +34,13 @@ async function remove() {
     data-test="group-confirm-remove"
     role="alertdialog"
     :aria-label="`Remover o agrupador ${group.name}?`"
-    class="flex flex-col gap-2 rounded-lg border border-secondary/60 bg-card px-4 py-3"
+    class="flex flex-col gap-2 rounded-lg border border-diff-del-fg/60 bg-card px-4 py-3"
     @keydown.esc.prevent="emit('cancel')"
   >
     <p class="m-0 text-sm font-semibold">Remover o agrupador {{ group.name }}?</p>
     <p class="m-0 text-sm text-fg-muted">{{ removeGroupText(sessions) }}</p>
     <div class="flex flex-wrap gap-2">
-      <button type="button" data-test="group-confirm-ok" :disabled="removing" class="h-9 rounded-lg bg-secondary px-3 text-sm font-semibold text-secondary-fg hover:bg-secondary-soft disabled:opacity-40" @click="remove">{{ removing ? 'Removendo…' : 'Remover agrupador' }}</button>
+      <button type="button" data-test="group-confirm-ok" :disabled="removing" class="h-9 rounded-lg bg-diff-del-fg px-3 text-sm font-semibold text-bg hover:brightness-110 disabled:opacity-40" @click="remove">{{ removing ? 'Removendo…' : 'Remover agrupador' }}</button>
       <button ref="cancelButton" type="button" data-test="group-confirm-cancel" class="h-9 rounded-lg border border-line-strong px-3 text-sm text-fg hover:bg-elevated" @click="emit('cancel')">Cancelar</button>
     </div>
   </div>

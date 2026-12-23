@@ -36,7 +36,7 @@ const target = computed(() => (props.session.bot ? botRoute(props.session.bot.id
         <span
           v-if="session.plan_done"
           data-test="row-plan-done"
-          class="shrink-0 rounded-full border border-primary/40 px-1.5 font-mono text-[0.6875rem] text-primary-soft"
+          class="shrink-0 rounded-full border border-ok/40 px-1.5 font-mono text-[0.6875rem] text-ok-soft"
         >Plano concluído</span>
         <BotTag v-if="session.bot" class="shrink-0" :bot="session.bot" />
         <ProjectTag v-else class="shrink-0" :project-id="session.project_id" />
@@ -44,7 +44,7 @@ const target = computed(() => (props.session.bot ? botRoute(props.session.bot.id
         <span v-else-if="session.digest_short" data-test="row-digest" class="min-w-0 truncate">{{ session.digest_short }}</span>
         <template v-if="!running">
           <span class="flex-1" />
-          <span data-test="start-row-time" class="shrink-0 font-mono text-[0.71875rem] text-fg-subtle tabular-nums">{{ formatActivity(session.last_activity_at) }}</span>
+          <span data-test="start-row-time" class="shrink-0 text-[0.71875rem] text-fg-subtle tabular-nums">{{ formatActivity(session.last_activity_at) }}</span>
         </template>
       </span>
     </span>

@@ -26,8 +26,8 @@ describe('gitSync', () => {
 
   it('behindTitle diz quantos commits e quando foi verificado', () => {
     const repo = makeGitRepo({ behind: 3, upstream: 'origin/main', fetched_at: ago(2) })
-    expect(behindTitle(repo, NOW)).toBe('3 commits para baixar de origin/main · verificado há 2 min')
-    expect(behindTitle({ ...repo, behind: 1 }, NOW)).toBe('1 commit para baixar de origin/main · verificado há 2 min')
+    expect(behindTitle(repo, NOW)).toBe('3 commits para baixar de origin/main, verificado há 2 min')
+    expect(behindTitle({ ...repo, behind: 1 }, NOW)).toBe('1 commit para baixar de origin/main, verificado há 2 min')
     expect(behindTitle({ ...repo, fetched_at: null }, NOW)).toBe('3 commits para baixar de origin/main')
     expect(behindTitle({ ...repo, fetched_at: undefined }, NOW)).toBe('3 commits para baixar de origin/main')
   })

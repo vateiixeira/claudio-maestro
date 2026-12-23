@@ -20,7 +20,7 @@ const LITERALS: Record<string, unknown> = {
   WAIT_CANCEL_NAMED: 'Cancelar a espera por {name}',
   HEADER_RUNNING: 'Rodando {name}',
   HEADER_IDLE: 'Ocioso',
-  HEADER_IDLE_NEXT: 'Ocioso · próximo {when} · {name}',
+  HEADER_IDLE_NEXT: 'Ocioso, próximo {when}, {name}',
 }
 
 describe('automations/textsPanel', () => {

@@ -30,7 +30,7 @@ describe('resumo de trabalho em uma linha', () => {
   it('permissão e falha não somem atrás de outra ação em execução', () => {
     const pending = tool('b', 'Bash', { command: 'pnpm test' }, { result: null })
     const failed = tool('a', 'Bash', {}, { result: { content: 'erro', is_error: true, details: null } })
-    expect(workCaption([failed, pending], true)).toBe('Comando · pnpm test')
+    expect(workCaption([failed, pending], true)).toBe('Comando, pnpm test')
     expect(workFailure([failed, pending], true)).toBe('1 falhou')
     expect(workCaption([pending], true, new Set(['tu-b']))).toBe('Esperando você')
   })

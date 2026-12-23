@@ -49,7 +49,7 @@ async function create() {
 <template>
   <section data-test="groups" aria-labelledby="groups-title" class="flex flex-col gap-2">
     <div class="flex items-center gap-2">
-      <h2 id="groups-title" class="m-0 grow font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Agrupadores</h2>
+      <h2 id="groups-title" class="m-0 grow text-xs text-fg-subtle">Agrupadores</h2>
       <button type="button" data-test="group-new" class="flex h-8 items-center gap-1 rounded-md border border-line-strong px-3 text-xs font-medium text-fg hover:bg-card" @click="startCreate"><IconPlus :size="12" />Agrupador</button>
     </div>
     <div v-if="creating" class="flex flex-col gap-1">

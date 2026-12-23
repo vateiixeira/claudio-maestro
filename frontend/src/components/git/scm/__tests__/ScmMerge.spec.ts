@@ -386,7 +386,7 @@ describe('branches e merge no repositório', () => {
     expect(dialog.text()).toContain('Mesclar agora muda os arquivos que a sessão está lendo e editando.')
     expect(dialog.text()).toContain('Entra 1 commit de feat/agente.')
     expect(dialog.find('[data-test="confirm-ok"]').text()).toBe('Mesclar mesmo assim')
-    expect(dialog.classes().join(' ')).toContain('border-secondary')
+    expect(dialog.classes().join(' ')).toContain('border-diff-del-fg')
     await dialog.find('[data-test="confirm-cancel"]').trigger('click')
     expect(posts(fetchMock)).toEqual([])
   })

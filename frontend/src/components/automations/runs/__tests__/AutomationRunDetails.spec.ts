@@ -50,7 +50,7 @@ describe('AutomationRunDetails', () => {
     }))
     expect(text(wrapper, 'run-title')).toBe('Run #3')
     expect(text(wrapper, 'run-status')).toBe('Concluído')
-    expect(text(wrapper, 'run-meta')).toBe('Agendado 09h · Agendada')
+    expect(text(wrapper, 'run-meta')).toBe('Agendado 09h, Agendada')
     expect(wrapper.get('[data-test="run-output-body"] strong').text()).toBe('certo')
     expect(text(wrapper, 'run-output-title')).toBe('Saída')
     expect(wrapper.find('[data-test="run-failed"]').exists()).toBe(false)
@@ -65,12 +65,12 @@ describe('AutomationRunDetails', () => {
 
   it('começou mais de um minuto depois do agendado: mostra os dois horários', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ scheduledFor: at(9), startedAt: at(9, 3), trigger: 'scheduled' }))
-    expect(text(wrapper, 'run-meta')).toBe('Agendado 09h · Iniciado 09:03 · Agendada')
+    expect(text(wrapper, 'run-meta')).toBe('Agendado 09h, Iniciado 09:03, Agendada')
   })
 
   it('run manual, sem horário agendado, diz quando iniciou', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ scheduledFor: null, startedAt: at(9, 30), trigger: 'manual' }))
-    expect(text(wrapper, 'run-meta')).toBe('Iniciado 09:30 · Rodar agora')
+    expect(text(wrapper, 'run-meta')).toBe('Iniciado 09:30, Rodar agora')
   })
 
   it('sem número, o título é o horário agendado', async () => {

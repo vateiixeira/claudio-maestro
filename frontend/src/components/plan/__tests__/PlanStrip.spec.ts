@@ -64,22 +64,22 @@ describe('faixa do plano', () => {
     expect(w.find('[data-test="plan-strip"]').classes()).not.toContain('opacity-60')
   })
 
-  it('sessão parada mostra "· parado" e barra cinza, sem reduzir a opacidade do texto', () => {
+  it('sessão parada mostra "parado" e barra cinza, sem reduzir a opacidade do texto', () => {
     const w = mount(PlanStrip, { props: { session: session({ display_state: 'waiting' }) } })
     expect(w.find('[data-test="plan-strip"]').classes()).not.toContain('opacity-60')
     expect(w.find('[role="progressbar"] > div').classes()).toContain('bg-fg-muted')
-    expect(w.text()).toContain('· parado')
+    expect(w.text()).toContain('parado')
   })
 
   it('CLI no meio de um turno não aparece como parado', () => {
     const w = mount(PlanStrip, { props: { session: session({ display_state: 'waiting', cli_running: true }) } })
     expect(w.text()).not.toContain('parado')
-    expect(w.find('[role="progressbar"] > div').classes()).toContain('bg-primary')
+    expect(w.find('[role="progressbar"] > div').classes()).toContain('bg-ok')
   })
 
   it('CLI parado aparece como parado', () => {
     const w = mount(PlanStrip, { props: { session: session({ display_state: 'waiting', cli_running: false }) } })
-    expect(w.text()).toContain('· parado')
+    expect(w.text()).toContain('parado')
   })
 
   it.each([
@@ -194,14 +194,14 @@ describe('faixa do plano', () => {
     const done = w.find('[data-test="plan-done-toggle"]')
     expect(done.text()).toContain('14 concluídas')
     expect(done.attributes('aria-expanded')).toBe('false')
-    expect(done.find('svg').classes()).toContain('text-primary')
+    expect(done.find('svg').classes()).toContain('text-ok')
     const items = w.findAll('[data-test="plan-task"]')
     expect(items.map((i) => i.attributes('data-status'))).toEqual(['current', 'queued', 'queued'])
     const current = items[0]!
     expect(current.text()).toContain('Agora')
     expect(current.text()).toContain('Quinze')
-    expect(current.classes()).toEqual(expect.arrayContaining(['rounded-[10px]', 'border', 'border-primary/30', 'bg-primary-tint', 'px-2.5', 'py-2']))
-    expect(current.find('.cap').classes()).toContain('text-primary-soft')
+    expect(current.classes()).toEqual(expect.arrayContaining(['rounded-[10px]', 'border', 'border-ok/30', 'bg-ok-tint', 'px-2.5', 'py-2']))
+    expect(current.find('.cap').classes()).toContain('text-ok-soft')
     expect(current.attributes('aria-current')).toBe('step')
     expect(items[1]!.text()).toContain('Tarefa 16')
     expect(items[2]!.text()).toContain('Tarefa 17')

@@ -16,7 +16,7 @@ const label = computed(() => (count.value === 0 ? 'Tem agendamento' : text.value
 const hint = computed(() =>
   count.value === 0
     ? 'Agendamento criado nesta sessão'
-    : props.session.crons!.map((cron) => `${cron.schedule} · ${clip(cron.prompt)}`).join('\n'),
+    : props.session.crons!.map((cron) => `${cron.schedule}, ${clip(cron.prompt)}`).join('\n'),
 )
 </script>
 

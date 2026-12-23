@@ -76,7 +76,7 @@ const item = 'w-full px-3 py-1.5 text-left text-sm hover:bg-elevated focus:bg-el
 <template>
   <div ref="menu" role="menu" aria-label="Marcar sessão" class="flex w-60 flex-col py-1" @keydown="onKeydown">
     <div role="group" :aria-labelledby="holdTitleId">
-      <p :id="holdTitleId" class="m-0 px-3 pt-1 pb-0.5 font-mono text-[0.6875rem] tracking-[0.08em] text-fg-subtle uppercase">Em espera</p>
+      <p :id="holdTitleId" class="m-0 px-3 pt-1 pb-0.5 text-xs text-fg-subtle">Em espera</p>
       <button type="button" role="menuitemradio" data-test="mark-tomorrow" :aria-checked="holdChoice === 'tomorrow'" :class="item" @click="onHold(tomorrowAt9(new Date()))">Amanhã às 9h</button>
       <button type="button" role="menuitemradio" data-test="mark-monday" :aria-checked="holdChoice === 'monday'" :class="item" @click="onHold(nextMondayAt9(new Date()))">Próxima segunda às 9h</button>
       <button type="button" role="menuitemradio" data-test="mark-pick-date" :aria-checked="holdChoice === 'custom'" :class="item" @click="edit('date')">Escolher data…</button>

@@ -85,7 +85,7 @@ async function send(decision: 'approve' | 'reject') {
           >
             <span
               data-test="step-number"
-              class="w-5 shrink-0 text-right font-mono text-xs tabular-nums"
+              class="w-5 shrink-0 text-right text-xs tabular-nums"
               :class="hasNote(index) ? 'font-semibold text-secondary-soft' : 'text-fg-subtle'"
             >{{ step.number }}</span>
             <span class="min-w-0 break-words">{{ step.title }}</span>

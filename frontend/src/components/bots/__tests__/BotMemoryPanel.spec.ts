@@ -292,7 +292,7 @@ describe('BotMemoryPanel, "Histórico"', () => {
     const wrapper = await mountPanel()
     await openHistory(wrapper)
     expect(wrapper.findAll('[data-test="history-author"]').map((author) => author.text())).toEqual([
-      'Arrumação · Desfazer devolve todas as mudanças dela no MEMORY.md', 'Você, nas configurações',
+      'Arrumação, Desfazer devolve todas as mudanças dela no MEMORY.md', 'Você, nas configurações',
     ])
     expect(wrapper.findAll('[data-test="history-entry"]')[0].find('[data-test="history-undo"]').exists()).toBe(true)
   })

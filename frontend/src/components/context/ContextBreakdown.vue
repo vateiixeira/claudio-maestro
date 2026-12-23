@@ -156,7 +156,7 @@ function separated(index: number): boolean {
   <div data-test="ctx-root" :data-variant="variant" class="flex min-w-0 flex-col">
     <div v-if="total" class="mb-2 flex items-baseline justify-between gap-3">
       <b data-test="ctx-percent" class="font-medium whitespace-nowrap" :class="variant === 'popover' ? 'text-[0.9375rem]' : 'text-[0.8125rem]'">{{ percentLabel }}</b>
-      <span data-test="ctx-tokens" class="font-mono text-xs whitespace-nowrap text-fg-subtle tabular-nums">{{ tokensLabel }}</span>
+      <span data-test="ctx-tokens" class=" text-xs whitespace-nowrap text-fg-subtle tabular-nums">{{ tokensLabel }}</span>
     </div>
 
     <div
@@ -205,8 +205,8 @@ function separated(index: number): boolean {
                 row.details ? 'underline decoration-fg-subtle decoration-dotted underline-offset-[3px] group-hover:decoration-solid' : '',
               ]"
             >{{ row.label }}</span>
-            <span class="text-right font-mono text-fg-subtle tabular-nums">{{ formatTokens(row.tokens) }}</span>
-            <span class="text-right font-mono tabular-nums" :class="row.muted ? 'text-fg-subtle' : ''">{{ row.percentText }}</span>
+            <span class="text-right text-fg-subtle tabular-nums">{{ formatTokens(row.tokens) }}</span>
+            <span class="text-right tabular-nums" :class="row.muted ? 'text-fg-subtle' : ''">{{ row.percentText }}</span>
           </component>
           <ul
             v-if="row.details && opened.includes(row.key)"
@@ -217,7 +217,7 @@ function separated(index: number): boolean {
           >
             <li v-for="(detail, i) in row.details" :key="i" class="flex justify-between gap-3 py-px text-xs text-fg-muted">
               <span class="truncate" :title="detail.label">{{ detail.label }}</span>
-              <span class="shrink-0 font-mono tabular-nums">{{ formatTokens(detail.tokens) }}</span>
+              <span class="shrink-0 tabular-nums">{{ formatTokens(detail.tokens) }}</span>
             </li>
           </ul>
         </li>

@@ -64,8 +64,8 @@ const status = computed<'ok' | 'running' | 'error' | 'idle'>(() => {
     <WorkHeader v-if="!headless" kind="edit" :label="label" :desc="str(item.input.file_path)" mono :status="status">
       <template #trail>
         <span v-if="item.result_missing" data-test="result-missing" class="shrink-0 text-xs text-fg-subtle">Resultado não disponível no histórico</span>
-        <span class="shrink-0 font-mono text-xs text-diff-add-fg">+{{ counts.added }}</span>
-        <span class="shrink-0 font-mono text-xs text-diff-del-fg">−{{ counts.removed }}</span>
+        <span class="shrink-0 tabular-nums text-xs text-diff-add-fg">+{{ counts.added }}</span>
+        <span class="shrink-0 tabular-nums text-xs text-diff-del-fg">−{{ counts.removed }}</span>
       </template>
       <template v-if="sessionId" #actions>
         <MarkdownViewLink v-if="viewHref" :href="viewHref" />
@@ -92,7 +92,7 @@ const status = computed<'ok' | 'running' | 'error' | 'idle'>(() => {
     </div>
     <div v-else class="border-t border-line"><DiffLines :lines="shown" /></div>
     <div class="flex flex-wrap items-center gap-2 px-3 py-2" :class="{ 'border-t border-line': isNewFile }" v-if="isNewFile || hasMore">
-      <span v-if="isNewFile" data-test="new-file-footer" class="mr-auto text-xs text-fg-muted">Novo arquivo · {{ lines.length === 1 ? '1 linha' : `${lines.length} linhas` }}</span>
+      <span v-if="isNewFile" data-test="new-file-footer" class="mr-auto text-xs text-fg-muted">Novo arquivo, {{ lines.length === 1 ? '1 linha' : `${lines.length} linhas` }}</span>
       <span v-if="truncated" class="text-xs text-fg-muted">Mostrando {{ LIMIT }} de {{ lines.length }} linhas.</span>
       <button v-if="previewing" type="button" data-test="show-lines" :class="button" @click="expanded = true">
         {{ isNewFile ? 'Ver tudo' : `Ver as ${lines.length} linhas` }}

@@ -594,12 +594,12 @@ describe('aviso de pergunta de um item (bots.item_asked)', () => {
     useBotsStore().bots = [makeBot({ id: 'b1', name: 'Ana' })]
   })
 
-  it('mostra "{bot} perguntou a você" com "#N título · pergunta"', () => {
+  it('mostra "{bot} perguntou a você" com "#N título, pergunta"', () => {
     const fake = installFakeNotification('granted')
     expect(notifyItemAsked(asked(), open)).toBe(true)
     expect(fake.instances).toHaveLength(1)
     expect(fake.instances[0]!.title).toBe('Ana perguntou a você')
-    expect(fake.instances[0]!.options.body).toBe('#7 Publicar a versão · Posso publicar agora?')
+    expect(fake.instances[0]!.options.body).toBe('#7 Publicar a versão, Posso publicar agora?')
     expect(fake.instances[0]!.options.tag).toBe('bot-item:it7')
   })
 
@@ -695,7 +695,7 @@ describe('aviso de pergunta de um item (bots.item_asked)', () => {
       expect(fake.instances).toHaveLength(0)
       await vi.advanceTimersByTimeAsync(400)
       await flushPromises()
-      expect(fake.instances.map((n) => [n.title, n.options.body])).toEqual([['Duda perguntou a você', '#7 Publicar a versão · Posso publicar agora?']])
+      expect(fake.instances.map((n) => [n.title, n.options.body])).toEqual([['Duda perguntou a você', '#7 Publicar a versão, Posso publicar agora?']])
       vi.useRealTimers()
     })
 

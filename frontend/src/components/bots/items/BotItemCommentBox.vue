@@ -138,7 +138,7 @@ defineExpose({ focus: () => textarea.value?.focus() })
     <p v-if="blocked" data-test="comment-blocked" role="alert" class="m-0 text-sm text-fg-muted">{{ blocked }}</p>
     <p v-if="problem" data-test="comment-problem" role="alert" class="m-0 text-sm text-diff-del-fg">{{ problem }}</p>
     <div v-if="question" class="flex min-w-0 items-center gap-2 text-xs text-fg-muted">
-      <div v-if="!stripHidden" data-test="replying-strip" class="flex min-w-0 grow items-center gap-1.5 rounded-md border-l-2 border-secondary bg-card px-2 py-1">
+      <div v-if="!stripHidden" data-test="replying-strip" class="flex min-w-0 grow items-center gap-1.5 rounded-md border-l-2 border-info bg-card px-2 py-1">
         <span class="shrink-0">{{ ITEM_COMMENT_REPLYING_TO }}</span>
         <span class="min-w-0 truncate text-fg">{{ gist }}</span>
         <button

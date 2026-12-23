@@ -23,7 +23,7 @@ const meta = computed(() => {
   if (props.startedAt != null) parts.push(formatRunningTime(now.value / 1000 - props.startedAt))
   const tokens = tokensLabel(props.tokens)
   if (tokens) parts.push(tokens)
-  return parts.join(' · ')
+  return parts.join(', ')
 })
 </script>
 
@@ -32,8 +32,8 @@ const meta = computed(() => {
     <span data-test="turn-live-node" class="flex shrink-0"><RailNode kind="running" align="text" /></span>
     <div class="flex min-w-0 grow flex-col gap-0.5 pt-px">
       <p class="m-0 flex min-w-0 items-baseline gap-3 text-sm leading-6">
-        <span data-test="turn-live-activity" class="min-w-0 truncate font-medium text-secondary-soft">{{ activity }}</span>
-        <span v-if="meta" data-test="turn-live-meta" class="ml-auto shrink-0 font-mono text-xs text-fg-subtle">{{ meta }}</span>
+        <span data-test="turn-live-activity" class="min-w-0 truncate font-medium text-ok-soft">{{ activity }}</span>
+        <span v-if="meta" data-test="turn-live-meta" class="ml-auto shrink-0 tabular-nums text-xs text-fg-subtle">{{ meta }}</span>
       </p>
       <p v-if="detail" data-test="turn-live-detail" class="m-0 truncate font-mono text-xs text-fg-subtle">{{ detail }}</p>
     </div>

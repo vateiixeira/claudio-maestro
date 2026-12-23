@@ -108,7 +108,7 @@ const label = computed(() => (props.item.streaming ? 'Pensando…' : 'Raciocíni
         class="shrink-0 font-medium text-type-think"
         :class="{ 'animate-pulse motion-reduce:animate-none': item.streaming }"
       >{{ label }}</span>
-      <span v-if="seen" data-test="thinking-time" class="shrink-0 font-mono text-fg-subtle">· {{ elapsed }} s</span>
+      <span v-if="seen" data-test="thinking-time" class="shrink-0 tabular-nums text-fg-subtle">{{ elapsed }} s</span>
       <span
         v-if="hasText && !open && preview"
         data-test="thinking-preview"

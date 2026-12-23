@@ -28,7 +28,7 @@ const decision = usePendingDecision(() => props.session)
       >{{ session.title }}</RouterLink>
       <span data-test="now-row-project" class="flex min-w-0 max-md:col-span-2 max-md:col-start-2 max-md:row-start-2"><ProjectTag :project-id="session.project_id" /></span>
       <span data-test="now-row-activity" class="flex min-w-0 max-md:col-span-2 max-md:col-start-2 max-md:row-start-3 max-md:empty:hidden"><SessionActivity :session="session" /></span>
-      <span data-test="now-row-time" class="whitespace-nowrap text-right font-mono text-[0.71875rem] text-fg-subtle tabular-nums max-md:col-start-3 max-md:row-start-1">{{ formatActivity(session.last_activity_at) }}</span>
+      <span data-test="now-row-time" class="whitespace-nowrap text-right text-[0.71875rem] text-fg-subtle tabular-nums max-md:col-start-3 max-md:row-start-1">{{ formatActivity(session.last_activity_at) }}</span>
     </div>
     <div v-if="decision.pending.value && !decision.answered.value" class="relative z-10 flex gap-2 pb-2 pl-[1.625rem]">
       <button

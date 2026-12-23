@@ -46,7 +46,7 @@ describe('versão nas Preferências', () => {
     const wrapper = await mountTab()
     useUpdatesStore().apply(base)
     await nextTick()
-    expect(wrapper.get('[data-test="pref-version"]').text()).toBe('0.1.0 · verificado há 2 h')
+    expect(wrapper.get('[data-test="pref-version"]').text()).toBe('0.1.0, verificado há 2 h')
   })
 
   it('mostra a versão nova e abre o modal', async () => {
@@ -64,14 +64,14 @@ describe('versão nas Preferências', () => {
     const wrapper = await mountTab()
     useUpdatesStore().apply({ ...base, enabled: false, checked_at: null })
     await nextTick()
-    expect(wrapper.get('[data-test="pref-version"]').text()).toBe('0.1.0 · verificação de versões desligada (MAESTRO_UPDATE_CHECK=0)')
+    expect(wrapper.get('[data-test="pref-version"]').text()).toBe('0.1.0, verificação de versões desligada (MAESTRO_UPDATE_CHECK=0)')
   })
 
   it('ainda não verificado', async () => {
     const wrapper = await mountTab()
     useUpdatesStore().apply({ ...base, checked_at: null })
     await nextTick()
-    expect(wrapper.get('[data-test="pref-version"]').text()).toBe('0.1.0 · ainda não verificado')
+    expect(wrapper.get('[data-test="pref-version"]').text()).toBe('0.1.0, ainda não verificado')
   })
 })
 

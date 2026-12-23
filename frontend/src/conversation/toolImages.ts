@@ -138,5 +138,5 @@ export function useToolImage(
 export function imageCaption(item: ToolItem): string {
   const input = item.input ?? {}
   const file = (str(input.file_path) || str(input.filename) || str(input.path)).split(/[\\/]/).pop() ?? ''
-  return file ? `${toolLabel(item.name)} · ${file}` : toolLabel(item.name)
+  return file ? `${toolLabel(item.name)}, ${file}` : toolLabel(item.name)
 }

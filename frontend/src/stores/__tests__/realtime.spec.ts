@@ -432,7 +432,7 @@ describe('bots.item_asked', () => {
     const fake = installFakeNotification('granted')
     const openItem = vi.fn()
     connect({ openItem })(data)
-    expect(fake.instances.map((n) => [n.title, n.options.body])).toEqual([['Ana perguntou a você', '#7 Publicar · Posso?']])
+    expect(fake.instances.map((n) => [n.title, n.options.body])).toEqual([['Ana perguntou a você', '#7 Publicar, Posso?']])
     fake.instances[0]!.click()
     expect(openItem).toHaveBeenCalledWith('b1', 'it7')
   })

@@ -188,7 +188,7 @@ describe('GitHub do bot', () => {
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/bots/b1/github': () => jsonResponse(connected) }))
     const wrapper = mount(BotGitHub, { props: { botId: 'b1' }, global: { plugins: [createPinia()], stubs: { RouterLink: RouterLinkStub } } })
     await flushPromises()
-    expect(wrapper.text()).toContain('2 PRs · 1 issue · 3 runs')
+    expect(wrapper.text()).toContain('2 PRs, 1 issue, 3 runs')
     expect(wrapper.text()).toContain('4 PRs ou issues aguardam a primeira leitura')
     expect(wrapper.getComponent(RouterLinkStub).props('to')).toMatchObject({ query: { bot: 'b1' } })
     expect(wrapper.text()).not.toContain('Avisar o bot')

@@ -23,9 +23,9 @@ const tint = (fg: string, surface: string, amount: number) =>
   channels(fg).map((c, i) => c * amount + channels(surface)[i] * (1 - amount))
 
 const TYPES = {
-  'type-command': '#95c3eb',
+  'type-command': '#97c6ec',
   'type-file': '#8bd6c1',
-  'type-agent': '#cbafed',
+  'type-agent': '#d6b2ec',
   'type-think': '#dfc48b',
 }
 

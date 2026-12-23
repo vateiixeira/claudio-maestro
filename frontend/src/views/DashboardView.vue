@@ -32,7 +32,7 @@ const CHANGES_LIMIT = 4
 // Weekly subscription limit, beside the title. Without it there is nothing to show (plan included).
 const weekly = computed(() => usage.weekly)
 const weeklyReset = computed(() => (weekly.value ? formatReset(weekly.value.resets_at, clock.value) : ''))
-const weeklyText = computed(() => (weekly.value ? `${weekly.value.percent}%${weeklyReset.value ? ` · renova ${resetPhrase(weeklyReset.value)}` : ''}` : ''))
+const weeklyText = computed(() => (weekly.value ? `${weekly.value.percent}%${weeklyReset.value ? `, renova ${resetPhrase(weeklyReset.value)}` : ''}` : ''))
 const weeklyLabel = computed(() => (weekly.value ? `Semana: ${weekly.value.percent}%${weeklyReset.value ? `, renova ${resetPhrase(weeklyReset.value)}` : ''}` : ''))
 
 // Only what is for now or for review gets a row; sessions on hold or blocked stay out.
@@ -73,7 +73,7 @@ const changesMore = computed(() => {
   const parts: string[] = []
   if (hiddenChanged.value > 0) parts.push(`Mais ${hiddenChanged.value} com alterações`)
   if (clean.value > 0) parts.push(clean.value === 1 ? '1 projeto sem alterações fica fora da lista' : `${clean.value} projetos sem alterações ficam fora da lista`)
-  return parts.join(' · ')
+  return parts.join(', ')
 })
 
 onMounted(() => projects.regular.forEach((p) => git.ensure(p.id)))
@@ -87,11 +87,11 @@ const STAT_NUMBER = 'text-[1.75rem] leading-[1.15] font-semibold tracking-tight 
 const STAT_LABEL = 'flex items-center gap-1.5 text-[0.78125rem] text-fg-muted'
 const SECTION_HEAD = 'flex h-[34px] items-center gap-2 border-b border-line-strong'
 const SECTION_TITLE = 'm-0 text-[0.9375rem] font-semibold tracking-tight'
-const SECTION_COUNT = 'font-mono text-[0.71875rem] text-fg-subtle tabular-nums'
+const SECTION_COUNT = ' text-[0.71875rem] text-fg-subtle tabular-nums'
 const LINK = 'text-[0.8125rem] whitespace-nowrap text-info-soft no-underline hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed text-fg-muted'
 const ROW = 'group relative flex min-h-[2.125rem] items-center gap-2.5 border-b border-line text-[0.84375rem] text-fg no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-const TIME = 'w-[3.875rem] shrink-0 text-right font-mono text-[0.71875rem] text-fg-subtle tabular-nums whitespace-nowrap'
+const TIME = 'w-[3.875rem] shrink-0 text-right text-[0.71875rem] text-fg-subtle tabular-nums whitespace-nowrap'
 </script>
 
 <template>
@@ -112,9 +112,9 @@ const TIME = 'w-[3.875rem] shrink-0 text-right font-mono text-[0.71875rem] text-
         >
           <span class="text-[0.78125rem] text-fg-muted">Semana</span>
           <span class="h-1.5 w-[7.5rem] overflow-hidden rounded-full bg-elevated"><span class="block h-full rounded-full" :class="severityClass(weekly.severity)" :style="{ width: `${weekly.percent}%` }" /></span>
-          <span class="font-mono text-[0.71875rem] text-fg-subtle tabular-nums whitespace-nowrap">{{ weeklyText }}</span>
+          <span class=" text-[0.71875rem] text-fg-subtle tabular-nums whitespace-nowrap">{{ weeklyText }}</span>
         </div>
-        <span v-if="usage.snapshot?.plan" data-test="dashboard-plan" class="rounded-sm border border-line-strong px-1.5 py-0.5 font-mono text-[0.6875rem] text-fg-muted">{{ usage.snapshot.plan }}</span>
+        <span v-if="usage.snapshot?.plan" data-test="dashboard-plan" class="rounded-sm border border-line-strong px-1.5 py-0.5 tabular-nums text-[0.6875rem] text-fg-muted">{{ usage.snapshot.plan }}</span>
       </template>
     </div>
 
@@ -193,7 +193,7 @@ const TIME = 'w-[3.875rem] shrink-0 text-right font-mono text-[0.71875rem] text-
             <span class="shrink-0 font-medium">{{ project.name }}</span>
             <span class="min-w-0 grow truncate font-mono text-[0.71875rem] text-fg-subtle">{{ git.reposFor(project.id)[0] ? repoLabel(git.reposFor(project.id)[0]!) : '' }}</span>
             <span class="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-elevated" aria-hidden="true"><span data-test="changes-bar" class="block h-full rounded-full bg-fg-muted" :style="{ width: `${Math.round((files / biggest) * 100)}%` }" /></span>
-            <span class="w-[4.75rem] shrink-0 text-right font-mono text-[0.71875rem] text-fg-subtle tabular-nums">{{ files }} {{ files === 1 ? 'arquivo' : 'arquivos' }}</span>
+            <span class="w-[4.75rem] shrink-0 text-right text-[0.71875rem] text-fg-subtle tabular-nums">{{ files }} {{ files === 1 ? 'arquivo' : 'arquivos' }}</span>
           </RouterLink>
           <p v-if="changesMore" data-test="changes-more" class="m-0 pt-3 text-[0.78125rem] text-fg-subtle">{{ changesMore }}</p>
         </section>

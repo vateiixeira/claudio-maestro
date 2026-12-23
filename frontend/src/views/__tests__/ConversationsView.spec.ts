@@ -348,7 +348,7 @@ describe('Conversas: chips de estado', () => {
     const { wrapper } = await mountList()
     const icon = chip(wrapper, 'em-execucao').get('[data-shape="spinner"]')
     expect(icon.attributes('data-quiet')).toBeUndefined()
-    expect(icon.get('svg').classes()).toContain('stroke-primary')
+    expect(icon.get('svg').classes()).toContain('stroke-ok')
   })
 
   it('clicar num chip guarda o estado na URL e filtra; Todas tira o estado', async () => {

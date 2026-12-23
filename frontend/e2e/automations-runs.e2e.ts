@@ -28,7 +28,7 @@ test.describe('histórico e página do run', () => {
       // Histórico: resumo, colunas, duas linhas concluídas.
       await expect(page).toHaveURL(new RegExp(`/automacoes/${automation.id}/runs$`))
       await expect(page.getByTestId('history-name')).toHaveText('Automação dos runs')
-      await expect(page.getByTestId('history-summary')).toHaveText('2 runs · 2 concluídos')
+      await expect(page.getByTestId('history-summary')).toHaveText('2 runs, 2 concluídos')
       await expect(page.getByTestId('history-columns')).toContainText('Run')
       await expect(page.getByTestId('history-columns')).toContainText('Resultado')
       const rows = page.getByTestId('history-run')

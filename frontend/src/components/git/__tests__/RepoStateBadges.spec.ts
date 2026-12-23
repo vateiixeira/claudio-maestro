@@ -38,7 +38,7 @@ describe('estados resumidos do repositório', () => {
 
   it('cores do texto: enviar em laranja, baixar em azul', () => {
     const wrapper = mount(RepoStateBadges, { props: { sync: { kind: 'diverged', ahead: 4, behind: 2 } } })
-    expect(wrapper.get('[data-test="sync-ahead"]').classes()).toContain('text-secondary-soft')
+    expect(wrapper.get('[data-test="sync-ahead"]').classes()).toContain('text-info-soft')
     expect(wrapper.get('[data-test="sync-behind"]').classes()).toContain('text-info-soft')
   })
 
@@ -51,8 +51,8 @@ describe('estados resumidos do repositório', () => {
 
   it.each([
     ['synced', 'em dia', 'text-fg-muted'],
-    ['none', 'sem upstream', 'text-secondary-soft'],
-    ['unavailable', 'sincronização indisponível', 'text-secondary-soft'],
+    ['none', 'sem upstream', 'text-warning-soft'],
+    ['unavailable', 'sincronização indisponível', 'text-warning-soft'],
   ] as const)('distingue %s por texto', (kind, text, cls) => {
     const wrapper = mount(RepoStateBadges, { props: { sync: { kind, ahead: 0, behind: 0 } } })
     expect(wrapper.get('[data-test="sync-state"]').text()).toBe(text)

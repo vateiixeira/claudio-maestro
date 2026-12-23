@@ -22,7 +22,7 @@ onMounted(() => { void cli.load() })
 <template>
   <div data-test="codex-cli-footer" class="flex min-w-0 flex-col gap-1.5 px-1.5 py-1 text-xs">
     <div v-if="cli.info?.installed" class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-fg-muted">
-      <span>Codex CLI <span v-if="cli.info.version" class="font-mono tabular-nums">{{ cli.info.version }}</span></span>
+      <span>Codex CLI <span v-if="cli.info.version" class=" tabular-nums">{{ cli.info.version }}</span></span>
       <span v-if="account" data-test="codex-cli-plan" class="text-fg">{{ account }}</span>
     </div>
     <div
@@ -42,7 +42,7 @@ onMounted(() => { void cli.load() })
       >
         <span class="block h-full rounded-full" :class="severityClass(limit.severity)" :style="{ width: `${limit.percent}%` }" />
       </span>
-      <span class="shrink-0 text-right font-mono tabular-nums">{{ limit.percent }}%</span>
+      <span class="shrink-0 text-right tabular-nums">{{ limit.percent }}%</span>
       <span v-if="limit.resets_at" class="shrink-0 font-mono text-fg-subtle">{{ formatReset(limit.resets_at, now) }}</span>
     </div>
 
@@ -75,7 +75,7 @@ onMounted(() => { void cli.load() })
         @click="cli.run('update')"
       >
         <span>{{ cli.busy === 'update' ? 'Atualizando Codex…' : 'Atualizar Codex' }}</span>
-        <span v-if="cli.info.update_available && cli.info.latest" class="text-secondary">{{ cli.info.latest }} disponível</span>
+        <span v-if="cli.info.update_available && cli.info.latest" class="text-info">{{ cli.info.latest }} disponível</span>
       </button>
       <span v-else-if="cli.info?.update_available && cli.info.latest" class="px-1.5 py-1 text-fg-muted">
         {{ cli.info.latest }} disponível no gerenciador que instalou o Codex.
@@ -86,7 +86,7 @@ onMounted(() => { void cli.load() })
       data-test="codex-cli-result"
       role="status"
       class="m-0 max-w-72"
-      :class="cli.result.ok ? 'text-primary' : 'text-diff-del-fg'"
+      :class="cli.result.ok ? 'text-ok' : 'text-diff-del-fg'"
     >{{ cli.result.message }}</p>
   </div>
 </template>

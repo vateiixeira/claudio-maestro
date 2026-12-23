@@ -32,13 +32,13 @@ export const PAUSED_RESUME = 'Retomar'
 // 3.1 Tabs of the panel
 export const PANEL_TAB_HOME = 'Início'
 export const PANEL_TAB_CHATS = 'Conversas'
-export const PANEL_SHOW_NEEDS_YOU_ONE = 'Mostrar painel · {count} precisa de você'
-export const PANEL_SHOW_NEEDS_YOU_OTHER = 'Mostrar painel · {count} precisam de você'
+export const PANEL_SHOW_NEEDS_YOU_ONE = 'Mostrar painel, {count} precisa de você'
+export const PANEL_SHOW_NEEDS_YOU_OTHER = 'Mostrar painel, {count} precisam de você'
 // Decision: the appendix only gives the button that shows the panel with the count of what needs the person.
 export const PANEL_SHOW = 'Mostrar painel'
 export const PANEL_HIDE = 'Esconder painel'
 export const PANEL_RESIZE = 'Redimensionar painel'
-export const PANEL_RESIZE_HINT = 'Arraste para redimensionar · duplo clique volta ao padrão'
+export const PANEL_RESIZE_HINT = 'Arraste para redimensionar, duplo clique volta ao padrão'
 
 // 3.2 Home: header
 export const PANEL_MORE = 'Mais'
@@ -48,7 +48,7 @@ export const SETTINGS_EDIT_PICTURE = 'Editar imagem do bot'
 // 3.3 Home: "Needs you" and the empty states
 export const NEEDS_TITLE = 'Precisa de você'
 export const NEEDS_PERMISSION = 'Permissão necessária'
-export const NEEDS_PERMISSION_TOOL = 'Permissão · {tool}'
+export const NEEDS_PERMISSION_TOOL = 'Permissão, {tool}'
 export const NEEDS_WAITING = 'Esperando você'
 export const NEEDS_WORKER = 'Worker: {name}'
 export const NEEDS_CHAT = 'Seu chat com {name}'

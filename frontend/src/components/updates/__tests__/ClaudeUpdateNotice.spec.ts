@@ -48,17 +48,17 @@ describe('aviso de versão nova do Claude', () => {
     useClaudeCliStore().apply(BASE)
     const button = mountNotice().get('[data-test="claude-update-notice"]')
     expect(button.element.tagName).toBe('BUTTON')
-    expect(button.text()).toBe('Claude 2.1.294 · 2.1.296 disponível')
+    expect(button.text()).toBe('Claude 2.1.294, 2.1.296 disponível')
     const label = 'Claude 2.1.296 disponível. Você está na 2.1.294. Clique para atualizar.'
     expect(button.attributes('aria-label')).toBe(label)
     expect(button.attributes('title')).toBe(label)
-    expect(button.get('span').classes()).toContain('text-secondary')
-    expect(button.get('span').text()).toBe('· 2.1.296 disponível')
+    expect(button.get('span').classes()).toContain('text-info')
+    expect(button.get('span').text()).toBe(', 2.1.296 disponível')
   })
 
   it('usa a versão do sistema no texto, não a do que está em uso', () => {
     useClaudeCliStore().apply({ ...BASE, in_use: { source: 'bundled', version: '2.1.284' }, system: { path: '/x', version: '2.1.290' } })
-    expect(mountNotice().get('[data-test="claude-update-notice"]').text()).toBe('Claude 2.1.290 · 2.1.296 disponível')
+    expect(mountNotice().get('[data-test="claude-update-notice"]').text()).toBe('Claude 2.1.290, 2.1.296 disponível')
   })
 
   it('o clique atualiza', async () => {
@@ -105,7 +105,7 @@ describe('aviso de versão nova do Claude', () => {
     const result = wrapper.get('[data-test="claude-update-result"]')
     expect(result.text()).toBe('Claude atualizado de 2.1.294 para 2.1.296.')
     expect(result.attributes('role')).toBe('status')
-    expect(result.classes()).toContain('text-primary')
+    expect(result.classes()).toContain('text-ok')
     expect(wrapper.find('[data-test="claude-update-notice"]').exists()).toBe(false)
   })
 

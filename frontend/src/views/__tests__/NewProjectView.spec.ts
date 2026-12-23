@@ -188,7 +188,7 @@ describe('tela de novo projeto', () => {
       expect(wrapper.find('[data-test="selected-path"]').text()).toBe('~/dev/loja-online')
       expect(wrapper.find<HTMLInputElement>('#project-name').element.value).toBe('loja-online')
       const repos = wrapper.findAll('[data-test="found-repo"]').map((r) => r.text())
-      expect(repos).toEqual(['loja-onlinemain', 'servicos/apiHEAD solto · abc1234'])
+      expect(repos).toEqual(['loja-onlinemain', 'servicos/apiHEAD solto, abc1234'])
       expect(wrapper.find('[data-test="repo-limit"]').exists()).toBe(false)
       expect(wrapper.find('[data-test="create"]').attributes('disabled')).toBeUndefined()
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)

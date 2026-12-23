@@ -48,7 +48,7 @@ test.describe('nota da arrumação da memória no Home Chat', () => {
 
       await page.goto(`/bots/${bot.id}`)
       await page.reload()
-      await expect(page.getByTestId('tidy-note')).toContainText('Memória arrumada · 8 mudanças')
+      await expect(page.getByTestId('tidy-note')).toContainText('Memória arrumada, 8 mudanças')
       await expect(page.getByTestId('tidy-note')).toHaveCount(1)
     } finally {
       await remove(page, baseURL, bot.id)

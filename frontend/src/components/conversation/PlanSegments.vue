@@ -11,8 +11,8 @@ const props = defineProps<{ plan: PlanSummary; stopped?: boolean; decorative?: b
 
 const segmented = computed(() => props.plan.total <= MAX_SEGMENTS)
 const percent = computed(() => (props.plan.total > 0 ? Math.round((props.plan.done / props.plan.total) * 100) : 0))
-const doneColor = computed(() => (props.stopped ? 'bg-fg-muted' : 'bg-primary'))
-const currentColor = computed(() => (props.stopped ? 'bg-fg-muted/50' : 'bg-primary/50'))
+const doneColor = computed(() => (props.stopped ? 'bg-fg-muted' : 'bg-ok'))
+const currentColor = computed(() => (props.stopped ? 'bg-fg-muted/50' : 'bg-ok/50'))
 const segments = computed(() =>
   Array.from({ length: props.plan.total }, (_, i) => {
     const number = i + 1
@@ -38,6 +38,6 @@ const segments = computed(() =>
     <span v-else class="inline-block h-[3px] w-24 overflow-hidden rounded-full bg-line-strong">
       <span data-test="plan-segments-bar" class="block h-full rounded-full" :class="doneColor" :style="{ width: `${percent}%` }" />
     </span>
-    <span aria-hidden="true" class="font-mono text-xs text-fg-muted tabular-nums">{{ planBadge(plan) }}</span>
+    <span aria-hidden="true" class=" text-xs text-fg-muted tabular-nums">{{ planBadge(plan) }}</span>
   </span>
 </template>

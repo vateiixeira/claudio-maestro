@@ -130,7 +130,7 @@ test('os ajustes do bot mostram os estados do GitHub e abrem a lista filtrada', 
     const status = settings.getByTestId('github-status')
     await expect(drawer.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible()
     await expect(status).toHaveText('Conectado como @ana-demo')
-    await expect(settings.getByTestId('github-watching')).toHaveText('Em acompanhamento · 0 PRs · 0 issues · 1 run')
+    await expect(settings.getByTestId('github-watching')).toHaveText('Em acompanhamento, 0 PRs, 0 issues, 1 run')
     await expect(settings.getByText('1 PR ou issue aguarda a primeira leitura.')).toBeVisible()
 
     const recheck = settings.getByRole('button', { name: 'Verificar de novo' })

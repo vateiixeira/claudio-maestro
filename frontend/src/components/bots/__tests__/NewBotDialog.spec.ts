@@ -135,7 +135,7 @@ describe('NewBotDialog: identidade, contador e limite', () => {
     await identity(wrapper).setValue('a'.repeat(1000))
     expect(create(wrapper).attributes('disabled')).toBeUndefined()
     await identity(wrapper).setValue('a'.repeat(1001))
-    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais · 1001/1000')
+    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais, 1001/1000')
     expect(create(wrapper).attributes('disabled')).toBeDefined()
     await create(wrapper).trigger('click')
     expect(posted).toHaveLength(0)
@@ -147,7 +147,7 @@ describe('NewBotDialog: identidade, contador e limite', () => {
     expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('900/1000')
     expect(create(wrapper).attributes('disabled')).toBeUndefined()
     await identity(wrapper).setValue('😀'.repeat(1001))
-    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais · 1001/1000')
+    expect(wrapper.find('[data-test="new-bot-counter"]').text()).toBe('Longo demais, 1001/1000')
   })
 
   it('o campo do nome para em 64 caracteres, o limite do backend', async () => {

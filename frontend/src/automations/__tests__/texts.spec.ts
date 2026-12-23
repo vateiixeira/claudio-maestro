@@ -35,7 +35,7 @@ const LITERALS: Record<string, unknown> = {
   OPEN_ON_PAGE: 'Abrir na página de automações',
   OPEN_AUTOMATION: 'Abrir automação',
   RUNS_ON_EVENTS: 'Roda em eventos',
-  BOT_TARGET: 'Bot · {name}',
+  BOT_TARGET: 'Bot, {name}',
   DELETED_BOT: 'Bot apagado',
   RUNS_IN_NEW: 'Uma conversa nova a cada vez',
   RUNS_IN_HOME: 'Chat de {name}',

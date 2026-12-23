@@ -30,7 +30,7 @@ const canStop = computed(() => !failed.value && props.state !== 'stopping')
 const detail = computed(() => {
   const { progressNote, progressUpdatedAt } = props.row
   if (props.state !== 'running' || !progressNote) return dockLabel(props.state)
-  return progressUpdatedAt == null ? progressNote : `${progressNote} · ${formatActivity(progressUpdatedAt, new Date(props.now))}`
+  return progressUpdatedAt == null ? progressNote : `${progressNote}, ${formatActivity(progressUpdatedAt, new Date(props.now))}`
 })
 </script>
 

@@ -435,13 +435,13 @@ describe('uso do contexto', () => {
     setup({ context: { used_tokens: 170_000, max_tokens: 200_000, percent: 84 } })
     const el = contextText(await mountControls())
     expect(el.text()).toBe('84%')
-    expect(el.classes()).toContain('text-secondary')
+    expect(el.classes()).toContain('text-warning-soft')
     expect(el.classes()).not.toContain('text-fg-subtle')
   })
 
   it('80% já destaca', async () => {
     setup({ context: { used_tokens: 160_000, max_tokens: 200_000, percent: 80 } })
-    expect(contextText(await mountControls()).classes()).toContain('text-secondary')
+    expect(contextText(await mountControls()).classes()).toContain('text-warning-soft')
   })
 
   it('o leitor de tela ouve percentual e tokens; o texto visível não é lido de novo', async () => {

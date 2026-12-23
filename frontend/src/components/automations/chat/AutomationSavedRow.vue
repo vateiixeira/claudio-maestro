@@ -46,7 +46,7 @@ const note = computed(() => [
   model.value ? fill(SAVED_ON_AGENT, { name: model.value }) : null,
   SAVED_RESULTS_IN_RUNS,
   enabled.value ? null : SAVED_PAUSED_NOTE,
-].filter((part) => part).join(' · '))
+].filter((part) => part).join(', '))
 const time = computed(() => (props.item.at ? minuteText(props.item.at * 1000) : null))
 </script>
 

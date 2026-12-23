@@ -133,7 +133,7 @@ async function runNow() {
 
 onMounted(load)
 
-const label = 'font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase'
+const label = ' text-xs text-fg-subtle'
 const rule = 'flex min-h-[38px] flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-fg-muted'
 const num = 'h-[30px] w-16 rounded-lg border border-line-strong bg-elevated px-2 text-center font-mono text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40'
 const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40'
@@ -168,7 +168,7 @@ const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text
               @click="runNow"
             >Rodar agora</button>
           </div>
-          <p class="m-0 text-xs text-secondary sm:pl-[48px]">Cada leitura usa a sua assinatura.</p>
+          <p class="m-0 text-xs text-warning-soft sm:pl-[48px]">Cada leitura usa a sua assinatura.</p>
         </div>
 
         <section class="flex flex-col" aria-labelledby="digest-does-title">
@@ -242,7 +242,7 @@ const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text
       <p v-if="error" role="alert" class="mx-7 mb-4 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3.5 py-2.5 text-sm text-diff-del-fg">{{ error }}</p>
 
       <footer class="flex items-center justify-end gap-3 border-t border-line px-7 pt-4 pb-5">
-        <p v-if="saved" data-test="digest-saved" role="status" class="m-0 text-sm text-primary-soft">Configuração salva</p>
+        <p v-if="saved" data-test="digest-saved" role="status" class="m-0 text-sm text-ok-soft">Configuração salva</p>
         <button
           type="submit"
           data-test="digest-save"
@@ -253,7 +253,7 @@ const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text
     </form>
 
     <section aria-labelledby="digest-runs-title" class="flex flex-col gap-2 border-t border-line px-7 py-6">
-      <h2 id="digest-runs-title" class="m-0 font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Últimas passadas</h2>
+      <h2 id="digest-runs-title" class="m-0 text-xs text-fg-subtle">Últimas passadas</h2>
       <p v-if="runsError" role="alert" class="m-0 text-sm text-diff-del-fg">{{ runsError }}</p>
       <p v-else-if="runs.length === 0" class="m-0 text-sm text-fg-muted">Nenhuma passada ainda.</p>
       <table v-else data-test="digest-runs" class="w-full text-left text-sm">
@@ -275,7 +275,7 @@ const input = 'h-11 rounded-lg border border-line-strong bg-elevated px-3.5 text
                   :aria-expanded="!!open[run.id]"
                   class="rounded px-1 text-diff-del-fg hover:bg-card"
                   @click="open = { ...open, [run.id]: !open[run.id] }"
-                >{{ run.errors.length }}{{ run.stopped ? ' · parou' : '' }}</button>
+                >{{ run.errors.length }}{{ run.stopped ? ', parou' : '' }}</button>
                 <span v-else class="text-fg-muted">0</span>
               </td>
             </tr>

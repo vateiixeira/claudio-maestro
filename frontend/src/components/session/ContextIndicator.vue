@@ -112,7 +112,7 @@ function toggle() {
       aria-haspopup="dialog"
       :aria-expanded="open"
       class="flex h-9 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 font-mono text-xs hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
-      :class="warn ? 'text-secondary' : 'text-fg-subtle'"
+      :class="warn ? 'text-warning-soft' : 'text-fg-subtle'"
       @click="toggle"
     >
       <span

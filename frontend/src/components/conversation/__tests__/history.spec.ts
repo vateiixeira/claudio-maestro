@@ -24,7 +24,7 @@ describe('itens do histórico', () => {
       ],
     } } })
     const marks = w.findAll('[data-test="attachment"]').map((m) => m.text())
-    expect(marks).toEqual(['Imagem · png · 120 KB', 'Documento PDF'])
+    expect(marks).toEqual(['Imagem, png, 120 KB', 'Documento PDF'])
   })
 
   it('imagem omitida no resultado', async () => {

@@ -123,7 +123,7 @@ const COLUMNS = 'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_m
     <p v-if="groups.length === 0" data-test="automations-empty" role="status" class="m-0 py-8 text-center text-sm text-fg-muted">{{ emptyText }}</p>
 
     <template v-else>
-      <div data-test="automation-columns" :class="`hidden gap-3 px-2 font-mono text-[0.65625rem] tracking-[0.08em] text-fg-subtle uppercase md:grid ${COLUMNS}`">
+      <div data-test="automation-columns" :class="`hidden gap-3 px-2 text-xs text-fg-subtle md:grid ${COLUMNS}`">
         <span>{{ COL_NAME }}</span><span>{{ COL_PROJECT }}</span><span>{{ COL_NEXT_RUN }}</span><span>{{ COL_LAST_RUN }}</span>
       </div>
       <section v-for="group in groups" :key="group.id" data-test="automation-group" :data-group="group.id" class="flex flex-col">

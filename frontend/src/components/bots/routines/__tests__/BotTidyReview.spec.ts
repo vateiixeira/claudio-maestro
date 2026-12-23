@@ -85,11 +85,11 @@ describe('BotTidyReview: conteúdo', () => {
 
   it('subtítulo com a data, as conversas e os minutos', async () => {
     await mountReview()
-    expect(q('[data-test="review-subtitle"]')?.textContent).toBe('4 nov · leu 3 conversas · levou 3 min')
+    expect(q('[data-test="review-subtitle"]')?.textContent).toBe('4 nov, leu 3 conversas, levou 3 min')
     document.body.innerHTML = ''
     view = makeTidyUpView({ last: { ...EXAMPLE, chats: 1, tookMs: 1000 } })
     await mountReview()
-    expect(q('[data-test="review-subtitle"]')?.textContent).toBe('4 nov · leu 1 conversa · levou 1 min')
+    expect(q('[data-test="review-subtitle"]')?.textContent).toBe('4 nov, leu 1 conversa, levou 1 min')
   })
 
   it('o grupo "Aprendido nas conversas" tem um fato por linha', async () => {

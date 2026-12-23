@@ -373,9 +373,9 @@ describe('página do item: o cabeçalho', () => {
     expect(wrapper.emitted('back')).toBeUndefined()
   })
 
-  it('mostra "Item 1 · Home Chat", o status e o chat como link', async () => {
+  it('mostra "Item 1, Home Chat", o status e o chat como link', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.get('[data-test="item-where"]').text()).toBe('Item 1 · Home Chat')
+    expect(wrapper.get('[data-test="item-where"]').text()).toBe('Item 1, Home Chat')
     expect(wrapper.get('[data-test="item-status"]').text()).toContain('Em andamento')
     expect(wrapper.get('[data-test="item-chat"]').attributes('href')).toBe('/bots/b1')
   })
@@ -384,7 +384,7 @@ describe('página do item: o cabeçalho', () => {
     items.it1!.item = item('it1', { chat: { id: 'chat:side1', kind: 'chat', title: 'Lateral um' } })
     stub()
     const { wrapper } = await mountView()
-    expect(wrapper.get('[data-test="item-where"]').text()).toBe('Item 1 · Lateral um')
+    expect(wrapper.get('[data-test="item-where"]').text()).toBe('Item 1, Lateral um')
     expect(wrapper.get('[data-test="item-chat"]').text()).toBe('Lateral um')
     expect(wrapper.get('[data-test="item-chat"]').attributes('href')).toBe('/bots/b1?chat=side1')
   })

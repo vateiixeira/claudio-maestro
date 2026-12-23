@@ -67,7 +67,7 @@ const busy = ref(false)
 const menuAt = ref<{ x: number; y: number } | null>(null)
 // Same reason for the mark's note ("Bloqueada: ..."): its icon sits under the link's ::after.
 const markTitle = computed(() => markChipText(props.session, new Date()) ?? undefined)
-const linkTitle = computed(() => [markTitle.value, planTitle.value].filter(Boolean).join(' · ') || undefined)
+const linkTitle = computed(() => [markTitle.value, planTitle.value].filter(Boolean).join(', ') || undefined)
 
 async function run(action: () => Promise<unknown>) {
   if (busy.value) return
@@ -135,7 +135,7 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
       :class="projectLayout ? 'self-start pt-0.5 xl:justify-end' : ''"
     >
       <PlanSegments v-if="planShown && session.plan" :plan="session.plan" :stopped="planStopped(session)" />
-      <span v-if="session.plan_done" data-test="row-plan-done" class="shrink-0 rounded-full border border-primary/40 px-1.5 font-mono text-[0.6875rem] text-primary-soft">Plano concluído</span>
+      <span v-if="session.plan_done" data-test="row-plan-done" class="shrink-0 rounded-full border border-ok/40 px-1.5 font-mono text-[0.6875rem] text-ok-soft">Plano concluído</span>
       <ClosureBadge :session="session" />
       <CronBadge :session="session" />
       <span
@@ -180,7 +180,7 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
         v-if="finished"
         type="button"
         data-test="row-reopen"
-        class="h-8 rounded-md px-2 text-xs font-medium text-primary-soft hover:bg-elevated disabled:opacity-40"
+        class="h-8 rounded-md px-2 text-xs font-medium text-ok-soft hover:bg-elevated disabled:opacity-40"
         :disabled="busy"
         :aria-label="`Reabrir ${session.title}`"
         @click="toggleFinished"

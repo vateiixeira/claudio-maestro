@@ -23,6 +23,6 @@ export function resetPhrase(formatted: string): string {
 /** Fill color of the bar: green, amber when the server warns, red when critical. */
 export function severityClass(severity: string): string {
   if (severity === 'critical') return 'bg-diff-del-fg'
-  if (severity === 'warning') return 'bg-secondary'
-  return 'bg-primary'
+  if (severity === 'warning') return 'bg-warning-soft'
+  return 'bg-ok'
 }

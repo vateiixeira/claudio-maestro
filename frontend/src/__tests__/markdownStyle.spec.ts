@@ -78,7 +78,7 @@ describe('estilo do markdown', () => {
       for (const name of ['keyword', 'function', 'type']) expect(token(`syntax-${name}`), name).toBe(token('fg'))
       expect(token('syntax-number')).toBe(token('code-fg'))
       expect(token('syntax-comment')).toBe(token('fg-subtle'))
-      expect(token('syntax-string')).toBe('#c9b8e0')
+      expect(token('syntax-string')).toBe('#d9b8d4')
     })
 
     it('strings do Maestro têm contraste AA sobre o fundo', () => {

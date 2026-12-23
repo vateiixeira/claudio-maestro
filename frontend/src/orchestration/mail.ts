@@ -54,5 +54,5 @@ export function dispatchTitles(dock: Pick<CoordinatorDock, 'rows' | 'timeline'> 
 export function mailTurnLabel(messages: OriginMessage[], titleOf: (dispatchId: string) => string | undefined): string | null {
   const first = messages[0]
   if (!first) return null
-  return [senderLabel(first.from, titleOf), typeWord(first.type), first.subject].filter(Boolean).join(' · ')
+  return [senderLabel(first.from, titleOf), typeWord(first.type), first.subject].filter(Boolean).join(', ')
 }

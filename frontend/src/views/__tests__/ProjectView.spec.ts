@@ -161,7 +161,7 @@ describe('tela do projeto', () => {
     const wrapper = await mountView()
     const count = wrapper.get('[data-test="project-tab-git"] [data-test="project-tab-git-count"]')
     expect(count.text()).toBe('2 com pendências')
-    expect(count.classes()).toContain('text-secondary-soft')
+    expect(count.classes()).toContain('text-info-soft')
     expect(wrapper.find('[data-test="project-tab-git"] [data-test="project-tab-count"]').exists()).toBe(false)
   })
 

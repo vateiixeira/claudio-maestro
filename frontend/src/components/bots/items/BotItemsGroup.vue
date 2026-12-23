@@ -54,7 +54,7 @@ const confirming = ref(false)
 
 const summary = computed(() => {
   const fresh = props.unseenCount > 0 && !props.open
-    ? ` · ${fill(props.unseenCount === 1 ? ITEMS_GROUP_NEW_ONE : ITEMS_GROUP_NEW_OTHER, { count: props.unseenCount })}`
+    ? `, ${fill(props.unseenCount === 1 ? ITEMS_GROUP_NEW_ONE : ITEMS_GROUP_NEW_OTHER, { count: props.unseenCount })}`
     : ''
   return `${props.count}${fresh}`
 })
@@ -83,7 +83,7 @@ function confirmCancel() {
             width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
             class="shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-90' : ''"
           ><path d="m9 6 6 6-6 6" /></svg>
-          <span class="truncate text-xs font-semibold tracking-wide uppercase">{{ title }}</span>{{ ' ' }}
+          <span class="truncate text-xs font-semibold">{{ title }}</span>{{ ' ' }}
           <span data-test="group-count" class="shrink-0 text-xs tabular-nums text-fg-subtle">{{ summary }}</span>
         </button>
       </h3>

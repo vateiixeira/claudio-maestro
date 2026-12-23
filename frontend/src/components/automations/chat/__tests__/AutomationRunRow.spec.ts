@@ -52,14 +52,14 @@ const open = async (w: Wrapper) => { await toggle(w).trigger('click'); await flu
 describe('AutomationRunRow: run que rodou', () => {
   it('agendada: lead, nome e a agenda; a hora é a do envio', async () => {
     const w = await row(runItem())
-    expect(summary(w)).toBe('Agendada · Resumo diário · Todo dia às 08:30')
+    expect(summary(w)).toBe('Agendada, Resumo diário, Todo dia às 08:30')
     expect(w.get('[data-test="automation-row-time"]').text()).toBe('14h')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('schedule')
   })
 
   it('atrasada mais de um minuto: prevista X, rodou Y', async () => {
     const w = await row(runItem({ dispatchedAt: NOW + 4 * 60_000 }))
-    expect(summary(w)).toBe('Agendada · Resumo diário · prevista 14h, rodou 14:04')
+    expect(summary(w)).toBe('Agendada, Resumo diário, prevista 14h, rodou 14:04')
   })
 
   it('com atraso de até um minuto vale a agenda', async () => {
@@ -69,25 +69,25 @@ describe('AutomationRunRow: run que rodou', () => {
 
   it('sem a automação na lista a linha ainda diz o que sabe', async () => {
     const w = await row(runItem(), { listed: [] })
-    expect(summary(w)).toBe('Agendada · Resumo diário')
+    expect(summary(w)).toBe('Agendada, Resumo diário')
   })
 
   it('manual: Rodar agora, marca de play, sem fatos', async () => {
     const w = await row(runItem({ trigger: 'manual', scheduledFor: null }))
-    expect(summary(w)).toBe('Rodar agora · Resumo diário')
+    expect(summary(w)).toBe('Rodar agora, Resumo diário')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('manual')
   })
 
   it('evento: Evento, marca de raio', async () => {
     const w = await row(runItem({ trigger: 'event', scheduledFor: null }))
-    expect(summary(w)).toBe('Evento · Resumo diário')
+    expect(summary(w)).toBe('Evento, Resumo diário')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('event')
   })
 
-  it('espera: Espera encerrada · Prazo atingido · hora, marca de prazo', async () => {
+  it('espera: Espera encerrada, Prazo atingido, hora, marca de prazo', async () => {
     const wait = makeAutomation({ once: { by: NOW }, schedule: null, rrule: '' })
     const w = await row(runItem(), { listed: [wait] })
-    expect(summary(w)).toBe('Espera encerrada · Resumo diário · Prazo atingido · 14h')
+    expect(summary(w)).toBe('Espera encerrada, Resumo diário, Prazo atingido, 14h')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('deadline')
   })
 
@@ -98,7 +98,7 @@ describe('AutomationRunRow: run que rodou', () => {
 
   it('na fila (item pendente): Na fila', async () => {
     const w = await row(runItem({}, { pending: true }))
-    expect(summary(w)).toBe('Agendada · Resumo diário · Na fila')
+    expect(summary(w)).toBe('Agendada, Resumo diário, Na fila')
   })
 
   it('o nome acessível diz o tipo, o nome e o motivo', async () => {
@@ -146,9 +146,9 @@ describe('AutomationRunRow: run que rodou', () => {
 })
 
 describe('AutomationRunRow: não começou', () => {
-  it('Não começou · nome, com a marca vermelha', async () => {
+  it('Não começou, nome, com a marca vermelha', async () => {
     const w = await row(notStartedItem())
-    expect(summary(w)).toBe('Não começou · Resumo diário')
+    expect(summary(w)).toBe('Não começou, Resumo diário')
     expect(w.find('[data-test="automation-failed-mark"]').exists()).toBe(true)
     expect(toggle(w).attributes('aria-label')).toBe('Run de automação. Não começou: Resumo diário. Não começou.')
   })

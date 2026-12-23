@@ -553,7 +553,7 @@ defineExpose({ ask, act, handlers })
             class="min-w-0 truncate rounded border border-line bg-panel px-1.5 py-0.5 font-mono text-xs text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:hover:bg-transparent"
             @click="menu = 'switch'"
           ><span data-test="scm-branch" :title="repo.detached ? 'HEAD solto' : undefined">{{ branchName }}</span></button>
-          <span v-if="merging" data-test="merging-tag" class="flex shrink-0 items-center gap-1 text-xs text-secondary"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>merge em andamento</span>
+          <span v-if="merging" data-test="merging-tag" class="flex shrink-0 items-center gap-1 text-xs text-warning-soft"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>merge em andamento</span>
         </slot>
       </div>
       <RepoStateBadges :sync="sync" :changes="repo.changed.staged + repo.changed.unstaged + repo.changed.untracked" :error="!!repo.error || !!error" :title="syncTitle" />
@@ -638,7 +638,7 @@ defineExpose({ ask, act, handlers })
       <div class="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3" :class="readOnly ? '' : hasLeft ? '@3xl:grid-cols-[minmax(0,1fr)_21rem] @3xl:items-start' : '@3xl:max-w-[21rem]'">
         <div v-if="!readOnly" data-test="scm-commit-box" class="flex min-w-0 flex-col gap-2" :class="hasLeft ? '@3xl:col-start-2 @3xl:row-start-1' : ''">
           <template v-if="dirty || merging">
-            <p data-test="commit-caption" class="m-0 text-xs font-semibold uppercase tracking-wide text-fg-muted">{{ merging ? 'Merge' : 'Commit' }} em {{ branchName }}</p>
+            <p data-test="commit-caption" class="m-0 text-xs font-semibold text-fg-muted">{{ merging ? 'Merge' : 'Commit' }} em {{ branchName }}</p>
             <textarea
               v-model="message"
               data-test="commit-message"
@@ -686,8 +686,8 @@ defineExpose({ ask, act, handlers })
           </slot>
           <section v-if="outgoing" data-test="scm-outgoing" class="mt-2 flex flex-col">
             <div class="flex h-6 items-center gap-1.5 pl-1 pr-1">
-              <h3 class="m-0 text-xs font-semibold uppercase tracking-wide text-fg-muted">Para enviar</h3>
-              <span data-test="scm-outgoing-count" class="min-w-[18px] rounded-full bg-card px-1.5 text-center font-mono text-[0.6875rem] text-fg-muted">{{ outgoing.total }}</span>
+              <h3 class="m-0 text-xs font-semibold text-fg-muted">Para enviar</h3>
+              <span data-test="scm-outgoing-count" class="min-w-[18px] rounded-full bg-card px-1.5 text-center tabular-nums text-[0.6875rem] text-fg-muted">{{ outgoing.total }}</span>
               <span class="flex-1" />
               <span class="truncate text-xs text-fg-muted">o que o Push leva para o remoto</span>
             </div>
@@ -698,7 +698,7 @@ defineExpose({ ask, act, handlers })
             <template v-else>
               <ul class="m-0 flex list-none flex-col p-0">
                 <li v-for="c in outgoing.commits" :key="c.full_hash" data-test="scm-outgoing-commit" class="flex h-7 min-w-0 items-center gap-2 pl-1 pr-1 text-[0.8125rem] text-fg" :title="c.subject">
-                  <span class="w-[3.625rem] shrink-0 font-mono text-xs tabular-nums text-fg-muted">{{ c.hash }}</span>
+                  <span class="w-[3.625rem] shrink-0 text-xs tabular-nums text-fg-muted">{{ c.hash }}</span>
                   <span class="truncate">{{ c.subject }}</span>
                 </li>
               </ul>

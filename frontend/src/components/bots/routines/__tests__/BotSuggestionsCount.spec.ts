@@ -31,15 +31,15 @@ describe('BotSuggestionsCount', () => {
     const { wrapper } = await mountCount()
     const link = wrapper.get('[data-test="suggestions-count"]')
     expect(link.text()).toBe('2')
-    expect(link.attributes('aria-label')).toBe('2 sugestões novas · clique para ver')
-    expect(link.attributes('title')).toBe('2 sugestões novas · clique para ver')
+    expect(link.attributes('aria-label')).toBe('2 sugestões novas, clique para ver')
+    expect(link.attributes('title')).toBe('2 sugestões novas, clique para ver')
   })
 
   it('no singular o rótulo é o de uma sugestão', async () => {
     useBotRoutinesStore(pinia).unseen = { b1: 1 }
     vi.stubGlobal('fetch', routeFetch({ 'GET /api/bots/up-next/unseen': () => jsonResponse({ unseen: { b1: 1 } }) }))
     const { wrapper } = await mountCount()
-    expect(wrapper.get('[data-test="suggestions-count"]').attributes('aria-label')).toBe('1 sugestão nova · clique para ver')
+    expect(wrapper.get('[data-test="suggestions-count"]').attributes('aria-label')).toBe('1 sugestão nova, clique para ver')
   })
 
   it('some quando o bot não tem nenhuma nova', async () => {

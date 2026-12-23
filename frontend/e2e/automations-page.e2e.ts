@@ -99,7 +99,7 @@ test.describe('página de automações', () => {
       const group = page.getByTestId('bot-automations')
       await expect(group.getByTestId('automation-row')).toHaveCount(5)
       const all = group.getByTestId('automations-all')
-      await expect(all).toHaveText('Todas as 6 automações · 1 pausada')
+      await expect(all).toHaveText('Todas as 6 automações, 1 pausada')
       await all.click()
 
       await expect(page).toHaveURL(new RegExp(`/automacoes\\?bot=${bot.id}`))

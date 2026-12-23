@@ -115,7 +115,7 @@ function openHistory(): void {
 }
 
 const button = 'h-9 cursor-pointer rounded-lg border px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50'
-const groupTitle = 'm-0 font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase'
+const groupTitle = 'm-0 text-xs text-fg-subtle'
 </script>
 
 <template>

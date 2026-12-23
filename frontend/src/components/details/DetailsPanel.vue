@@ -218,7 +218,7 @@ function resetWidth() {
       :aria-valuenow="applied"
       :aria-valuemin="DETAILS_MIN_WIDTH"
       :aria-valuemax="maxWidth"
-      title="Arraste para redimensionar · duplo clique volta ao padrão"
+      title="Arraste para redimensionar, duplo clique volta ao padrão"
       class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none hover:bg-line-strong focus-visible:bg-fg-muted/40 focus-visible:outline-none"
       @pointerdown="startDrag"
       @pointermove="moveDrag"
@@ -326,8 +326,8 @@ function resetWidth() {
       <template v-else>
         <section v-if="session && projectId != null && !scratch" data-test="details-plan" aria-labelledby="plan-title" class="flex flex-col gap-2">
           <div class="flex items-center gap-2">
-            <h3 id="plan-title" class="m-0 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">Plano</h3>
-            <span v-if="session.plan && planVisible(session)" data-test="plan-position" class="ml-auto font-mono text-xs text-fg-muted">{{ planCount(session.plan) }}<template v-if="planStopped(session)"> · parado</template></span>
+            <h3 id="plan-title" class="m-0 text-xs font-semibold text-fg-subtle">Plano</h3>
+            <span v-if="session.plan && planVisible(session)" data-test="plan-position" class="ml-auto tabular-nums text-xs text-fg-muted">{{ planCount(session.plan) }}<template v-if="planStopped(session)">, parado</template></span>
           </div>
           <PlanStrip v-if="planVisible(session)" :key="sessionId" :session="session" variant="panel">
             <template #actions><PlanProperty :session-id="sessionId" :project-id="projectId" :summary="false" /></template>
@@ -336,7 +336,7 @@ function resetWidth() {
         </section>
         <DigestSection :session-id="sessionId" />
         <section data-test="details-properties" aria-labelledby="props-title" class="flex flex-col gap-2.5">
-          <h3 id="props-title" class="m-0 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">Propriedades</h3>
+          <h3 id="props-title" class="m-0 text-xs font-semibold text-fg-subtle">Propriedades</h3>
           <div class="overflow-hidden rounded-lg border border-line bg-panel">
             <dl data-test="props-session" class="m-0 grid grid-cols-[7.2rem_1fr] gap-x-3 gap-y-2 px-3 py-2.5 text-[0.8125rem]">
               <dt class="text-fg-muted">Estado</dt>
@@ -404,7 +404,7 @@ function resetWidth() {
           </div>
         </section>
         <section data-test="details-changes" aria-labelledby="changes-title" class="flex flex-col gap-2">
-          <h3 id="changes-title" class="m-0 flex items-center gap-2 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">
+          <h3 id="changes-title" class="m-0 flex items-center gap-2 text-xs font-semibold text-fg-subtle">
             Alterações
             <span class="ml-auto text-[0.71875rem] font-normal normal-case tracking-normal"><span class="text-diff-add-fg">+{{ changes.total.value.added }}</span> <span class="text-diff-del-fg">−{{ changes.total.value.removed }}</span></span>
           </h3>

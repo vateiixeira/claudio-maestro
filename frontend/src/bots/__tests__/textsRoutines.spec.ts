@@ -54,7 +54,7 @@ describe('textsRoutines (TX 1)', () => {
     expect(texts.TIDY_EVERY_SHORT).toEqual({ night: 'Toda noite', week: 'Toda semana' })
     expect(texts.TIDY_LINE_NIGHT).toBe('Toda noite depois das 3h, ou assim que este computador acordar')
     expect(texts.TIDY_LINE_WEEK).toBe('Uma vez por semana depois das 3h, ou assim que este computador acordar')
-    expect(texts.TIDY_LAST_SUFFIX).toBe(' · última arrumação {when}')
+    expect(texts.TIDY_LAST_SUFFIX).toBe(', última arrumação {when}')
     expect(texts.TIDY_WHEN_TODAY).toBe('hoje')
     expect(texts.TIDY_WHEN_YESTERDAY).toBe('ontem')
   })

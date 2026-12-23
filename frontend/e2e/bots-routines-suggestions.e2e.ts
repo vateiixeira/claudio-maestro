@@ -31,7 +31,7 @@ test.describe('Sugestões do bot', () => {
       const row = page.getByTestId('bot-row').filter({ hasText: 'Bot Sugestões' })
       const count = row.getByTestId('suggestions-count')
       await expect(count).toHaveText('2')
-      await expect(count).toHaveAccessibleName('2 sugestões novas · clique para ver')
+      await expect(count).toHaveAccessibleName('2 sugestões novas, clique para ver')
 
       // O clique abre o bot, mostra a seção e o contador some.
       await count.click()

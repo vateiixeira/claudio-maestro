@@ -124,7 +124,7 @@ onMounted(load)
 
     <div class="flex flex-col gap-7 px-7 py-6" :aria-busy="loading">
       <div class="flex flex-col gap-2">
-        <label for="pref-editor" class="font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Comando do editor</label>
+        <label for="pref-editor" class=" text-xs text-fg-subtle">Comando do editor</label>
         <input
           id="pref-editor"
           v-model="editorText"
@@ -145,7 +145,7 @@ onMounted(load)
       </div>
 
       <div class="flex flex-col gap-2">
-        <label for="pref-days" class="font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Dias para ocultar sessões</label>
+        <label for="pref-days" class=" text-xs text-fg-subtle">Dias para ocultar sessões</label>
         <input
           id="pref-days"
           v-model="daysText"
@@ -164,11 +164,11 @@ onMounted(load)
       </div>
 
       <div v-if="updates.state" class="flex flex-col gap-2">
-        <span class="font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Versão</span>
-        <p data-test="pref-version" class="m-0 font-mono text-sm text-fg">{{ updates.state.current }} · <template v-if="versionStatus">{{ versionStatus }}</template><button
+        <span class=" text-xs text-fg-subtle">Versão</span>
+        <p data-test="pref-version" class="m-0 font-mono text-sm text-fg">{{ updates.state.current }}, <template v-if="versionStatus">{{ versionStatus }}</template><button
             v-else
             type="button"
-            class="cursor-pointer border-none bg-transparent p-0 font-mono text-sm text-secondary underline hover:text-fg"
+            class="cursor-pointer border-none bg-transparent p-0 font-mono text-sm text-info underline hover:text-fg"
             @click="updates.openModal()"
           >{{ updates.state.latest?.version }} disponível</button></p>
       </div>
@@ -183,7 +183,7 @@ onMounted(load)
     </p>
 
     <footer class="flex items-center justify-end gap-3 border-t border-line px-7 pt-4 pb-5">
-      <p v-if="saved" data-test="saved" role="status" class="m-0 flex items-center gap-1.5 text-sm text-primary-soft">
+      <p v-if="saved" data-test="saved" role="status" class="m-0 flex items-center gap-1.5 text-sm text-ok-soft">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M5 12l5 5 9-10" />
         </svg>

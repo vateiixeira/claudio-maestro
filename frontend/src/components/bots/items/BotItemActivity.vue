@@ -57,7 +57,7 @@ const imageCount = (count: number) => fill(count === 1 ? ITEM_ACTIVITY_IMAGES_ON
 
 <template>
   <section data-test="item-activity" aria-labelledby="item-activity-title" class="flex flex-col gap-2">
-    <h3 id="item-activity-title" class="m-0 text-xs font-semibold tracking-wide text-fg-muted uppercase">{{ ITEM_ACTIVITY_TITLE }}</h3>
+    <h3 id="item-activity-title" class="m-0 text-xs font-semibold text-fg-muted">{{ ITEM_ACTIVITY_TITLE }}</h3>
     <ol class="m-0 flex list-none flex-col gap-2 p-0">
       <li v-for="row in rows" :key="`${item.uid}:${row.key}`">
         <div v-if="row.type === 'line'" data-test="activity-line" class="text-[0.84375rem] leading-[1.6] text-fg-muted [overflow-wrap:anywhere]">

@@ -74,7 +74,7 @@ watch(() => props.projectId, () => {
         <button type="button" data-test="git-view-commits" :aria-pressed="view === 'commits'" class="rounded px-3 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" :class="view === 'commits' ? 'bg-elevated text-fg' : 'text-fg-muted hover:text-fg'" @click="view = 'commits'; historyPath = null">Commits</button>
       </div>
       <span class="flex-1" />
-      <span v-if="details.isLoaded(projectId)" data-test="git-match-count" class="font-mono text-xs text-fg-muted tabular-nums" aria-live="polite">{{ matching.length }} de {{ repos.length }}</span>
+      <span v-if="details.isLoaded(projectId)" data-test="git-match-count" class=" text-xs text-fg-muted tabular-nums" aria-live="polite">{{ matching.length }} de {{ repos.length }}</span>
       <label class="flex h-8 min-w-40 flex-[1_1_12rem] items-center gap-2 rounded-lg border border-line-strong px-2.5 text-fg-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary @3xl:w-60 @3xl:flex-none">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
         <input v-model="query" type="search" name="git-repository-search" autocomplete="off" data-test="git-repo-search" aria-label="Buscar repositórios ou branches" placeholder="Buscar repositório ou branch" class="min-w-0 flex-1 border-0 bg-transparent text-[0.8125rem] text-fg outline-none placeholder:text-fg-muted">

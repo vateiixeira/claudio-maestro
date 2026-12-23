@@ -18,7 +18,7 @@ describe('NoticeBlock: linha de texto, sem caixa', () => {
 
   it.each([
     ['info', 'text-fg-muted'],
-    ['warning', 'text-secondary-soft'],
+    ['warning', 'text-warning-soft'],
     ['error', 'text-diff-del-fg'],
   ] as const)('o nível %s tem a cor %s', (level, color) => {
     expect(mountNotice(level).classes()).toContain(color)
@@ -45,11 +45,11 @@ describe('NoticeBlock: a arrumação da memória', () => {
 
   it('um cartão tidy-up vira a linha com o botão', () => {
     const wrapper = tidy({
-      text: 'Memória arrumada · 3 mudanças',
+      text: 'Memória arrumada, 3 mudanças',
       presentation: 'tidy-up',
       automation_card: { presentation: 'tidy-up', tidyUp: { botId: 'b1', changes: 3 } },
     })
-    expect(wrapper.get('[data-test="tidy-note"]').text()).toBe('Memória arrumada · 3 mudanças')
+    expect(wrapper.get('[data-test="tidy-note"]').text()).toBe('Memória arrumada, 3 mudanças')
     expect(wrapper.find('[data-test="tidy-note-review"]').exists()).toBe(true)
   })
 

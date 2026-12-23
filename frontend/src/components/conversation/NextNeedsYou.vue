@@ -33,6 +33,6 @@ function goNext() {
       <path d="M5 12h14M13 6l6 6-6 6" />
     </svg>
     <span>Próxima</span>
-    <span data-test="next-count" class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-secondary px-[5px] font-mono text-[0.65625rem] font-semibold text-secondary-fg">{{ queue.length }}</span>
+    <span data-test="next-count" class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-secondary px-[5px] tabular-nums text-[0.65625rem] font-semibold text-secondary-fg">{{ queue.length }}</span>
   </button>
 </template>

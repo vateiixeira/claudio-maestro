@@ -54,7 +54,7 @@ describe('sessionActivity', () => {
           { kind: 'subagent', label: 'Revisar o diff', since: since(10) },
         ],
       })
-      expect(sessionActivity(session, NOW)).toEqual({ kind: 'background', text: `2 comandos · 1 subagente · desde ${at(since(30))}`, title: 'pnpm dev' })
+      expect(sessionActivity(session, NOW)).toEqual({ kind: 'background', text: `2 comandos, 1 subagente, desde ${at(since(30))}`, title: 'pnpm dev' })
     })
 
     it('usa o singular e conta monitores', () => {
@@ -62,12 +62,12 @@ describe('sessionActivity', () => {
         display_state: 'background', state: 'idle',
         background_items: [{ kind: 'monitor', label: 'Vigia o log', since: since(5) }, { kind: 'command', label: 'x', since: since(4) }],
       })
-      expect(sessionActivity(session, NOW)?.text).toBe(`1 comando · 1 monitor · desde ${at(since(5))}`)
+      expect(sessionActivity(session, NOW)?.text).toBe(`1 comando, 1 monitor, desde ${at(since(5))}`)
     })
 
     it('comando longo mostra há quanto tempo e o comando', () => {
       const session = makeSession({ display_state: 'running', state: 'running', last_action: 'Bash: pytest', long_tool: { label: 'pytest backend/tests', since: since(17) } })
-      expect(sessionActivity(session, NOW)).toEqual({ kind: 'long_tool', text: 'Comando há 17 min · pytest backend/tests' })
+      expect(sessionActivity(session, NOW)).toEqual({ kind: 'long_tool', text: 'Comando há 17 min, pytest backend/tests' })
     })
 
     it('parece parada vem antes do comando longo', () => {
@@ -75,7 +75,7 @@ describe('sessionActivity', () => {
         display_state: 'running', state: 'running', stalled_since: since(6),
         long_tool: { label: 'pytest', since: since(17) },
       })
-      expect(sessionActivity(session, NOW)).toEqual({ kind: 'stalled', text: 'Parece parada · 6 min' })
+      expect(sessionActivity(session, NOW)).toEqual({ kind: 'stalled', text: 'Parece parada, 6 min' })
     })
 
     it('o pedido a você e o plano continuam antes', () => {

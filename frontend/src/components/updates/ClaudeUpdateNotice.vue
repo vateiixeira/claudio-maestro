@@ -51,14 +51,14 @@ const showButton = computed(() => store.busy || (!store.result && available.valu
       @click="onUpdate"
     >
       <template v-if="store.busy">Atualizando o Claude…</template>
-      <template v-else>Claude {{ installed }} <span class="text-secondary">· {{ latest }} disponível</span></template>
+      <template v-else>Claude {{ installed }}<span class="text-info">, {{ latest }} disponível</span></template>
     </button>
     <p
       v-else-if="store.result"
       data-test="claude-update-result"
       role="status"
       class="min-w-0 break-words"
-      :class="store.result.ok ? 'text-primary' : 'text-diff-del-fg'"
+      :class="store.result.ok ? 'text-ok' : 'text-diff-del-fg'"
     >{{ store.result.message }}</p>
   </div>
 </template>

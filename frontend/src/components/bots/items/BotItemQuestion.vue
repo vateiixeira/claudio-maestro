@@ -285,7 +285,7 @@ const PRIMARY = 'h-8 shrink-0 cursor-pointer rounded-lg border-0 bg-primary px-3
     <div v-if="replaced" data-test="ask-replaced-old" class="rounded-lg border border-line px-3 py-2 text-sm text-fg-muted">
       <p class="m-0 text-xs text-fg-subtle">{{ ITEM_ASK_REPLACED_BY_NEWER }}</p>
       <p v-if="replacedLines.length === 0" class="m-0 mt-1 line-clamp-2">{{ replaced.gist }}</p>
-      <p v-for="line in replacedLines" :key="line" class="m-0 mt-1 whitespace-pre-line">{{ line }} <span class="text-fg-subtle">· {{ ITEM_ASK_NOT_SENT_YET }}</span></p>
+      <p v-for="line in replacedLines" :key="line" class="m-0 mt-1 whitespace-pre-line">{{ line }}<span class="text-fg-subtle">, {{ ITEM_ASK_NOT_SENT_YET }}</span></p>
     </div>
 
     <!-- No quick replies: the bot's words, and the answer goes in the comment box. -->

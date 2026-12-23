@@ -41,7 +41,7 @@ function size(bytes: number | null): string {
 function label(attachment: Attachment): string {
   const kind = subtype(attachment.media_type)
   if (attachment.type === 'document') return kind ? `Documento ${kind.toUpperCase()}` : 'Documento'
-  return ['Imagem', kind, size(attachment.size)].filter(Boolean).join(' · ')
+  return ['Imagem', kind, size(attachment.size)].filter(Boolean).join(', ')
 }
 </script>
 

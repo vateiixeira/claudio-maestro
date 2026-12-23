@@ -33,7 +33,7 @@ const parts = computed(() => {
   return all.filter((part) => part.part !== 'clear' || pendingCount(visibleRepos.value) === 0)
 })
 const partClass: Record<string, string> = {
-  ahead: 'font-semibold text-secondary-soft',
+  ahead: 'font-semibold text-info-soft',
   behind: 'text-info-soft',
   errors: 'text-diff-del-fg',
 }
@@ -119,7 +119,7 @@ function startOpen(repo: RepoDetails): boolean {
       </ul>
       <template v-else>
         <div class="@container" aria-hidden="true" data-test="scm-columns">
-          <div class="hidden h-7 items-center border-b border-line-strong px-2 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase" :class="REPO_ROW_GRID">
+          <div class="hidden h-7 items-center border-b border-line-strong px-2 text-xs font-semibold text-fg-subtle" :class="REPO_ROW_GRID">
             <span class="@3xl:col-start-2">Repositório</span>
             <span class="@3xl:col-start-3">Branch</span>
             <span class="@3xl:col-start-4">Situação</span>

@@ -88,7 +88,7 @@ describe('faixa de subagentes', () => {
     const entries = [entry('a', 'running'), entry('b', 'running'), entry('c', 'running'), entry('d', 'completed')]
     const w = mount(SubagentStrip, { props: { sessionId: 's1', entries } })
     const summary = w.find('[data-test="subagent-summary"]')
-    expect(w.get('[data-test="subagent-counts"]').text()).toBe('3 rodando · 1 concluído')
+    expect(w.get('[data-test="subagent-counts"]').text()).toBe('3 rodando, 1 concluído')
     expect(summary.element.tagName).toBe('BUTTON')
     expect(summary.attributes('aria-label')).toBe('Ver todos os subagentes')
     expect(summary.attributes('aria-expanded')).toBe('false')
@@ -106,7 +106,7 @@ describe('faixa de subagentes', () => {
     const w = mount(SubagentStrip, { props: { sessionId: 's1', entries } })
     const bar = w.get('[data-test="subagent-bar"]')
     expect(bar.text()).toContain('Subagentes')
-    expect(w.get('[data-test="subagent-counts"]').text()).toBe('2 rodando · 1 concluído')
+    expect(w.get('[data-test="subagent-counts"]').text()).toBe('2 rodando, 1 concluído')
     expect(w.get('[data-test="subagent-current"]').text()).toContain('segundo')
     const strip = w.get('[data-test="subagent-strip"]')
     expect(strip.classes()).not.toContain('border')
@@ -177,20 +177,20 @@ describe('faixa de subagentes', () => {
       expect(first.find('[data-test="subagent-last-action"]').exists()).toBe(false)
     })
 
-    it('rodando em âmbar (espera), concluído continua verde', () => {
+    it('rodando em verde (espera), concluído continua verde', () => {
       const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [command('a', 'running'), entry('b', 'running'), entry('c', 'completed')] } })
       for (const row of [rows(w)[0]!, rows(w)[1]!]) {
-        expect(row.find('[data-status="running"] svg').classes()).toContain('text-secondary')
-        expect(row.find('[data-status="running"] svg').classes()).not.toContain('text-primary')
+        expect(row.find('[data-status="running"] svg').classes()).toContain('text-ok')
+        expect(row.find('[data-status="running"] svg').classes()).not.toContain('text-secondary')
         expect(row.find('.text-secondary-soft').exists()).toBe(true)
       }
-      expect(rows(w)[2]!.find('[data-status="completed"] svg').classes()).toContain('text-primary')
+      expect(rows(w)[2]!.find('[data-status="completed"] svg').classes()).toContain('text-ok')
     })
 
-    it('o giro da barra também é âmbar', () => {
+    it('o giro da barra também é verde', () => {
       const entries = [command('a', 'running'), command('b', 'running'), command('c', 'running'), command('d', 'completed')]
       const w = mount(SubagentStrip, { props: { sessionId: 's1', entries } })
-      expect(w.find('[data-test="subagent-bar"] svg').classes()).toContain('text-secondary')
+      expect(w.find('[data-test="subagent-bar"] svg').classes()).toContain('text-ok')
     })
 
     it('clicar na linha de um comando pede para ir ao cartão', async () => {
@@ -214,7 +214,7 @@ describe('faixa de subagentes', () => {
       const mixed = mount(SubagentStrip, { props: { sessionId: 's1', entries: [command('a', 'running'), entry('b', 'running'), entry('c', 'running'), entry('d', 'completed')] } })
       expect(mixed.find('[data-test="subagent-strip"]').attributes('aria-label')).toBe('Tarefas em background')
       expect(mixed.find('[data-test="subagent-bar"]').text()).toContain('Tarefas em background')
-      expect(mixed.find('[data-test="subagent-counts"]').text()).toBe('3 rodando · 1 concluído')
+      expect(mixed.find('[data-test="subagent-counts"]').text()).toBe('3 rodando, 1 concluído')
     })
   })
 
@@ -306,11 +306,11 @@ describe('faixa de subagentes', () => {
       vi.useRealTimers()
     })
 
-    it('mostra há quanto tempo o subagente roda, em mono, antes do estado', () => {
+    it('mostra há quanto tempo o subagente roda, antes do estado', () => {
       const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running', { startedAt: ago(3), lastActivityAt: ago(1) })] } })
       const el = time(w)
       expect(el.text()).toBe('3 min')
-      expect(el.classes()).toContain('font-mono')
+      expect(el.classes()).toContain('tabular-nums')
       expect(el.classes()).toContain('tabular-nums')
       expect(el.classes()).toContain('text-fg-subtle')
       expect(el.attributes('title')).toBeUndefined()
@@ -327,9 +327,9 @@ describe('faixa de subagentes', () => {
       expect(time(w).text()).toBe('5 min')
     })
 
-    it('rodando sem atividade há mais de 10 minutos: tempo em secondary-soft com aviso', () => {
+    it('rodando sem atividade há mais de 10 minutos: tempo no tom de alerta com aviso', () => {
       const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running', { startedAt: ago(30), lastActivityAt: ago(11) })] } })
-      expect(time(w).classes()).toContain('text-secondary-soft')
+      expect(time(w).classes()).toContain('text-warning-soft')
       expect(time(w).classes()).not.toContain('text-fg-subtle')
       expect(time(w).attributes('title')).toBe('Sem atividade há algum tempo')
     })

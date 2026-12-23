@@ -124,7 +124,7 @@ test('o plano mostra o nome, a posição, uma barra em segmentos e as tarefas', 
   const plan = page.getByTestId('details-plan')
   await expect(plan.getByTestId('plan-name')).toHaveText('Carrinho de compras')
   // Nothing runs the seeded conversation, so it says so.
-  await expect(plan.getByTestId('plan-position')).toHaveText('3 de 6 · parado')
+  await expect(plan.getByTestId('plan-position')).toHaveText('3 de 6, parado')
   const segments = plan.getByTestId('plan-segment')
   await expect(segments).toHaveCount(6)
   expect(await segments.evaluateAll((els) => els.map((el) => el.getAttribute('data-status')))).toEqual(['done', 'done', 'current', 'queued', 'queued', 'queued'])

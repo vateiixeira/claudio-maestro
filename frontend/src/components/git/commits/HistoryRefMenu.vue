@@ -57,7 +57,7 @@ function onKeydown(event: KeyboardEvent): void {
     <p v-else-if="!list" class="m-0 px-2 py-1 text-xs text-fg-muted">Carregando…</p>
     <ul v-else role="listbox" aria-label="Branches" class="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0 scroll-thin">
       <template v-for="(group, gi) in [{ label: 'Locais', items: local }, { label: 'Remotas', items: remote }]" :key="group.label">
-        <li v-if="group.items.length" role="presentation" class="px-2 pt-1.5 pb-0.5 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">{{ group.label }}</li>
+        <li v-if="group.items.length" role="presentation" class="px-2 pt-1.5 pb-0.5 text-xs font-semibold text-fg-subtle">{{ group.label }}</li>
         <li
           v-for="(branch, bi) in group.items"
           :key="branch.ref"

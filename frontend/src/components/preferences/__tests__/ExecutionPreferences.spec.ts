@@ -109,7 +109,7 @@ describe('Preferências → Execução', () => {
       expect(w.get('[data-test="execution-connection"]').text()).toBe('Conectando…')
       const dot = w.get('[data-test="execution-connection"] > span[aria-hidden="true"]')
       expect(dot.classes()).toContain('bg-fg-subtle')
-      expect(dot.classes()).not.toContain('bg-primary')
+      expect(dot.classes()).not.toContain('bg-ok')
       expect(dot.classes()).not.toContain('bg-secondary')
     })
 
@@ -117,10 +117,10 @@ describe('Preferências → Execução', () => {
       useUpdatesStore().apply({ ...BASE, run_mode: TERMINAL })
       const w = mountIt()
       const dot = () => w.get('[data-test="execution-connection"] > span[aria-hidden="true"]').classes()
-      expect(dot()).toContain('bg-primary')
+      expect(dot()).toContain('bg-ok')
       socketStatus.value.value = 'reconnecting'
       await flushPromises()
-      expect(dot()).toContain('bg-secondary')
+      expect(dot()).toContain('bg-warning-soft')
     })
 
     it('versão instalada', () => {

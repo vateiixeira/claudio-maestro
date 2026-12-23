@@ -625,10 +625,10 @@ describe('Inbox: itens dos bots que esperam você', () => {
     const { wrapper } = await mountAttached()
     const [first, second] = itemRows(wrapper)
     expect(first!.get('[data-test="inbox-item-bot"]').text()).toBe('Ana')
-    expect(first!.get('[data-test="inbox-item-context"]').text()).toBe('#1 · Posso publicar?')
+    expect(first!.get('[data-test="inbox-item-context"]').text()).toBe('#1, Posso publicar?')
     expect(first!.get('[data-test="inbox-item-time"]').text()).toBe('há 5 min')
     expect(second!.get('[data-test="inbox-item-bot"]').text()).toBe('Caio')
-    expect(second!.get('[data-test="inbox-item-context"]').text()).toBe('#2 · Precisa de você')
+    expect(second!.get('[data-test="inbox-item-context"]').text()).toBe('#2, Precisa de você')
     expect(first!.get('[data-test="inbox-item-open"]').attributes('aria-label')).toBe('Ana: item 1, Publicar a versão')
   })
 

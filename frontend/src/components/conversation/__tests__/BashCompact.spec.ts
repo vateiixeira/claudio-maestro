@@ -39,11 +39,11 @@ describe('Bash compacto: cabeçalho', () => {
     expect(w.text()).not.toContain('$ ')
   })
 
-  it('rodando: giro âmbar que respeita motion-reduce, com texto só para leitor de tela', () => {
+  it('rodando: giro verde que respeita motion-reduce, com texto só para leitor de tela', () => {
     const w = mountBash(bash('sleep 5', null), true)
     const state = w.find('[data-test="bash-header"] [data-test="work-status"]')
     expect(state.attributes('data-status')).toBe('running')
-    expect(state.find('svg').classes()).toEqual(expect.arrayContaining(['text-secondary-soft', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(state.find('svg').classes()).toEqual(expect.arrayContaining(['text-ok-soft', 'animate-spin', 'motion-reduce:animate-none']))
     expect(state.find('.sr-only').text()).toBe('rodando…')
   })
 
@@ -55,7 +55,7 @@ describe('Bash compacto: cabeçalho', () => {
 
     const good = mountBash(bash('true'))
     expect(good.find('[data-test="work-status"]').attributes('data-status')).toBe('ok')
-    expect(good.find('[data-test="work-status"] svg').classes()).toContain('text-primary')
+    expect(good.find('[data-test="work-status"] svg').classes()).toContain('text-ok')
     expect(good.find('[data-test="work-icon"]').classes()).toContain('text-type-command')
     expect(good.find('[data-test="work-status"] .animate-spin').exists()).toBe(false)
   })

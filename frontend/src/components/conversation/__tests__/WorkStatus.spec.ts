@@ -15,7 +15,7 @@ describe('WorkStatus', () => {
 
   it('ok: visto verde e o meta em fg-subtle', () => {
     const w = mountStatus({ status: 'ok', meta: '3 linhas' })
-    expect(w.find('svg').classes()).toContain('text-primary')
+    expect(w.find('svg').classes()).toContain('text-ok')
     const meta = w.find('[data-test="work-meta"]')
     expect(meta.text()).toBe('3 linhas')
     expect(meta.classes()).toContain('text-fg-subtle')
@@ -26,13 +26,13 @@ describe('WorkStatus', () => {
     expect(mountStatus({ status: 'ok' }).find('[data-test="work-meta"]').exists()).toBe(false)
   })
 
-  it('rodando: giro âmbar, tempo e "rodando…" só para leitor de tela', () => {
+  it('rodando: giro verde, tempo e "rodando…" só para leitor de tela', () => {
     const w = mountStatus({ status: 'running', elapsed: '12 s' })
     const spinner = w.find('svg')
-    expect(spinner.classes()).toEqual(expect.arrayContaining(['animate-spin', 'motion-reduce:animate-none', 'text-secondary-soft']))
-    expect(spinner.classes()).not.toContain('text-primary')
+    expect(spinner.classes()).toEqual(expect.arrayContaining(['animate-spin', 'motion-reduce:animate-none', 'text-ok-soft']))
+    expect(spinner.classes()).not.toContain('text-ok')
     expect(w.find('[data-test="work-elapsed"]').text()).toBe('12 s')
-    expect(w.find('[data-test="work-elapsed"]').classes()).toContain('text-secondary-soft')
+    expect(w.find('[data-test="work-elapsed"]').classes()).toContain('text-ok-soft')
     expect(w.find('.sr-only').text()).toBe('rodando…')
     expect(w.findAll('span').filter((s) => s.text() === 'rodando…' && !s.classes().includes('sr-only'))).toHaveLength(0)
   })
@@ -58,9 +58,9 @@ describe('WorkStatus', () => {
     expect(w.text()).not.toContain('rodando')
   })
 
-  it('o tempo é mono com algarismos tabulares', () => {
+  it('o tempo tem algarismos tabulares', () => {
     const w = mountStatus({ status: 'running', elapsed: '1 min 3 s' })
-    expect(w.find('[data-test="work-elapsed"]').classes()).toEqual(expect.arrayContaining(['font-mono', 'tabular-nums']))
+    expect(w.find('[data-test="work-elapsed"]').classes()).toEqual(expect.arrayContaining(['tabular-nums']))
   })
 
   it('erro: "falhou" visível em diff-del-fg', () => {

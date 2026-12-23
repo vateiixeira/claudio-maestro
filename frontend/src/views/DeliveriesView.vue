@@ -213,7 +213,7 @@ onBeforeUnmount(() => {
             :data-highlighted="highlighted === d.id ? 'true' : undefined"
             class="group relative grid grid-cols-[2.875rem_0.875rem_minmax(0,1fr)_1.75rem] gap-x-3.5 pb-[1.125rem]"
           >
-            <span data-test="delivery-time" class="mt-0.5 text-right font-mono text-xs text-fg-subtle tabular-nums">{{ formatTime(d.finished_at) }}</span>
+            <span data-test="delivery-time" class="mt-0.5 text-right text-xs text-fg-subtle tabular-nums">{{ formatTime(d.finished_at) }}</span>
             <span
               data-test="delivery-dot"
               class="mt-[0.3125rem] ml-0.5 size-[0.5625rem] rounded-full ring-4 ring-surface"
@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
                 <button
                   v-if="shown.agent_enabled"
                   data-test="summarize" type="button"
-                  class="text-sm text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
+                  class="text-sm text-ok hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"
                   :disabled="store.busy[d.id]"
                   @click="store.summarize(d.id)"
                 >{{ d.status === 'error' ? 'Tentar de novo' : 'Resumir' }}</button>
@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
               :data-copied="copiedDelivery === d.id ? 'true' : undefined"
               class="flex size-7 items-center justify-center rounded-lg text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               @click="copyDelivery(d)"
-            ><IconCheck v-if="copiedDelivery === d.id" :size="14" class="text-primary" /><IconCopy v-else :size="14" /></button>
+            ><IconCheck v-if="copiedDelivery === d.id" :size="14" class="text-ok" /><IconCopy v-else :size="14" /></button>
           </li>
         </ol>
       </div>
@@ -270,7 +270,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2">
           <DisplayStateIcon display="running" :size="13" />
           <h2 id="in-progress-title" class="m-0 grow text-sm font-semibold text-fg">Em andamento</h2>
-          <span data-test="lane-count" class="font-mono text-xs text-fg-subtle tabular-nums">{{ shown.in_progress.length }}</span>
+          <span data-test="lane-count" class=" text-xs text-fg-subtle tabular-nums">{{ shown.in_progress.length }}</span>
         </div>
         <div class="scroll-thin flex min-h-0 flex-1 flex-col pt-1.5 md:overflow-y-auto">
           <RouterLink

@@ -107,7 +107,7 @@ async function revealPlay(page: Page) {
   return block
 }
 
-test('o play abre a aba Terminal, mostra "Enviado · código 0" e a caixa "Rodou no terminal"', async ({ page }) => {
+test('o play abre a aba Terminal, mostra "Enviado, código 0" e a caixa "Rodou no terminal"', async ({ page }) => {
   const t = await stageTerminal(page)
   await revealPlay(page)
   await expect(playButton(page)).toHaveText('Rodar')
@@ -122,7 +122,7 @@ test('o play abre a aba Terminal, mostra "Enviado · código 0" e a caixa "Rodou
   await expect(playButton(page)).toHaveText('Rodando…')
   await t.frame({ type: 'busy', busy: false })
   await t.frame({ type: 'run', run_id: 'run-1', state: 'sent', exit_code: 0 })
-  await expect(playButton(page)).toHaveText('Enviado · código 0')
+  await expect(playButton(page)).toHaveText('Enviado, código 0')
 
   await t.upsert({
     type: 'user',
@@ -280,7 +280,7 @@ test('o play que perde o frame final se recupera pelo replay e pode rodar de nov
   }))
   t.socket().close({ code: 1006 })
   await page.getByTestId('terminal-reopen').click()
-  await expect(playButton(page)).toHaveText('Enviado · código 0')
+  await expect(playButton(page)).toHaveText('Enviado, código 0')
 
   // A new click makes another POST.
   await revealPlay(page)

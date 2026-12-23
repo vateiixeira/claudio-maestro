@@ -57,7 +57,7 @@ describe('WorkBlock: ferramenta esperando você', () => {
   it('sem o pedido pendente continua rodando', () => {
     const w = mountBlock({ items: items() })
     expect(statusOf(w, 1).attributes('data-status')).toBe('running')
-    expect(w.find('[data-test="work-summary"]').text()).toBe('Comando · rm -rf x')
+    expect(w.find('[data-test="work-summary"]').text()).toBe('Comando, rm -rf x')
   })
 
   it('o pedido respondido volta a linha ao estado seguinte', async () => {
@@ -72,10 +72,10 @@ describe('WorkBlock: tempo rodando', () => {
     tool(id, 'Bash', { command: 'sleep 99' }, { result: null, ...(ago === null ? {} : { at: nowSeconds() - ago }) })
   const elapsed = (w: ReturnType<typeof mountBlock>, index: number) => w.findAll('[data-test="work-row"]')[index]!.find('[data-test="work-elapsed"]')
 
-  it('mostra o tempo desde o início, em mono, e avança a cada segundo', async () => {
+  it('mostra o tempo desde o início, e avança a cada segundo', async () => {
     const w = mountBlock({ items: [running('a', 12)] })
     expect(elapsed(w, 0).text()).toBe('12 s')
-    expect(elapsed(w, 0).classes()).toEqual(expect.arrayContaining(['font-mono', 'tabular-nums']))
+    expect(elapsed(w, 0).classes()).toEqual(expect.arrayContaining(['tabular-nums']))
     await vi.advanceTimersByTimeAsync(1000)
     expect(elapsed(w, 0).text()).toBe('13 s')
     await vi.advanceTimersByTimeAsync(50_000)

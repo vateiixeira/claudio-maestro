@@ -91,7 +91,7 @@ export function askedModel(input: Record<string, unknown>): string | null {
 /** "servidor · ferramenta" for MCP tools (`mcp__server__tool`); other names unchanged. */
 export function toolLabel(name: string): string {
   const match = /^mcp__(.+?)__(.+)$/.exec(name)
-  return match ? `${match[1]} · ${match[2]}` : name
+  return match ? `${match[1]}, ${match[2]}` : name
 }
 
 /** The URL when it is http or https, else null (never a `javascript:` link). */

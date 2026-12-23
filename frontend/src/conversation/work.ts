@@ -164,7 +164,7 @@ export function workActivity(items: ToolItem[], sessionActive: boolean, waiting?
     if (status !== 'running' && status !== 'waiting') continue
     const row = workRow(item, sessionActive, waiting)
     const what = row.kind === 'agent' ? item.subagent?.last_activity || row.desc : row.desc
-    return [row.label === 'Escrita' ? WORK_LABEL.edit : WORK_LABEL[row.kind], what].filter(Boolean).join(' · ')
+    return [row.label === 'Escrita' ? WORK_LABEL.edit : WORK_LABEL[row.kind], what].filter(Boolean).join(', ')
   }
   return ''
 }

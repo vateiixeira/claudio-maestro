@@ -29,7 +29,7 @@ test.describe('automações no chat do bot', () => {
       await page.goto(`/bots/${bot.id}`)
       const saved = page.locator('[data-test="automation-row"][data-kind="saved"]')
       await expect(saved).toHaveCount(1)
-      await expect(saved.getByTestId('automation-row-summary')).toHaveText('Automação criada · Resumo do cartão · Pausada')
+      await expect(saved.getByTestId('automation-row-summary')).toHaveText('Automação criada, Resumo do cartão, Pausada')
       await expect(saved.getByTestId('automation-row-note')).toContainText('resultados em cada run')
       await expect(saved.getByTestId('automation-row-note')).toContainText('pausada')
 
@@ -48,7 +48,7 @@ test.describe('automações no chat do bot', () => {
       await saved.getByTestId('card-run-now').click()
       const run = page.locator('[data-test="automation-row"][data-kind="run"]')
       await expect(run).toHaveCount(1)
-      await expect(run.getByTestId('automation-row-summary')).toContainText('Rodar agora · Resumo do cartão')
+      await expect(run.getByTestId('automation-row-summary')).toContainText('Rodar agora, Resumo do cartão')
       await expect(page.getByText(/Resposta de teste:.*Faça o resumo do dia/s).first()).toBeVisible()
 
       // Ao recarregar, o cartão e a linha continuam, na mesma ordem.
@@ -56,8 +56,8 @@ test.describe('automações no chat do bot', () => {
       const rows = page.locator('[data-test="automation-row"][data-mark]')
       await expect(rows).toHaveCount(2)
       await expect(rows.nth(0)).toHaveAttribute('data-kind', 'saved')
-      await expect(rows.nth(0).getByTestId('automation-row-summary')).toContainText('Automação criada · Resumo do cartão')
-      await expect(rows.nth(1).getByTestId('automation-row-summary')).toContainText('Rodar agora · Resumo do cartão')
+      await expect(rows.nth(0).getByTestId('automation-row-summary')).toContainText('Automação criada, Resumo do cartão')
+      await expect(rows.nth(1).getByTestId('automation-row-summary')).toContainText('Rodar agora, Resumo do cartão')
       await expect(page.getByText(/Resposta de teste:.*Faça o resumo do dia/s).first()).toBeVisible()
     } finally {
       await remove(page, baseURL, bot.id)
@@ -87,7 +87,7 @@ test.describe('automações no chat do bot', () => {
 
       await page.goto(`/bots/${bot.id}`)
       const row = page.locator('[data-test="automation-row"][data-kind="run"][data-state="not-started"]')
-      await expect(row.getByTestId('automation-row-summary')).toContainText('Não começou · Esperar a resposta')
+      await expect(row.getByTestId('automation-row-summary')).toContainText('Não começou, Esperar a resposta')
       await row.getByTestId('automation-row-toggle').click()
       await expect(row.getByTestId('run-error')).toHaveText('O chat estava ocupado')
       await expect(row.getByTestId('run-instructions')).toContainText(text)

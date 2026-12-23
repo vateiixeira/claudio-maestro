@@ -48,7 +48,7 @@ onMounted(load)
 
 <template>
   <section id="claude-authentication" tabindex="-1" aria-label="Pasta do Claude" class="flex flex-col gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" :aria-busy="busy">
-    <h2 class="m-0 font-mono text-xs font-normal tracking-[0.08em] text-fg-subtle uppercase">Pasta do Claude</h2>
+    <h2 class="m-0 text-xs font-normal text-fg-subtle">Pasta do Claude</h2>
     <p class="m-0 text-xs text-fg-muted">
       Use outra pasta, como ~/.claude-api, somente para a autenticação de API.
       Suas conversas, projetos e preferências continuam os mesmos.
@@ -88,6 +88,6 @@ onMounted(load)
       Reinicie o Maestro para usar a autenticação de {{ state.selected_folder ?? state.default_folder }}.
       Processos já abertos mantêm a autenticação anterior até serem encerrados. O histórico permanece no mesmo lugar.
     </p>
-    <p v-else-if="saved" role="status" class="m-0 text-sm text-primary-soft">Pasta salva.</p>
+    <p v-else-if="saved" role="status" class="m-0 text-sm text-ok-soft">Pasta salva.</p>
   </section>
 </template>

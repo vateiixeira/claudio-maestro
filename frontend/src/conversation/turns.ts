@@ -189,5 +189,5 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function summaryText(summary: TurnSummary): string {
   const parts = [plural(summary.actions, 'ação', 'ações')]
   if (summary.files) parts.push(plural(summary.files, 'arquivo alterado', 'arquivos alterados'))
-  return parts.join(' · ')
+  return parts.join(', ')
 }

@@ -31,18 +31,18 @@ describe('InboxItemRow', () => {
     expect(wrapper.find('[data-test="bot-avatar"]').exists()).toBe(true)
     expect(wrapper.get('[data-test="inbox-item-bot"]').text()).toBe('Ana')
     expect(wrapper.get('[data-test="inbox-item-title"]').text()).toBe('Publicar a versão')
-    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7 · Posso publicar agora?')
+    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Posso publicar agora?')
     expect(wrapper.get('[data-test="inbox-item-time"]').text()).toBe('há 5 min')
   })
 
   it('sem pergunta o contexto diz "Precisa de você"', () => {
     const wrapper = mountRow({ item: asked({ question: null }) })
-    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7 · Precisa de você')
+    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Precisa de você')
   })
 
   it('uma pergunta sem resumo também cai em "Precisa de você"', () => {
     const wrapper = mountRow({ item: asked({ question: { eventId: 'e5', text: '', gist: '' } }) })
-    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7 · Precisa de você')
+    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Precisa de você')
   })
 
   it('o botão tem o nome acessível "{bot}: item {número}, {título}"', () => {

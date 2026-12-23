@@ -22,7 +22,7 @@ watch(
 <template>
   <section v-if="repos.length > 0" data-test="commits-section" aria-labelledby="commits-title" class="flex min-w-0 flex-col gap-2">
     <header class="flex min-h-8 items-center gap-2 px-1">
-      <h2 id="commits-title" data-test="commits-title" class="m-0 font-mono text-[0.6875rem] font-semibold tracking-[0.08em] text-fg-muted uppercase">Commits</h2>
+      <h2 id="commits-title" data-test="commits-title" class="m-0 text-xs font-semibold text-fg-muted">Commits</h2>
       <span data-test="commits-count" class="text-xs text-fg-subtle">{{ countText }}</span>
       <span class="grow" />
       <button type="button" data-test="commits-refresh" aria-label="Atualizar" title="Reler o estado git" class="flex size-6 items-center justify-center rounded text-fg-muted hover:bg-elevated hover:text-fg" @click="details.load(projectId)">

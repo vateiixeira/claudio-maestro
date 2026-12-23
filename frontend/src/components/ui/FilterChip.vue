@@ -14,6 +14,6 @@ defineEmits<{ toggle: [] }>()
   >
     <slot name="icon" />
     <span>{{ label }}</span>
-    <span v-if="count !== undefined" data-test="filter-chip-count" class="font-mono text-[0.71875rem] text-fg-subtle tabular-nums">{{ count }}</span>
+    <span v-if="count !== undefined" data-test="filter-chip-count" class=" text-[0.71875rem] text-fg-subtle tabular-nums">{{ count }}</span>
   </button>
 </template>

@@ -76,7 +76,7 @@ describe('workRow', () => {
   })
 
   it('outras ferramentas: o nome, com servidor e ferramenta no MCP', () => {
-    expect(workRow(tool('m', 'mcp__s__t'), false)).toMatchObject({ kind: 'tool', desc: 's · t' })
+    expect(workRow(tool('m', 'mcp__s__t'), false)).toMatchObject({ kind: 'tool', desc: 's, t' })
   })
 
   it('identifica a colaboração antiga do Codex sem contá-la como subagente', () => {
@@ -101,7 +101,7 @@ describe('workRow', () => {
   it('ferramenta com entrada de texto: a primeira linha dela, em monoespaçada', () => {
     expect(workRow(tool('m', 'mcp__banco__query', { query: 'select 1\nfrom t' }), false))
       .toMatchObject({ kind: 'tool', desc: 'select 1', mono: true })
-    expect(workRow(tool('m', 'mcp__banco__ping'), false)).toMatchObject({ desc: 'banco · ping' })
+    expect(workRow(tool('m', 'mcp__banco__ping'), false)).toMatchObject({ desc: 'banco, ping' })
   })
 
   it('sem resultado e resultado ausente no histórico', () => {
@@ -146,13 +146,13 @@ describe('workActivity', () => {
       tool('a', 'Bash', { command: 'sleep 9' }, { result: null }),
       tool('b', 'Read', { file_path: '/p/a.py' }, { result: null }),
     ]
-    expect(workActivity(items, true)).toBe('Leitura · /p/a.py')
+    expect(workActivity(items, true)).toBe('Leitura, /p/a.py')
   })
 
   it('de subagente, usa a última atividade dele', () => {
     const item = tool('a', 'Agent', { description: 'd' }, { subagent: sub('running', { last_activity: 'Grep foo' }) })
-    expect(workActivity([item], true)).toBe('Subagente · Grep foo')
-    expect(workActivity([tool('a', 'Agent', {}, { subagent: sub('running') })], true)).toBe('Subagente · achar o bug')
+    expect(workActivity([item], true)).toBe('Subagente, Grep foo')
+    expect(workActivity([tool('a', 'Agent', {}, { subagent: sub('running') })], true)).toBe('Subagente, achar o bug')
   })
 })
 
@@ -214,7 +214,7 @@ describe('ferramenta esperando o usuário', () => {
   })
 
   it('a linha de atividade do bloco fechado continua dizendo qual é a ação', () => {
-    expect(workActivity([pending()], true, waiting)).toBe('Comando · rm -rf x')
+    expect(workActivity([pending()], true, waiting)).toBe('Comando, rm -rf x')
   })
 })
 

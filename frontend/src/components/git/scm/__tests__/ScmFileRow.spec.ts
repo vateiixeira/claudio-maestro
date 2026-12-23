@@ -20,7 +20,7 @@ describe('linha de arquivo', () => {
     ['modificado', { kind: 'M' as const }, 'text-fg-subtle'],
     ['novo', { status: 'untracked' as const, kind: 'A' as const }, 'text-diff-add-fg'],
     ['apagado', { kind: 'D' as const }, 'text-diff-del-fg'],
-    ['em conflito', { status: 'conflict' as const }, 'text-secondary'],
+    ['em conflito', { status: 'conflict' as const }, 'text-warning-soft'],
   ])('mostra o tipo por extenso: %s', (text, file, cls) => {
     const status = row(file).get('[data-test="file-status"]')
     expect(status.text()).toBe(text)

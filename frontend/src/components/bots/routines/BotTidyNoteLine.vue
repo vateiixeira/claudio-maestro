@@ -22,7 +22,7 @@ const reviewing = ref(false)
   <p data-test="tidy-note" class="m-0 py-[3px] text-[0.84375rem] leading-[1.6] [overflow-wrap:anywhere]">
     <template v-if="tidy">
       <span data-test="tidy-note-lead" class="text-fg-muted">{{ TIDY_NOTE_LEAD }}</span>
-      <span class="text-fg-muted"> · </span>
+      <span class="text-fg-muted">, </span>
       <button
         type="button"
         data-test="tidy-note-review"

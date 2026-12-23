@@ -33,8 +33,7 @@ const done = computed(() => props.tasks.filter((task) => task.status === 'comple
           data-test="turn-task-mark"
           class="flex shrink-0"
           :class="{
-            'text-primary': task.status === 'completed',
-            'text-secondary': task.status === 'in_progress',
+            'text-ok': task.status !== 'pending',
             'animate-spin motion-reduce:animate-none': task.status === 'in_progress' && !muted,
             'text-fg-subtle': task.status === 'pending',
           }"

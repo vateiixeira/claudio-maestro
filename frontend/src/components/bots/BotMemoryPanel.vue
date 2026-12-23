@@ -376,7 +376,7 @@ async function undo(entry: BotMemoryChange) {
               <div class="flex min-w-0 grow flex-col gap-0.5">
                 <span data-test="history-what" class="text-sm leading-relaxed text-fg">{{ what(entry) }}</span>
                 <span class="text-xs text-fg-muted">
-                  <span data-test="history-author">{{ author(entry) }}</span> · {{ time(entry) }}
+                  <span data-test="history-author">{{ author(entry) }}</span>, {{ time(entry) }}
                 </span>
               </div>
               <button

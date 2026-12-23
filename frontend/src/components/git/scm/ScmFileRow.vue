@@ -8,9 +8,9 @@ const emit = defineEmits<{ toggle: [trigger: HTMLElement]; editor: []; discard: 
 const name = () => props.file.path.slice(props.file.path.lastIndexOf('/') + 1)
 const folder = () => (props.file.path.includes('/') ? props.file.path.slice(0, props.file.path.lastIndexOf('/')) : '')
 const letter = () => (props.file.status === 'conflict' ? '!' : (props.file.kind ?? 'M'))
-const LETTER_CLASS: Record<string, string> = { M: 'text-fg-muted', A: 'text-diff-add-fg', D: 'text-diff-del-fg', R: 'text-info-soft', '!': 'text-secondary' }
+const LETTER_CLASS: Record<string, string> = { M: 'text-fg-muted', A: 'text-diff-add-fg', D: 'text-diff-del-fg', R: 'text-info-soft', '!': 'text-warning-soft' }
 const STATUS_CLASS: Record<string, string> = {
-  novo: 'text-diff-add-fg', apagado: 'text-diff-del-fg', renomeado: 'text-info-soft', 'em conflito': 'text-secondary',
+  novo: 'text-diff-add-fg', apagado: 'text-diff-del-fg', renomeado: 'text-info-soft', 'em conflito': 'text-warning-soft',
   modificado: 'text-fg-subtle group-hover:text-fg-muted group-focus-within:text-fg-muted',
 }
 const iconButton = 'flex size-8 sm:size-6 items-center justify-center rounded text-fg-muted hover:bg-card hover:text-fg disabled:opacity-50'

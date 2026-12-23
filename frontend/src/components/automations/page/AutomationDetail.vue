@@ -115,7 +115,7 @@ function modelName(id: string): string {
 function agentLabel(model: string | undefined, effort: string | undefined): string {
   const name = model ? modelName(model) : null
   const level = effort ? `raciocínio ${EFFORT_LABELS[effort as keyof typeof EFFORT_LABELS] ?? effort}` : null
-  return [name, level].filter(Boolean).join(' · ')
+  return [name, level].filter(Boolean).join(', ')
 }
 
 function agentText(automation: Automation): string {
@@ -133,7 +133,7 @@ function executionTarget(automation: Automation): string {
 
 const LABEL = 'text-xs text-fg-subtle'
 const VALUE = 'min-w-0 text-sm text-fg'
-const SECTION_TITLE = 'm-0 mb-1 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase'
+const SECTION_TITLE = 'm-0 mb-1 text-xs font-semibold text-fg-subtle'
 </script>
 
 <template>
@@ -152,10 +152,10 @@ const SECTION_TITLE = 'm-0 mb-1 font-mono text-[0.65625rem] font-semibold tracki
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <h2 class="m-0 min-w-0 text-lg font-semibold text-fg [overflow-wrap:anywhere]">{{ shown.name }}</h2>
           <span data-test="automation-detail-state" class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs" :class="shown.enabled ? 'text-fg' : 'text-fg-muted'">
-            <span v-if="shown.enabled" class="size-1.5 rounded-full bg-primary" aria-hidden="true" />{{ shown.enabled ? ACTIVE : PAUSED }}
+            <span v-if="shown.enabled" class="size-1.5 rounded-full bg-ok" aria-hidden="true" />{{ shown.enabled ? ACTIVE : PAUSED }}
           </span>
         </div>
-        <p data-test="automation-detail-line" class="m-0 text-sm text-fg-muted">{{ scheduleLine(shown, now) }} · {{ targetLabel(shown, names) }}</p>
+        <p data-test="automation-detail-line" class="m-0 text-sm text-fg-muted">{{ scheduleLine(shown, now) }}, {{ targetLabel(shown, names) }}</p>
         <GitHubWontFire :automation="shown" />
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-2">

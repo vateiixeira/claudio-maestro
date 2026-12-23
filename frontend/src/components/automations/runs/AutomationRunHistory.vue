@@ -97,7 +97,7 @@ const summary = computed(() => fill(HISTORY_SUMMARY, {
     <p v-else-if="loaded && runs.length === 0" data-test="history-empty" role="status" class="m-0 py-8 text-center text-sm text-fg-muted">{{ HISTORY_EMPTY }}</p>
 
     <template v-if="runs.length">
-      <div data-test="history-columns" :class="`grid gap-3 px-2 font-mono text-[0.65625rem] tracking-[0.08em] text-fg-subtle uppercase ${COLUMNS}`">
+      <div data-test="history-columns" :class="`grid gap-3 px-2 text-xs text-fg-subtle ${COLUMNS}`">
         <span>{{ HISTORY_COL_RUN }}</span><span>{{ HISTORY_COL_RESULT }}</span>
       </div>
       <ul class="m-0 flex list-none flex-col p-0">

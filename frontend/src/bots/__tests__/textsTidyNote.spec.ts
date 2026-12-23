@@ -13,6 +13,6 @@ describe('textsTidyNote (TX 5)', () => {
   })
 
   it('autor da arrumação no Histórico', () => {
-    expect(HISTORY_AUTHOR_TIDY_UP).toBe('Arrumação · Desfazer devolve todas as mudanças dela no MEMORY.md')
+    expect(HISTORY_AUTHOR_TIDY_UP).toBe('Arrumação, Desfazer devolve todas as mudanças dela no MEMORY.md')
   })
 })

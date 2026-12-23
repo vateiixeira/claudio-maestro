@@ -22,7 +22,7 @@ withDefaults(defineProps<{ display: DisplayState; size?: number; quiet?: boolean
       :height="size"
       viewBox="0 0 24 24"
       fill="none"
-      :class="display === 'running' ? (quiet ? 'stroke-fg-subtle' : 'stroke-primary motion-safe:animate-spin') : display === 'background' ? 'stroke-primary' : display === 'waiting' ? (quiet ? 'stroke-fg-subtle' : 'stroke-secondary') : 'stroke-fg-muted'"
+      :class="display === 'running' ? (quiet ? 'stroke-fg-subtle' : 'stroke-ok motion-safe:animate-spin') : display === 'background' ? 'stroke-ok' : display === 'waiting' ? (quiet ? 'stroke-fg-subtle' : 'stroke-secondary') : 'stroke-fg-muted'"
       stroke-width="2.4"
       stroke-linecap="round"
       stroke-linejoin="round"
@@ -30,7 +30,7 @@ withDefaults(defineProps<{ display: DisplayState; size?: number; quiet?: boolean
       <path v-if="display === 'running'" d="M12 3a9 9 0 1 1-9 9" />
       <template v-else-if="display === 'background'">
         <circle cx="12" cy="12" r="9" stroke-dasharray="3 3.6" />
-        <circle cx="12" cy="12" r="2.2" class="fill-primary" stroke="none" />
+        <circle cx="12" cy="12" r="2.2" class="fill-ok" stroke="none" />
       </template>
       <template v-else-if="display === 'waiting'">
         <path d="M12 3 2 20h20L12 3z" />

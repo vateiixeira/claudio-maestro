@@ -28,8 +28,8 @@ const modeParts = computed(() => {
 })
 const dotClass = computed(() => {
   switch (socket.status.value) {
-    case 'connected': return 'bg-primary'
-    case 'reconnecting': return 'bg-secondary'
+    case 'connected': return 'bg-ok'
+    case 'reconnecting': return 'bg-warning-soft'
     default: return 'bg-fg-subtle'
   }
 })

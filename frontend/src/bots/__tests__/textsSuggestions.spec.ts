@@ -30,7 +30,7 @@ describe('textsSuggestions (TX 2)', () => {
   })
 
   it('contador da barra lateral', () => {
-    expect(texts.COUNT_LABEL).toBe('{count} sugestões novas · clique para ver')
-    expect(texts.COUNT_LABEL_ONE).toBe('1 sugestão nova · clique para ver')
+    expect(texts.COUNT_LABEL).toBe('{count} sugestões novas, clique para ver')
+    expect(texts.COUNT_LABEL_ONE).toBe('1 sugestão nova, clique para ver')
   })
 })

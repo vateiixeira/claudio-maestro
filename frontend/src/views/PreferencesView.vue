@@ -90,7 +90,7 @@ function onKey(event: KeyboardEvent) {
           @keydown="onKey"
         >
           <div v-for="group in GROUPS" :key="group.label" role="presentation" class="flex flex-col gap-0.5">
-            <p class="m-0 px-3 pb-1 text-[0.6875rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">
+            <p class="m-0 px-3 pb-1 text-xs font-semibold text-fg-subtle">
               {{ group.label }}
             </p>
             <button

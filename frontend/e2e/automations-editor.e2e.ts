@@ -61,7 +61,7 @@ test.describe('editor de automação', () => {
       expect(settings!.x).toBeGreaterThan(prompt!.x + prompt!.width - 1)
 
       // Sem nome ou sem prompt, o diálogo avisa e não fecha.
-      await pickTargetByKeyboard(page, 'Bot Editor', `Bot · ${bot.name}`)
+      await pickTargetByKeyboard(page, 'Bot Editor', `Bot, ${bot.name}`)
       await page.getByTestId('editor-save').click()
       await expect(page.getByTestId('editor-name-error')).toHaveText('Dê um nome à automação.')
       await page.getByTestId('editor-name').fill('Resumo matinal do editor')

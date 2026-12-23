@@ -87,7 +87,7 @@ test('o chip liga o Remote Control, fica azul, abre o menu e desliga', async ({ 
   await rc.options('on', 'https://claude.ai/code/session_e2e')
   await expect(chip(page)).toHaveAttribute('data-state', 'on')
   await expect(chip(page)).toHaveClass(/text-info-soft/)
-  await expect(chip(page)).toHaveAttribute('title', 'Remote Control ativo · Clique para abrir no claude.ai ou desligar')
+  await expect(chip(page)).toHaveAttribute('title', 'Remote Control ativo, Clique para abrir no claude.ai ou desligar')
 
   await chip(page).click()
   const menu = page.getByRole('menu', { name: 'Remote Control' })

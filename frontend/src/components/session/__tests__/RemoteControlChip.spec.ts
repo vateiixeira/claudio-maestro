@@ -45,7 +45,7 @@ describe('RemoteControlChip', () => {
     const w = mountChip({ state: 'on', url: 'https://claude.ai/code/session_abc' })
     expect(trigger(w).text()).toBe('Remote Control')
     expect(trigger(w).classes()).toContain('text-info-soft')
-    expect(trigger(w).attributes('title')).toBe('Remote Control ativo · Clique para abrir no claude.ai ou desligar')
+    expect(trigger(w).attributes('title')).toBe('Remote Control ativo, Clique para abrir no claude.ai ou desligar')
     await trigger(w).trigger('click')
     expect(w.emitted('toggle')).toBeUndefined()
     expect(menuItems().map((i) => i.text())).toEqual(['Abrir no claude.ai', 'Desligar'])

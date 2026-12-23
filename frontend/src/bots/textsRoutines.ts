@@ -47,6 +47,6 @@ export const TIDY_EVERY_SHORT = { night: 'Toda noite', week: 'Toda semana' }
 // The line of the settings and the fact of the row of the panel.
 export const TIDY_LINE_NIGHT = 'Toda noite depois das 3h, ou assim que este computador acordar'
 export const TIDY_LINE_WEEK = 'Uma vez por semana depois das 3h, ou assim que este computador acordar'
-export const TIDY_LAST_SUFFIX = ' · última arrumação {when}'
+export const TIDY_LAST_SUFFIX = ', última arrumação {when}'
 export const TIDY_WHEN_TODAY = 'hoje'
 export const TIDY_WHEN_YESTERDAY = 'ontem'

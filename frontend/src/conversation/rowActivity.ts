@@ -33,7 +33,7 @@ export function backgroundText(items: BackgroundItem[]): string {
     .filter(([, n]) => n > 0)
     .map(([kind, n]) => `${n} ${KIND_WORDS[kind][n === 1 ? 0 : 1]}`)
   const oldest = Math.min(...items.map((i) => i.since))
-  return [...counts, `desde ${clockTime(oldest)}`].join(' · ')
+  return [...counts, `desde ${clockTime(oldest)}`].join(', ')
 }
 
 /**
@@ -42,11 +42,11 @@ export function backgroundText(items: BackgroundItem[]): string {
  */
 export function attentionActivity(session: Session, now = Date.now() / 1000): RowActivity | null {
   if (session.stalled_since != null) {
-    return { kind: 'stalled', text: `Parece parada · ${minutesSince(session.stalled_since, now)} min` }
+    return { kind: 'stalled', text: `Parece parada, ${minutesSince(session.stalled_since, now)} min` }
   }
   if (session.long_tool) {
     const { label, since } = session.long_tool
-    return { kind: 'long_tool', text: `Comando há ${minutesSince(since, now)} min · ${label}` }
+    return { kind: 'long_tool', text: `Comando há ${minutesSince(since, now)} min, ${label}` }
   }
   const items = session.background_items ?? []
   if (session.display_state === 'background' && items.length > 0) {

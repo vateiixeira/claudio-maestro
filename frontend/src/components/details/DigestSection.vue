@@ -54,19 +54,19 @@ const bodyId = useId()
 <template>
   <section data-test="details-digest" aria-labelledby="digest-title" class="flex flex-col gap-3.5">
     <div class="flex items-center gap-2.5">
-      <h3 id="digest-title" class="m-0 flex items-center gap-2 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">
+      <h3 id="digest-title" class="m-0 flex items-center gap-2 text-xs font-semibold text-fg-subtle">
         <button
           type="button"
           data-test="digest-toggle"
           :aria-expanded="!collapsed"
           :aria-controls="bodyId"
-          class="-ml-1 inline-flex h-6 items-center gap-1 rounded px-1 font-semibold tracking-[0.08em] uppercase text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="-ml-1 inline-flex h-6 items-center gap-1 rounded px-1 font-semibold text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           @click="toggleCollapsed"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="collapsed ? 'm9 6 6 6-6 6' : 'm6 9 6 6 6-6'" /></svg>
           Resumo
         </button>
-        <span v-if="digest?.plan_done" data-test="digest-plan-done" class="rounded-full border border-primary/40 px-2 font-sans text-[0.6875rem] font-normal tracking-normal normal-case text-primary-soft">Plano concluído</span>
+        <span v-if="digest?.plan_done" data-test="digest-plan-done" class="rounded-full border border-ok/40 px-2 font-sans text-[0.6875rem] font-normal tracking-normal normal-case text-ok-soft">Plano concluído</span>
       </h3>
       <span v-if="loaded && digest?.read_at" data-test="digest-read-at" class="ml-auto text-xs text-fg-muted">{{ digestUpdatedText(digest.read_at, new Date(clock)) }}</span>
     </div>
@@ -106,15 +106,15 @@ const bodyId = useId()
               data-test="digest-phase-node"
               :data-status="phase.status"
               class="flex size-5 flex-none items-center justify-center rounded-full border-[1.5px] bg-bg"
-              :class="phase.status === 'done' ? 'border-line-strong text-fg-muted' : 'border-primary'"
+              :class="phase.status === 'done' ? 'border-line-strong text-fg-muted' : 'border-ok'"
               aria-hidden="true"
             >
               <svg v-if="phase.status === 'done'" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
-              <span v-else class="size-1.5 rounded-full bg-primary" />
+              <span v-else class="size-1.5 rounded-full bg-ok" />
             </span>
             <div class="flex min-w-0 flex-1 flex-col gap-1.5">
               <div class="flex items-center gap-2 leading-5">
-                <span data-test="digest-phase-kind" class="font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">{{ PHASE_KIND_LABELS[phase.kind] }}</span>
+                <span data-test="digest-phase-kind" class=" text-xs font-semibold text-fg-subtle">{{ PHASE_KIND_LABELS[phase.kind] }}</span>
                 <span data-test="digest-phase-status" class="sr-only">{{ phase.status === 'open' ? 'Aberta' : 'Concluída' }}</span>
               </div>
               <p class="m-0 text-sm leading-snug font-medium" :class="phase.status === 'done' ? 'text-fg-muted' : 'text-fg'">{{ phase.title }}</p>

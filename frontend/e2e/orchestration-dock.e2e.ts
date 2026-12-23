@@ -190,7 +190,7 @@ test('a linha de um worker rodando mostra a nota com a idade e o clique leva à 
   await expect(pill(page)).toContainText('1 rodando')
   await pill(page).click()
   const first = page.getByTestId('worker-dock-row').first()
-  await expect(first.getByTestId('worker-dock-detail')).toHaveText('Rodando as migrations · há 3 min')
+  await expect(first.getByTestId('worker-dock-detail')).toHaveText('Rodando as migrations, há 3 min')
   await first.getByRole('link', { name: 'Migrar o banco' }).click()
   await expect(page).toHaveURL(new RegExp(`/sessions/${worker.session_id}$`))
 })

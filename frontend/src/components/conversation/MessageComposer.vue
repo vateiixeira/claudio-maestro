@@ -367,7 +367,7 @@ async function interrupt() {
             :aria-pressed="dictation.recording.value"
             :title="dictation.recording.value ? 'Parar ditado' : 'Ditar mensagem'"
             class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[0.625rem] border-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            :class="dictation.recording.value ? 'bg-secondary-tint text-secondary' : 'bg-transparent text-fg-muted hover:bg-elevated hover:text-fg'"
+            :class="dictation.recording.value ? 'bg-diff-del-bg text-diff-del-fg' : 'bg-transparent text-fg-muted hover:bg-elevated hover:text-fg'"
             @click="dictation.toggle"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
@@ -397,7 +397,7 @@ async function interrupt() {
         </div>
       </div>
     </div>
-    <span v-if="dictation.recording.value" data-test="recording" role="status" class="flex items-center gap-1.5 text-xs text-secondary">
+    <span v-if="dictation.recording.value" data-test="recording" role="status" class="flex items-center gap-1.5 text-xs text-diff-del-fg">
       <span class="size-2 animate-pulse rounded-full bg-secondary" aria-hidden="true" />Gravando… clique no microfone para parar
     </span>
   </div>

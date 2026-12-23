@@ -174,7 +174,7 @@ async function retry() {
       <RouterLink to="/projects/new" class="page-button page-primary">Novo projeto</RouterLink>
     </template>
 
-    <p v-if="notice" role="status" class="mb-4 text-sm text-primary">{{ notice }}</p>
+    <p v-if="notice" role="status" class="mb-4 text-sm text-ok">{{ notice }}</p>
     <p v-if="projects.loadError" role="alert" class="page-error mb-4">
       Não foi possível carregar os projetos. {{ projects.loadError }}
       <button type="button" data-test="retry-projects" class="page-button ml-2" :disabled="retrying" @click="retry">{{ retrying ? 'Carregando…' : 'Tentar novamente' }}</button>
@@ -197,7 +197,7 @@ async function retry() {
       <p v-if="!visibleProjects.length" role="status" class="page-empty">Nenhum projeto encontrado. Tente outro nome ou caminho.</p>
       <div v-else class="overflow-x-auto">
         <div role="table" aria-label="Projetos cadastrados" class="min-w-[940px]">
-          <div role="row" :class="[ROW, 'h-7 border-b border-line-strong font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase']">
+          <div role="row" :class="[ROW, 'h-7 border-b border-line-strong text-xs font-semibold text-fg-subtle']">
             <span aria-hidden="true" />
             <span role="columnheader">Projeto</span>
             <span role="columnheader">Branch</span>
@@ -215,7 +215,7 @@ async function retry() {
                   <RouterLink :to="{ name: 'project', params: { id: project.id } }" class="max-w-full shrink-0 truncate text-[0.90625rem] font-semibold text-fg no-underline hover:underline focus-visible:outline-2 focus-visible:outline-primary">{{ project.name }}</RouterLink>
                   <span data-test="project-path" :title="project.path" class="min-w-0 truncate font-mono text-[0.71875rem] text-fg-subtle">{{ shortPath(project.path) }}</span>
                 </div>
-                <p v-if="!project.available" class="m-0 text-xs text-secondary-soft">Pasta indisponível</p>
+                <p v-if="!project.available" class="m-0 text-xs text-warning-soft">Pasta indisponível</p>
                 <form v-if="editing === project.id" class="my-2 flex flex-wrap items-end gap-2" :aria-label="`Renomear ${project.name}`" @submit.prevent="saveRename" @keydown.esc.prevent="cancelRename">
                   <label class="page-field grow" :for="`project-name-${project.id}`">Nome do projeto
                     <input :id="`project-name-${project.id}`" ref="input" v-model="name" type="text" maxlength="100" autocomplete="off" :disabled="saving" :aria-invalid="error ? true : undefined" :aria-describedby="error ? 'project-rename-error' : undefined" />
@@ -229,13 +229,13 @@ async function retry() {
               <span role="cell" data-test="project-conversations" class="flex min-w-0 items-center gap-1.5">
                 <template v-if="activityOf(project).running">
                   <DisplayStateIcon display="running" />
-                  <span class="truncate"><span class="text-primary-soft">{{ activityOf(project).running }} em execução</span>{{ activityOf(project).open ? ` · ${openText(activityOf(project).open)}` : '' }}</span>
+                  <span class="truncate"><span class="text-ok-soft">{{ activityOf(project).running }} em execução</span>{{ activityOf(project).open ? `, ${openText(activityOf(project).open)}` : '' }}</span>
                 </template>
                 <span v-else-if="activityOf(project).open" class="truncate">{{ openText(activityOf(project).open) }}</span>
                 <span v-else-if="activityOf(project).latest" class="truncate text-fg-subtle">nenhuma aberta</span>
               </span>
-              <span role="cell" data-test="project-changes" class="font-mono text-[0.71875rem] tabular-nums" :class="staleOf(project) !== null && hasRepos(project) ? 'text-secondary-soft' : 'text-fg-muted'">{{ changesText(project) }}</span>
-              <span role="cell" data-test="project-activity" class="text-right font-mono text-[0.71875rem] whitespace-nowrap text-fg-subtle tabular-nums">{{ activityText(activityOf(project).latest, now) }}</span>
+              <span role="cell" data-test="project-changes" class=" text-[0.71875rem] tabular-nums" :class="staleOf(project) !== null && hasRepos(project) ? 'text-warning-soft' : 'text-fg-muted'">{{ changesText(project) }}</span>
+              <span role="cell" data-test="project-activity" class="text-right text-[0.71875rem] whitespace-nowrap text-fg-subtle tabular-nums">{{ activityText(activityOf(project).latest, now) }}</span>
               <span role="cell"><MoreMenu data-test="project-actions" :label="`Ações de ${project.name}`" :items="actionItems" :disabled="saving || editing === project.id" @select="onAction(project, $event)" /></span>
             </div>
           </div>

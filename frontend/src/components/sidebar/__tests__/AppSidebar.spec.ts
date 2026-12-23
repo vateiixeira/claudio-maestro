@@ -818,8 +818,8 @@ describe('menu lateral: commits para baixar', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', project_id: 1 })])
     const row = mountSidebar().get('[data-test="project"]')
     const arrow = row.get('[data-test="project-behind"]')
-    expect(arrow.attributes('title')).toBe('3 commits para baixar de origin/main · verificado há 2 min')
-    expect(arrow.classes()).toContain('text-secondary-soft')
+    expect(arrow.attributes('title')).toBe('3 commits para baixar de origin/main, verificado há 2 min')
+    expect(arrow.classes()).toContain('text-info-soft')
     expect(arrow.get('.sr-only').text()).toBe('3 commits para baixar')
     expect(arrow.get('svg').attributes('width')).toBe('10')
     expect(arrow.text()).toBe('3 commits para baixar')
@@ -877,7 +877,7 @@ describe('aviso de versão nova do Claude no rodapé', () => {
     useClaudeCliStore(pinia).apply(CLAUDE)
     const wrapper = mountSidebar()
     await nextTick()
-    expect(wrapper.get('[data-test="claude-update-notice"]').text()).toBe('Claude 2.1.294 · 2.1.296 disponível')
+    expect(wrapper.get('[data-test="claude-update-notice"]').text()).toBe('Claude 2.1.294, 2.1.296 disponível')
   })
 
   it('o clique atualiza o Claude', async () => {

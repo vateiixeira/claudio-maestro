@@ -80,16 +80,16 @@ describe('lista de tarefas no pé do turno em andamento', () => {
     for (const cls of ['rounded-lg', 'border', 'border-line', 'bg-panel', 'px-3', 'py-2']) expect(card.classes()).toContain(cls)
   })
 
-  it('marca concluída (✓ verde), em andamento (laranja girando) e pendente (tracejado cinza)', async () => {
+  it('marca concluída (✓ verde), em andamento (verde girando) e pendente (tracejado cinza)', async () => {
     const w = await mountWith({ state: 'running', items })
     const [done, doing, pending] = w.findAll('[data-test="turn-task"]')
     expect(done!.attributes('data-status')).toBe('completed')
-    expect(done!.find('[data-test="turn-task-mark"]').classes()).toContain('text-primary')
+    expect(done!.find('[data-test="turn-task-mark"]').classes()).toContain('text-ok')
     expect(done!.find('[data-test="turn-task-label"]').classes()).toContain('text-fg-muted')
 
     expect(doing!.attributes('data-status')).toBe('in_progress')
     const spinner = doing!.find('[data-test="turn-task-mark"]')
-    expect(spinner.classes()).toEqual(expect.arrayContaining(['text-secondary', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(spinner.classes()).toEqual(expect.arrayContaining(['text-ok', 'animate-spin', 'motion-reduce:animate-none']))
     expect(doing!.find('[data-test="turn-task-label"]').classes()).toEqual(expect.arrayContaining(['text-fg', 'font-medium']))
 
     expect(pending!.attributes('data-status')).toBe('pending')
@@ -235,10 +235,10 @@ describe('linha viva', () => {
     expect(node.attributes('data-kind')).toBe('running')
     expect(line.find('[data-test="turn-live-dot"]').exists()).toBe(false)
     const activity = line.find('[data-test="turn-live-activity"]')
-    expect(activity.classes()).toEqual(expect.arrayContaining(['font-medium', 'text-secondary-soft']))
+    expect(activity.classes()).toEqual(expect.arrayContaining(['font-medium', 'text-ok-soft']))
     const meta = line.find('[data-test="turn-live-meta"]')
-    expect(meta.text()).toBe('17 s · 1,6 mil tokens')
-    expect(meta.classes()).toEqual(expect.arrayContaining(['font-mono', 'text-fg-subtle']))
+    expect(meta.text()).toBe('17 s, 1,6 mil tokens')
+    expect(meta.classes()).toEqual(expect.arrayContaining(['tabular-nums', 'text-fg-subtle']))
     expect(line.find('[data-test="turn-live-detail"]').exists()).toBe(false)
   })
 
@@ -278,7 +278,7 @@ describe('linha viva', () => {
   it('a ação em execução, como no bloco recolhido', async () => {
     const running = tool('b', 'Bash', { input: { command: 'pnpm test', description: 'Rodar os testes' }, result: null })
     const w = await mountWith({ state: 'running', items: [...base, running] })
-    expect(live(w).find('[data-test="turn-live-activity"]').text()).toBe('Comando · Rodar os testes')
+    expect(live(w).find('[data-test="turn-live-activity"]').text()).toBe('Comando, Rodar os testes')
   })
 
   it('"esperando você" com pedido pendente', async () => {

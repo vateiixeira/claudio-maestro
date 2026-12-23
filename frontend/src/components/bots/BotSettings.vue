@@ -264,7 +264,7 @@ async function confirmDelete() {
   }
 }
 
-const group = 'm-0 flex h-7 items-center border-b border-line-strong font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase'
+const group = 'm-0 flex h-7 items-center border-b border-line-strong text-xs text-fg-subtle'
 const row = 'flex items-center gap-4 border-b border-line py-3'
 </script>
 

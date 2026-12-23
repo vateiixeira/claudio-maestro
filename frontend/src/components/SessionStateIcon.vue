@@ -18,7 +18,7 @@ const shape = computed(() => stateShape(props.state))
   >
     <span
       v-if="shape === 'circle'"
-      class="rounded-full bg-primary"
+      class="rounded-full bg-ok"
       :class="{ 'animate-pulse': state === 'connecting' }"
       :style="{ width: `${size * 0.67}px`, height: `${size * 0.67}px` }"
     />

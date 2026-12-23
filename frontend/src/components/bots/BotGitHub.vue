@@ -89,8 +89,8 @@ async function notifyBot() {
 
     <div v-if="watching && !offer" class="flex flex-col gap-1 text-xs text-fg-muted">
       <p data-test="github-watching" class="m-0">
-        {{ GITHUB_WATCHING }} · {{ watching.prs }} {{ watching.prs === 1 ? 'PR' : 'PRs' }} ·
-        {{ watching.issues }} {{ watching.issues === 1 ? 'issue' : 'issues' }} ·
+        {{ GITHUB_WATCHING }}, {{ watching.prs }} {{ watching.prs === 1 ? 'PR' : 'PRs' }},
+        {{ watching.issues }} {{ watching.issues === 1 ? 'issue' : 'issues' }},
         {{ watching.runs }} {{ watching.runs === 1 ? 'run' : 'runs' }}
       </p>
       <p v-if="watching.unknown" class="m-0">{{ watching.unknown === 1 ? GITHUB_PENDING_ONE : fill(GITHUB_PENDING_MANY, { count: watching.unknown }) }}</p>

@@ -36,15 +36,15 @@ describe('BranchSync (painel Detalhes)', () => {
     const w = mountSync({ behind: 3, ahead: 0, upstream: 'origin/main', fetched_at: nowSec() - 150 })
     const line = w.get('[data-test="prop-branch-sync-line"]')
     expect(line.text()).toBe('3 commits para baixar de origin/main')
-    expect(line.classes()).toContain('text-secondary-soft')
+    expect(line.classes()).toContain('text-info-soft')
     expect(line.find('svg').exists()).toBe(true)
   })
 
   it('atrás e à frente: duas contagens e a remota em mono', () => {
     const w = mountSync({ behind: 1, ahead: 2, upstream: 'origin/develop', fetched_at: nowSec() })
     const line = w.get('[data-test="prop-branch-sync-line"]')
-    expect(line.text()).toBe('1 para baixar · 2 para subir · origin/develop')
-    expect(line.classes()).toContain('text-secondary-soft')
+    expect(line.text()).toBe('1 para baixar, 2 para subir, origin/develop')
+    expect(line.classes()).toContain('text-info-soft')
     expect(line.findAll('svg')).toHaveLength(2)
     expect(line.get('.font-mono').text()).toBe('origin/develop')
   })
@@ -65,7 +65,7 @@ describe('BranchSync (painel Detalhes)', () => {
   it('segunda linha: verificado há quanto tempo e o botão Verificar agora', () => {
     const w = mountSync({ fetched_at: nowSec() - 150 })
     const second = w.get('[data-test="prop-branch-checked"]')
-    expect(second.text()).toBe('verificado há 2 min · Verificar agora')
+    expect(second.text()).toBe('verificado há 2 min, Verificar agora')
     const button = w.get('[data-test="prop-branch-fetch"]')
     expect(button.element.tagName).toBe('BUTTON')
     expect(button.attributes('type')).toBe('button')
@@ -87,7 +87,7 @@ describe('BranchSync (painel Detalhes)', () => {
   it('com falha: não consegui verificar, última vez, mensagem truncada com title e Tentar de novo', () => {
     const w = mountSync({ fetch_error: 'fatal: não achei o remoto', fetched_at: nowSec() - 2430 })
     const second = w.get('[data-test="prop-branch-checked"]')
-    expect(second.text()).toBe('não consegui verificar · última vez há 40 min · Tentar de novo')
+    expect(second.text()).toBe('não consegui verificar, última vez há 40 min, Tentar de novo')
     const message = w.get('[data-test="prop-branch-fetch-error"]')
     expect(message.text()).toBe('fatal: não achei o remoto')
     expect(message.attributes('title')).toBe('fatal: não achei o remoto')
@@ -97,7 +97,7 @@ describe('BranchSync (painel Detalhes)', () => {
 
   it('com falha e sem sucesso anterior, omite "última vez"', () => {
     const w = mountSync({ fetch_error: 'sem rede', fetched_at: null })
-    expect(w.get('[data-test="prop-branch-checked"]').text()).toBe('não consegui verificar · Tentar de novo')
+    expect(w.get('[data-test="prop-branch-checked"]').text()).toBe('não consegui verificar, Tentar de novo')
   })
 
   it('clicar chama o POST, desabilita o botão enquanto roda e atualiza o store', async () => {

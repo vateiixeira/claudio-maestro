@@ -47,7 +47,7 @@ const whenFact = computed(() => {
   const { schedule } = props.automation
   if (next.value === null) return schedule
   const at = `${ROW_NEXT} ${upcomingAt(next.value, props.now)}`
-  return schedule ? `${at} · ${schedule}` : at
+  return schedule ? `${at}, ${schedule}` : at
 })
 
 /** "Rodou 09:15": only for one that is on and whose last run went well. */

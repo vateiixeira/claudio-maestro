@@ -168,7 +168,7 @@ const waitingLabel = computed(() => waitingText(backgroundRunning.value))
 function turnStats(turn: Turn, done: boolean): string {
   const summary = turnSummary(turn, tree.value.childrenOf)
   if (done) return summary.actions ? summaryText(summary) : ''
-  return summary.actions ? `em andamento · ${summaryText(summary)}` : 'em andamento'
+  return summary.actions ? `em andamento, ${summaryText(summary)}` : 'em andamento'
 }
 // The lines the orchestration left in the conversation of a coordinator (a worker started, a request answered); only it
 // has them. The dock of the conversation keeps the store reading.
@@ -188,7 +188,7 @@ const turns = computed(() => {
     const waiting = done && last && backgroundRunning.value.length > 0
     const stats = turnStats(turn, done)
     // Duration and cost belong to the last turn only: the result is the session's last one.
-    const summary = done && !waiting && last && resultParts.value.length ? resultParts.value.join(' · ') : ''
+    const summary = done && !waiting && last && resultParts.value.length ? resultParts.value.join(', ') : ''
     const tasks = taskStates[index]!
     return {
       turn, done, last, waiting, summary, stats, failed: done && !waiting && last && resultFailed.value,
@@ -617,7 +617,7 @@ function resolvePrompt(promptId: string) {
             <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="mt-1.5 flex scroll-mt-9 items-center gap-3 focus-visible:outline-2 focus-visible:outline-primary">
               <span data-test="turn-number" class="cap text-fg-subtle">Turno {{ turn.number }}</span>
               <span aria-hidden="true" class="h-px grow bg-line" />
-              <span v-if="stats" data-test="turn-stats" class="shrink-0 font-mono text-xs text-fg-subtle">{{ stats }}</span>
+              <span v-if="stats" data-test="turn-stats" class="shrink-0 tabular-nums text-xs text-fg-subtle">{{ stats }}</span>
             </div>
             <div
               data-test="turn"
@@ -664,11 +664,11 @@ function resolvePrompt(promptId: string) {
                   {{ waitingLabel }}
                 </button>
                 <template v-else>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="mr-1.5 shrink-0" :class="last ? 'text-primary' : 'text-fg-subtle'" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-                  <span data-test="turn-end-label" class="font-medium" :class="last ? 'text-primary-soft' : 'text-fg-subtle'">Concluído</span>
-                  <span v-if="summary" data-test="turn-end-summary" class="text-fg-subtle">{{ ` · ${summary}` }}</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="mr-1.5 shrink-0" :class="last ? 'text-ok' : 'text-fg-subtle'" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                  <span data-test="turn-end-label" class="font-medium" :class="last ? 'text-ok-soft' : 'text-fg-subtle'">Concluído</span>
+                  <span v-if="summary" data-test="turn-end-summary" class="text-fg-subtle">{{ `, ${summary}` }}</span>
                   <template v-if="failed">
-                    <span class="text-fg-subtle">{{ ' · ' }}</span>
+                    <span class="text-fg-subtle">{{ ', ' }}</span>
                     <span data-test="turn-end-error" class="text-diff-del-fg">terminou com erro</span>
                   </template>
                 </template>

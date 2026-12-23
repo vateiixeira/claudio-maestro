@@ -226,15 +226,15 @@ describe('links do item: automações', () => {
     expect(router.currentRoute.value.fullPath).toBe('/automacoes?automation=a1')
   })
 
-  it('automação desligada leva "· pausada"', () => {
+  it('automação desligada leva ", pausada"', () => {
     const wrapper = mountLinks([link({ active: false })])
-    expect(texts(wrapper)).toEqual(['Resposta da Nora · pausada'])
+    expect(texts(wrapper)).toEqual(['Resposta da Nora, pausada'])
     expect(wrapper.find('[data-test="link-automation"]').exists()).toBe(true)
   })
 
   it('automação com nome vazio leva "Automação"', () => {
     expect(texts(mountLinks([link({ name: '' })]))).toEqual(['Automação'])
-    expect(texts(mountLinks([link({ name: '', active: false })]))).toEqual(['Automação · pausada'])
+    expect(texts(mountLinks([link({ name: '', active: false })]))).toEqual(['Automação, pausada'])
   })
 
   it('automação apagada diz "Automação apagada" e não é link', () => {

@@ -45,7 +45,7 @@ describe('navegador de pastas', () => {
     const w = mount(FolderBrowser, { props: { selected: null } })
     await flushPromises()
     const branches = w.findAll('[data-test="dir-branch"]').map((b) => b.text())
-    expect(branches).toEqual(['main', 'HEAD solto · abc1234'])
+    expect(branches).toEqual(['main', 'HEAD solto, abc1234'])
     await w.findAll('[data-test="dir"]')[1]!.trigger('click')
     expect(w.emitted('select')![0]![0]).toMatchObject({ name: 'velho', git: true, branch: 'abc1234', detached: true })
   })

@@ -68,7 +68,7 @@ async function decide(decision: PromptDecision) {
     <div v-if="diffLines.length" data-test="permission-diff" class="overflow-hidden rounded-[8px] border border-line bg-bg">
       <div class="flex items-center gap-2 border-b border-line px-3 py-2">
         <span data-test="diff-path" class="min-w-0 grow truncate font-mono text-xs text-info-soft">{{ diffPath }}</span>
-        <span data-test="diff-counts" class="shrink-0 font-mono text-xs"><span class="text-diff-add-fg">+{{ counts.added }}</span> <span class="text-diff-del-fg">−{{ counts.removed }}</span></span>
+        <span data-test="diff-counts" class="shrink-0 tabular-nums text-xs"><span class="text-diff-add-fg">+{{ counts.added }}</span> <span class="text-diff-del-fg">−{{ counts.removed }}</span></span>
       </div>
       <div class="max-h-80 overflow-y-auto py-1.5"><DiffLines :lines="shownDiff" /></div>
       <button
@@ -119,7 +119,7 @@ async function decide(decision: PromptDecision) {
         <span v-for="(hint, index) in ruleHints" :key="index" class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <span>{{ hint.lead }}</span>
           <code v-for="chip in hint.chips" :key="chip" data-test="rule-chip" class="rounded-[6px] border border-line bg-bg px-1.5 py-0.5 font-mono break-all text-fg">{{ chip }}</code>
-          <span v-if="hint.scope">· {{ hint.scope }}</span>
+          <span v-if="hint.scope">{{ hint.scope }}</span>
         </span>
       </p>
     </div>

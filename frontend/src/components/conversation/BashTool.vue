@@ -62,9 +62,9 @@ const meta = computed(() => (!props.item.result && !props.item.result_missing &&
             data-test="bash-background"
             :data-status="background"
             class="flex shrink-0 items-center gap-1.5 font-mono text-[0.6875rem]"
-            :class="background === 'running' ? 'text-secondary-soft' : background === 'completed' ? 'text-primary-soft' : background === 'failed' ? 'text-diff-del-fg' : 'text-fg-subtle'"
+            :class="background === 'running' ? 'text-ok-soft' : background === 'completed' ? 'text-ok-soft' : background === 'failed' ? 'text-diff-del-fg' : 'text-fg-subtle'"
           >
-            <span v-if="background === 'running'" data-test="bash-background-dot" class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-secondary motion-reduce:animate-none" aria-hidden="true" />
+            <span v-if="background === 'running'" data-test="bash-background-dot" class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-ok motion-reduce:animate-none" aria-hidden="true" />
             {{ BACKGROUND_LABEL[background] }}
           </span>
         </template>

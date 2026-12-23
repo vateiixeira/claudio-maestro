@@ -88,7 +88,7 @@ const panelId = computed(() => `agent-mail-${props.item.id}`)
       <span data-test="agent-mail-type" class="shrink-0 rounded border border-line-strong px-1.5 text-[0.6875rem] leading-4 text-fg-muted">{{ typeWord(message.type) }}</span>
       <span class="min-w-0 grow truncate text-fg-muted">
         <span data-test="agent-mail-subject" class="text-fg">{{ message.subject }}</span>
-        <template v-if="message.first_line">{{ ' · ' }}<span data-test="agent-mail-first-line">{{ message.first_line }}</span></template>
+        <template v-if="message.first_line">{{ ', ' }}<span data-test="agent-mail-first-line">{{ message.first_line }}</span></template>
       </span>
       <button
         v-if="index === 0"
@@ -116,7 +116,7 @@ const panelId = computed(() => `agent-mail-${props.item.id}`)
       <span v-if="request.name" data-test="bot-request-name" class="font-medium text-fg">{{ request.name }}</span>
       <span v-if="request.reason" data-test="bot-request-reason" class="text-fg-subtle">{{ request.reason }}</span>
     </div>
-    <p v-if="hidden" data-test="agent-mail-more" class="m-0 text-fg-subtle">+{{ hidden }} · {{ messages.length }} mensagens</p>
+    <p v-if="hidden" data-test="agent-mail-more" class="m-0 text-fg-subtle">+{{ hidden }}, {{ messages.length }} mensagens</p>
     <p v-if="pointer" data-test="agent-mail-pointer" class="m-0 text-fg-subtle">Mensagem grande demais para o chat: o agente lê com check</p>
     <pre
       v-if="open"

@@ -66,7 +66,7 @@ const SLOT_TONE: Record<Status, string> = {
   idle: '',
   stopped: '',
   error: 'text-diff-del-fg',
-  running: 'text-secondary-soft',
+  running: 'text-ok-soft',
   waiting: 'text-secondary',
 }
 

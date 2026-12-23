@@ -160,7 +160,7 @@ describe('WorkBlock: atividade', () => {
     const w = mountBlock({ items: [running], open: false, sessionActive: true })
     const header = w.find('[data-test="work-summary"]')
     expect(header.text()).toBe('Rodar os testes')
-    expect(header.classes()).toContain('text-secondary-soft')
+    expect(header.classes()).toContain('text-ok-soft')
     expect(w.find('[data-test="work-activity"]').exists()).toBe(false)
     await w.setProps({ open: true })
     expect(header.text()).toBe('Rodar os testes')
@@ -234,7 +234,7 @@ describe('WorkBlock: grupos', () => {
     expect(groups[0]!.find('[data-test="work-group-where"]').text()).toBe('em ~/dev/a')
     expect(groups[0]!.find('[data-test="work-group-count"]').text()).toBe('2')
     expect(groups[2]!.find('[data-test="work-group-label"]').text()).toBe('Ferramenta')
-    expect(groups[2]!.find('[data-test="work-group-where"]').text()).toBe('banco · query')
+    expect(groups[2]!.find('[data-test="work-group-where"]').text()).toBe('banco, query')
     expect(w.findAll('[data-test="work-row"]')).toHaveLength(4)
     for (const header of rows(w)) expect(header.find('[data-test="work-slot"]').exists()).toBe(true)
     expect(w.find('[data-test="work-folders"]').text()).toBe('em 2 pastas')
@@ -310,19 +310,19 @@ describe('WorkBlock: falha e nova tentativa', () => {
 
   it('o botão do cabeçalho fechado diz a falha', () => {
     const w = mountBlock({ items: [sqlFail(), sqlOk()], open: false })
-    expect(w.find('[data-test="work-block-toggle"]').attributes('aria-label')).toBe('Ver 2 ações: Usou 2 ferramentas · 1 falhou, refeita em seguida')
+    expect(w.find('[data-test="work-block-toggle"]').attributes('aria-label')).toBe('Ver 2 ações: Usou 2 ferramentas, 1 falhou, refeita em seguida')
   })
 })
 
 describe('WorkBlock: frase do cabeçalho', () => {
   const summary = (w: ReturnType<typeof mountBlock>) => w.find('[data-test="work-summary"]')
-  it('aberta fica em destaque, fechada discreta, rodando laranja', () => {
+  it('aberta fica em destaque, fechada discreta, rodando verde', () => {
     const open = mountBlock({ items: [tool('r', 'Read')], open: true })
     expect(summary(open).classes()).toEqual(expect.arrayContaining(['font-medium', 'text-fg']))
     const closed = mountBlock({ items: [tool('r', 'Read')], open: false })
     expect(summary(closed).classes()).toContain('text-fg-muted')
     const live = mountBlock({ items: [tool('b', 'Bash', { command: 'ls' }, { result: null })], open: false, sessionActive: true })
-    expect(summary(live).classes()).toContain('text-secondary-soft')
+    expect(summary(live).classes()).toContain('text-ok-soft')
   })
 })
 
@@ -345,7 +345,7 @@ describe('WorkBlock: duração', () => {
 
 describe('WorkBlock: o que o bloco produziu', () => {
   const edit = tool('e', 'Edit', { file_path: '/p/a.md', old_string: '', new_string: Array.from({ length: 41 }, (_, i) => `l${i}`).join('\n') })
-  const sub = { task_id: 't', subagent_type: 'Explore', description: 'Tarefa 1 · tela inicial', status: 'completed' as const, last_activity: null, usage: { total_tokens: 31000, duration_ms: 228000 }, summary: 'ok' }
+  const sub = { task_id: 't', subagent_type: 'Explore', description: 'Tarefa 1, tela inicial', status: 'completed' as const, last_activity: null, usage: { total_tokens: 31000, duration_ms: 228000 }, summary: 'ok' }
   const agent = tool('a', 'Agent', {}, { subagent: sub })
 
   it('fechado, mostra o arquivo e o subagente', () => {
@@ -357,8 +357,8 @@ describe('WorkBlock: o que o bloco produziu', () => {
     expect(file.text()).not.toContain('−')
     const chip = w.find('[data-test="work-agent-chip"]')
     expect(chip.attributes('data-status')).toBe('completed')
-    expect(chip.text()).toContain('Tarefa 1 · tela inicial')
-    expect(chip.find('[data-test="work-agent-meta"]').text()).toBe('3 min 48 s · 31 mil tokens')
+    expect(chip.text()).toContain('Tarefa 1, tela inicial')
+    expect(chip.find('[data-test="work-agent-meta"]').text()).toBe('3 min 48 s, 31 mil tokens')
   })
 
   it('clicar no subagente abre o bloco e a linha dele', async () => {

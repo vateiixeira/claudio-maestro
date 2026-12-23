@@ -84,7 +84,7 @@ function ask() {
       </p>
     </div>
 
-    <p v-else data-test="notif-granted" role="status" class="m-0 flex items-center gap-1.5 text-sm text-primary-soft">
+    <p v-else data-test="notif-granted" role="status" class="m-0 flex items-center gap-1.5 text-sm text-ok-soft">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M5 12l5 5 9-10" />
       </svg>
@@ -129,7 +129,7 @@ function ask() {
       </div>
 
       <div class="flex min-w-0 flex-col gap-2.5">
-        <h2 class="m-0 font-mono text-[0.65625rem] leading-[1.875rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase">Como vai aparecer</h2>
+        <h2 class="m-0 text-xs leading-[1.875rem] font-semibold text-fg-subtle">Como vai aparecer</h2>
         <div
           data-test="notif-preview"
           role="group"
@@ -137,7 +137,7 @@ function ask() {
           class="flex flex-col gap-1 rounded-xl border border-line-strong bg-card px-3.5 py-3 shadow-lg"
         >
           <div class="flex items-center gap-1.5 text-xs text-fg-subtle">
-            <svg class="text-primary" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="text-ok" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 12c2-6 4-6 6 0s4 6 6 0 4-6 6 0" />
             </svg>
             Cláudio Maestro

@@ -237,18 +237,18 @@ describe('store git, projeto embutido', () => {
 describe('textos de branch', () => {
   it('branch, HEAD solto e erro', () => {
     expect(branchText(makeGitRepo({ branch: 'main' }))).toBe('main')
-    expect(branchText(makeGitRepo({ branch: null, detached: true, head: 'abc1234' }))).toBe('HEAD solto · abc1234')
+    expect(branchText(makeGitRepo({ branch: null, detached: true, head: 'abc1234' }))).toBe('HEAD solto, abc1234')
     expect(branchText(makeGitRepo({ branch: null, error: 'falhou' }))).toBe('branch indisponível')
   })
 
   it('branch de pasta indica HEAD solto com o hash curto', () => {
     expect(dirBranchText('main', false)).toBe('main')
-    expect(dirBranchText('abc1234', true)).toBe('HEAD solto · abc1234')
+    expect(dirBranchText('abc1234', true)).toBe('HEAD solto, abc1234')
   })
 
   it('rótulo com o repositório só quando não é a raiz', () => {
     expect(repoLabel(makeGitRepo({ rel_path: '.', branch: 'main' }))).toBe('main')
-    expect(repoLabel(makeGitRepo({ rel_path: 'api', branch: 'feat/x' }))).toBe('api · feat/x')
+    expect(repoLabel(makeGitRepo({ rel_path: 'api', branch: 'feat/x' }))).toBe('api, feat/x')
   })
 })
 

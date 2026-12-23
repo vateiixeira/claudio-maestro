@@ -189,7 +189,7 @@ const control = 'min-h-9 rounded-md border border-line-strong bg-elevated px-3 t
 
     <div v-if="selectedGroup" data-test="selected-group-actions" class="flex min-w-0 flex-wrap items-center gap-1 text-xs">
       <span class="mr-auto min-w-0 truncate font-semibold text-fg-muted">{{ selectedGroup.name }}</span>
-      <button type="button" data-test="group-new-session" :disabled="!available" class="min-h-9 rounded-md px-2 text-primary-soft hover:bg-card disabled:opacity-40" @click="newConversation.open(projectId, selectedGroup.id)">Nova conversa no agrupador</button>
+      <button type="button" data-test="group-new-session" :disabled="!available" class="min-h-9 rounded-md px-2 text-ok-soft hover:bg-card disabled:opacity-40" @click="newConversation.open(projectId, selectedGroup.id)">Nova conversa no agrupador</button>
       <button ref="renameButton" type="button" data-test="group-rename" class="min-h-9 rounded-md px-2 text-fg-muted hover:bg-card hover:text-fg" @click="startEdit('rename')">Renomear</button>
       <button ref="removeButton" type="button" data-test="group-remove" class="min-h-9 rounded-md px-2 text-fg-muted hover:bg-card hover:text-fg" @click="resetEditing(); confirming = true">Remover</button>
     </div>
@@ -209,12 +209,12 @@ const control = 'min-h-9 rounded-md border border-line-strong bg-elevated px-3 t
     <p v-if="loading" data-test="conversations-loading" role="status" class="m-0 text-sm text-fg-muted">Carregando conversas…</p>
     <section v-for="section in sections" :key="section.id" data-test="conversation-section" :data-section="section.id" :aria-labelledby="`conversations-${projectId}-${section.id}`" class="min-w-0">
       <div class="flex h-[34px] items-center gap-2 border-b border-line-strong">
-        <h2 :id="`conversations-${projectId}-${section.id}`" data-test="conversation-section-title" class="m-0 flex items-center gap-2 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase"><DisplayStateIcon :display="section.icon" :size="12" />{{ section.title }}</h2>
-        <span data-test="conversation-section-count" class="font-mono text-[0.71875rem] text-fg-subtle tabular-nums">{{ section.sessions.length }}</span>
+        <h2 :id="`conversations-${projectId}-${section.id}`" data-test="conversation-section-title" class="m-0 flex items-center gap-2 text-xs font-semibold text-fg-subtle"><DisplayStateIcon :display="section.icon" :size="12" />{{ section.title }}</h2>
+        <span data-test="conversation-section-count" class=" text-[0.71875rem] text-fg-subtle tabular-nums">{{ section.sessions.length }}</span>
       </div>
       <ConversationRow v-for="session in section.sessions" :key="session.session_id" :session="session" :project-context-id="projectId" :to="rowTarget?.(session.session_id)" :active="activeId === session.session_id" @error="emit('error', $event)" />
     </section>
     <p v-if="!loading && !loadError && !filtered.length" data-test="conversations-empty" class="m-0 py-5 text-sm text-fg-muted">{{ emptyText }}</p>
-    <button v-if="!editing" ref="createButton" type="button" data-test="group-new" class="flex min-h-9 self-start items-center gap-1.5 rounded-md px-2 text-sm text-primary-soft hover:bg-card" @click="startEdit('create')"><IconPlus :size="14" />Criar agrupador</button>
+    <button v-if="!editing" ref="createButton" type="button" data-test="group-new" class="flex min-h-9 self-start items-center gap-1.5 rounded-md px-2 text-sm text-ok-soft hover:bg-card" @click="startEdit('create')"><IconPlus :size="14" />Criar agrupador</button>
   </section>
 </template>

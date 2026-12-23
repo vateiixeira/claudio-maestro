@@ -189,12 +189,12 @@ test('a barra da nova conversa: foco no pedido, branch, dica de teclado, Ctrl+En
   const modal = page.getByTestId('new-conversation-modal')
   const prompt = modal.getByTestId('nc-prompt')
   await expect(prompt).toBeFocused()
-  await expect(modal.getByTestId('nc-hint')).toHaveText('Enter envia · Ctrl+Enter quebra linha')
+  await expect(modal.getByTestId('nc-hint')).toHaveText('Enter envia, Ctrl+Enter quebra linha')
   await expect(modal.getByRole('button', { name: 'Descartar rascunho' })).toHaveText('Descartar')
 
   // The branch shows for a project with a repository, and goes away for one without.
   await modal.getByTestId('nc-project').selectOption({ label: 'Ramos Demo' })
-  await expect(modal.getByTestId('nc-branch')).toHaveText('api · main')
+  await expect(modal.getByTestId('nc-branch')).toHaveText('api, main')
   await modal.getByTestId('nc-project').selectOption({ label: 'Loja Demo' })
   await expect(modal.getByTestId('nc-branch')).toHaveCount(0)
 

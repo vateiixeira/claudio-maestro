@@ -20,9 +20,9 @@ beforeEach(() => {
 })
 
 describe('cabeçalho e lista do grupo', () => {
-  it('título em caixa alta, contagem de caminhos distintos e lista sem recuo', () => {
+  it('título sem caixa alta, contagem de caminhos distintos e lista sem recuo', () => {
     const w = show()
-    expect(w.get('[data-test="scm-group-title"]').classes()).toContain('uppercase')
+    expect(w.get('[data-test="scm-group-title"]').classes()).not.toContain('uppercase')
     expect(w.get('[data-test="scm-group-count"]').text()).toBe('1')
     expect(w.get('ul').classes()).not.toContain('pl-4')
   })

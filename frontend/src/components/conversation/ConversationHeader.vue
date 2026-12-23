@@ -244,7 +244,7 @@ async function openProject() {
           <MarkIcon v-if="listed?.mark" :mark="listed.mark" />{{ markChip }}
         </button>
         <span v-if="listed?.priority" data-test="header-priority" role="img" title="Prioridade" aria-label="Prioridade" class="shrink-0 text-fg-muted"><MarkIcon mark="priority" :size="13" /></span>
-        <span v-if="copied" role="status" class="shrink-0 text-xs text-primary-soft">ID copiado</span>
+        <span v-if="copied" role="status" class="shrink-0 text-xs text-ok-soft">ID copiado</span>
         <NextNeedsYou v-if="showPath" :current-id="id" />
         <div
           v-if="listed"
@@ -259,7 +259,7 @@ async function openProject() {
           <button
             type="button"
             data-test="toggle-finished"
-            :class="[SEG, 'disabled:opacity-40', isFinished ? 'text-primary-soft' : 'text-fg-muted']"
+            :class="[SEG, 'disabled:opacity-40', isFinished ? 'text-ok-soft' : 'text-fg-muted']"
             :disabled="toggling"
             @click="requestToggleFinished"
           >
@@ -334,7 +334,7 @@ async function openProject() {
             v-if="behindCount(repo) > 0"
             data-test="header-behind"
             :title="behindTitle(repo, now)"
-            class="ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-line-strong py-px pr-2 pl-1.5 font-mono text-xs tabular-nums text-secondary-soft"
+            class="ml-1.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-line-strong py-px pr-2 pl-1.5 text-xs tabular-nums text-info-soft"
           ><IconArrowDown :size="11" />{{ behindCount(repo) }} para baixar</span>
         </span>
       </template>

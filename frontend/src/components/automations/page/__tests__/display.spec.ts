@@ -38,7 +38,7 @@ describe('scheduleLine', () => {
 describe('targetLabel', () => {
   const names = { bot: (id: string) => (id === 'b1' ? 'Maestro' : undefined), project: (id: number) => (id === 7 ? 'Loja' : undefined) }
   it('bot com nome, bot apagado e projeto', () => {
-    expect(targetLabel(makeAutomation(), names)).toBe('Bot · Maestro')
+    expect(targetLabel(makeAutomation(), names)).toBe('Bot, Maestro')
     expect(targetLabel(makeAutomation({ bot: { botId: 'x', runsIn: 'new', resultsTo: 'chat' } }), names)).toBe('Bot apagado')
     expect(targetLabel(makeAutomation({ bot: null, projectId: 7 }), names)).toBe('Loja')
   })

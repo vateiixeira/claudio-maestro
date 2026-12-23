@@ -27,7 +27,7 @@ describe('agrupadores na tela do projeto', () => {
     const w = mountGroups()
     expect(w.findAll('[data-test="group-name"]').map((n) => n.text())).toEqual(['Pagamento'])
     expect(w.findAll('[data-test="row-link"]').map((l) => l.text()).sort()).toEqual(['Backend', 'Frontend'])
-    expect(w.find('[data-test="group-count"]').text()).toBe('2 conversas · 2 ativas')
+    expect(w.find('[data-test="group-count"]').text()).toBe('2 conversas, 2 ativas')
   })
 
   it('agrupador de outro projeto sem conversa deste não aparece', () => {
@@ -62,7 +62,7 @@ describe('agrupadores na tela do projeto', () => {
     const w = mountGroups()
     const names = w.findAll('[data-test="group-name"]').map((n) => n.text())
     expect(names).toEqual(['Checkout', 'Vazio'])
-    expect(w.findAll('[data-test="group-count"]').map((n) => n.text())).toEqual(['2 conversas · 1 ativa', 'Nenhuma conversa'])
+    expect(w.findAll('[data-test="group-count"]').map((n) => n.text())).toEqual(['2 conversas, 1 ativa', 'Nenhuma conversa'])
     const first = w.findAll('[data-test="group-section"]')[0]!
     expect(first.findAll('[data-test="row-link"]').map((l) => l.text())).toEqual(['Nova', 'Velha'])
   })

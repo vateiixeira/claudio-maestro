@@ -80,7 +80,7 @@ describe('NoticeBlock: linhas de automação', () => {
   it('wait-ended sem linha de espera no chat vira a linha "Espera encerrada"', async () => {
     const ended = waitEndedItem({ kind: 'deadline', at: NOW })
     const w = await mountIt(NoticeBlock, ended, [ended])
-    expect(w.get('[data-test="automation-row-summary"]').text()).toBe('Espera encerrada · Resumo diário')
+    expect(w.get('[data-test="automation-row-summary"]').text()).toBe('Espera encerrada, Resumo diário')
   })
 
   it('a linha de uma espera de outra automação não cobre o cartão', async () => {

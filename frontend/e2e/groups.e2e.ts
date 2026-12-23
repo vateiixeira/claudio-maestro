@@ -49,10 +49,10 @@ async function seedGroup(page: Page) {
   await page.getByTestId('conversation-group-filter').selectOption({ label: GROUP })
   await expect(page.getByTestId('project-conversations').getByTestId('conversation-row')).toHaveCount(0)
 
-  // B's conversation picks the group of another project: "Nome · Projeto".
+  // B's conversation picks the group of another project: "Nome, Projeto".
   const fromB = await openConversation(page, B_TITLE)
-  await expect(fromB.getByRole('option', { name: `${GROUP} · ${A}` })).toHaveCount(1)
-  await fromB.selectOption({ label: `${GROUP} · ${A}` })
+  await expect(fromB.getByRole('option', { name: `${GROUP}, ${A}` })).toHaveCount(1)
+  await fromB.selectOption({ label: `${GROUP}, ${A}` })
   await expect(fromB).toHaveValue(/\d+/)
 
   const fromA = await openConversation(page, A_TITLE)
@@ -83,7 +83,7 @@ test('agrupador criado em um projeto aparece nas telas e na barra lateral dos do
 
   // Screen of B shows the same group, created elsewhere.
   await openProject(page, B)
-  await page.getByTestId('conversation-group-filter').selectOption({ label: `${GROUP} · ${A}` })
+  await page.getByTestId('conversation-group-filter').selectOption({ label: `${GROUP}, ${A}` })
   const onB = page.getByTestId('project-conversations')
   await expect(onB.getByTestId('conversation-row')).toHaveCount(2)
   await expect(onB).toContainText(A_TITLE)
@@ -131,7 +131,7 @@ test('remover pelo × da barra lateral: foco, Esc, confirmação e conversas sol
 test('remover pelo painel de detalhes da conversa', async ({ page }) => {
   await seedGroup(page)
   const select = await openConversation(page, B_TITLE)
-  await select.selectOption({ label: `${GROUP} · ${A}` })
+  await select.selectOption({ label: `${GROUP}, ${A}` })
   const open = page.getByTestId('prop-group-remove')
   const confirm = page.getByTestId('group-confirm-remove')
 

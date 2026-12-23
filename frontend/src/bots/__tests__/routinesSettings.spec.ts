@@ -19,9 +19,9 @@ describe('lookLine', () => {
   })
 
   it('com a última olhada: hoje, ontem e antes', () => {
-    expect(lookLine(look(), makeUpNext({ lastLookedAt: at(4, 8, 30) }).state, now)).toBe('A cada 4h · olhou 08:30')
-    expect(lookLine(look({ every: 'every-2h' }), makeUpNext({ lastLookedAt: at(3, 17, 15) }).state, now)).toBe('A cada 2h · olhou ontem 17:15')
-    expect(lookLine(look(), makeUpNext({ lastLookedAt: at(1, 9) }).state, now)).toBe('A cada 4h · olhou 1 nov')
+    expect(lookLine(look(), makeUpNext({ lastLookedAt: at(4, 8, 30) }).state, now)).toBe('A cada 4h, olhou 08:30')
+    expect(lookLine(look({ every: 'every-2h' }), makeUpNext({ lastLookedAt: at(3, 17, 15) }).state, now)).toBe('A cada 2h, olhou ontem 17:15')
+    expect(lookLine(look(), makeUpNext({ lastLookedAt: at(1, 9) }).state, now)).toBe('A cada 4h, olhou 1 nov')
   })
 })
 

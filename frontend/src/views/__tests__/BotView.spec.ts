@@ -788,7 +788,7 @@ describe('página do bot: painel lateral', () => {
     overviewBody = [makeBotOverview({ botId: 'b1', needsYou: 2 })]
     const { wrapper } = await open('/bots/b1')
     await wrapper.get('[data-test="panel-toggle"]').trigger('click')
-    expect(wrapper.get('[data-test="panel-toggle"]').attributes('aria-label')).toBe('Mostrar painel · 2 precisam de você')
+    expect(wrapper.get('[data-test="panel-toggle"]').attributes('aria-label')).toBe('Mostrar painel, 2 precisam de você')
   })
 })
 

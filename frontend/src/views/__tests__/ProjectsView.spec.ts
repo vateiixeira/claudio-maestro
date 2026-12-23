@@ -325,7 +325,7 @@ it('mostra branch, alterações, conversas e atividade de cada projeto', async (
   expect(cell('busy', 'project-path')).toBe('~/dev/busy')
   expect(cell('busy', 'project-branch')).toBe('develop')
   expect(cell('busy', 'project-changes')).toBe('14 arquivos')
-  expect(cell('busy', 'project-conversations')).toBe('2 em execução · 3 abertas')
+  expect(cell('busy', 'project-conversations')).toBe('2 em execução, 3 abertas')
   expect(cell('busy', 'project-activity')).toBe('agora')
   expect(cell('clean', 'project-branch')).toBe('main')
   expect(cell('clean', 'project-changes')).toBe('limpo')
@@ -352,7 +352,7 @@ it('só pinta de laranja as alterações paradas há mais de 2 dias', async () =
   sessions.setForProject(2, [makeSession({ session_id: 'b', display_state: 'finished', finished: true, last_activity_at: secondsAgo(86400) })])
   const w = await mountView()
   const changes = (name: string) => w.findAll('[data-test="project-row"]').find(r => r.text().includes(name))!.get('[data-test="project-changes"]')
-  expect(changes('stale').classes()).toContain('text-secondary-soft')
+  expect(changes('stale').classes()).toContain('text-warning-soft')
   expect(changes('fresh').classes()).not.toContain('text-secondary-soft')
 })
 

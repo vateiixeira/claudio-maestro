@@ -321,10 +321,10 @@ describe('seção Bots: dobrada', () => {
     })
     await wrapper.get('[data-test="bots-toggle"]').trigger('click')
     const tip = (id: string) => wrapper.get(`[data-test="bots-strip-face"][data-bot-id="${id}"]`).attributes('title')
-    expect(tip('ana')).toBe('Ana · Precisa de você · Não lido')
-    expect(tip('caio')).toBe('Caio · Trabalhando')
-    expect(tip('nina')).toBe('Nina · Pausado')
-    expect(tip('dora')).toBe('Dora · Disponível')
+    expect(tip('ana')).toBe('Ana, Precisa de você, Não lido')
+    expect(tip('caio')).toBe('Caio, Trabalhando')
+    expect(tip('nina')).toBe('Nina, Pausado')
+    expect(tip('dora')).toBe('Dora, Disponível')
   })
 
   it('mostra até 8 rostos e o resto vira "+N", que desdobra a seção', async () => {

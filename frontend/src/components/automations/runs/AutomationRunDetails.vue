@@ -68,7 +68,7 @@ const metaLine = computed(() => {
   if (found.scheduledFor !== null) parts.push(fill(RUN_SCHEDULED_AT, { time: runTime(found.scheduledFor, props.now) }))
   if (found.startedAt !== null && (found.scheduledFor === null || startedLate(found))) parts.push(fill(RUN_STARTED_AT, { time: runTime(found.startedAt, props.now) }))
   parts.push(TRIGGER_LABEL[found.trigger])
-  return parts.join(' · ')
+  return parts.join(', ')
 })
 const precheck = computed(() => precheckFacts(run.value?.precheckResult))
 const going = computed(() => run.value?.status === 'dispatching' || run.value?.status === 'dispatched')
@@ -87,7 +87,7 @@ async function rerun(found: AutomationRun): Promise<void> {
   }
 }
 
-const SECTION_TITLE = 'm-0 mb-1 font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase'
+const SECTION_TITLE = 'm-0 mb-1 text-xs font-semibold text-fg-subtle'
 const pillTone = (status: AutomationRun['status']) => (status === 'dispatch_failed' ? 'border-diff-del-fg/40 text-diff-del-fg' : status === 'completed' ? 'border-line text-fg' : 'border-line text-fg-muted')
 </script>
 

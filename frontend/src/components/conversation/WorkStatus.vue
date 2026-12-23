@@ -57,12 +57,12 @@ const layers = computed(() => {
         :class="layer.leaving ? 'work-state-out absolute inset-y-0 left-0' : changed ? 'work-state-in' : ''"
       >
         <template v-if="layer.state === 'ok'">
-          <svg v-if="!iconless" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-primary" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+          <svg v-if="!iconless" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-ok" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
           <span class="sr-only">concluído</span>
         </template>
         <template v-else-if="layer.state === 'running'">
-          <svg v-if="!iconless" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" class="shrink-0 animate-spin text-secondary-soft motion-reduce:animate-none" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" stroke-linecap="round" /></svg>
-          <span v-if="elapsed" data-test="work-elapsed" class="font-mono tabular-nums text-secondary-soft">{{ elapsed }}</span>
+          <svg v-if="!iconless" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" class="shrink-0 animate-spin text-ok-soft motion-reduce:animate-none" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" stroke-linecap="round" /></svg>
+          <span v-if="elapsed" data-test="work-elapsed" class=" tabular-nums text-ok-soft">{{ elapsed }}</span>
           <span class="sr-only">rodando…</span>
         </template>
         <template v-else-if="layer.state === 'waiting'">

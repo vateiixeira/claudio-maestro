@@ -201,7 +201,7 @@ export function summarizeSubagents(entries: SubagentEntry[]): string {
     .map((status) => [status, entries.filter((e) => e.status === status).length] as const)
     .filter(([, count]) => count > 0)
     .map(([status, count]) => `${count} ${COUNT_WORDS[status][count === 1 ? 0 : 1]}`)
-    .join(' · ')
+    .join(', ')
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

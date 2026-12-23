@@ -237,7 +237,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
       :aria-valuenow="sidebarWidth"
       :aria-valuemin="SIDEBAR_MIN_WIDTH"
       :aria-valuemax="SIDEBAR_MAX_WIDTH"
-      title="Arraste para redimensionar · duplo clique volta ao padrão"
+      title="Arraste para redimensionar, duplo clique volta ao padrão"
       class="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none hover:bg-line-strong focus-visible:bg-fg-muted/40 focus-visible:outline-none"
       @pointerdown="startResize"
       @pointermove="moveResize"
@@ -313,7 +313,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
           class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-line-strong bg-surface px-1.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
           @click="newConversation.open(currentProjectId, currentGroupId)"
         >
-          <span class="text-primary"><IconPlus :size="13" /></span>
+          <span class="text-ok"><IconPlus :size="13" /></span>
           Nova
         </button>
       </div>
@@ -334,7 +334,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
                 :aria-label="sidebarFilterLabel(f, filterCounts[f])"
                 :title="sidebarFilterLabel(f, filterCounts[f])"
                 :aria-pressed="sidebarFilter === f"
-                class="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded px-0.5 font-mono text-[0.6875rem] text-fg-subtle tabular-nums hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-card aria-pressed:text-fg"
+                class="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded px-0.5 text-[0.6875rem] text-fg-subtle tabular-nums hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-card aria-pressed:text-fg"
                 @click="toggleFilter(f)"
               >
                 <span v-if="f === 'unread'" class="mx-0.5 size-[6px] shrink-0 rounded-full bg-info-soft" aria-hidden="true" />
@@ -370,13 +370,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
                       v-if="behindRepo(project)"
                       data-test="project-behind"
                       :title="behindTitle(behindRepo(project)!, now)"
-                      class="inline-flex shrink-0 items-center self-center text-secondary-soft"
+                      class="inline-flex shrink-0 items-center self-center text-info-soft"
                     ><IconArrowDown :size="10" :stroke-width="2.6" /><span class="sr-only">{{ behindSrText(behindRepo(project)!) }}</span></span>
                   </span>
                   <span v-if="!project.available" class="text-xs text-fg-subtle">pasta indisponível</span>
                   <span v-if="git.limitReached(project.id)" data-test="repo-limit" class="text-xs text-fg-muted">Só os 50 primeiros repositórios</span>
                 </span>
-                <span v-if="runningIn(project.id)" data-test="project-running" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary-soft">
+                <span v-if="runningIn(project.id)" data-test="project-running" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-ok-soft">
                   <DisplayStateIcon display="running" :size="11" /><span data-test="project-running-count">{{ runningIn(project.id) }}</span><span class="sr-only"> em execução</span>
                 </span>
                 <span v-if="waitingIn(project.id)" data-test="project-waiting" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
@@ -406,7 +406,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
 
         <section v-if="split.others.length" aria-labelledby="sidebar-others-title" class="flex flex-col gap-px">
           <div class="flex h-[30px] items-center pl-2.5">
-            <h2 id="sidebar-others-title" data-test="section-title" class="font-mono text-[0.6875rem] font-normal tracking-[0.08em] text-fg-subtle uppercase">Outros projetos</h2>
+            <h2 id="sidebar-others-title" data-test="section-title" class=" text-xs font-normal text-fg-subtle">Outros projetos</h2>
           </div>
           <button
             type="button"
@@ -441,7 +441,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
                     v-if="behindRepo(project)"
                     data-test="project-behind"
                     :title="behindTitle(behindRepo(project)!, now)"
-                    class="inline-flex shrink-0 items-center self-center text-secondary-soft"
+                    class="inline-flex shrink-0 items-center self-center text-info-soft"
                   ><IconArrowDown :size="10" :stroke-width="2.6" /><span class="sr-only">{{ behindSrText(behindRepo(project)!) }}</span></span>
                 </span>
                 <span v-if="!project.available" class="text-xs text-fg-subtle">pasta indisponível</span>
@@ -460,7 +460,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
       </div>
       <div v-if="socket.status.value === 'connected'" class="flex min-h-8 shrink-0 items-center gap-1 border-t border-line px-1.5">
         <span data-test="connection-ok" class="flex min-w-0 items-center gap-1 whitespace-nowrap text-[0.6875rem] text-fg-subtle">
-          <span class="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />Conectado
+          <span class="size-1.5 shrink-0 rounded-full bg-ok" aria-hidden="true" />Conectado
         </span>
       </div>
       <UpdatedNotice />
@@ -474,7 +474,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
           :aria-label="`Versão ${updates.state.latest?.version} disponível. Você está na ${updates.state.current}.`"
           @click="updates.openModal()"
         >
-          v{{ updates.state.current }} <span class="text-secondary">· {{ updates.state.latest?.version }} disponível</span>
+          v{{ updates.state.current }}<span class="text-info">, {{ updates.state.latest?.version }} disponível</span>
         </button>
         <a
           v-else

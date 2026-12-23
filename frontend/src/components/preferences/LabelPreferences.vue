@@ -313,7 +313,7 @@ const TEXT_BUTTON =
     </p>
 
     <template v-else>
-      <div :class="ROW" class="h-7 border-b border-line-strong font-mono text-[0.65625rem] font-semibold tracking-[0.08em] text-fg-subtle uppercase" aria-hidden="true">
+      <div :class="ROW" class="h-7 border-b border-line-strong text-xs font-semibold text-fg-subtle" aria-hidden="true">
         <span>Etiqueta</span>
         <span>Cor</span>
         <span>Uso</span>

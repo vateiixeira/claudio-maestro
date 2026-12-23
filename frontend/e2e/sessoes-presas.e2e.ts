@@ -64,19 +64,19 @@ test('a lista mostra segundo plano, agendamentos, comando longo e sessão parada
 
   const background = row(page, BACKGROUND)
   await expect(background.getByTestId('row-attention')).toHaveCount(0)
-  await expect(background).toContainText('1 comando · 1 subagente')
+  await expect(background).toContainText('1 comando, 1 subagente')
 
   const crons = row(page, CRONS).getByTestId('cron-badge')
   await expect(crons).toHaveText('2 agendamentos')
-  await expect(crons).toHaveAttribute('title', '*/5 * * * * · Confira a CI\n0 9 * * * · Resuma o dia')
+  await expect(crons).toHaveAttribute('title', '*/5 * * * *, Confira a CI\n0 9 * * *, Resuma o dia')
 
   const stalled = row(page, STALLED).getByTestId('row-attention')
   await expect(stalled).toHaveAttribute('data-kind', 'stalled')
-  await expect(stalled).toHaveText(/Parece parada · \d+ min/)
+  await expect(stalled).toHaveText(/Parece parada, \d+ min/)
 
   const long = row(page, LONG_TOOL).getByTestId('row-attention')
   await expect(long).toHaveAttribute('data-kind', 'long_tool')
-  await expect(long).toHaveText(/Comando há 1\d min · pytest backend\/tests/)
+  await expect(long).toHaveText(/Comando há 1\d min, pytest backend\/tests/)
 
   // "Em execução" counts the background work along with the running ones.
   await page.locator('[data-test="conversations-chip"][data-state="em-execucao"]').click()

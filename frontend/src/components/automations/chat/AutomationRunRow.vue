@@ -126,7 +126,7 @@ const status = computed(() => {
   const { trigger, scheduledFor, dispatchedAt } = run.value
   if (isWait.value) {
     if (trigger === 'event') return WAIT_HAPPENED
-    return deadlineTime.value === null ? RUN_DEADLINE_REACHED : `${RUN_DEADLINE_REACHED} · ${minuteText(deadlineTime.value)}`
+    return deadlineTime.value === null ? RUN_DEADLINE_REACHED : `${RUN_DEADLINE_REACHED}, ${minuteText(deadlineTime.value)}`
   }
   if (trigger !== 'scheduled') return ''
   if (isLate.value) return fill(RUN_DUE_RAN, { due: minuteText(scheduledFor!), ran: minuteText(dispatchedAt!) })

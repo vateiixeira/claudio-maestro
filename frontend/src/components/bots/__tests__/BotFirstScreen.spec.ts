@@ -33,7 +33,7 @@ describe('BotFirstScreen', () => {
     expect(avatar.classes()).toContain('motion-safe:animate-pulse')
     expect(avatar.get('[data-test="bot-avatar"]').attributes('style')).toContain('width: 96px')
     expect(w.get('[data-test="first-screen-name"]').text()).toBe('Ana')
-    expect(w.get('[data-test="first-screen-subtitle"]').text()).toBe('Seu novo bot · usa o Claude')
+    expect(w.get('[data-test="first-screen-subtitle"]').text()).toBe('Seu novo bot, usa o Claude')
   })
 
   it('o cartão de passos diz o estado de cada um com texto, não só com cor', () => {

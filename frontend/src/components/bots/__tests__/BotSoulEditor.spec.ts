@@ -61,7 +61,7 @@ describe('BotSoulEditor', () => {
     const wrapper = await mountEditor()
     expect(wrapper.get('[data-test="soul-read"] h1').text()).toBe('Ana')
     expect(wrapper.find('[data-test="soul-textarea"]').exists()).toBe(false)
-    expect(wrapper.get('[data-test="soul-stats"]').text()).toBe('Linhas: 3 · Palavras: 5')
+    expect(wrapper.get('[data-test="soul-stats"]').text()).toBe('Linhas: 3, Palavras: 5')
     expect(wrapper.get('[data-test="soul-status"]').text()).toBe('Salvo')
   })
 

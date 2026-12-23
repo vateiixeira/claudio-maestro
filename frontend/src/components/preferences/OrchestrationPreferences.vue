@@ -120,7 +120,7 @@ async function installSkill() {
   }
 }
 
-const label = 'font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase'
+const label = ' text-xs text-fg-subtle'
 const row = 'flex items-center gap-4 border-b border-line py-3'
 const num = 'h-[30px] w-16 rounded-lg border border-line-strong bg-elevated px-2 text-center font-mono text-sm text-fg outline-none focus:border-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40'
 </script>
@@ -189,7 +189,7 @@ const num = 'h-[30px] w-16 rounded-lg border border-line-strong bg-elevated px-2
               Ensina o Claude a usar <code class="font-mono">maestro orchestration</code>.<template v-if="skill"> Fica em <span data-test="orch-skill-path" class="font-mono break-all">{{ skill.path }}</span>.</template>
             </p>
           </div>
-          <span v-if="skillCurrent || justInstalled && skillInstalled" data-test="orch-skill-status" role="status" class="font-mono text-xs text-primary-soft">Instalada.</span>
+          <span v-if="skillCurrent || justInstalled && skillInstalled" data-test="orch-skill-status" role="status" class="font-mono text-xs text-ok-soft">Instalada.</span>
           <button
             type="button"
             data-test="orch-skill-install"

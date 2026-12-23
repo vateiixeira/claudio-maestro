@@ -19,7 +19,7 @@ const store = useDigestStore()
 const tick = useMinuteClock()
 const nowDate = computed(() => { void tick.value; return new Date() })
 
-const title = computed(() => `Enquanto você estava fora · ${formatActivity(props.since, nowDate.value)}`)
+const title = computed(() => `Enquanto você estava fora, ${formatActivity(props.since, nowDate.value)}`)
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const countsText = computed(() => {
@@ -28,7 +28,7 @@ const countsText = computed(() => {
   if (turns) parts.push(plural(turns, 'turno', 'turnos'))
   if (actions) parts.push(plural(actions, 'ação', 'ações'))
   if (files) parts.push(plural(files, 'arquivo alterado', 'arquivos alterados'))
-  return parts.join(' · ')
+  return parts.join(', ')
 })
 
 const enabled = computed(() => store.status?.enabled === true)

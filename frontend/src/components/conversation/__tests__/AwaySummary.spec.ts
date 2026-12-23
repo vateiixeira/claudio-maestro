@@ -60,15 +60,15 @@ describe('card "Enquanto você estava fora"', () => {
   it('mostra o cabeçalho com há quanto tempo e as contagens', async () => {
     stub(OFF, null)
     const w = await mountCard()
-    expect(w.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora · há 42 min')
+    expect(w.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
     expect(w.find('[data-test="away-title"]').classes()).toContain('cap')
-    expect(w.find('[data-test="away-counts"]').text()).toBe('2 turnos · 14 ações · 3 arquivos alterados')
+    expect(w.find('[data-test="away-counts"]').text()).toBe('2 turnos, 14 ações, 3 arquivos alterados')
   })
 
   it('usa o singular e esconde o que é zero', async () => {
     stub(OFF, null)
     const w = await mountCard({ turns: 1, actions: 1, files: 0 })
-    expect(w.find('[data-test="away-counts"]').text()).toBe('1 turno · 1 ação')
+    expect(w.find('[data-test="away-counts"]').text()).toBe('1 turno, 1 ação')
   })
 
   it('usa a aparência de painel do desenho', async () => {

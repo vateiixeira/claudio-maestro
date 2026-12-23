@@ -81,7 +81,7 @@ describe('AutomationRunHistory', () => {
         nextCursor: null,
       },
     })
-    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('3 runs · 2 concluídos')
+    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('3 runs, 2 concluídos')
     expect(wrapper.find('[data-test="history-more"]').exists()).toBe(false)
   })
 
@@ -91,14 +91,14 @@ describe('AutomationRunHistory', () => {
       'limit=25&cursor=c1': { runs: runs(1, 5), nextCursor: null },
     })
     expect(wrapper.findAll('[data-test="history-run"]')).toHaveLength(25)
-    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('25+ runs · 25 concluídos')
+    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('25+ runs, 25 concluídos')
     const more = wrapper.get('[data-test="history-more"]')
     expect(more.text()).toBe('Carregar mais')
     await more.trigger('click')
     await flushPromises()
     expect(urls).toEqual(['limit=25', 'limit=25&cursor=c1'])
     expect(wrapper.findAll('[data-test="history-run"]')).toHaveLength(30)
-    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('30 runs · 30 concluídos')
+    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('30 runs, 30 concluídos')
     expect(wrapper.find('[data-test="history-more"]').exists()).toBe(false)
   })
 

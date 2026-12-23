@@ -116,23 +116,23 @@ describe('cartão "Memória atualizada"', () => {
   it('recolhido mostra o título e o resumo (três categorias viram o total)', () => {
     const w = mount(NoticeBlock, { props: { item: notice({ text: '2 adicionadas', memory }) } })
     const card = w.get('[data-test="memory-card"]')
-    expect(card.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada · 4 alterações')
+    expect(card.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada, 4 alterações')
     expect(card.find('[data-test="memory-card-body"]').exists()).toBe(false)
   })
 
   it('com até duas categorias junta os resumos por vírgula', () => {
     const w = mount(NoticeBlock, { props: { item: notice({ memory: { added: ['a', 'b'], removed: ['c'], files: ['MEMORY.md'] } }) } })
-    expect(w.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada · 2 adicionados, 1 removido')
+    expect(w.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada, 2 adicionados, 1 removido')
   })
 
   it('usa o singular com uma só linha e uma só nota', () => {
     const w = mount(NoticeBlock, { props: { item: notice({ memory: { added: ['a'], removed: [], files: ['MEMORY.md', 'memory/x.md'] } }) } })
-    expect(w.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada · 1 adicionado, 1 nota alterada')
+    expect(w.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada, 1 adicionado, 1 nota alterada')
   })
 
   it('só o índice alterado vira uma alteração', () => {
     const w = mount(NoticeBlock, { props: { item: notice({ memory: { added: [], removed: [], files: ['MEMORY.md'] } }) } })
-    expect(w.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada · 1 alteração')
+    expect(w.get('[data-test="memory-card-toggle"]').text()).toBe('Memória atualizada, 1 alteração')
   })
 
   it('aberto lista os fatos adicionados, os removidos e os arquivos', async () => {

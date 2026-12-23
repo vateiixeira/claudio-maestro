@@ -138,7 +138,7 @@ test('o separador de cada turno traz o número e as contagens do turno', async (
   await expect(numbers).toHaveText(['Turno 1', 'Turno 2'])
   // The first turn has no action; the second has 6 actions and one file edited.
   await expect(page.getByTestId('turn-stats')).toHaveCount(1)
-  await expect(page.getByTestId('turn-stats')).toHaveText('6 ações · 1 arquivo alterado')
+  await expect(page.getByTestId('turn-stats')).toHaveText('6 ações, 1 arquivo alterado')
 })
 
 test('o bloco aberto, a falha e o compositor não geram rolagem horizontal em 360, 768 e 1440', async ({ page }) => {

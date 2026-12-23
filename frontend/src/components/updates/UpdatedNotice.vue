@@ -13,7 +13,7 @@ const updates = useUpdatesStore()
     role="status"
     class="flex min-w-0 shrink-0 items-center gap-1.5 px-4 pb-1 font-mono text-xs text-fg-subtle"
   >
-    <IconCheck :size="12" class="shrink-0 text-primary" />
+    <IconCheck :size="12" class="shrink-0 text-ok" />
     <span class="min-w-0 truncate">
       Atualizado para {{ updates.state.last_result.to }}
       <span class="text-fg-subtle">(antes {{ updates.state.last_result.from }})</span>

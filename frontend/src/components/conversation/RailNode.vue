@@ -26,7 +26,7 @@ const TONE = {
   error: 'text-diff-del-fg',
 }
 const DOT: Partial<Record<NodeKind, string>> = {
-  text: 'bg-fg-muted', task: 'bg-fg-muted', info: 'bg-fg-subtle', warning: 'bg-secondary',
+  text: 'bg-fg-muted', task: 'bg-fg-muted', info: 'bg-fg-subtle', warning: 'bg-warning-soft',
 }
 
 // Middle of the first line of the card next to the node, from the top of the item (px).
@@ -48,7 +48,7 @@ const tone = computed(() => {
   if (props.kind === 'thinking') return TONE.think
   if (props.kind === 'waiting') return TONE.waiting
   if (props.kind === 'error') return TONE.error
-  if (props.kind === 'running') return 'border-secondary'
+  if (props.kind === 'running') return 'border-ok'
   return workKind.value ? TONE[WORK_KINDS[workKind.value]] : ''
 })
 </script>
@@ -73,7 +73,7 @@ const tone = computed(() => {
         stroke="currentColor"
         stroke-width="2.6"
         stroke-linecap="round"
-        class="shrink-0 animate-spin text-secondary motion-reduce:animate-none"
+        class="shrink-0 animate-spin text-ok motion-reduce:animate-none"
       >
         <path d="M12 3a9 9 0 1 1-9 9" />
       </svg>

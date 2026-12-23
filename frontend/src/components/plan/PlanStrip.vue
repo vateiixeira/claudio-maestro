@@ -141,7 +141,7 @@ async function openPlan() {
         <IconChevron :open="open" :size="12" class="self-center text-fg-subtle duration-(--motion-enter) ease-(--ease-maestro)" />
         <span class="max-w-[35%] shrink-0 truncate text-xs text-fg-subtle">{{ plan.title }}</span>
         <span class="min-w-0 truncate text-fg">{{ planPosition(plan) }}</span>
-        <span v-if="stopped" class="shrink-0 text-xs text-fg-subtle">· parado</span>
+        <span v-if="stopped" class="shrink-0 text-xs text-fg-subtle">parado</span>
       </button>
       <MarkdownViewLink v-if="viewHref" :href="viewHref" />
       <button
@@ -171,7 +171,7 @@ async function openPlan() {
           :data-status="status"
           class="h-1.5 min-w-0 flex-1 rounded-full"
           :class="{
-            'bg-primary': status === 'done' && !stopped,
+            'bg-ok': status === 'done' && !stopped,
             'bg-fg-muted': status === 'done' && stopped,
             'bg-[color-mix(in_srgb,var(--color-primary)_45%,var(--color-elevated))]': status === 'current',
             'bg-elevated': status === 'queued',
@@ -181,7 +181,7 @@ async function openPlan() {
       <div
         v-else
         class="h-full rounded-full transition-[width]"
-        :class="stopped ? 'bg-fg-muted' : 'bg-primary'"
+        :class="stopped ? 'bg-fg-muted' : 'bg-ok'"
         :style="{ width: plan.total > 0 ? `${Math.min(100, (plan.done / plan.total) * 100)}%` : '0%' }"
       />
     </div>
@@ -196,7 +196,7 @@ async function openPlan() {
     >
       <div
         class="h-full rounded-full transition-[width]"
-        :class="stopped ? 'bg-fg-muted' : 'bg-primary'"
+        :class="stopped ? 'bg-fg-muted' : 'bg-ok'"
         :style="{ width: plan.total > 0 ? `${Math.min(100, (plan.done / plan.total) * 100)}%` : '0%' }"
       />
     </div>
@@ -208,7 +208,7 @@ async function openPlan() {
       class="flex w-fit items-center gap-1.5 rounded-md py-0.5 text-left text-xs text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
       @click="doneOpen = !doneOpen"
     >
-      <IconCheck :size="12" class="text-primary" />
+      <IconCheck :size="12" class="text-ok" />
       {{ doneCount }} {{ doneCount === 1 ? 'concluída' : 'concluídas' }}
       <IconChevron :open="doneOpen" :size="10" class="text-fg-subtle duration-(--motion-enter) ease-(--ease-maestro)" />
     </button>
@@ -231,7 +231,7 @@ async function openPlan() {
         class="flex items-baseline gap-2 text-sm"
         :class="{
           'text-fg-muted': statusOf(task, index) === 'done',
-          'font-medium text-primary-soft': statusOf(task, index) === 'current',
+          'font-medium text-ok-soft': statusOf(task, index) === 'current',
           'text-fg': statusOf(task, index) === 'queued',
         }"
       >

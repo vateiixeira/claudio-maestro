@@ -49,7 +49,7 @@ describe('AutomationDetail', () => {
     const { wrapper } = await mountDetail(makeAutomation())
     expect(wrapper.get('h2').text()).toBe('Resumo diário')
     expect(text(wrapper, 'automation-detail-state')).toBe('Ativa')
-    expect(text(wrapper, 'automation-detail-line')).toBe('Todo dia às 08:30 · Bot · Ana')
+    expect(text(wrapper, 'automation-detail-line')).toBe('Todo dia às 08:30, Bot, Ana')
   })
 
   it('pausada ganha o selo Pausada e o Próximo run diz Pausada', async () => {
@@ -146,7 +146,7 @@ describe('AutomationDetail', () => {
 
     it('Execução de bot com agente próprio mostra o nome do modelo e o raciocínio em palavras', async () => {
       const { wrapper } = await mountDetail(makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { model: 'sonnet', effort: 'xhigh' } } }))
-      expect(text(wrapper, 'execution-agent')).toBe('Sonnet · raciocínio muito alto')
+      expect(text(wrapper, 'execution-agent')).toBe('Sonnet, raciocínio muito alto')
     })
 
     it('só o raciocínio próprio também aparece, e um modelo que o catálogo não conhece fica como foi salvo', async () => {
@@ -180,7 +180,7 @@ describe('AutomationDetail', () => {
     it('a sessão nova a cada run e o modelo da automação', async () => {
       const { wrapper } = await mountDetail(makeAutomation({ bot: null, projectId: 7, reuseSession: false, model: 'haiku', effort: 'high' }))
       expect(text(wrapper, 'execution-session')).toBe('Nova a cada run')
-      expect(text(wrapper, 'execution-agent')).toBe('Haiku 4.5 · raciocínio alto')
+      expect(text(wrapper, 'execution-agent')).toBe('Haiku 4.5, raciocínio alto')
     })
   })
 

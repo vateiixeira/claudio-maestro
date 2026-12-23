@@ -319,7 +319,7 @@ async function remove(): Promise<void> {
       <p
         v-if="!project.available && !scratch"
         id="new-session-hint"
-        class="flex items-start gap-2 rounded-lg border border-secondary/40 bg-card px-4 py-3 text-sm text-secondary-soft"
+        class="flex items-start gap-2 rounded-lg border border-warning-soft/40 bg-card px-4 py-3 text-sm text-warning-soft"
       >
         <SessionStateIcon state="awaiting_decision" :size="14" class="mt-0.5" />
         <span>
@@ -343,7 +343,7 @@ async function remove(): Promise<void> {
         aria-labelledby="confirm-remove-title"
         aria-describedby="confirm-remove-text"
         @keydown.esc.prevent="cancelRemove"
-        class="flex flex-col gap-3 rounded-lg border border-secondary/60 bg-card px-5 py-4"
+        class="flex flex-col gap-3 rounded-lg border border-diff-del-fg/60 bg-card px-5 py-4"
       >
         <h2 id="confirm-remove-title" class="m-0 text-base font-semibold">Remover o projeto {{ project.name }}?</h2>
         <p id="confirm-remove-text" class="m-0 text-sm text-fg-muted">
@@ -355,7 +355,7 @@ async function remove(): Promise<void> {
           <button
             type="button"
             data-test="confirm-remove-ok"
-            class="h-11 rounded-lg bg-secondary px-4 font-semibold text-secondary-fg hover:bg-secondary-soft disabled:opacity-40"
+            class="h-11 rounded-lg bg-diff-del-fg px-4 font-semibold text-bg hover:brightness-110 disabled:opacity-40"
             :disabled="removing"
             @click="remove"
           >
@@ -375,7 +375,7 @@ async function remove(): Promise<void> {
 
       <div v-if="!scratch" role="tablist" aria-label="Áreas do projeto" class="flex min-w-0 gap-1 overflow-x-auto border-b border-line">
         <button v-for="(tab, index) in TABS" :key="tab.id" :ref="el => { if (el) tabButtons[index] = el as HTMLButtonElement }" :id="`project-tab-${tab.id}`" type="button" role="tab" :data-test="`project-tab-${tab.id}`" :aria-selected="activeTab === tab.id" aria-controls="project-tabpanel" :tabindex="activeTab === tab.id ? 0 : -1" class="-mb-px flex h-11 shrink-0 items-center gap-2 border-0 border-b-2 bg-transparent px-3 text-[0.90625rem] font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" :class="activeTab === tab.id ? 'border-primary text-fg' : 'border-transparent text-fg-muted hover:text-fg'" @click="selectTab(tab.id)" @keydown="tabKey($event, index)">
-          {{ tab.label }}<span v-if="tab.id === 'git' && gitTabCount" data-test="project-tab-git-count" class="font-mono text-[0.71875rem] tabular-nums text-secondary-soft">{{ gitTabCount }}</span><span v-else-if="tab.id !== 'git' && tabCount[tab.id]" data-test="project-tab-count" class="font-mono text-[0.71875rem] tabular-nums text-fg-subtle">{{ tabCount[tab.id] }}</span>
+          {{ tab.label }}<span v-if="tab.id === 'git' && gitTabCount" data-test="project-tab-git-count" class=" text-[0.71875rem] tabular-nums text-info-soft">{{ gitTabCount }}</span><span v-else-if="tab.id !== 'git' && tabCount[tab.id]" data-test="project-tab-count" class=" text-[0.71875rem] tabular-nums text-fg-subtle">{{ tabCount[tab.id] }}</span>
         </button>
       </div>
       <div id="project-tabpanel" :role="scratch ? undefined : 'tabpanel'" :aria-labelledby="scratch ? undefined : `project-tab-${activeTab}`" class="min-w-0">

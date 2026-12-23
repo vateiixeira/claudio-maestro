@@ -90,7 +90,7 @@ describe('play nos blocos de comando', () => {
     expect(label(wrapper)).toBe('Rodando…')
     SOCKETS.instances[0]!.emit({ type: 'run', run_id: 'r1', state: 'sent', exit_code: 0 })
     await flushPromises()
-    expect(label(wrapper)).toBe('Enviado · código 0')
+    expect(label(wrapper)).toBe('Enviado, código 0')
     expect(wrapper.find('.code-block').attributes('data-run-state')).toBe('sent')
   })
 
@@ -111,7 +111,7 @@ describe('play nos blocos de comando', () => {
     await flushPromises()
     await wrapper.setProps({ item: item('```bash\nls\n```\n\nmais texto depois') })
     await flushPromises()
-    expect(label(wrapper)).toBe('Enviado · código 1')
+    expect(label(wrapper)).toBe('Enviado, código 1')
     expect(wrapper.find('.code-block').attributes('data-run-state')).toBe('sent')
   })
 

@@ -66,12 +66,12 @@ describe('BotLookAroundRow', () => {
 
   it('o title diz o próximo e a frequência', async () => {
     const { wrapper } = await mountRow()
-    expect(wrapper.attributes('title')).toBe('Próximo Hoje às 12h · dias úteis, das 8h às 20h, a cada 4 horas')
+    expect(wrapper.attributes('title')).toBe('Próximo Hoje às 12h, dias úteis, das 8h às 20h, a cada 4 horas')
   })
 
   it('o title junta quando rodou da última vez', async () => {
     const { wrapper } = await mountRow({}, makeUpNext({ nextAt: NOW + 2 * HOUR, lastLookedAt: NOW - 2 * HOUR }))
-    expect(wrapper.attributes('title')).toBe('Próximo Hoje às 12h · dias úteis, das 8h às 20h, a cada 4 horas. Rodou 08h')
+    expect(wrapper.attributes('title')).toBe('Próximo Hoje às 12h, dias úteis, das 8h às 20h, a cada 4 horas. Rodou 08h')
   })
 
   it('sem próximo e já tendo olhado: "Roda ..."', async () => {
@@ -82,7 +82,7 @@ describe('BotLookAroundRow', () => {
 
   it('antes do primeiro look: "Depois da sua primeira conversa"', async () => {
     const { wrapper } = await mountRow({}, makeUpNext())
-    expect(wrapper.attributes('title')).toBe('Depois da sua primeira conversa · depois, dias úteis, das 8h às 20h, a cada 4 horas')
+    expect(wrapper.attributes('title')).toBe('Depois da sua primeira conversa, depois, dias úteis, das 8h às 20h, a cada 4 horas')
   })
 
   it('na hora de olhar mostra "Na hora de olhar" no fim', async () => {

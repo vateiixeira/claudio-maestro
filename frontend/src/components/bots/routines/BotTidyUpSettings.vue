@@ -115,10 +115,10 @@ const row = 'flex flex-wrap items-center gap-4 border-b border-line py-3'
           <div class="text-sm font-medium text-fg">{{ TIDY_LAST }}</div>
           <p class="m-0 text-xs text-fg-muted">
             <span data-test="tidy-up-last">{{ lastText }}</span>
-            <template v-if="last"> · <button
+            <template v-if="last">, <button
               type="button"
               data-test="tidy-up-review"
-              class="cursor-pointer border-0 bg-transparent p-0 text-xs text-primary underline hover:no-underline focus-visible:outline-2 focus-visible:outline-primary"
+              class="cursor-pointer border-0 bg-transparent p-0 text-xs text-ok underline hover:no-underline focus-visible:outline-2 focus-visible:outline-primary"
               @click="reviewing = true"
             >{{ TIDY_REVIEW }}</button></template>
           </p>

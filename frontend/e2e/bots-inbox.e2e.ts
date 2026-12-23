@@ -24,7 +24,7 @@ test.describe('itens dos bots na Inbox', () => {
       await expect(row).toHaveCount(1)
       await expect(row.getByTestId('inbox-item-bot')).toHaveText('Bot Inbox Linha')
       await expect(row.getByTestId('inbox-item-title')).toHaveText('Escolher cor')
-      await expect(row.getByTestId('inbox-item-context')).toHaveText(`#${item.number} · Qual cor?`)
+      await expect(row.getByTestId('inbox-item-context')).toHaveText(`#${item.number}, Qual cor?`)
       await expect(row.getByRole('button', { name: `Bot Inbox Linha: item ${item.number}, Escolher cor` })).toBeVisible()
 
       await page.goto('/inbox?aba=todas')

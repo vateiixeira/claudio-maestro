@@ -14,7 +14,7 @@ defineEmits<{ start: []; dismiss: [] }>()
 
 const link = computed(() => (props.suggestion.link ? safeHttpUrl(props.suggestion.link) : null))
 const linkLabel = computed(() => (link.value ? suggestionLinkLabel(link.value) : ''))
-const description = computed(() => [props.suggestion.why, linkLabel.value].filter(Boolean).join(' · '))
+const description = computed(() => [props.suggestion.why, linkLabel.value].filter(Boolean).join(', '))
 const descriptionId = `suggestion-why-${useId()}`
 </script>
 
@@ -34,7 +34,7 @@ const descriptionId = `suggestion-why-${useId()}`
       <IconGithub v-if="suggestion.source === 'github'" data-test="suggestion-github" :size="14" class="text-fg-muted" />
       <span v-else data-test="suggestion-source-gap" class="inline-block size-3.5 shrink-0" aria-hidden="true" />
       <span data-test="suggestion-title" class="min-w-0 truncate">{{ suggestion.title }}</span>
-      <span v-if="unseen" data-test="suggestion-unseen" class="size-1.5 shrink-0 rounded-full bg-primary"><span class="sr-only">{{ SUGGESTION_UNSEEN }}</span></span>
+      <span v-if="unseen" data-test="suggestion-unseen" class="size-1.5 shrink-0 rounded-full bg-ok"><span class="sr-only">{{ SUGGESTION_UNSEEN }}</span></span>
       <span v-if="link" :id="descriptionId" class="sr-only">{{ description }}</span>
     </component>
     <button

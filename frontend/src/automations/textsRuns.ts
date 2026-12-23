@@ -1,6 +1,6 @@
 // Texts of the history of the runs of an automation and of the page of one run (plan TX 5, RA U 6.4).
 
-export const HISTORY_SUMMARY = '{count} runs · {completed} concluídos' // "{{count}} runs · {{completed}} completed"
+export const HISTORY_SUMMARY = '{count} runs, {completed} concluídos' // "{{count}} runs, {{completed}} completed"
 export const HISTORY_COL_RUN = 'Run'
 export const HISTORY_COL_RESULT = 'Resultado' // Result
 export const HISTORY_EMPTY = 'Nenhum run ainda.' // No runs yet.

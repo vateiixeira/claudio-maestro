@@ -9,18 +9,18 @@ import { isScratch, useProjectsStore } from './projects'
 /** Branch as the user reads it: name, "HEAD solto · hash" or "branch indisponível". */
 export function branchText(repo: Pick<GitRepo, 'branch' | 'detached' | 'head' | 'error'>): string {
   if (repo.error) return 'branch indisponível'
-  if (repo.detached) return `HEAD solto · ${repo.head ?? ''}`.trim()
+  if (repo.detached) return `HEAD solto, ${repo.head ?? ''}`.trim()
   return repo.branch ?? 'branch indisponível'
 }
 
 /** Branch of a folder listing: the name, or "HEAD solto · hash" when detached (`branch` is then the hash). */
 export function dirBranchText(branch: string, detached: boolean): string {
-  return detached ? `HEAD solto · ${branch}` : branch
+  return detached ? `HEAD solto, ${branch}` : branch
 }
 
 /** "api · feat/x", or just the branch for the project folder itself. */
 export function repoLabel(repo: GitRepo): string {
-  return repo.rel_path === '.' ? branchText(repo) : `${repo.rel_path} · ${branchText(repo)}`
+  return repo.rel_path === '.' ? branchText(repo) : `${repo.rel_path}, ${branchText(repo)}`
 }
 
 export function changedCount(repo: GitRepo): number {

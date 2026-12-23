@@ -28,7 +28,7 @@ export function lastSuccessText(repo: Pick<GitRepo, 'fetched_at'>, nowMs: number
 export function behindTitle(repo: SyncFields, nowMs: number): string {
   const base = `${commitsText(behindCount(repo))} para baixar${repo.upstream ? ` de ${repo.upstream}` : ''}`
   const ago = checkedAgoText(repo, nowMs)
-  return ago ? `${base} · verificado ${ago}` : base
+  return ago ? `${base}, verificado ${ago}` : base
 }
 
 /** Screen reader text of the arrow: "3 commits para baixar". */

@@ -16,7 +16,7 @@ const texts = (events: BotItemEvent[]) =>
 
 describe('Atividade: automações', () => {
   it('"wait_ended" mostra as palavras que o backend devolveu, sem quem', () => {
-    const words = 'A wait Resposta da Nora acordou quando github.pr_merged · chat chat-7'
+    const words = 'A wait Resposta da Nora acordou quando github.pr_merged, chat chat-7'
     expect(texts([ev(1, 'wait_ended', { id: 'a1' }, { actor: { kind: 'maestro' }, words })])).toEqual([words])
   })
 

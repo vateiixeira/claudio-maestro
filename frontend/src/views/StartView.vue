@@ -52,7 +52,7 @@ onBeforeUnmount(() => deliveries.release())
 const SECTION = 'flex min-w-0 flex-col'
 const SECTION_HEAD = 'flex h-[34px] items-center gap-2 border-b border-line-strong'
 const SECTION_TITLE = 'm-0 text-[0.9375rem] font-semibold tracking-tight'
-const SECTION_COUNT = 'font-mono text-[0.71875rem] text-fg-subtle tabular-nums'
+const SECTION_COUNT = ' text-[0.71875rem] text-fg-subtle tabular-nums'
 const LINK = 'text-[0.8125rem] whitespace-nowrap text-info-soft no-underline hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed text-fg-muted'
 </script>
@@ -114,7 +114,7 @@ const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed te
               class="flex min-w-0 items-start gap-2.5 border-b border-line px-1 py-2.5 text-fg no-underline"
               :class="d.session_id ? 'hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary' : ''"
             >
-              <span class="mt-[0.1875rem] w-[2.375rem] shrink-0 font-mono text-[0.71875rem] text-fg-subtle tabular-nums">{{ formatTime(d.finished_at) }}</span>
+              <span class="mt-[0.1875rem] w-[2.375rem] shrink-0 text-[0.71875rem] text-fg-subtle tabular-nums">{{ formatTime(d.finished_at) }}</span>
               <span class="flex min-w-0 grow flex-col gap-1">
                 <span class="line-clamp-2 text-[0.84375rem] leading-5 [overflow-wrap:anywhere]">{{ deliveryTitle(d) }}</span>
                 <span class="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">

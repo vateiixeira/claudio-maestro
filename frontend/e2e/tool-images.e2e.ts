@@ -29,7 +29,7 @@ test.describe('imagens dos resultados de ferramenta', () => {
     const next = page.getByRole('button', { name: 'Próxima imagem' })
 
     await expect(counter).toHaveText('2 de 4')
-    await expect(caption).toHaveText('Read · tela.png')
+    await expect(caption).toHaveText('Read, tela.png')
     await expect(page.getByTestId('image-viewer-image')).toBeVisible()
     await expect(page.getByText('[Imagem omitida]')).toHaveCount(0)
 
@@ -42,7 +42,7 @@ test.describe('imagens dos resultados de ferramenta', () => {
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
     await expect(counter).toHaveText('3 de 4')
-    await expect(caption).toHaveText('Read · tela.png')
+    await expect(caption).toHaveText('Read, tela.png')
     await next.click()
     await expect(counter).toHaveText('4 de 4')
     await expect(caption).toContainText('browser_take_screenshot')

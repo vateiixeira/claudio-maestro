@@ -90,7 +90,7 @@ const age = computed(() => {
       @click="emit('open')"
     >
       <span class="sr-only">{{ NAMES[item.status] }}</span>
-      <span data-test="item-number" class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">#{{ item.number }}</span>
+      <span data-test="item-number" class="shrink-0 text-xs text-fg-subtle tabular-nums">#{{ item.number }}</span>
       <span data-test="item-title" :title="item.title" class="min-w-0 truncate">{{ item.title }}</span>
       <span v-if="unseen" data-test="item-unseen" role="img" :aria-label="ITEM_ROW_UNSEEN" :title="ITEM_ROW_UNSEEN" class="size-1.5 shrink-0 rounded-full bg-fg" />
       <span v-if="stale" data-test="item-stale" role="img" :aria-label="ITEM_ROW_STALE" :title="ITEM_ROW_STALE" class="size-1.5 shrink-0 rounded-full bg-fg-subtle" />

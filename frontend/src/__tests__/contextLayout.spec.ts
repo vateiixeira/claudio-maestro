@@ -151,10 +151,10 @@ describe('contextLayout: linhas', () => {
     const { rows } = contextLayout(PRINT)
     const details = (label: string) => rows.find((r) => r.label === label)!.details
     expect(details('MCP tools')).toEqual([
-      { label: 'claude-mem · smart_search', tokens: 1900 },
-      { label: 'Google Drive · search_files', tokens: 1200 },
+      { label: 'claude-mem, smart_search', tokens: 1900 },
+      { label: 'Google Drive, search_files', tokens: 1200 },
     ])
-    expect(details('MCP tools (deferred)')).toEqual([{ label: 'Claude Docs · batch', tokens: 900 }])
+    expect(details('MCP tools (deferred)')).toEqual([{ label: 'Claude Docs, batch', tokens: 900 }])
     expect(details('Skills')).toEqual([
       { label: 'superpowers:brainstorming', tokens: 400 },
       { label: 'claude-api', tokens: 300 },

@@ -34,7 +34,7 @@ describe('UserMessage', () => {
     expect(w.find('[data-test="user-message-card"]').exists()).toBe(false)
     expect(box.text()).toContain('Rodou no terminal')
     expect(box.text()).toContain('Você')
-    expect(box.text()).toContain('código 1 · 1,9 s')
+    expect(box.text()).toContain('código 1, 1,9 s')
     expect(box.text()).toContain('ls /nada')
     // The output of a failed command is drawn as an error.
     const out = box.findAll('[data-test="pane-toggle"]')[1]!
@@ -47,7 +47,7 @@ describe('UserMessage', () => {
     const ok = mount(UserMessage, {
       props: { item: item({ text: '', terminal_run: { command: 'true', output: 'x', exit_code: 0, duration_ms: 320, notes: [] } }) },
     })
-    expect(ok.find('[data-test="terminal-run-box"]').text()).toContain('código 0 · 320 ms')
+    expect(ok.find('[data-test="terminal-run-box"]').text()).toContain('código 0, 320 ms')
     expect(ok.find('[data-test="work-status"]').attributes('data-status')).toBe('ok')
     const open = mount(UserMessage, {
       props: { item: item({ text: '', terminal_run: { command: 'sleep 9', output: '', exit_code: null, duration_ms: 1897, notes: ['input'] } }) },

@@ -56,10 +56,10 @@ describe('agrupadores entre projetos', () => {
     expect(selectorGroups(groups, sessions, 1).map((g) => g.id)).toEqual([2, 1, 4, 3])
   })
 
-  it('rótulo do seletor: nome puro no projeto de origem, "Nome · Projeto" fora dele', () => {
+  it('rótulo do seletor: nome puro no projeto de origem, "Nome, Projeto" fora dele', () => {
     const projects = [{ id: 1, name: 'api' }, { id: 2, name: 'web' }]
     expect(groupOptionLabel(groups[1]!, 2, projects)).toBe('Pagamento')
-    expect(groupOptionLabel(groups[1]!, 1, projects)).toBe('Pagamento · web')
+    expect(groupOptionLabel(groups[1]!, 1, projects)).toBe('Pagamento, web')
     expect(groupOptionLabel(groups[1]!, 1, [])).toBe('Pagamento')
   })
 

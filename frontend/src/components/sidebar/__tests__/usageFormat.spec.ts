@@ -35,9 +35,9 @@ describe('resetPhrase', () => {
 
 describe('severityClass', () => {
   it('mapeia o nível para a cor da barra', () => {
-    expect(severityClass('normal')).toBe('bg-primary')
-    expect(severityClass('warning')).toBe('bg-secondary')
+    expect(severityClass('normal')).toBe('bg-ok')
+    expect(severityClass('warning')).toBe('bg-warning-soft')
     expect(severityClass('critical')).toBe('bg-diff-del-fg')
-    expect(severityClass('outro')).toBe('bg-primary')
+    expect(severityClass('outro')).toBe('bg-ok')
   })
 })

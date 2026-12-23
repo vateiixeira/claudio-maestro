@@ -235,7 +235,7 @@ async function markAll() {
 <template>
   <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-6 py-6">
     <div class="flex items-center gap-3.5">
-      <h1 class="m-0 font-mono text-sm tracking-[0.08em] text-fg uppercase">Inbox</h1>
+      <h1 class="m-0 text-sm text-fg">Inbox</h1>
     </div>
     <FirstSteps v-if="projects.loaded && !projects.loadError && projects.regular.length === 0" />
     <template v-else>
@@ -275,7 +275,7 @@ async function markAll() {
         >
           <section v-for="group in groups" :key="group.label" :role="triage ? 'group' : undefined" :aria-label="group.label" class="flex flex-col">
             <div class="flex items-center gap-3 py-2">
-              <span class="h-px grow bg-line" /><span data-test="date-group" class="font-mono text-[0.6875rem] tracking-[0.08em] text-fg-subtle uppercase">{{ group.label }}</span><span class="h-px grow bg-line" />
+              <span class="h-px grow bg-line" /><span data-test="date-group" class=" text-xs text-fg-subtle">{{ group.label }}</span><span class="h-px grow bg-line" />
             </div>
             <template v-for="row in group.rows" :key="row.key">
               <InboxItemRow

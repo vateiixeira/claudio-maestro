@@ -48,10 +48,10 @@ function detailsFor(name: string, b: ContextBreakdown): ContextDetailRow[] | nul
   let list: ContextDetailRow[]
   switch (name) {
     case MCP_ROW:
-      list = b.mcp_tools.filter((t) => t.loaded).map((t) => ({ label: `${t.server} · ${t.name}`, tokens: t.tokens }))
+      list = b.mcp_tools.filter((t) => t.loaded).map((t) => ({ label: `${t.server}, ${t.name}`, tokens: t.tokens }))
       break
     case MCP_DEFERRED_ROW:
-      list = b.mcp_tools.filter((t) => !t.loaded).map((t) => ({ label: `${t.server} · ${t.name}`, tokens: t.tokens }))
+      list = b.mcp_tools.filter((t) => !t.loaded).map((t) => ({ label: `${t.server}, ${t.name}`, tokens: t.tokens }))
       break
     case 'Skills':
       list = b.skills.map((s) => ({ label: s.name, tokens: s.tokens }))

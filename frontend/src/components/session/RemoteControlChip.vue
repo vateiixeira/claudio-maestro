@@ -24,7 +24,7 @@ const title = computed(() => {
   switch (props.state) {
     case 'off': return 'Ligar o Remote Control: a sessão aparece no app do Claude'
     case 'connecting': return 'Remote Control conectando…'
-    case 'on': return 'Remote Control ativo · Clique para abrir no claude.ai ou desligar'
+    case 'on': return 'Remote Control ativo, Clique para abrir no claude.ai ou desligar'
     case 'failed': return `Remote Control não conectou: ${props.error ?? 'motivo desconhecido'}. Tentando de novo.`
     default: return 'Remote Control pausado: a conversa está aberta em outro lugar'
   }

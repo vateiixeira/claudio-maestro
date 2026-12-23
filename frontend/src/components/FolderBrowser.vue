@@ -75,7 +75,7 @@ onMounted(() => load())
 
 <template>
   <div class="flex min-w-0 flex-col gap-2.5">
-    <div class="font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase">Escolha a pasta</div>
+    <div class=" text-xs text-fg-subtle">Escolha a pasta</div>
 
     <div class="flex min-w-0 items-center gap-1 font-mono text-[0.8125rem]">
       <button
@@ -138,7 +138,7 @@ onMounted(() => load())
           height="16"
           viewBox="0 0 24 24"
           fill="none"
-          :class="selected === entry.path ? 'stroke-primary' : 'stroke-fg-subtle'"
+          :class="selected === entry.path ? 'stroke-ok' : 'stroke-fg-subtle'"
           stroke-width="2"
           stroke-linecap="round"
           stroke-linejoin="round"

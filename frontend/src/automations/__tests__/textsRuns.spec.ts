@@ -3,7 +3,7 @@ import * as texts from '../textsRuns'
 
 // Each constant against the literal of the plan (TX 5), so a text never changes by accident.
 const LITERALS: Record<string, string> = {
-  HISTORY_SUMMARY: '{count} runs · {completed} concluídos',
+  HISTORY_SUMMARY: '{count} runs, {completed} concluídos',
   HISTORY_COL_RUN: 'Run',
   HISTORY_COL_RESULT: 'Resultado',
   HISTORY_EMPTY: 'Nenhum run ainda.',

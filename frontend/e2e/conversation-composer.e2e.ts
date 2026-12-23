@@ -34,7 +34,7 @@ test('o compositor é uma moldura só: campo e barra de controles dentro, sem di
   await expect(toolbar.getByTestId('composer-options')).toBeVisible()
 
   await expect(page.getByTestId('composer-hint')).toHaveCount(0)
-  await expect(page.getByText('Enter envia · Ctrl+Enter quebra linha')).toHaveCount(0)
+  await expect(page.getByText('Enter envia, Ctrl+Enter quebra linha')).toHaveCount(0)
   const frameBox = (await frame.boundingBox())!
   const fieldBox = (await box.boundingBox())!
   const toolbarBox = (await toolbar.boundingBox())!
@@ -151,7 +151,7 @@ test('com mais de três subagentes a lista vem recolhida e a seta a abre', async
   ])
   await openSeededSession(page)
   const strip = page.getByTestId('composer-frame').getByTestId('subagent-strip')
-  await expect(strip.getByTestId('subagent-counts')).toContainText('1 rodando · 4 concluídos')
+  await expect(strip.getByTestId('subagent-counts')).toContainText('1 rodando, 4 concluídos')
   await expect(strip.getByTestId('subagent-row')).toHaveCount(0)
   const toggle = strip.getByTestId('subagent-summary')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')

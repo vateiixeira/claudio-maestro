@@ -8,7 +8,7 @@ import type { NoticeItem } from '../../../../types/conversation'
 
 enableAutoUnmount(afterEach)
 
-const note = (changes: number | null, text = 'Memória arrumada · 3 mudanças'): NoticeItem => ({
+const note = (changes: number | null, text = 'Memória arrumada, 3 mudanças'): NoticeItem => ({
   type: 'notice',
   id: 'tidy-up:1',
   level: 'info',
@@ -36,7 +36,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('BotTidyNoteLine', () => {
   it('mostra o texto apagado e o botão com as mudanças', async () => {
     const wrapper = await mountLine(note(3))
-    expect(wrapper.get('[data-test="tidy-note"]').text()).toBe('Memória arrumada · 3 mudanças')
+    expect(wrapper.get('[data-test="tidy-note"]').text()).toBe('Memória arrumada, 3 mudanças')
     expect(wrapper.get('[data-test="tidy-note-lead"]').classes()).toContain('text-fg-muted')
     const button = wrapper.get('[data-test="tidy-note-review"]')
     expect(button.text()).toBe('3 mudanças')
@@ -44,7 +44,7 @@ describe('BotTidyNoteLine', () => {
   })
 
   it('usa o singular com uma mudança', async () => {
-    const wrapper = await mountLine(note(1, 'Memória arrumada · 1 mudança'))
+    const wrapper = await mountLine(note(1, 'Memória arrumada, 1 mudança'))
     const button = wrapper.get('[data-test="tidy-note-review"]')
     expect(button.text()).toBe('1 mudança')
     expect(button.attributes('aria-label')).toBe('Revisar 1 mudança')
@@ -63,8 +63,8 @@ describe('BotTidyNoteLine', () => {
   })
 
   it('sem o cartão pinta o texto que veio, sem botão', async () => {
-    const wrapper = await mountLine(note(null, 'Memória arrumada · 2 mudanças'))
-    expect(wrapper.text()).toBe('Memória arrumada · 2 mudanças')
+    const wrapper = await mountLine(note(null, 'Memória arrumada, 2 mudanças'))
+    expect(wrapper.text()).toBe('Memória arrumada, 2 mudanças')
     expect(wrapper.find('[data-test="tidy-note-review"]').exists()).toBe(false)
   })
 })

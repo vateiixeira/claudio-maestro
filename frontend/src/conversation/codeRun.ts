@@ -36,7 +36,7 @@ export function runLabel(state: RunState | 'idle', exitCode: number | null, mess
     case 'running':
       return 'Rodando…'
     case 'sent':
-      return exitCode === null ? 'Enviado' : `Enviado · código ${exitCode}`
+      return exitCode === null ? 'Enviado' : `Enviado, código ${exitCode}`
     case 'interrupted':
       return 'Interrompido'
     case 'failed':

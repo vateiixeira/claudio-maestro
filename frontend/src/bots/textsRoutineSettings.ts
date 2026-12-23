@@ -4,7 +4,7 @@
 export const SCHEDULE_GROUP = 'Agenda'
 
 // Look around
-export const LOOK_LINE = '{every} · olhou {when}'
+export const LOOK_LINE = '{every}, olhou {when}'
 export const LOOK_ABOUT =
   'Lê os seus projetos e o GitHub pelo gh para sugerir próximos passos. Só lê; não pode postar nem mudar arquivos.'
 export const LOOK_HOW_OFTEN = 'Com que frequência'
@@ -14,8 +14,8 @@ export const LOOK_FOCUS = 'Procurar por'
 export const LOOK_FOCUS_PLACEHOLDER = 'PRs esperando por mim, itens parados, issues desta semana'
 export const LOOK_FOCUS_HELP = 'Opcional. Deixe vazio para procurar qualquer coisa que espere por você.'
 export const LOOK_LAST = 'Última olhada'
-export const LOOK_LAST_LINE = '{when} · levou {minutes} min · {count} sugestões'
-export const LOOK_LAST_LINE_ONE = '{when} · levou {minutes} min · 1 sugestão'
+export const LOOK_LAST_LINE = '{when}, levou {minutes} min, {count} sugestões'
+export const LOOK_LAST_LINE_ONE = '{when}, levou {minutes} min, 1 sugestão'
 export const LOOK_FIRST_AT = 'Primeira olhada: {time}'
 export const LOOK_FIRST_LATER = 'A primeira olhada vem algumas horas depois da sua primeira conversa.'
 
@@ -27,16 +27,16 @@ export const TIDY_HOW_OFTEN = 'Com que frequência'
 export const TIDY_HELP =
   'Se este computador estiver dormindo nessa hora, ela roda assim que ele acordar. Só depois de noites com conversas novas. Cada arrumação usa o seu plano do Claude, como uma conversa curta.'
 export const TIDY_LAST = 'Última arrumação'
-export const TIDY_LAST_LINE = '{when} · levou {minutes} min · {count} mudanças'
-export const TIDY_LAST_LINE_ONE = '{when} · levou {minutes} min · 1 mudança'
+export const TIDY_LAST_LINE = '{when}, levou {minutes} min, {count} mudanças'
+export const TIDY_LAST_LINE_ONE = '{when}, levou {minutes} min, 1 mudança'
 export const TIDY_REVIEW = 'Revisar'
 export const TIDY_NOT_YET = 'Ainda não. A primeira vem depois de uma noite com conversas novas.'
 
 // Review of the last tidy-up
 export const REVIEW_TITLE_NIGHT = 'Arrumação desta noite'
 export const REVIEW_TITLE = 'Última arrumação'
-export const REVIEW_SUBTITLE = '{date} · leu {count} conversas · levou {minutes} min'
-export const REVIEW_SUBTITLE_ONE = '{date} · leu 1 conversa · levou {minutes} min'
+export const REVIEW_SUBTITLE = '{date}, leu {count} conversas, levou {minutes} min'
+export const REVIEW_SUBTITLE_ONE = '{date}, leu 1 conversa, levou {minutes} min'
 export const REVIEW_LEARNED = 'Aprendido nas conversas'
 export const REVIEW_TIDIED = 'Arrumado'
 export const REVIEW_MERGED = 'Juntou {count} linhas repetidas'

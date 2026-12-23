@@ -73,12 +73,12 @@ test.describe('configurações das rotinas do bot', () => {
       })
       expect(seeded.status(), await seeded.text()).toBe(200)
 
-      await expect(tidy.getByTestId('tidy-up-last')).toContainText('levou 3 min · 8 mudanças')
+      await expect(tidy.getByTestId('tidy-up-last')).toContainText('levou 3 min, 8 mudanças')
       await tidy.getByRole('button', { name: 'Revisar' }).click()
 
       const review = page.getByRole('dialog')
       await expect(review).toBeVisible()
-      await expect(review.getByTestId('review-subtitle')).toContainText('leu 4 conversas · levou 3 min')
+      await expect(review.getByTestId('review-subtitle')).toContainText('leu 4 conversas, levou 3 min')
       await expect(review.getByTestId('review-learned-title')).toHaveText('Aprendido nas conversas')
       await expect(review.getByTestId('review-learned')).toContainText('O cliente prefere respostas curtas')
       await expect(review.getByTestId('review-tidied-title')).toHaveText('Arrumado')

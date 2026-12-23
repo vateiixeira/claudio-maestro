@@ -16,7 +16,7 @@ describe('DisplayStateIcon', () => {
 
   it('draws the running arc in the primary color', () => {
     const wrapper = mount(DisplayStateIcon, { props: { display: 'running' } })
-    expect(wrapper.html()).toContain('stroke-primary')
+    expect(wrapper.html()).toContain('stroke-ok')
   })
 
   it('scales the spinner with the size prop', () => {
@@ -63,14 +63,14 @@ describe('DisplayStateIcon', () => {
 
   it('stops the running arc and greys it out when quiet (a count of zero)', () => {
     const loud = mount(DisplayStateIcon, { props: { display: 'running' } }).find('svg')
-    expect(loud.classes()).toContain('stroke-primary')
+    expect(loud.classes()).toContain('stroke-ok')
     expect(loud.classes()).toContain('motion-safe:animate-spin')
     const quiet = mount(DisplayStateIcon, { props: { display: 'running', quiet: true } })
     expect(quiet.attributes('data-shape')).toBe('spinner')
     expect(quiet.attributes('data-quiet')).toBe('true')
     const svg = quiet.find('svg')
     expect(svg.classes()).toContain('stroke-fg-subtle')
-    expect(svg.classes()).not.toContain('stroke-primary')
+    expect(svg.classes()).not.toContain('stroke-ok')
     expect(svg.classes()).not.toContain('motion-safe:animate-spin')
   })
 
@@ -86,6 +86,6 @@ describe('DisplayStateIcon em segundo plano', () => {
     expect(wrapper.attributes('data-shape')).toBe('background')
     expect(wrapper.html()).not.toContain('animate-spin')
     expect(wrapper.html()).not.toContain('stroke-secondary')
-    expect(wrapper.html()).toContain('stroke-primary')
+    expect(wrapper.html()).toContain('stroke-ok')
   })
 })

@@ -60,7 +60,7 @@ test('a faixa mostra o selo do coordenador, a contagem e o "Manter aberta" que v
     coordinatorSessionId: coordinator.session_id, coordinatorTitle: coordinator.title, autoReleaseAt: Math.floor(Date.now() / 1000) + 100,
   }))
   await expect(banner(page)).toBeVisible()
-  await expect(banner(page)).toContainText('Terminou · fecha em')
+  await expect(banner(page)).toContainText('Terminou, fecha em')
   await expect(banner(page).getByTestId('worker-lifetime-text')).toHaveText(/fecha em [01]:\d\d$/)
   await expect(page.getByTestId('worker-lifetime-progress')).toBeVisible()
   await expect(page.getByTestId('worker-lifetime-coordinator')).toHaveText(`Worker de ${coordinator.title}`)
@@ -71,7 +71,7 @@ test('a faixa mostra o selo do coordenador, a contagem e o "Manter aberta" que v
   expect(staged.server.keeps).toEqual([true])
 
   await page.getByTestId('worker-lifetime-allow').click()
-  await expect(banner(page)).toContainText('Terminou · fecha em')
+  await expect(banner(page)).toContainText('Terminou, fecha em')
   expect(staged.server.keeps).toEqual([true, false])
 
   await page.getByTestId('worker-lifetime-coordinator').click()

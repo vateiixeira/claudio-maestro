@@ -29,7 +29,7 @@ describe('Write de arquivo novo', () => {
 
   it('rodapé informa o total e "Ver tudo" expande o restante', async () => {
     const w = mountTool(tool('Write', { file_path: '/p/novo.md', content: numbered(30) }))
-    expect(w.find('[data-test="new-file-footer"]').text()).toContain('Novo arquivo · 30 linhas')
+    expect(w.find('[data-test="new-file-footer"]').text()).toContain('Novo arquivo, 30 linhas')
     const button = w.find('[data-test="show-lines"]')
     expect(button.text()).toBe('Ver tudo')
     await button.trigger('click')
@@ -41,7 +41,7 @@ describe('Write de arquivo novo', () => {
   it('arquivo curto não tem botão', () => {
     const w = mountTool(tool('Write', { file_path: '/p/novo.md', content: numbered(5) }))
     expect(w.find('[data-test="show-lines"]').exists()).toBe(false)
-    expect(w.find('[data-test="new-file-footer"]').text()).toContain('Novo arquivo · 5 linhas')
+    expect(w.find('[data-test="new-file-footer"]').text()).toContain('Novo arquivo, 5 linhas')
   })
 
   it('mantém o limite de 200 linhas com aviso e "Ver tudo (N linhas)"', async () => {
@@ -155,6 +155,6 @@ describe('Edit com diff grande', () => {
 
   it('rodapé usa o singular com uma linha só', () => {
     const w = mountTool(tool('Write', { file_path: '/p/novo.md', content: 'unica' }))
-    expect(w.find('[data-test="new-file-footer"]').text()).toBe('Novo arquivo · 1 linha')
+    expect(w.find('[data-test="new-file-footer"]').text()).toBe('Novo arquivo, 1 linha')
   })
 })

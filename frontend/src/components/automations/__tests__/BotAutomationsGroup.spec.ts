@@ -130,8 +130,8 @@ describe('grupo Automações: linhas', () => {
       automation('1', { name: 'Pausada', enabled: false }),
     ])
     const row = rowOf(wrapper, 'Cedo')
-    expect(row.attributes('title')).toBe('Próximo Hoje às 18:30 · Todo dia às 18:30. Rodou 09:15')
-    expect(row.get('[data-test="automation-description"]').text()).toBe('Próximo Hoje às 18:30 · Todo dia às 18:30. Rodou 09:15')
+    expect(row.attributes('title')).toBe('Próximo Hoje às 18:30, Todo dia às 18:30. Rodou 09:15')
+    expect(row.get('[data-test="automation-description"]').text()).toBe('Próximo Hoje às 18:30, Todo dia às 18:30. Rodou 09:15')
     expect(row.get('[data-test="automation-name"]').attributes('aria-label')).toContain('próximo 18:30')
     expect(rowOf(wrapper, 'Pausada').attributes('title')).toContain('Pausada')
   })
@@ -168,11 +168,11 @@ describe('grupo Automações: linhas', () => {
 })
 
 describe('grupo Automações: limite de cinco', () => {
-  it('seis automações mostram cinco e a linha "Todas as 6 automações · 1 pausada"', async () => {
+  it('seis automações mostram cinco e a linha "Todas as 6 automações, 1 pausada"', async () => {
     const { wrapper, router } = await mountGroup([...mixed(), automation('6', { name: 'Sexta', enabled: false })])
     expect(names(wrapper)).toHaveLength(5)
     const all = wrapper.get('[data-test="automations-all"]')
-    expect(all.text()).toBe('Todas as 6 automações · 2 pausadas')
+    expect(all.text()).toBe('Todas as 6 automações, 2 pausadas')
     await all.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/automacoes')
@@ -182,7 +182,7 @@ describe('grupo Automações: limite de cinco', () => {
   it('com uma só pausada diz "1 pausada" e sem pausadas não diz nada', async () => {
     const six = [1, 2, 3, 4, 5, 6].map((n) => automation(String(n), { name: `N${n}`, nextRunAt: NOW + n * HOUR, enabled: n !== 6 }))
     const { wrapper } = await mountGroup(six)
-    expect(wrapper.get('[data-test="automations-all"]').text()).toBe('Todas as 6 automações · 1 pausada')
+    expect(wrapper.get('[data-test="automations-all"]').text()).toBe('Todas as 6 automações, 1 pausada')
     const none = await mountGroup(six.map((entry) => ({ ...entry, enabled: true })))
     expect(none.wrapper.get('[data-test="automations-all"]').text()).toBe('Todas as 6 automações')
   })

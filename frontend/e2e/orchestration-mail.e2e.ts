@@ -93,7 +93,7 @@ test('"Worker iniciado" entra no turno certo e o "Abrir" leva à conversa do wor
   })
   const line = page.getByTestId('orchestration-timeline-row')
   await expect(line).toHaveCount(1)
-  await expect(line).toContainText('Worker iniciado · Migrar o banco')
+  await expect(line).toContainText('Worker iniciado, Migrar o banco')
   // It is in the first turn, after the reply it follows and before the card of the second turn.
   const firstTurn = page.getByTestId('turn').nth(0)
   await expect(firstTurn.getByTestId('orchestration-timeline-row')).toHaveCount(1)
@@ -130,7 +130,7 @@ test('um lote de 7 mensagens mostra 5 linhas, "+2" e "7 mensagens"', async ({ pa
   await stage(page, { origin: mailOf(7) })
   const row = page.getByTestId('agent-mail-row')
   await expect(row.getByTestId('agent-mail-message')).toHaveCount(5)
-  await expect(row.getByTestId('agent-mail-more')).toHaveText('+2 · 7 mensagens')
+  await expect(row.getByTestId('agent-mail-more')).toHaveText('+2, 7 mensagens')
   await expect(row.getByTestId('agent-mail-pointer')).toHaveCount(0)
 })
 
@@ -154,7 +154,7 @@ test('as frases das aprovações e o Follow-up', async ({ page }) => {
   })
   const lines = page.getByTestId('orchestration-timeline-row')
   await expect(lines).toHaveCount(5)
-  await expect(lines.nth(0)).toContainText('Follow-up · Migrar o banco')
+  await expect(lines.nth(0)).toContainText('Follow-up, Migrar o banco')
   await expect(lines.nth(1)).toHaveText(/^Você permitiu Bash para Migrar o banco$/)
   await expect(lines.nth(2)).toContainText('O coordenador negou Edit para Migrar o banco')
   await expect(lines.nth(2)).toContainText('Motivo do coordenador: Fora do escopo')

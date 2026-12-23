@@ -51,13 +51,13 @@ const bodyId = `memory-card-${Math.random().toString(36).slice(2, 8)}`
       @click="open = !open"
     >
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 transition-transform" :class="open ? 'rotate-90' : ''" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-      <span>{{ summary ? `${MEMORY_CARD_TITLE} · ${summary}` : MEMORY_CARD_TITLE }}</span>
+      <span>{{ summary ? `${MEMORY_CARD_TITLE}, ${summary}` : MEMORY_CARD_TITLE }}</span>
     </button>
     <div v-if="open" :id="bodyId" data-test="memory-card-body" class="flex flex-col gap-2 border-t border-line pt-2 text-fg">
       <div v-if="added.length" data-test="memory-card-added">
         <p class="m-0 mb-0.5 text-xs font-medium text-fg-muted">{{ MEMORY_CARD_ADDED }}</p>
         <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-          <li v-for="(fact, index) in added" :key="`a${index}`" class="flex gap-2 [overflow-wrap:anywhere]"><span aria-hidden="true" class="text-primary">+</span>{{ fact }}</li>
+          <li v-for="(fact, index) in added" :key="`a${index}`" class="flex gap-2 [overflow-wrap:anywhere]"><span aria-hidden="true" class="text-ok">+</span>{{ fact }}</li>
         </ul>
       </div>
       <div v-if="removed.length" data-test="memory-card-removed">

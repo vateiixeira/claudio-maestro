@@ -49,7 +49,7 @@ const hiddenNeedsAttention = computed(() => !open.value && rest.value.some((repo
       <IconChevron :size="10" :open="false" :class="open ? '-rotate-90' : 'rotate-90'" />{{ toggleText }}<span
         v-if="hiddenNeedsAttention"
         data-test="prop-branch-attention"
-        class="size-1.5 shrink-0 rounded-full bg-secondary-soft"
+        class="size-1.5 shrink-0 rounded-full bg-info-soft"
         title="Há algo para ver nos repositórios escondidos"
       /><span v-if="hiddenNeedsAttention" class="sr-only">, um repositório escondido pede atenção</span>
     </button>

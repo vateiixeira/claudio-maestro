@@ -97,7 +97,7 @@ const removeGuard = router.beforeEach(async (to, from) => {
 })
 onBeforeUnmount(removeGuard)
 
-const label = 'font-mono text-xs tracking-[0.08em] text-fg-subtle uppercase'
+const label = ' text-xs text-fg-subtle'
 const row = 'flex items-center gap-4 border-b border-line py-3'
 </script>
 
@@ -178,7 +178,7 @@ const row = 'flex items-center gap-4 border-b border-line py-3'
                 <span class="truncate text-sm font-medium text-fg">{{ bot.name }}</span>
                 <span v-if="bot.description" class="truncate text-xs text-fg-muted">{{ bot.description }}</span>
               </span>
-              <span class="shrink-0 font-mono text-xs" :class="bot.paused ? 'text-fg-subtle' : 'text-primary-soft'">{{ bot.paused ? PREFS_STATE_PAUSED : PREFS_STATE_ACTIVE }}</span>
+              <span class="shrink-0 font-mono text-xs" :class="bot.paused ? 'text-fg-subtle' : 'text-ok-soft'">{{ bot.paused ? PREFS_STATE_PAUSED : PREFS_STATE_ACTIVE }}</span>
             </button>
           </li>
         </ul>

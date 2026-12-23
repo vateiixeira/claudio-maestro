@@ -291,7 +291,7 @@ function openLabel(item: BotPending): string {
     <BotItemsBoard :bot="current" :pending-count="overview ? overview.pending.length : null">
       <template #pending>
         <section v-if="overview && overview.pending.length > 0" aria-labelledby="bot-needs-title" class="flex flex-col gap-2">
-          <h3 id="bot-needs-title" class="m-0 text-xs font-semibold tracking-wide text-fg-muted uppercase">{{ NEEDS_TITLE }}</h3>
+          <h3 id="bot-needs-title" class="m-0 text-xs font-semibold text-fg-muted">{{ NEEDS_TITLE }}</h3>
           <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
             <li
               v-for="(item, index) in overview.pending"

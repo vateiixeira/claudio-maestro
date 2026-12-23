@@ -63,8 +63,8 @@ describe('runLabel', () => {
     expect(runLabel('idle', null)).toBe('Rodar')
     expect(runLabel('starting', null)).toBe('Rodando…')
     expect(runLabel('running', null)).toBe('Rodando…')
-    expect(runLabel('sent', 0)).toBe('Enviado · código 0')
-    expect(runLabel('sent', 2)).toBe('Enviado · código 2')
+    expect(runLabel('sent', 0)).toBe('Enviado, código 0')
+    expect(runLabel('sent', 2)).toBe('Enviado, código 2')
     expect(runLabel('sent', null)).toBe('Enviado')
     expect(runLabel('interrupted', null)).toBe('Interrompido')
     expect(runLabel('failed', null)).toBe('Não foi possível enviar')
@@ -73,6 +73,6 @@ describe('runLabel', () => {
 
   it('uma falha com motivo do servidor mostra o motivo no lugar do texto genérico', () => {
     expect(runLabel('failed', null, 'A pasta da sessão não existe mais.')).toBe('A pasta da sessão não existe mais.')
-    expect(runLabel('sent', 0, 'ignorado')).toBe('Enviado · código 0')
+    expect(runLabel('sent', 0, 'ignorado')).toBe('Enviado, código 0')
   })
 })

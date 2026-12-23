@@ -135,7 +135,7 @@ describe('Painel: uso da semana', () => {
     const meter = wrapper.get('[data-test="dashboard-usage"]')
     expect(meter.attributes('role')).toBe('meter')
     expect(meter.attributes('aria-valuenow')).toBe('19')
-    expect(meter.text()).toContain(`19% · renova ${reset.label}`)
+    expect(meter.text()).toContain(`19%, renova ${reset.label}`)
   })
 
   it('mostra o plano ao lado', async () => {
@@ -192,7 +192,7 @@ describe('Painel: números', () => {
     const { wrapper } = await mountDashboard()
     const icon = wrapper.get('[data-test="stat-running"] [data-shape="spinner"]')
     expect(icon.attributes('data-quiet')).toBeUndefined()
-    expect(icon.get('svg').classes()).toContain('stroke-primary')
+    expect(icon.get('svg').classes()).toContain('stroke-ok')
   })
 
   it('número maior que zero fica em tom normal', async () => {
@@ -365,7 +365,7 @@ describe('Painel: Projetos com alterações', () => {
     setProjects([10, 9, 8, 7, 6, 5, 0, 0, 0])
     const { wrapper } = await mountDashboard()
     expect(wrapper.findAll('[data-test="changes-row"]')).toHaveLength(4)
-    expect(wrapper.get('[data-test="changes-more"]').text()).toBe('Mais 2 com alterações · 3 projetos sem alterações ficam fora da lista')
+    expect(wrapper.get('[data-test="changes-more"]').text()).toBe('Mais 2 com alterações, 3 projetos sem alterações ficam fora da lista')
     expect(wrapper.get('[data-test="stat-projects-changes"]').text()).toContain('6')
   })
 

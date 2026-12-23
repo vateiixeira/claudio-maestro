@@ -86,7 +86,7 @@ describe('AutomationEditorDialog: criar', () => {
     expect(get(wrapper, 'editor-footer').text()).toBe('Depois de salva, roda sozinha até ser pausada.')
     expect(get(wrapper, 'editor-save').text()).toBe('Criar')
     expect(get(wrapper, 'editor-cancel').text()).toBe('Cancelar')
-    expect(get(wrapper, 'editor-target').text()).toBe('Bot · Ana')
+    expect(get(wrapper, 'editor-target').text()).toBe('Bot, Ana')
   })
 
   it('de bot manda o corpo certo', async () => {
@@ -110,7 +110,7 @@ describe('AutomationEditorDialog: criar', () => {
 
   it('o bot escolhido antes (?bot=) já vem selecionado', async () => {
     const { wrapper } = await mountEditor({ botId: 'b2' })
-    expect(get(wrapper, 'editor-target').text()).toBe('Bot · Beto')
+    expect(get(wrapper, 'editor-target').text()).toBe('Bot, Beto')
   })
 
   it('de bot com resultados, conversa e agente próprios', async () => {
@@ -219,21 +219,21 @@ describe('AutomationEditorDialog: criar', () => {
     const search = get(wrapper, 'editor-target-search')
     const active = () => document.getElementById(search.attributes('aria-activedescendant')!)?.textContent?.trim()
     expect(search.attributes('role')).toBe('combobox')
-    expect(active()).toBe('Bot · Ana')
+    expect(active()).toBe('Bot, Ana')
     await search.trigger('keydown', { key: 'ArrowDown' })
-    expect(active()).toBe('Bot · Beto')
+    expect(active()).toBe('Bot, Beto')
     await search.trigger('keydown', { key: 'ArrowDown' })
     await search.trigger('keydown', { key: 'ArrowUp' })
-    expect(active()).toBe('Bot · Beto')
+    expect(active()).toBe('Bot, Beto')
     await search.trigger('keydown', { key: 'Enter' })
     expect(wrapper.find('[data-test="editor-target-panel"]').exists()).toBe(false)
-    expect(get(wrapper, 'editor-target').text()).toBe('Bot · Beto')
+    expect(get(wrapper, 'editor-target').text()).toBe('Bot, Beto')
   })
 
   it('a busca do alvo filtra os bots e os projetos', async () => {
     const { wrapper } = await mountEditor()
     await get(wrapper, 'editor-target').trigger('click')
-    expect(wrapper.findAll('[data-test="editor-target-option"]').map((o) => o.text())).toEqual(['Bot · Ana', 'Bot · Beto', 'loja-online', 'api'])
+    expect(wrapper.findAll('[data-test="editor-target-option"]').map((o) => o.text())).toEqual(['Bot, Ana', 'Bot, Beto', 'loja-online', 'api'])
     await get(wrapper, 'editor-target-search').setValue('LOJA')
     expect(wrapper.findAll('[data-test="editor-target-option"]').map((o) => o.text())).toEqual(['loja-online'])
     await get(wrapper, 'editor-target-search').setValue('zzz')

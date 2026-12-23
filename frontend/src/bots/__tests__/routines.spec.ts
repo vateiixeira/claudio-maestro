@@ -63,12 +63,12 @@ describe('tidyLine', () => {
 
   it('toda semana, com a última arrumação ontem', () => {
     const view = makeTidyUpView({ setting: { on: true, every: 'week' }, last: makeTidySummary({ at: at(3, 3, 10) }) })
-    expect(tidyLine(view, now)).toBe('Uma vez por semana depois das 3h, ou assim que este computador acordar · última arrumação ontem')
+    expect(tidyLine(view, now)).toBe('Uma vez por semana depois das 3h, ou assim que este computador acordar, última arrumação ontem')
   })
 
   it('a última arrumação hoje e antes de ontem', () => {
-    expect(tidyLine(makeTidyUpView({ last: makeTidySummary({ at: at(4, 3, 5) }) }), now)).toMatch(/ · última arrumação hoje$/)
-    expect(tidyLine(makeTidyUpView({ last: makeTidySummary({ at: at(1, 3, 5) }) }), now)).toMatch(/ · última arrumação 1 nov$/)
+    expect(tidyLine(makeTidyUpView({ last: makeTidySummary({ at: at(4, 3, 5) }) }), now)).toMatch(/, última arrumação hoje$/)
+    expect(tidyLine(makeTidyUpView({ last: makeTidySummary({ at: at(1, 3, 5) }) }), now)).toMatch(/, última arrumação 1 nov$/)
   })
 })
 

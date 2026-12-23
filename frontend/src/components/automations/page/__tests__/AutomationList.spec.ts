@@ -49,7 +49,7 @@ describe('AutomationList', () => {
     const row = rows(wrapper)[0]!
     expect(cell(row, 'automation-name')).toBe('Resumo diário')
     expect(cell(row, 'automation-schedule')).toBe('Todo dia às 08:30')
-    expect(cell(row, 'automation-target')).toBe('Bot · Ana')
+    expect(cell(row, 'automation-target')).toBe('Bot, Ana')
     expect(cell(row, 'automation-next')).toBe('Hoje às 18:30')
     expect(cell(row, 'automation-last')).toBe('Concluído há 2 h')
   })

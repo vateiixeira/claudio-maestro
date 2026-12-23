@@ -21,22 +21,22 @@ const summary = (w: Wrapper) => w.get('[data-test="automation-row-summary"]').te
 const open = async (w: Wrapper) => { await w.get('[data-test="automation-row-toggle"]').trigger('click'); await flushPromises() }
 
 describe('AutomationResultRow', () => {
-  it('agendada que terminou: Agendada · nome · Terminou', async () => {
+  it('agendada que terminou: Agendada, nome, Terminou', async () => {
     const w = await row()
-    expect(summary(w)).toBe('Agendada · Resumo diário · Terminou')
+    expect(summary(w)).toBe('Agendada, Resumo diário, Terminou')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('schedule')
     expect(w.find('[data-test="automation-failed-mark"]').exists()).toBe(false)
   })
 
   it('evento: o lead é Evento', async () => {
     const w = await row({ trigger: 'event' })
-    expect(summary(w)).toBe('Evento · Resumo diário · Terminou')
+    expect(summary(w)).toBe('Evento, Resumo diário, Terminou')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('event')
   })
 
   it('não conseguiu terminar: o texto e a marca vermelha', async () => {
     const w = await row({ outcome: 'couldNotFinish' })
-    expect(summary(w)).toBe('Agendada · Resumo diário · Não conseguiu terminar')
+    expect(summary(w)).toBe('Agendada, Resumo diário, Não conseguiu terminar')
     expect(w.find('[data-test="automation-failed-mark"]').exists()).toBe(true)
   })
 

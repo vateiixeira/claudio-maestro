@@ -17,7 +17,7 @@ test.describe('automações nos itens e nas conversas do bot', () => {
 
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
       const chip = page.getByTestId('link-automation')
-      await expect(chip).toHaveText('Resumo do link · pausada')
+      await expect(chip).toHaveText('Resumo do link, pausada')
       await expect(page.getByTestId('link-automation-icon')).toBeVisible()
 
       await chip.click()

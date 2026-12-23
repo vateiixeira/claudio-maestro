@@ -23,5 +23,5 @@ const note = computed(() => {
 </script>
 
 <template>
-  <span v-if="note" data-test="github-wont-fire" class="block text-xs text-secondary-soft">{{ note }}</span>
+  <span v-if="note" data-test="github-wont-fire" class="block text-xs text-warning-soft">{{ note }}</span>
 </template>

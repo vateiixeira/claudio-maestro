@@ -129,7 +129,7 @@ const errorText = (item: ToolItem) => resultText(item.result?.content).trim()
         class="flex min-h-9 w-full max-w-full cursor-pointer items-center gap-2.5 rounded border-none bg-transparent px-0 py-1 text-left text-sm hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         :aria-expanded="open"
         :title="summary"
-        :aria-label="`${open ? 'Recolher' : 'Ver'} ${count}: ${summary}${failure ? ` · ${failure}` : ''}`"
+        :aria-label="`${open ? 'Recolher' : 'Ver'} ${count}: ${summary}${failure ? `, ${failure}` : ''}`"
         @click="emit('toggle')"
       >
         <span data-test="work-count" class="sr-only">{{ count }}</span>
@@ -138,7 +138,7 @@ const errorText = (item: ToolItem) => resultText(item.result?.content).trim()
           data-test="work-summary"
           class="min-w-0 truncate"
           :class="[
-            running ? 'text-secondary-soft' : open ? 'text-fg' : 'text-fg-muted',
+            running ? 'text-ok-soft' : open ? 'text-fg' : 'text-fg-muted',
             open ? 'font-medium' : '',
             summaryChanged ? 'animate-enter [animation-duration:var(--motion-state)]' : '',
           ]"
@@ -148,7 +148,7 @@ const errorText = (item: ToolItem) => resultText(item.result?.content).trim()
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>{{ failure }}
         </span>
         <span class="grow" />
-        <span v-if="spanText" data-test="work-span" class="shrink-0 font-mono text-xs tabular-nums" :class="running ? 'text-secondary-soft' : 'text-fg-muted'">{{ spanText }}</span>
+        <span v-if="spanText" data-test="work-span" class="shrink-0 text-xs tabular-nums" :class="running ? 'text-ok-soft' : 'text-fg-muted'">{{ spanText }}</span>
         <IconChevron :open="open" :size="12" class="shrink-0 text-fg-subtle duration-(--motion-enter) ease-(--ease-maestro)" />
       </button>
       <!-- The images of the block's own actions (not a subagent's), in view with the block closed. -->
@@ -163,7 +163,7 @@ const errorText = (item: ToolItem) => resultText(item.result?.content).trim()
             <span data-test="work-group-label" class="cap">{{ group.label }}</span>
             <span v-if="group.where" data-test="work-group-where" class="min-w-0 truncate font-mono text-xs text-fg-muted" :title="group.where">{{ group.where }}</span>
             <span class="grow" />
-            <span data-test="work-group-count" class="shrink-0 font-mono text-xs text-fg-muted">{{ group.rows.length }}</span>
+            <span data-test="work-group-count" class="shrink-0 tabular-nums text-xs text-fg-muted">{{ group.rows.length }}</span>
           </div>
           <div
             v-for="row in group.rows"

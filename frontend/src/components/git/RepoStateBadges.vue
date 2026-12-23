@@ -16,12 +16,12 @@ withDefaults(defineProps<{
     <span v-if="changes > 0 && !error" data-test="repo-changes" class="text-fg-muted" title="Soma das alterações preparadas, não preparadas e arquivos novos">{{ changes }} {{ changes === 1 ? 'alteração' : 'alterações' }}</span>
     <span data-test="sync-counts" class="inline-flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5" :role="!error && sync.kind === 'diverged' ? 'img' : undefined" :aria-label="!error && sync.kind === 'diverged' ? `${sync.behind} para baixar, ${sync.ahead} para subir` : undefined">
       <template v-if="!error">
-        <span v-if="sync.kind === 'none'" data-test="sync-state" class="text-secondary-soft">sem upstream</span>
-        <span v-else-if="sync.kind === 'unavailable'" data-test="sync-state" class="text-secondary-soft">sincronização indisponível</span>
+        <span v-if="sync.kind === 'none'" data-test="sync-state" class="text-warning-soft">sem upstream</span>
+        <span v-else-if="sync.kind === 'unavailable'" data-test="sync-state" class="text-warning-soft">sincronização indisponível</span>
         <span v-else-if="sync.kind === 'synced'" data-test="sync-state" class="text-fg-muted">em dia</span>
         <template v-else>
           <span v-if="sync.behind > 0" data-test="sync-behind" class="text-info-soft">{{ sync.behind }} para baixar</span>
-          <span v-if="sync.ahead > 0" data-test="sync-ahead" class="text-secondary-soft">{{ sync.ahead }} para enviar</span>
+          <span v-if="sync.ahead > 0" data-test="sync-ahead" class="text-info-soft">{{ sync.ahead }} para enviar</span>
         </template>
       </template>
     </span>

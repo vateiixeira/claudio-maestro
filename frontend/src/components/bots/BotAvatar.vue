@@ -57,7 +57,7 @@ const badgeSize = computed(() => Math.max(9, Math.round(props.size * 0.42)))
         v-if="badge === 'replying'"
         viewBox="0 0 24 24"
         fill="none"
-        class="h-full w-full stroke-primary motion-safe:animate-spin"
+        class="h-full w-full stroke-ok motion-safe:animate-spin"
         stroke-width="3.2"
         stroke-linecap="round"
         aria-hidden="true"

@@ -45,7 +45,7 @@ const badge = computed<BotBadge | null>(() => {
 })
 const secondTone = computed(() => {
   if (second.value.kind === 'needs_you') return 'font-medium text-secondary'
-  if (second.value.kind === 'replying') return 'text-primary-soft'
+  if (second.value.kind === 'replying') return 'text-ok-soft'
   return 'text-fg-subtle'
 })
 
@@ -103,7 +103,7 @@ function openFromButton(event: MouseEvent) {
       <span class="flex min-w-0 grow flex-col">
         <span class="flex min-w-0 items-baseline gap-2">
           <span data-test="bot-name" :title="bot.name" class="min-w-0 grow truncate text-[0.8125rem] font-medium text-fg">{{ bot.name }}</span>
-          <span v-if="time" data-test="bot-time" class="shrink-0 font-mono text-[0.6875rem] text-fg-subtle tabular-nums">{{ time }}</span>
+          <span v-if="time" data-test="bot-time" class="shrink-0 text-[0.6875rem] text-fg-subtle tabular-nums">{{ time }}</span>
         </span>
         <span v-if="second.kind" data-test="bot-second-line" :title="second.text" class="truncate text-xs" :class="secondTone">{{ second.text }}</span>
       </span>

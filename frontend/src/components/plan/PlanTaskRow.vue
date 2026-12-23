@@ -16,14 +16,14 @@ const SR: Record<'done' | 'current' | 'queued', string> = { done: '(concluída)'
     class="text-sm"
     :class="{
       'flex items-baseline gap-2 text-fg-muted': status === 'done',
-      'flex flex-col gap-0.5 rounded-[10px] border border-primary/30 bg-primary-tint px-2.5 py-2 text-fg': status === 'current',
+      'flex flex-col gap-0.5 rounded-[10px] border border-ok/30 bg-ok-tint px-2.5 py-2 text-fg': status === 'current',
       'flex items-baseline gap-2 text-fg': status === 'queued',
     }"
   >
     <template v-if="status === 'current'">
       <span class="flex items-center gap-2" aria-hidden="true">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" class="shrink-0 text-primary" :class="running ? 'animate-spin motion-reduce:animate-none' : ''"><path d="M12 3a9 9 0 1 1-9 9" /></svg>
-        <span class="cap text-primary-soft">Agora</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" class="shrink-0 text-ok" :class="running ? 'animate-spin motion-reduce:animate-none' : ''"><path d="M12 3a9 9 0 1 1-9 9" /></svg>
+        <span class="cap text-ok-soft">Agora</span>
       </span>
       <span class="flex items-baseline gap-2">
         <span class="shrink-0 font-mono text-xs text-fg-muted">{{ task.number }}.</span>
@@ -32,7 +32,7 @@ const SR: Record<'done' | 'current' | 'queued', string> = { done: '(concluída)'
     </template>
     <template v-else>
       <span aria-hidden="true" class="flex w-4 shrink-0 items-center justify-center self-center">
-        <IconCheck v-if="status === 'done'" :size="12" class="text-primary" />
+        <IconCheck v-if="status === 'done'" :size="12" class="text-ok" />
         <IconCircle v-else :size="12" />
       </span>
       <span class="shrink-0 font-mono text-xs">{{ task.number }}.</span>

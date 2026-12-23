@@ -46,7 +46,7 @@ const modelText = computed(() => currentModel.value?.displayName ?? options.valu
 const modelTitle = computed(() => {
   const parts = shortModelLabel(modelText.value) !== modelText.value ? [modelText.value] : []
   if (options.value?.model_resolved) parts.push(`Em uso: ${options.value.model_resolved}`)
-  return parts.length ? parts.join(' · ') : undefined
+  return parts.length ? parts.join(', ') : undefined
 })
 const modelOptions = computed<MenuOption[]>(() => [
   ...(provider.value === 'codex' ? [{ value: 'default', label: 'Padrão do Codex' }] : []),
@@ -68,7 +68,7 @@ const effortText = computed(() => {
   const fallback = provider.value === 'codex'
     ? (modelValue.value === 'default' ? (codexCli.info?.default_effort ?? currentModel.value?.defaultEffort) : currentModel.value?.defaultEffort)
     : null
-  return fallback ? `Raciocínio padrão · ${EFFORT_LABELS[fallback]}` : 'Raciocínio padrão'
+  return fallback ? `Raciocínio padrão, ${EFFORT_LABELS[fallback]}` : 'Raciocínio padrão'
 })
 const effortOptions = computed<MenuOption[]>(() => [
   ...(provider.value === 'codex' ? [{ value: 'default', label: 'Padrão' }] : []),

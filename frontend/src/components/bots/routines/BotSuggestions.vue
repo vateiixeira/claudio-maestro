@@ -48,7 +48,7 @@ const summary = computed(() => {
   const seenAt = up.value?.state.seenAt ?? 0
   const fresh = items.value.filter((item) => item.createdAt > seenAt).length
   if (fresh === 0) return String(items.value.length)
-  return `${items.value.length} · ${fresh === 1 ? SUGGESTIONS_NEW_COUNT_ONE : fill(SUGGESTIONS_NEW_COUNT, { count: fresh })}`
+  return `${items.value.length}, ${fresh === 1 ? SUGGESTIONS_NEW_COUNT_ONE : fill(SUGGESTIONS_NEW_COUNT, { count: fresh })}`
 })
 
 // --- New ones: the dots are drawn against what the person had seen when the panel opened ------------------
@@ -108,7 +108,7 @@ const lookLabel = computed(() => {
   if (canShowSteps.value) return stepsOpen.value ? LOOK_STEPS_HIDE : LOOK_STEPS_SHOW
   if (looking.value) return LOOKING
   const at = up.value?.state.lastLookedAt
-  return at === undefined ? LOOK_NOW : `${LOOK_NOW} · ${lookedText(at, clock.value)}`
+  return at === undefined ? LOOK_NOW : `${LOOK_NOW}, ${lookedText(at, clock.value)}`
 })
 
 async function onLook(): Promise<void> {
@@ -197,7 +197,7 @@ watch(() => [route.query.reveal, up.value !== undefined] as const, ([asked, read
             width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
             class="shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-90' : ''"
           ><path d="m9 6 6 6-6 6" /></svg>
-          <span data-test="suggestions-title" class="truncate text-xs font-semibold tracking-wide uppercase">{{ SUGGESTIONS_TITLE }}</span>
+          <span data-test="suggestions-title" class="truncate text-xs font-semibold">{{ SUGGESTIONS_TITLE }}</span>
           <span v-if="!open && summary" data-test="suggestions-summary" class="shrink-0 text-xs font-normal normal-case text-fg-subtle">{{ summary }}</span>
         </button>
       </h3>

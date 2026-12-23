@@ -52,30 +52,30 @@ const note = (w: Awaited<ReturnType<typeof row>>) => w.get('[data-test="automati
 describe('AutomationSavedRow', () => {
   it('automação criada: lead, nome e a agenda, com a hora do cartão', async () => {
     const w = await row(savedItem())
-    expect(summary(w)).toBe('Automação criada · Resumo diário · Todo dia às 08:30')
+    expect(summary(w)).toBe('Automação criada, Resumo diário, Todo dia às 08:30')
     expect(w.get('[data-test="automation-row-time"]').text()).toBe('14h')
     expect(w.get('[data-test="automation-row"]').attributes('data-mark')).toBe('schedule')
   })
 
   it('automação alterada troca o lead', async () => {
-    expect(summary(await row(savedItem({ kind: 'updated' })))).toBe('Automação alterada · Resumo diário · Todo dia às 08:30')
+    expect(summary(await row(savedItem({ kind: 'updated' })))).toBe('Automação alterada, Resumo diário, Todo dia às 08:30')
   })
 
-  it('a nota fica sempre visível: agenda · resultados em cada run', async () => {
-    expect(note(await row(savedItem()))).toBe('Todo dia às 08:30 · resultados em cada run')
+  it('a nota fica sempre visível: agenda, resultados em cada run', async () => {
+    expect(note(await row(savedItem()))).toBe('Todo dia às 08:30, resultados em cada run')
   })
 
   it('com agente próprio a nota diz "no <modelo>"', async () => {
     const store = useAutomationsStore(pinia)
     store.automations = [makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', agentSetup: { model: 'Opus 4.5' } } })]
     const w = await row(savedItem(), { listed: false })
-    expect(note(w)).toBe('Todo dia às 08:30 · no Opus 4.5 · resultados em cada run')
+    expect(note(w)).toBe('Todo dia às 08:30, no Opus 4.5, resultados em cada run')
   })
 
   it('pausada: o status vira Pausada e a nota termina em "pausada"', async () => {
     const w = await row(savedItem({ automation: { enabled: false } }), { listed: false })
-    expect(summary(w)).toBe('Automação criada · Resumo diário · Pausada')
-    expect(note(w)).toBe('resultados em cada run · pausada')
+    expect(summary(w)).toBe('Automação criada, Resumo diário, Pausada')
+    expect(note(w)).toBe('resultados em cada run, pausada')
   })
 
   it('a automação lida agora vale mais que a do cartão (a chave mudou)', async () => {
@@ -88,7 +88,7 @@ describe('AutomationSavedRow', () => {
 
   it('sem a lista, a agenda vem da próxima execução do cartão', async () => {
     const w = await row(savedItem({ automation: { nextRunAt: NOW + 3_600_000 } }), { listed: false })
-    expect(summary(w)).toBe('Automação criada · Resumo diário · Hoje às 15h')
+    expect(summary(w)).toBe('Automação criada, Resumo diário, Hoje às 15h')
   })
 
   it('só de eventos: a marca é a de evento e a agenda é "Roda em eventos"', async () => {

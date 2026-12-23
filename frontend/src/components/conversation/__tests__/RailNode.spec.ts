@@ -38,10 +38,10 @@ describe('RailNode: texto e avisos são um ponto de 7px', () => {
     expect(svg.exists()).toBe(false)
   })
 
-  it('texto e tarefa em fg-muted, aviso em secondary, informação em fg-subtle', () => {
+  it('texto e tarefa em fg-muted, aviso no tom de alerta, informação em fg-subtle', () => {
     expect(mountKind('text').dot.classes()).toContain('bg-fg-muted')
     expect(mountKind('task').dot.classes()).toContain('bg-fg-muted')
-    expect(mountKind('warning').dot.classes()).toContain('bg-secondary')
+    expect(mountKind('warning').dot.classes()).toContain('bg-warning-soft')
     expect(mountKind('info').dot.classes()).toContain('bg-fg-subtle')
   })
 
@@ -79,10 +79,10 @@ describe('RailNode: bloco de trabalho', () => {
 })
 
 describe('RailNode: estados vencem o tipo', () => {
-  it('rodando: spinner secondary com borda laranja, que respeita motion-reduce', () => {
+  it('rodando: giro com borda verde, que respeita motion-reduce', () => {
     const { ring, svg } = mountKind('running')
-    expect(ring.classes()).toEqual(expect.arrayContaining(['size-[22px]', 'rounded-full', 'border-secondary', 'bg-surface']))
-    expect(svg.classes()).toEqual(expect.arrayContaining(['text-secondary', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(ring.classes()).toEqual(expect.arrayContaining(['size-[22px]', 'rounded-full', 'border-ok', 'bg-surface']))
+    expect(svg.classes()).toEqual(expect.arrayContaining(['text-ok', 'animate-spin', 'motion-reduce:animate-none']))
     expect(ring.classes().join(' ')).not.toContain('type-')
   })
 

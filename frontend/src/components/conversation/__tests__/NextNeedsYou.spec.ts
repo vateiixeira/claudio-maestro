@@ -66,7 +66,7 @@ describe('botão "Próxima"', () => {
     expect(button.classes()).toContain('text-secondary-soft')
     expect(button.classes()).not.toContain('border')
     const count = button.get('[data-test="next-count"]')
-    expect(count.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'text-secondary-fg', 'font-mono']))
+    expect(count.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'text-secondary-fg', 'tabular-nums']))
   })
 
   it('o clique abre a primeira da fila, na ordem da Inbox', async () => {

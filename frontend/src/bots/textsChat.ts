@@ -13,7 +13,7 @@ export const CHAT_EMPTY_SUBTITLE = 'Pergunte qualquer coisa a {name}. Ele lembra
 
 // 4.2 First screen of a new bot
 export const FIRST_AGENT = 'Claude'
-export const FIRST_SUBTITLE = 'Seu novo bot · usa o {agent}'
+export const FIRST_SUBTITLE = 'Seu novo bot, usa o {agent}'
 export const FIRST_STEP_CREATE = 'Criar o bot'
 export const FIRST_STEP_START = 'Iniciar o {agent}'
 export const FIRST_STEP_REPLY = 'Primeira mensagem'

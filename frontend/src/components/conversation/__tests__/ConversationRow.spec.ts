@@ -87,7 +87,7 @@ describe('linha de conversa', () => {
   it('linha da lista mostra a worktree no lugar do branch', () => {
     const wrapper = mountRow(makeSession({  worktree_name: 'melhorias', worktree_path: '/p/.claude/worktrees/melhorias', git_branch: 'worktree-melhorias' }))
 
-    expect(wrapper.find('[data-test="project-tag-branch"]').text()).toContain('worktree melhorias · worktree-melhorias')
+    expect(wrapper.find('[data-test="project-tag-branch"]').text()).toContain('worktree melhorias, worktree-melhorias')
     expect(wrapper.find('[data-test="project-tag-branch"]').text()).not.toContain('develop')
   })
 
@@ -399,7 +399,7 @@ describe('marcações na linha de conversa', () => {
     expect(review.find('[data-test="row-link"]').attributes('title')).toBe('Para revisar')
     const plan = { path: 'docs/plan.md', title: 'Plano', total: 12, done: 3, current: { number: 4, title: 'Criar o selo' } }
     const both = mountRow(makeSession({ mark: 'blocked', mark_note: 'deploy', display_state: 'running', plan }))
-    expect(both.find('[data-test="row-link"]').attributes('title')).toBe('Bloqueada: deploy · Tarefa 4 de 12: Criar o selo')
+    expect(both.find('[data-test="row-link"]').attributes('title')).toBe('Bloqueada: deploy, Tarefa 4 de 12: Criar o selo')
   })
   it('sem marcação não mostra ícones', () => {
     const row = mountRow(makeSession())
@@ -484,16 +484,16 @@ describe('linha de conversa com trabalho que dura', () => {
     }))
     const attention = row.get('[data-test="row-attention"]')
     expect(attention.attributes('data-kind')).toBe('background')
-    expect(attention.text()).toMatch(/^1 comando · desde \d\d:\d\d$/)
+    expect(attention.text()).toMatch(/^1 comando, desde \d\d:\d\d$/)
     expect(attention.attributes('title')).toBe('pnpm dev')
   })
 
   it('comando longo e parece parada', () => {
     const long = mountRow(makeSession({ display_state: 'running', state: 'running', long_tool: { label: 'pytest', since: now() - 17 * 60 } }))
-    expect(long.get('[data-test="row-attention"]').text()).toBe('Comando há 17 min · pytest')
+    expect(long.get('[data-test="row-attention"]').text()).toBe('Comando há 17 min, pytest')
     const stalled = mountRow(makeSession({ display_state: 'running', state: 'running', stalled_since: now() - 6 * 60 }))
     const attention = stalled.get('[data-test="row-attention"]')
-    expect(attention.text()).toBe('Parece parada · 6 min')
+    expect(attention.text()).toBe('Parece parada, 6 min')
     expect(attention.classes()).toContain('text-warning-soft')
   })
 

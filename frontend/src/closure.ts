@@ -10,13 +10,13 @@ export const CLOSURE_LABELS: Record<ShownVerdict, string> = {
 }
 
 export const CLOSURE_BADGE_CLASS: Record<ShownVerdict, string> = {
-  can_close: 'border-primary/40 text-primary-soft',
+  can_close: 'border-ok/40 text-ok-soft',
   user_action: 'border-secondary/40 text-secondary-soft',
   incomplete: 'border-diff-del-fg/40 text-diff-del-fg',
 }
 
 export const CLOSURE_DOT_CLASS: Record<ShownVerdict, string> = {
-  can_close: 'bg-primary',
+  can_close: 'bg-ok',
   user_action: 'bg-secondary',
   incomplete: 'bg-diff-del-fg',
 }

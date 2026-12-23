@@ -46,7 +46,7 @@ test('Codex oferece padrões próprios, conta e atualização no menu da nova co
 
   await page.goto('/settings?aba=conversas')
   await page.getByTestId('pref-codex').check()
-  await expect(page.getByTestId('pref-codex-model').getByRole('button')).toHaveText('Padrão · Codex rápido')
+  await expect(page.getByTestId('pref-codex-model').getByRole('button')).toHaveText('Padrão, Codex rápido')
   await page.getByTestId('codex-cli-refresh').click()
   await page.getByRole('button', { name: 'Modelo padrão do Codex' }).click()
   await page.getByRole('menuitemradio', { name: 'Codex completo' }).click()
@@ -111,7 +111,7 @@ test('uma conversa Codex abre o arquivo citado e mantém histórico e contexto a
     const modal = page.getByTestId('new-conversation-modal')
     await modal.getByTestId('nc-project').selectOption(String(projectId))
     await modal.getByTestId('nc-provider').selectOption('codex')
-    await expect(modal.getByRole('button', { name: 'Modelo', exact: true })).toHaveText('Padrão · Codex de teste')
+    await expect(modal.getByRole('button', { name: 'Modelo', exact: true })).toHaveText('Padrão, Codex de teste')
     await modal.getByRole('button', { name: 'Modelo', exact: true }).click()
     const footer = page.getByRole('menu', { name: 'Modelo' }).getByTestId('codex-cli-footer')
     await expect(footer.getByRole('meter')).toHaveAttribute('aria-valuenow', '31')

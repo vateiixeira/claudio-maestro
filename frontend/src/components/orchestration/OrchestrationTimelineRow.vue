@@ -20,7 +20,7 @@ const workerSession = computed(() => (props.entry.kind === 'start' ? props.entry
         v-if="workerSession"
         :to="`/sessions/${workerSession}`"
         data-test="orchestration-timeline-open"
-        class="shrink-0 font-medium text-primary-soft hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        class="shrink-0 font-medium text-ok-soft hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >Abrir</RouterLink>
     </div>
     <span v-if="sentence.detail" data-test="orchestration-timeline-detail" class="break-words text-fg-subtle">{{ sentence.detail }}</span>

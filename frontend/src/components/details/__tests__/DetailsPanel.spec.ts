@@ -181,11 +181,11 @@ describe('painel Detalhes', () => {
     expect(footer.find('[data-test="prop-plan"]').text()).not.toContain('Plano X')
   })
 
-  it('a posição do plano acrescenta "· parado" quando nada roda a conversa e sai sem plano visível', async () => {
+  it('a posição do plano acrescenta ", parado" quando nada roda a conversa e sai sem plano visível', async () => {
     const plan = { path: '/p/plan.md', title: 'Plano X', total: 8, done: 3, current: { number: 4, title: 'Quarta' } }
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', display_state: 'waiting', state: 'idle', cli_running: false, plan })])
     const stopped = await mountPanel()
-    expect(stopped.find('[data-test="plan-position"]').text()).toBe('4 de 8 · parado')
+    expect(stopped.find('[data-test="plan-position"]').text()).toBe('4 de 8, parado')
 
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', plan: null })])
     const none = await mountPanel()
@@ -245,7 +245,7 @@ describe('painel Detalhes', () => {
     expect(label.classes()).toContain('col-span-2')
     expect(section.classes()).toContain('col-span-2')
     expect(section.element.previousElementSibling).toBe(label.element)
-    // The old bar and "N% · X de Y" line are gone.
+    // The old bar and "N%, X de Y" line are gone.
     expect(section.find('span.bg-primary').exists()).toBe(false)
     // Detail lists start closed.
     expect(section.find('[data-test="ctx-toggle"]').attributes('aria-expanded')).toBe('false')
@@ -287,9 +287,9 @@ describe('painel Detalhes', () => {
       const wrapper = await mountPanel()
 
       const branch = wrapper.get('[data-test="prop-branch"]')
-      expect(branch.text()).toContain('api · b-api')
-      expect(branch.text()).not.toContain('web · b-web')
-      expect(branch.text()).not.toContain('docs · b-docs')
+      expect(branch.text()).toContain('api, b-api')
+      expect(branch.text()).not.toContain('web, b-web')
+      expect(branch.text()).not.toContain('docs, b-docs')
       const toggle = wrapper.get('[data-test="prop-branch-toggle"]')
       expect(toggle.attributes('type')).toBe('button')
       expect(toggle.attributes('aria-expanded')).toBe('false')
@@ -315,9 +315,9 @@ describe('painel Detalhes', () => {
       expect(toggle.text()).toContain('menos')
       const more = wrapper.get('[data-test="prop-branch-more"]')
       expect(toggle.attributes('aria-controls')).toBe(more.attributes('id'))
-      expect(more.text()).toContain('web · b-web')
-      expect(more.text()).toContain('docs · b-docs')
-      expect(wrapper.get('[data-test="prop-branch"]').text()).toContain('api · b-api')
+      expect(more.text()).toContain('web, b-web')
+      expect(more.text()).toContain('docs, b-docs')
+      expect(wrapper.get('[data-test="prop-branch"]').text()).toContain('api, b-api')
 
       await toggle.trigger('click')
       expect(toggle.attributes('aria-expanded')).toBe('false')

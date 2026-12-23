@@ -612,14 +612,14 @@ describe('modal de nova conversa: agrupador', () => {
     seedGroups()
     const { wrapper } = await openModal(1, {}, 2)
     expect(groupValue(wrapper)).toBe('2')
-    expect(wrapper.find('[data-test="nc-group"]').findAll('option').map((o) => o.text())).toEqual(['Nenhum', 'Checkout', 'Outro · b'])
+    expect(wrapper.find('[data-test="nc-group"]').findAll('option').map((o) => o.text())).toEqual(['Nenhum', 'Checkout', 'Outro, b'])
   })
 
   it('aceita o agrupador pedido de outro projeto', async () => {
     seedGroups()
     const { wrapper } = await openModal(1, {}, 5)
     expect(groupValue(wrapper)).toBe('5')
-    expect(groupText(wrapper)).toBe('Outro · b')
+    expect(groupText(wrapper)).toBe('Outro, b')
   })
 
   it('não mostra o seletor quando o projeto não tem agrupadores', async () => {
@@ -777,7 +777,7 @@ describe('layout da nova conversa', () => {
 
   it('a dica do atalho diz o que o teclado faz', async () => {
     const { wrapper } = await openModal(2)
-    expect(wrapper.find('[data-test="nc-hint"]').text()).toBe('Enter envia · Ctrl+Enter quebra linha')
+    expect(wrapper.find('[data-test="nc-hint"]').text()).toBe('Enter envia, Ctrl+Enter quebra linha')
   })
 
   it('o foco abre no pedido', async () => {

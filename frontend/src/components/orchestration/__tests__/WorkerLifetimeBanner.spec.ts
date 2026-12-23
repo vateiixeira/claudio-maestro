@@ -68,12 +68,12 @@ describe('faixa de vida do worker', () => {
     expect(wrapper.find('[data-test="worker-lifetime-keep"]').exists()).toBe(true)
   })
 
-  it('armada em repouso: "Terminou · fecha em m:ss" e a contagem anda com o relógio', async () => {
+  it('armada em repouso: "Terminou, fecha em m:ss" e a contagem anda com o relógio', async () => {
     session('idle')
     vi.stubGlobal('fetch', routeFetch({ [WORKER]: () => jsonResponse(lifetime({ autoReleaseAt: nowSeconds() + 119 })) }))
     const { wrapper } = await mountBanner()
     expect(banner(wrapper).attributes('data-state')).toBe('armed')
-    expect(banner(wrapper).text()).toContain('Terminou · fecha em 1:59')
+    expect(banner(wrapper).text()).toContain('Terminou, fecha em 1:59')
     await vi.advanceTimersByTimeAsync(1000)
     expect(banner(wrapper).text()).toContain('fecha em 1:58')
     await vi.advanceTimersByTimeAsync(118_000)

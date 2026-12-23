@@ -131,7 +131,7 @@ function faceTip(bot: Bot): string {
       : overview?.replying || (overview?.working ?? 0) > 0
         ? COLLAPSED_WORKING
         : ROW_IDLE
-  return [bot.name, state, overview?.unread ? ROW_UNREAD : null].filter(Boolean).join(' · ')
+  return [bot.name, state, overview?.unread ? ROW_UNREAD : null].filter(Boolean).join(', ')
 }
 
 // --- Menus of the header ---------------------------------------------------------------------------------
@@ -645,7 +645,7 @@ function skipEmpty() {
               >{{ chatTitle(chat) }}</span>
               <span v-if="chat.unread" class="size-[6px] shrink-0 rounded-full bg-info-soft" aria-hidden="true" />
               <span v-if="chat.unread" class="sr-only">{{ ROW_UNREAD }}</span>
-              <span class="shrink-0 font-mono text-[0.6875rem] text-fg-subtle tabular-nums">{{ formatElapsedShort(chat.lastActivityAt, now) }}</span>
+              <span class="shrink-0 text-[0.6875rem] text-fg-subtle tabular-nums">{{ formatElapsedShort(chat.lastActivityAt, now) }}</span>
             </RouterLink>
             <template v-for="worker in chat.workers" :key="worker.dispatchId">
               <SidebarSessionRow
@@ -660,13 +660,13 @@ function skipEmpty() {
                 v-else-if="worker.sessionId"
                 data-test="bot-worker"
                 :to="{ name: 'session', params: { id: worker.sessionId } }"
-                :title="`${worker.title} · ${worker.state}`"
+                :title="`${worker.title}, ${worker.state}`"
                 class="ml-3 min-h-6 truncate rounded-md px-1.5 py-0.5 text-xs text-fg-subtle no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               >{{ worker.title }}</RouterLink>
               <span
                 v-else
                 data-test="bot-worker"
-                :title="`${worker.title} · ${worker.state}`"
+                :title="`${worker.title}, ${worker.state}`"
                 class="ml-3 min-h-6 truncate px-1.5 py-0.5 text-xs text-fg-subtle"
               >{{ worker.title }}</span>
             </template>

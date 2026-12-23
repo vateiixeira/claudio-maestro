@@ -43,9 +43,9 @@ function onKey(event: KeyboardEvent) {
       aria-modal="true"
       aria-labelledby="bypass-title"
       aria-describedby="bypass-text"
-      class="flex max-w-md flex-col gap-3 rounded-lg border border-secondary/50 bg-elevated p-5"
+      class="flex max-w-md flex-col gap-3 rounded-lg border border-diff-del-fg/50 bg-elevated p-5"
     >
-      <h3 id="bypass-title" class="m-0 text-base font-semibold text-secondary">Ativar "Sem perguntas"?</h3>
+      <h3 id="bypass-title" class="m-0 text-base font-semibold text-diff-del-fg">Ativar "Sem perguntas"?</h3>
       <p id="bypass-text" class="m-0 text-sm text-fg">
         O {{ providerName }} vai editar arquivos e rodar comandos nesta máquina sem pedir sua permissão.
         Um erro dele pode apagar dados ou alterar coisas fora do projeto. Use só quando confiar na tarefa.
@@ -62,7 +62,7 @@ function onKey(event: KeyboardEvent) {
           ref="confirmButton"
           type="button"
           data-test="bypass-confirm"
-          class="h-9 cursor-pointer rounded-md border-none bg-secondary px-3 text-sm font-semibold text-secondary-fg"
+          class="h-9 cursor-pointer rounded-md border-none bg-diff-del-fg px-3 text-sm font-semibold text-bg"
           @click="emit('confirm')"
         >Ativar sem perguntas</button>
       </div>

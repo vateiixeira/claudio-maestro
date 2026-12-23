@@ -19,7 +19,7 @@ const meta = computed(() => {
   const parts: string[] = []
   if (props.run.exit_code !== null) parts.push(`código ${props.run.exit_code}`)
   if (props.run.duration_ms !== null) parts.push(formatDuration(props.run.duration_ms))
-  return parts.join(' · ') || undefined
+  return parts.join(', ') || undefined
 })
 </script>
 

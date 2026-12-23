@@ -41,7 +41,7 @@ export function selectorGroups(groups: SessionGroup[], sessions: Session[], proj
 export function groupOptionLabel(group: SessionGroup, projectId: number, projects: Pick<Project, 'id' | 'name'>[]): string {
   if (group.project_id === projectId) return group.name
   const origin = projects.find((p) => p.id === group.project_id)
-  return origin ? `${group.name} · ${origin.name}` : group.name
+  return origin ? `${group.name}, ${origin.name}` : group.name
 }
 
 /** What removing a group does to its conversations, for the confirmation. They are released, never deleted. */

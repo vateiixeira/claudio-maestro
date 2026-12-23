@@ -74,11 +74,11 @@ describe('medidor de consumo', () => {
     expect(session.text()).toContain('Sessão')
     expect(session.text()).toContain('14%')
     expect(session.text()).toContain('21:30')
-    expect(session.get('[data-test="usage-fill"]').classes()).toContain('bg-primary')
+    expect(session.get('[data-test="usage-fill"]').classes()).toContain('bg-ok')
     expect(session.get('[data-test="usage-fill"]').attributes('style')).toContain('width: 14%')
     const weekly = wrapper.get('[data-test="usage-weekly_all"]')
     expect(weekly.text()).toContain('ter 19:00')
-    expect(weekly.get('[data-test="usage-fill"]').classes()).toContain('bg-secondary')
+    expect(weekly.get('[data-test="usage-fill"]').classes()).toContain('bg-warning-soft')
     expect(wrapper.find('[data-test="usage-weekly_scoped"]').exists()).toBe(false)
   })
 

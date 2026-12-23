@@ -43,9 +43,9 @@ describe('ClaudeCliFooter', () => {
     serve({ ...BASE, latest: { version: '2.1.296', channel: 'latest', checked_at: 5 }, update_available: true })
     const wrapper = await mountFooter()
     const button = wrapper.get('[data-test="claude-cli-update"]')
-    expect(button.text()).toContain('2.1.292 · 2.1.296 disponível')
+    expect(button.text()).toContain('2.1.292, 2.1.296 disponível')
     const highlighted = button.findAll('span').at(-1)
-    expect(highlighted?.classes()).toContain('text-secondary')
+    expect(highlighted?.classes()).toContain('text-info')
   })
 
   it('does not mention a newer version when there is none', async () => {
@@ -57,7 +57,7 @@ describe('ClaudeCliFooter', () => {
   it('marks the bundled CLI', async () => {
     serve({ ...BASE, in_use: { source: 'bundled', version: '2.1.284' }, system: { path: '/x', version: '2.1.200' } })
     const wrapper = await mountFooter()
-    expect(wrapper.get('[data-test="claude-cli-update"]').text()).toContain('embutido · 2.1.284')
+    expect(wrapper.get('[data-test="claude-cli-update"]').text()).toContain('embutido, 2.1.284')
   })
 
   it('without a system claude shows the hint and no button', async () => {
@@ -128,7 +128,7 @@ describe('ClaudeCliFooter', () => {
     expect(store.update).toHaveBeenCalledOnce()
     const result = wrapper.get('[data-test="claude-cli-result"]')
     expect(result.text()).toContain('2.1.295')
-    expect(result.classes()).toContain('text-primary')
+    expect(result.classes()).toContain('text-ok')
     expect(result.attributes('role')).toBe('status')
   })
 

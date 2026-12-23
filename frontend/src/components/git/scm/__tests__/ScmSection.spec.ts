@@ -100,7 +100,7 @@ describe('seção Alterações', () => {
       const parts = wrapper.findAll('[data-test="scm-summary-part"]')
       expect(parts.map((p) => p.attributes('data-part'))).toEqual(['ahead', 'behind', 'changes'])
       expect(parts.map((p) => p.text())).toEqual(['3 commits para enviar em 1 repositório', '2 para baixar', '1 alteração'])
-      expect(parts[0].classes()).toEqual(expect.arrayContaining(['text-secondary-soft', 'font-semibold']))
+      expect(parts[0].classes()).toEqual(expect.arrayContaining(['text-info-soft', 'font-semibold']))
     })
 
     it('tudo em dia quando não há nada a fazer', async () => {

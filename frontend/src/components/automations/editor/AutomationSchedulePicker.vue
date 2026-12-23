@@ -110,10 +110,10 @@ const LABEL = 'text-xs text-fg-subtle'
         :class="FIELD"
         @input="update({ cron: ($event.target as HTMLInputElement).value })"
       />
-      <ul data-test="editor-cron-fields" class="m-0 grid list-none grid-cols-5 gap-1 p-0 text-center font-mono text-[0.625rem] text-fg-subtle" aria-hidden="true">
+      <ul data-test="editor-cron-fields" class="m-0 grid list-none grid-cols-5 gap-1 p-0 text-center tabular-nums text-[0.625rem] text-fg-subtle" aria-hidden="true">
         <li v-for="field in CRON_FIELDS" :key="field">{{ field }}</li>
       </ul>
-      <span data-test="editor-cron-status" role="status" class="text-xs" :class="cron === 'invalid' ? 'text-diff-del-fg' : cron === 'ok' ? 'text-primary' : 'text-fg-subtle'">{{ cronText }}</span>
+      <span data-test="editor-cron-status" role="status" class="text-xs" :class="cron === 'invalid' ? 'text-diff-del-fg' : cron === 'ok' ? 'text-ok' : 'text-fg-subtle'">{{ cronText }}</span>
     </div>
   </div>
 </template>
