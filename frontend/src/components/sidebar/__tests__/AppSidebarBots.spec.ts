@@ -138,6 +138,37 @@ describe('menu lateral: bots', () => {
   })
 })
 
+describe('menu lateral: o grupo do bot mostra que ele está trabalhando', () => {
+  const summary = (working: number) => ({ botId: 'ana', unread: false, lastActivityAt: null, replying: false, needsYou: 0, working, pending: [] })
+  const running = '[data-test="bot-session-running"]'
+
+  it('conta os workers do bot, que não aparecem na lista, mesmo com o Home Chat parado', async () => {
+    const { wrapper } = await mountSidebar([botSession({ session_id: 'h1', bot: ana }), botSession({ session_id: 'c1', bot: caio })])
+    useBotsStore(pinia).overview = { ana: summary(2) }
+    await flushPromises()
+    const [first, second] = wrapper.findAll('[data-test="bot-session-group"]')
+    expect(first!.get(running).text()).toBe('2 trabalhando')
+    expect(second!.find(running).exists()).toBe(false)
+  })
+
+  it('soma os chats do bot que estão rodando, menos os descartados', async () => {
+    const { wrapper } = await mountSidebar([
+      botSession({ session_id: 'h1', bot: ana, display_state: 'running' }),
+      botSession({ session_id: 'h2', bot: { ...ana, home: false }, display_state: 'running', mark: 'discarded' }),
+    ])
+    useBotsStore(pinia).overview = { ana: summary(1) }
+    await flushPromises()
+    expect(wrapper.get(running).text()).toBe('2 trabalhando')
+  })
+
+  it('sem nada rodando, não aparece', async () => {
+    const { wrapper } = await mountSidebar([botSession({ session_id: 'h1', bot: ana })])
+    useBotsStore(pinia).overview = { ana: summary(0) }
+    await flushPromises()
+    expect(wrapper.find(running).exists()).toBe(false)
+  })
+})
+
 describe('menu lateral: o que os bots iniciaram fica só na seção Bots', () => {
   const byAna: SessionActingBot = { id: 'ana', name: 'Ana', mascot: 'A1', color: '#b3dbf4' }
   const run = { automation_id: 'a1', run_id: 'run1', run_number: 2 }

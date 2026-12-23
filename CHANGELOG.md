@@ -35,6 +35,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
+- Em "Conversas abertas", o grupo de um bot mostra quantas conversas dele estão trabalhando, inclusive os workers que ele iniciou. Antes, o bot parecia parado ali enquanto a seção Bots dizia "1 trabalhando".
 - A prévia de um arquivo HTML da conversa agora mostra as imagens, os vídeos, os estilos e as fontes que estão na pasta dele, e os links da página abrem em outra aba. Antes, as imagens apareciam quebradas e clicar nelas não fazia nada.
 - O link para um arquivo citado com caminho incompleto (comum em projetos com vários repositórios) ou de uma worktree já removida agora abre o arquivo certo. Se houver mais de um com esse caminho, você escolhe na lista. Quando não dá para abrir, a tela diz o motivo: não existe mais, era temporário ou está fora dos projetos.
 - As conversas reconhecem mais formatos de caminho (`arquivo.py:35–45`, `arquivo.py:3,7-9`, `file:///…`, `Dockerfile`) e deixam de criar links para o que só parece arquivo, como `127.0.0.1:5173` e `okhttp/4.12.0`.
