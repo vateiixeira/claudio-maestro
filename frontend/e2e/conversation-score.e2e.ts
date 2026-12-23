@@ -68,7 +68,9 @@ test('o pedido que deixou de ser o último se dobra na resposta e abre de novo c
 })
 
 test('os dias ficam escritos e o texto de um envio que falhou volta para o campo', async ({ page }) => {
-  await stage(page, [...run('a', 'Arrume o pedido', T0), user('b-u', 'Tente este texto', T0 + 86400)], { state: 'error', error: 'A conexão caiu.' })
+  // After the seeded messages: what is older than the last date starts no day.
+  const now = Math.floor(Date.now() / 1000)
+  await stage(page, [...run('a', 'Arrume o pedido', now), user('b-u', 'Tente este texto', now + 86400)], { state: 'error', error: 'A conexão caiu.' })
   await openSeededSession(page)
   await expect(page.getByTestId('day-mark').last()).toBeVisible()
   expect(await page.getByTestId('day-mark').count()).toBeGreaterThanOrEqual(2)
