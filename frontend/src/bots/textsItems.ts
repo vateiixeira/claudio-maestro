@@ -81,7 +81,14 @@ export const ITEM_WAIT_CARD_TITLE = 'Esperando por'
 
 // 1.6 Itens parados
 export const ITEMS_STALE_CANCEL_ALL = 'Cancelar todos ({count})'
-export const ITEMS_STALE_CANCEL_HINT = 'O bot recebe o motivo: “{reason}”'
+export const ITEMS_STALE_CONFIRM_TITLE_ONE = 'Cancelar 1 item parado?'
+export const ITEMS_STALE_CONFIRM_TITLE_OTHER = 'Cancelar {count} itens parados?'
+export const ITEMS_STALE_CONFIRM_BODY_ONE = 'O bot é avisado na hora, com o motivo “{reason}” O item vai para Fechados.'
+export const ITEMS_STALE_CONFIRM_BODY_OTHER = 'O bot é avisado na hora, com o motivo “{reason}” Os itens vão para Fechados.'
+export const ITEMS_STALE_CONFIRM_ONE = 'Cancelar 1 item'
+export const ITEMS_STALE_CONFIRM_OTHER = 'Cancelar {count} itens'
+export const ITEMS_STALE_KEEP_ONE = 'Manter item'
+export const ITEMS_STALE_KEEP_OTHER = 'Manter itens'
 export const ITEMS_STALE_REASON = 'Sem atividade há {count} dias.'
 
 // 1.7 Avisos do que foi feito, com "Desfazer"

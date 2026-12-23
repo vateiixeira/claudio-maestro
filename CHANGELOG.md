@@ -37,7 +37,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Uma conversa vazia traz exemplos de pedido, as mensagens ganham separador por dia e um envio que falhou pode ser usado de novo.
 - Início mostra a pauta do dia: quem trabalhou, quando, e quem espera você.
 - Caixa, Conversas, Entregas, Projetos, bots e Automações guardam busca e filtros no endereço. Recarregar, voltar ou copiar o link mantém a tela.
-- Finalizar, descartar, renomear, adiar ou esquecer um fato acontece na hora e oferece Desfazer.
+- Finalizar, descartar, renomear, adiar ou esquecer um fato acontece na hora e oferece Desfazer. Cancelar todos os itens parados de um bot continua pedindo confirmação, porque o bot é avisado na hora.
 - A alma, a memória e os textos longos dos bots abrem por trechos, e dá para editar só um deles.
 - Cor e emoji do projeto mudam pela marca no cabeçalho dele.
 - Preferências ficam em nove assuntos, e a barra de salvar só aparece quando algo mudou.

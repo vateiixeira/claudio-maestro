@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { createBot, remove, seed } from './bots-items-support'
+import { createBot, headers, remove, seed } from './bots-items-support'
 import { expect, test } from './fixtures'
 
 // Itens dos bots (marco 49): o quadro no Início. A página do item e as perguntas estão em `bots-item-view.e2e.ts`. Cada teste cria o próprio bot, semeia os
@@ -379,3 +379,60 @@ test.describe('quadro na gaveta (janela estreita)', () => {
     }
   })
 })
+
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test.describe(`itens parados em ${size.width} px`, () => {
+    test.use({ viewport: size })
+
+    test('"Cancelar todos" só cancela depois de confirmar, e uma vez', async ({ page, baseURL }) => {
+      const bot = await createBot(page, baseURL, `Bot Parados ${size.width}`)
+      try {
+        const items = [await seed(page, baseURL, bot, { title: 'Parado um', status: 'in_progress' }), await seed(page, baseURL, bot, { title: 'Parado dois', status: 'in_progress' })]
+        // An item takes days to go stale: the screen reads the ones in progress as stale, and the cancel does for real what the server would.
+        await page.route(new RegExp(`/api/bots/${bot.id}/items$`), async (route) => {
+          const response = await route.fetch()
+          const groups = await response.json()
+          await route.fulfill({ response, json: { ...groups, stale: groups.working, working: groups.stale } })
+        })
+        let sent = 0
+        await page.route('**/api/bot-items/stale-cancel', async (route) => {
+          sent++
+          const response = await page.request.post('/api/bot-items/status', { headers: headers(baseURL), data: { numbers: items.map((item) => item.number), status: 'canceled' } })
+          await route.fulfill({ status: response.status(), json: await response.json() })
+        })
+
+        await page.goto(`/bots/${bot.id}`)
+        // On a phone the panel of the bot is behind a button.
+        if (size.width < 1024) await page.getByTestId('panel-toggle').click()
+        const stale = group(page, 'stale')
+        const cancelAll = stale.getByTestId('stale-cancel-all')
+        const dialog = page.getByRole('dialog', { name: 'Cancelar 2 itens parados?' })
+        await cancelAll.click()
+        await expect(dialog).toContainText('O bot é avisado na hora')
+        await expect(dialog.getByRole('button', { name: 'Manter itens' })).toBeFocused()
+        for (const button of await dialog.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+        await page.screenshot({ path: test.info().outputPath('confirmar.png') })
+
+        await dialog.getByRole('button', { name: 'Manter itens' }).click()
+        await expect(dialog).toHaveCount(0)
+        await cancelAll.click()
+        await page.keyboard.press('Escape')
+        await expect(dialog).toHaveCount(0)
+        // Escape closed the question, not what is behind it.
+        await expect(cancelAll).toBeVisible()
+        expect(sent).toBe(0)
+
+        await cancelAll.click()
+        await dialog.getByRole('button', { name: 'Cancelar 2 itens' }).click()
+        await expect(page.getByText('2 itens parados cancelados. O bot foi avisado.')).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Desfazer' })).toHaveCount(0)
+        await expect(stale).toHaveCount(0)
+        expect(sent).toBe(1)
+      } finally {
+        await page.unrouteAll({ behavior: 'ignoreErrors' })
+        await remove(page, baseURL, bot.id)
+      }
+    })
+  })
+}

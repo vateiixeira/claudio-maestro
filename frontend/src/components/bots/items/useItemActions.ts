@@ -22,9 +22,10 @@ import type { BotItem, BotItemStatus, BotItemWrite } from '../../../types/api'
 // - A write that went through reads the list again too, and the item pages that are open take the answer at once.
 // - The Waiting move needs the note (what it waits on): `BotItemWaitDialog` asks for it; here a missing note moves nothing.
 //   The backend refuses more than 200 items in one move with its own message, so the count is not checked here.
-// - Nothing asks before doing it: what went through shows a notice with "Desfazer", which puts each item back where it was (its
-//   status, what it waited on, the snooze it had). An item that waited for the person comes back without the question open, because
-//   the backend lets go of it as the item closes: the notice says the question is in the Activity.
+// - Nothing here asks before doing it (the board asks before `cancelStale`, which has no way back). For the others, what went
+//   through shows a notice with "Desfazer", which puts each item back where it was (its status, what it waited on, the snooze it
+//   had). An item that waited for the person comes back without the question open, because the backend lets go of it as the item
+//   closes: the notice says the question is in the Activity.
 
 /** What a move needs to know of an item: the number, and what it was, for the way back. */
 type Moved = Pick<BotItem, 'number'> & Partial<Pick<BotItem, 'status' | 'wait'>>
@@ -36,7 +37,7 @@ export interface ItemActions {
   /** Snoozes each item until `at` (ms), one request per item with the newest event this screen showed (the backend refuses a
    *  snooze over something newer); `null` brings them back. The items that go through stay snoozed even if another is refused. */
   snooze: (items: readonly Snoozed[], at: number | null) => Promise<boolean>
-  /** Cancels the stale items of the bot, all of them, whatever the filter shows. */
+  /** Cancels the stale items of the bot, all of them, whatever the filter shows. The bot is told at once: no "Desfazer". */
   cancelStale: () => Promise<boolean>
   /** True while a write is in flight. */
   busy: Ref<boolean>
@@ -147,13 +148,11 @@ export function useItemActions(botId: MaybeRefOrGetter<string>): ItemActions {
   }
 
   async function cancelStale(): Promise<boolean> {
-    const known = new Map((store.groups[toValue(botId)]?.stale.items ?? []).map((item) => [item.uid, item]))
     const { ok, done } = await run([() => cancelStaleItems(toValue(botId))])
     if (!ok) return false
     if (done.length === 0) return true
-    const were = done.map(({ item }) => known.get(item.uid))
-    const before = were.every((item) => item !== undefined) ? wayBack(were as BotItem[]) : null
-    offer(say(done.map(({ item }) => item), ITEM_NOTICE_STALE_ONE, ITEM_NOTICE_STALE_OTHER), before && (() => restore(before)))
+    // No "Desfazer": it would open the items again, but the bot was already told.
+    offer(say(done.map(({ item }) => item), ITEM_NOTICE_STALE_ONE, ITEM_NOTICE_STALE_OTHER), null)
     return true
   }
 

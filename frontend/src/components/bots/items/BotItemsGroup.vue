@@ -3,7 +3,6 @@ import { computed, useId } from 'vue'
 import { fill } from '../../../bots/texts'
 import {
   ITEMS_GROUP_NEW_ONE, ITEMS_GROUP_NEW_OTHER, ITEMS_GROUP_READ_FAILED, ITEMS_GROUP_SHOW_MORE, ITEMS_STALE_CANCEL_ALL,
-  ITEMS_STALE_CANCEL_HINT,
 } from '../../../bots/textsItems'
 import type { BotItem, BotItemGroupId } from '../../../types/api'
 import IconChevron from '../../icons/IconChevron.vue'
@@ -12,7 +11,7 @@ import { BTN_QUIET } from '../../ui/buttonStyles'
 import BotItemRow from './BotItemRow.vue'
 
 // One group of the board: its header (a button that folds it: name and count, and while folded how many of them are new), the
-// rows the board decided to show, "Mostrar mais N" and, in Stale, "Cancelar todos" (done at once: the notice offers "Desfazer").
+// rows the board decided to show, "Mostrar mais N" and, in Stale, "Cancelar todos" (the board asks first).
 // The group decides nothing about the data: the board gives it the rows and hears what the person did.
 const props = defineProps<{
   id: BotItemGroupId
@@ -34,8 +33,6 @@ const props = defineProps<{
   selected: ReadonlySet<string>
   selecting: boolean
   now: number
-  /** The reason the bot is told when the stale items are canceled; only the Stale group uses it. */
-  staleReason?: string
   /** How many stale items "Cancelar todos" cancels: all of the bot's, whatever the filter shows. */
   staleCount?: number
   /** No header of its own: the title above (the pendings of the tab) already names it, and the rows are always shown. */
@@ -83,7 +80,6 @@ const summary = computed(() => {
         v-if="id === 'stale' && (staleCount ?? 0) > 0"
         type="button"
         data-test="stale-cancel-all"
-        :title="fill(ITEMS_STALE_CANCEL_HINT, { reason: staleReason ?? '' })"
         :class="BTN_QUIET"
         @click="emit('cancelStale')"
       >{{ fill(ITEMS_STALE_CANCEL_ALL, { count: staleCount ?? 0 }) }}</button>

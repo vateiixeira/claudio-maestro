@@ -11,14 +11,14 @@ function mountGroup(props: Record<string, unknown> = {}) {
   return mount(BotItemsGroup, {
     props: {
       id: 'stale', title: 'Parados', count: 2, rows: [makeBotItem({ uid: 'u1' })], open: true, moreCount: 0, reading: false, readFailed: false,
-      unseenCount: 0, unseen: () => false, selected: new Set<string>(), selecting: false, now: Date.now(), staleReason: 'Sem atividade há 5 dias.', staleCount: 2,
+      unseenCount: 0, unseen: () => false, selected: new Set<string>(), selecting: false, now: Date.now(), staleCount: 2,
       ...props,
     },
   })
 }
 
 describe('BotItemsGroup', () => {
-  it('"Cancelar todos" avisa na hora, sem confirmação, e some quando não há parados', async () => {
+  it('"Cancelar todos" avisa o quadro, que é quem pergunta, e some quando não há parados', async () => {
     const wrapper = mountGroup()
     const button = wrapper.get('[data-test="stale-cancel-all"]')
     expect(button.text()).toBe('Cancelar todos (2)')

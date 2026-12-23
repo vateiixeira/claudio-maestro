@@ -571,32 +571,54 @@ describe('quadro: seleção', () => {
 })
 
 describe('quadro: Parados', () => {
-  it('"Cancelar todos" diz quantos e, na dica, o motivo com os dias do bot; um clique cancela, sem perguntar', async () => {
+  const canceled = () => jsonResponse([1, 2].map((number) => ({ item: item(number, 'canceled'), events: [], unchanged: false })))
+
+  it('"Cancelar todos" pergunta antes: diz quantos e que o bot é avisado, e nada é enviado sem confirmar', async () => {
     setGroups({ stale: [item(1), item(2)] })
-    answers['POST /api/bot-items/stale-cancel'] = () => jsonResponse([1, 2].map((number) => ({ item: item(number, 'canceled'), events: [], unchanged: false })))
+    answers['POST /api/bot-items/stale-cancel'] = canceled
     const { wrapper } = await mountBoard()
-    expect(called('POST /api/bot-items/stale-cancel')).toHaveLength(0)
     const button = group(wrapper, 'stale').get('[data-test="stale-cancel-all"]')
     expect(button.text()).toBe('Cancelar todos (2)')
-    expect(button.attributes('title')).toBe('O bot recebe o motivo: “Sem atividade há 5 dias.”')
     await button.trigger('click')
     await flushPromises()
-    expect(called('POST /api/bot-items/stale-cancel')[0]!.body).toEqual({ bot_id: 'b1' })
-    expect(useNoticeStore(pinia).message).toBe('2 itens parados cancelados. O bot foi avisado.')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.get('h2').text()).toBe('Cancelar 2 itens parados?')
+    expect(dialog.get('[data-test="stale-confirm-body"]').text()).toBe('O bot é avisado na hora, com o motivo “Sem atividade há 5 dias.” Os itens vão para Fechados.')
+    expect(dialog.get('[data-test="confirm-ok"]').text()).toBe('Cancelar 2 itens')
+    expect(dialog.get('[data-test="confirm-cancel"]').text()).toBe('Manter itens')
+
+    await dialog.get('[data-test="confirm-cancel"]').trigger('click')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    await button.trigger('click')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(called('POST /api/bot-items/stale-cancel')).toHaveLength(0)
   })
 
-  it('"Desfazer" devolve os parados ao estado que tinham', async () => {
-    setGroups({ stale: [item(1), item(2, 'planned')] })
-    answers['POST /api/bot-items/stale-cancel'] = () => jsonResponse([1, 2].map((number) => ({ item: item(number, 'canceled'), events: [], unchanged: false })))
+  it('confirmar cancela uma vez só, mesmo com dois cliques, e não oferece "Desfazer": o aviso ao bot não volta', async () => {
+    setGroups({ stale: [item(1), item(2)] })
+    answers['POST /api/bot-items/stale-cancel'] = canceled
     const { wrapper } = await mountBoard()
     await group(wrapper, 'stale').get('[data-test="stale-cancel-all"]').trigger('click')
+    const confirm = wrapper.get<HTMLButtonElement>('[data-test="confirm-ok"]').element
+    confirm.click()
+    confirm.click()
     await flushPromises()
-    expect(useNoticeStore(pinia).action?.label).toBe('Desfazer')
-    useNoticeStore(pinia).runAction()
-    await flushPromises()
-    expect(called('POST /api/bot-items/status').map((call) => call.body)).toEqual([
-      { numbers: [1], status: 'in_progress' }, { numbers: [2], status: 'planned' },
-    ])
+    expect(called('POST /api/bot-items/stale-cancel').map((call) => call.body)).toEqual([{ bot_id: 'b1' }])
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(useNoticeStore(pinia).message).toBe('2 itens parados cancelados. O bot foi avisado.')
+    expect(useNoticeStore(pinia).action).toBeNull()
+  })
+
+  it('com um item só o diálogo fala no singular', async () => {
+    setGroups({ stale: [item(1)] })
+    const { wrapper } = await mountBoard()
+    await group(wrapper, 'stale').get('[data-test="stale-cancel-all"]').trigger('click')
+    expect(wrapper.get('[role="dialog"] h2').text()).toBe('Cancelar 1 item parado?')
+    expect(wrapper.get('[data-test="stale-confirm-body"]').text()).toContain('O item vai para Fechados.')
+    expect(wrapper.get('[data-test="confirm-ok"]').text()).toBe('Cancelar 1 item')
+    expect(wrapper.get('[data-test="confirm-cancel"]').text()).toBe('Manter item')
   })
 
   it('com filtro ligado o botão conta todos os parados do bot, que é o que o backend cancela', async () => {

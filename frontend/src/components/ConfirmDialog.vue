@@ -4,8 +4,8 @@ import { BTN, BTN_DANGER, BTN_PRIMARY } from './ui/buttonStyles'
 
 // A direct question in the title, what happens next in one sentence, and a button with the verb of what it does.
 const props = withDefaults(
-  defineProps<{ title: string; confirmLabel: string; tone?: 'danger' | 'warn' | 'primary'; confirmDisabled?: boolean; autofocus?: boolean }>(),
-  { tone: 'primary', confirmDisabled: false, autofocus: true },
+  defineProps<{ title: string; confirmLabel: string; /** The way back; name it when "Cancelar" could be read as the action. */ cancelLabel?: string; tone?: 'danger' | 'warn' | 'primary'; confirmDisabled?: boolean; autofocus?: boolean }>(),
+  { cancelLabel: 'Cancelar', tone: 'primary', confirmDisabled: false, autofocus: true },
 )
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 
@@ -67,7 +67,7 @@ function onKeydown(event: KeyboardEvent): void {
       <h2 :id="titleId" class="m-0 text-lg leading-snug font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
       <slot />
       <div class="dialog-actions flex justify-end gap-2">
-        <button ref="cancelButton" type="button" data-test="confirm-cancel" :class="BTN" @click="emit('cancel')">Cancelar</button>
+        <button ref="cancelButton" type="button" data-test="confirm-cancel" :class="BTN" @click="emit('cancel')">{{ cancelLabel }}</button>
         <button type="button" data-test="confirm-ok" :disabled="confirmDisabled" :class="confirmClass" @click="emit('confirm')">{{ confirmLabel }}</button>
       </div>
     </section>

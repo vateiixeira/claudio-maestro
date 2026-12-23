@@ -7,7 +7,8 @@ import {
   ITEM_CHAT_FALLBACK, ITEM_STATUS_NEEDS_YOU, ITEM_STATUS_PLANNED, ITEM_STATUS_WAITING,
   ITEM_STATUS_WORKING, ITEMS_EMPTY_BODY, ITEMS_EMPTY_FILTERED, ITEMS_EMPTY_NEEDS_YOU, ITEMS_EMPTY_TITLE, ITEMS_FILTER_CLEAR, ITEMS_GROUP_CLOSED,
   ITEMS_GROUP_READ_MORE_FAILED, ITEMS_GROUP_SNOOZED, ITEMS_GROUP_STALE, ITEMS_LOADING, ITEMS_READ_FAILED, ITEMS_READ_FAILED_STALE,
-  ITEMS_RETRY, ITEMS_STALE_REASON,
+  ITEMS_RETRY, ITEMS_STALE_CONFIRM_BODY_ONE, ITEMS_STALE_CONFIRM_BODY_OTHER, ITEMS_STALE_CONFIRM_ONE, ITEMS_STALE_CONFIRM_OTHER,
+  ITEMS_STALE_CONFIRM_TITLE_ONE, ITEMS_STALE_CONFIRM_TITLE_OTHER, ITEMS_STALE_KEEP_ONE, ITEMS_STALE_KEEP_OTHER, ITEMS_STALE_REASON,
 } from '../../../bots/textsItems'
 import { CHATS_HOME, ITEMS_ALL_CLEAR } from '../../../bots/textsPage'
 import { overlayOpen } from '../../../keyboardShortcutGuard'
@@ -16,6 +17,7 @@ import { GROUP_ORDER, useBotItemsStore } from '../../../stores/botItems'
 import { useNoticeStore } from '../../../stores/notice'
 import type { Bot, BotItem, BotItemGroupId, BotItemStatus } from '../../../types/api'
 import { useUrlFilter } from '../../../urlFilter'
+import ConfirmDialog from '../../ConfirmDialog.vue'
 import IconFermata from '../../icons/IconFermata.vue'
 import { BTN } from '../../ui/buttonStyles'
 import BotItemSelectionPill from './BotItemSelectionPill.vue'
@@ -27,7 +29,8 @@ import { useItemActions } from './useItemActions'
 // The items of the bot in the Start tab: the groups (Espera você, Em andamento, Aguardando, Planejado, Adiados, Parados and
 // Fechados) in the order the server gives, the filter, the selection with "Mover para" and the reading states. The data and the
 // timer that regroups it as time passes are the store's (`botItems`), as is the filter, which the address also carries
-// (`?itens=espera&conversas=…`); the writes are `useItemActions`, done at once and with "Desfazer". A click on a row only
+// (`?itens=espera&conversas=…`); the writes are `useItemActions`, done at once and with "Desfazer", except "Cancelar todos" of
+// Parados, which asks first. A click on a row only
 // puts `?item=<uid>` in the address: the page of the item is another screen's.
 const props = defineProps<{
   bot: Bot
@@ -375,6 +378,17 @@ function staleReason(): string {
   return fill(ITEMS_STALE_REASON, { count: Number.isFinite(days) && days > 0 ? days : 5 })
 }
 
+// "Cancelar todos" takes items the filter may hide and tells the bot at once, which nothing takes back: it asks before.
+const askingStale = ref(false)
+const staleCount = computed(() => read.value?.stale.count ?? 0)
+const staleText = (one: string, other: string) => fill(staleCount.value === 1 ? one : other, { count: staleCount.value, reason: staleReason() })
+watch([botId, staleCount], ([id, count], [before]) => { if (id !== before || count === 0) askingStale.value = false })
+function confirmStale(): void {
+  if (!askingStale.value) return
+  askingStale.value = false
+  void actions.cancelStale()
+}
+
 // --- Filter ------------------------------------------------------------------------------------------------
 
 const rememberedChats = new Map<string, string>()
@@ -493,8 +507,7 @@ const emptyFilteredText = computed(() =>
         :selected="selectedSet"
         :selecting="selected.length > 0"
         :now="clock"
-        :stale-reason="staleReason()"
-        :stale-count="read?.stale.count ?? 0"
+        :stale-count="staleCount"
         :headless="headless(id)"
         :class="headless(id) ? '-mt-5' : ''"
         @toggle="toggleGroup(id)"
@@ -504,7 +517,7 @@ const emptyFilteredText = computed(() =>
         @done="(item) => actions.move([item], 'done')"
         @cancel="(item) => actions.move([item], 'canceled')"
         @snooze="(item, at) => actions.snooze([item], at)"
-        @cancel-stale="actions.cancelStale()"
+        @cancel-stale="askingStale = true"
       />
     </template>
 
@@ -517,6 +530,18 @@ const emptyFilteredText = computed(() =>
       @snooze="snoozeSelected"
       @clear="clearSelection"
     />
+
+    <ConfirmDialog
+      v-if="askingStale"
+      :title="staleText(ITEMS_STALE_CONFIRM_TITLE_ONE, ITEMS_STALE_CONFIRM_TITLE_OTHER)"
+      :confirm-label="staleText(ITEMS_STALE_CONFIRM_ONE, ITEMS_STALE_CONFIRM_OTHER)"
+      :cancel-label="staleText(ITEMS_STALE_KEEP_ONE, ITEMS_STALE_KEEP_OTHER)"
+      tone="danger"
+      @confirm="confirmStale"
+      @cancel="askingStale = false"
+    >
+      <p data-test="stale-confirm-body" class="m-0 text-[0.9375rem] text-fg-muted">{{ staleText(ITEMS_STALE_CONFIRM_BODY_ONE, ITEMS_STALE_CONFIRM_BODY_OTHER) }}</p>
+    </ConfirmDialog>
 
     <BotItemWaitDialog
       v-if="waitFor"
