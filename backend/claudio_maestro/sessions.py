@@ -1868,21 +1868,23 @@ class ActiveSession:
         return self.record.last_activity_at <= (self.record.last_seen_at or 0)
 
     async def show_pending_message(
-        self, item_id: str, text: str, images: list[dict[str, Any]]
+        self, item_id: str, text: str, images: list[dict[str, Any]], origin: dict[str, Any] | None = None
     ) -> None:
-        """Show a message of the person that waits in the queue of a bot's chat, as pending (once:
-        a message already there, pending or sent, is left as it is). The saved conversation comes
-        first, so the message shows after it. The message that goes out under the same `item_id`
-        takes its place at the end."""
+        """Show a message that waits in the queue of a bot's chat, as pending (once: a message already
+        there, pending or sent, is left as it is). The saved conversation comes first, so the message
+        shows after it. The message that goes out under the same `item_id` takes its place at the end.
+        `origin`: where the message comes from when it is not the person's (see `UserItem.origin`)."""
         await self.ensure_history()
-        self._show_queued(item_id, text, images)
+        self._show_queued(item_id, text, images, origin)
 
-    def _show_queued(self, item_id: str, text: str, images: list[dict[str, Any]]) -> None:
+    def _show_queued(
+        self, item_id: str, text: str, images: list[dict[str, Any]], origin: dict[str, Any] | None = None
+    ) -> None:
         if self.builder.get(f"user-{item_id}") is not None:
             return
         markers = validate_images(list(images))
         self._emit_events(self.builder.add_user_message(
-            text, markers, message_id=item_id, pending=True
+            text, markers, message_id=item_id, origin=origin, pending=True
         ))
 
     def remove_pending_message(self, item_id: str) -> None:
@@ -1901,7 +1903,7 @@ class ActiveSession:
             return
         for row in queued:
             try:
-                self._show_queued(row["item_id"], row["text"], row["images"])
+                self._show_queued(row["item_id"], row["text"], row["images"], row.get("origin"))
             except Exception:
                 logger.exception("Falha ao mostrar uma mensagem da fila da sessão %s", self.session_id)
 
@@ -5808,10 +5810,11 @@ class SessionManager:
             session.users -= 1
 
     async def show_pending_message(
-        self, session_id: str, item_id: str, text: str, images: list[dict[str, Any]]
+        self, session_id: str, item_id: str, text: str, images: list[dict[str, Any]],
+        origin: dict[str, Any] | None = None,
     ) -> None:
-        """Show a message of the person that waits in a bot's queue (see `ActiveSession`)."""
-        await self.get(session_id).show_pending_message(item_id, text, images)
+        """Show a message that waits in a bot's queue (see `ActiveSession`)."""
+        await self.get(session_id).show_pending_message(item_id, text, images, origin)
 
     def remove_pending_message(self, session_id: str, item_id: str) -> None:
         """Take a queued message off a conversation's screen, if the conversation is in memory."""
@@ -5821,7 +5824,7 @@ class SessionManager:
 
     def set_queued_sends(self, provider: Callable[[str], list[dict[str, Any]]]) -> None:
         """`provider(session_id)` lists what waits in a conversation's queue, oldest first, as
-        `{"item_id", "text", "images"}`. A conversation built from the saved one shows it again.
+        `{"item_id", "text", "images", "origin"}`. A conversation built from the saved one shows it again.
         The bots set it. Blocking: it reads the database."""
         self._queued_sends_provider = provider
 

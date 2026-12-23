@@ -60,3 +60,9 @@ export const NOTHING_TO_REPORT = 'Nada a relatar'
 export const CONTEXT_SOUL = 'Alma atualizada aplicada'
 export const CONTEXT_MEMORY = 'Memória editada fora desta conversa'
 export const QUEUED_LABEL = 'Na fila'
+
+// 4.8 What a round of an automation brings to the Home Chat: what it said, and the permissions it waits for
+export const ROUND_REPORT = 'Resultado de "{name}"'
+export const ROUND_REPORT_OPEN_CHAT = 'Abrir a conversa'
+export const ROUND_PROMPT_FROM = 'Da execução'
+export const ROUND_ALREADY_ANSWERED = 'Já respondido'

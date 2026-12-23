@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { needsYou } from '../needsYou'
+import { hasAnswered, isFailedRound, needsYou, waitsForYou } from '../needsYou'
 import { isQuietSession } from '../../components/sidebar/itemClass'
 import { makeSession } from '../../test/factories'
 
@@ -56,5 +56,41 @@ describe('needsYou', () => {
     for (const s of [makeSession(), makeSession({ unread: true }), makeSession({ state: 'error' }), makeSession({ pending_kind: 'plan' }), makeSession({ unread: true, mark: 'on_hold' }), makeSession({ orchestration_role: 'worker', unread: true }), makeSession({ orchestration_role: 'worker', pending_kind: 'tool' })]) {
       expect(isQuietSession(s)).toBe(!needsYou(s))
     }
+  })
+})
+
+// A round: the conversation a run of an automation of a bot opened. What matters of it goes to the Home Chat.
+describe('needsYou numa ronda de automação', () => {
+  const ofBot = { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }
+  const round = (extra: Parameters<typeof makeSession>[0] = {}) =>
+    makeSession({ bot: ofBot, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 4 }, ...extra })
+
+  it('não chama por ter parado com erro', () => {
+    expect(needsYou(round({ state: 'error' }))).toBe(false)
+    expect(waitsForYou(round({ state: 'error' }))).toBe(false)
+    expect(isFailedRound(round({ state: 'error' }))).toBe(true)
+  })
+
+  it('chama por um pedido, mesmo antes de pending_kind chegar', () => {
+    expect(needsYou(round({ state: 'awaiting_decision', pending_kind: 'tool' }))).toBe(true)
+    expect(needsYou(round({ state: 'awaiting_decision', pending_kind: null }))).toBe(true)
+    // A question of an old round is still asked in the round itself.
+    expect(needsYou(round({ state: 'awaiting_decision', pending_kind: 'question' }))).toBe(true)
+  })
+
+  it('não lida chama (o backend só a deixa assim quando o dono escreveu nela), a não ser marcada', () => {
+    expect(needsYou(round({ unread: true }))).toBe(true)
+    expect(needsYou(round({ unread: true, state: 'error' }))).toBe(true)
+    expect(needsYou(round({ unread: true, mark: 'on_hold' }))).toBe(false)
+  })
+
+  it('lateral, principal e conversa comum continuam chamando pelo erro', () => {
+    expect(needsYou(makeSession({ bot: ofBot, state: 'error' }))).toBe(true)
+    expect(needsYou(round({ bot: { ...ofBot, home: true }, state: 'error' }))).toBe(true)
+    expect(needsYou(makeSession({ automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 1 }, state: 'error' }))).toBe(true)
+  })
+
+  it('a ronda em erro continua na lista, entre as que não pedem nada', () => {
+    expect(hasAnswered(round({ display_state: 'waiting', state: 'error' }))).toBe(true)
   })
 })

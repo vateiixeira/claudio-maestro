@@ -19,6 +19,7 @@ from bots.test_pending_sends import (
     pending_rows,
     ready_bot,
     set_script,
+    user_items,
     wait_idle,
 )
 from bots.test_turn_end import FACT, memory_text, memory_with, writing
@@ -681,3 +682,99 @@ async def test_a_later_turn_given_up_by_the_queue_loses_no_run(bot_env, monkeypa
     env.service.on_run_turn_end = lambda run_id, *args, **kwargs: lost.append(run_id)
     env.service._lose_run_message({"automation_run_id": f"followup:m-1:{run['id']}"})
     assert lost == []
+
+
+# --- What waits in the queue says where it comes from -----------------------------------------------------
+
+
+def dispatched(env, run: dict, at: int = T0 + 3_000) -> dict:
+    with closing(env.conn()) as conn, db.transaction(conn):
+        return automations.update_run(conn, run["id"], {"dispatched_at": at}, now=at)
+
+
+async def reload(env, chat) -> None:
+    """The conversation built again from the saved one: the queue is not in the file."""
+    session = env.sessions.get(chat)
+    session.builder = session._new_builder()
+    session._history_loaded = False
+    await session.ensure_history()
+
+
+@pytest.mark.parametrize(
+    ("extra", "kind"),
+    [
+        ({}, "automation_run"),
+        ({"again_id": str(uuid.UUID(int=7))}, "automation_run"),
+        ({"result": True}, "automation_result"),
+        ({"followup": turns.followup_message_id("turn_1")}, "automation_result"),
+    ],
+    ids=["prompt", "again", "result", "followup"],
+)
+async def test_a_queued_message_of_a_run_says_where_it_comes_from(bot_env, extra, kind):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = dispatched(env, new_run(env, bot))
+    gate = await hold_a_turn(env, bot)
+
+    await env.service.run_send(chat, "o PR", run_id=run["id"], **extra)
+    shown = user_items(env, chat)[-1]
+    assert shown.pending is True
+    assert shown.origin == {
+        "kind": kind, "runId": run["id"], "automationId": run["automation_id"], "name": "Revisão diária",
+        "trigger": "manual", "scheduledFor": run["scheduled_for"], "dispatchedAt": T0 + 3_000,
+    }
+
+    await reload(env, chat)
+    [rebuilt] = [i for i in user_items(env, chat) if i.pending]
+    assert (rebuilt.id, rebuilt.origin) == (shown.id, shown.origin)
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    await until(lambda: pending_rows(env, chat) == [])
+    [sent] = [i for i in user_items(env, chat) if i.text == "o PR"]
+    assert (sent.pending, sent.origin) == (False, shown.origin)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_the_queue_read_again_keeps_where_it_comes_from(bot_env):
+    """`requeue`: the rows changed in the database (a new Home Chat took them)."""
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    run = dispatched(env, new_run(env, bot))
+    gate = await hold_a_turn(env, bot)
+    with closing(env.conn()) as conn, db.transaction(conn):
+        conn.execute(
+            "INSERT INTO bot_pending_sends (session_id, text, images, created_at, automation_run_id)"
+            " VALUES (?, 'o PR', '[]', 1, ?)", (chat, f"result:{run['id']}"),
+        )
+
+    await env.service.requeue(chat)
+    shown = user_items(env, chat)[-1]
+    assert (shown.pending, shown.origin["kind"], shown.origin["runId"]) == (True, "automation_result", run["id"])
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)
+
+
+async def test_a_queued_message_of_a_run_nothing_knows_goes_with_no_origin(bot_env):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    gate = await hold_a_turn(env, bot)
+
+    await env.service.run_send(chat, "o PR", run_id="sumido", result=True)
+    shown = user_items(env, chat)[-1]
+    assert (shown.text, shown.pending, shown.origin) == ("o PR", True, None)
+    await reload(env, chat)
+    [rebuilt] = [i for i in user_items(env, chat) if i.pending]
+    assert (rebuilt.text, rebuilt.origin) == ("o PR", None)
+
+    gate.steps[0].release.set()
+    await gate.reached(2)
+    gate.steps[1].release.set()
+    await wait_idle(env, chat)

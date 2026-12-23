@@ -2067,30 +2067,47 @@ class BotService:
             logger.exception("Falha ao ler as mensagens da fila dos bots")
             return set()
 
+    @staticmethod
+    def _queued_origin(conn: sqlite3.Connection, run_ref: str | None, at: int) -> dict[str, Any] | None:
+        """Where a message of a run that waits in the queue comes from: the origin the send gives it once it goes.
+        None for the person's own, and when nothing knows the run or the read failed."""
+        if run_ref is None:
+            return None
+        run_id, _, kind = run_ref_parts(run_ref)
+        try:
+            facts = chat_rows.run_facts(conn, run_id)
+        except Exception:
+            logger.exception("Falha ao ler o run %s de uma mensagem da fila", run_id)
+            return None
+        if facts is None:
+            return None
+        return chat_rows.origin_of(run_id, facts, at, kind if kind in ("result", "followup") else None)
+
     def _queued_rows(self, session_id: str) -> list[dict[str, Any]]:
         """What waits in the queue of a conversation, oldest first: `{"id", "item_id", "text",
-        "images"}`. Blocking."""
+        "images", "origin"}`. Blocking."""
         with closing(db.connect(self.db_path)) as conn:
             rows = conn.execute(
                 "SELECT * FROM bot_pending_sends WHERE session_id = ? ORDER BY id", (session_id,)
             ).fetchall()
-        found = []
-        for row in rows:
-            try:
-                images = json.loads(row["images"])
-            except ValueError:
-                images = []
-            found.append({
-                "id": row["id"], "item_id": self._item_id(row["id"]), "text": row["text"],
-                "images": images if isinstance(images, list) else [],
-            })
+            found = []
+            for row in rows:
+                try:
+                    images = json.loads(row["images"])
+                except ValueError:
+                    images = []
+                found.append({
+                    "id": row["id"], "item_id": self._item_id(row["id"]), "text": row["text"],
+                    "images": images if isinstance(images, list) else [],
+                    "origin": self._queued_origin(conn, row["automation_run_id"], row["created_at"]),
+                })
         return found
 
     def queued_sends(self, session_id: str) -> list[dict[str, Any]]:
         """What the screen of a conversation built from the saved one shows again as pending (see
         `SessionManager.set_queued_sends`). Blocking."""
         return [
-            {key: row[key] for key in ("item_id", "text", "images")}
+            {key: row[key] for key in ("item_id", "text", "images", "origin")}
             for row in self._queued_rows(session_id)
         ]
 
@@ -2367,6 +2384,7 @@ class BotService:
         # From here until the row is in the queue the mail waits: the turn may end meanwhile.
         self._reserved[session_id] = self._reserved.get(session_id, 0) + 1
         landed = False  # the message went out, or a row of the queue holds it
+        queued: tuple[int, dict[str, Any] | None] | None = None  # the row, and where it comes from
         try:
             # A chat the usage limit holds takes the person's message at once, past a prompt of a run that
             # waits in its queue: the message is the retry that lifts the limit, and the run waits for it.
@@ -2385,16 +2403,16 @@ class BotService:
                 was_owed = session_id in self._owed
                 self._owed.add(session_id)
                 try:
-                    row_id = await asyncio.to_thread(
+                    queued = await asyncio.to_thread(
                         self._insert_pending, session_id, text, images, ref, still_wanted
                     )
                 except BaseException:
                     if not was_owed:
                         self._owed.discard(session_id)
                     raise
-                if row_id is None and not was_owed:
+                if queued is None and not was_owed:
                     self._owed.discard(session_id)
-                landed = row_id is not None
+                landed = queued is not None
         finally:
             count = self._reserved.get(session_id, 1) - 1
             if count > 0:
@@ -2405,15 +2423,16 @@ class BotService:
                     # The message did not go and nothing waits for it: the mail that was held
                     # back for it may go now.
                     self._release_mail(session_id)
-        if row_id is None:
+        if queued is None:
             return {"queued": True, "state": session.state}  # a later turn already told
+        row_id, origin = queued
         if on_accepted is not None:
             try:
                 on_accepted()
             except Exception:
                 logger.exception("Falha ao avisar que a fila da sessão %s guardou a mensagem", session_id)
         try:
-            await self.sessions.show_pending_message(session_id, self._item_id(row_id), text, images)
+            await self.sessions.show_pending_message(session_id, self._item_id(row_id), text, images, origin)
         except Exception:
             logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)
         self._spawn(self._flush(session_id))
@@ -2448,8 +2467,9 @@ class BotService:
     def _insert_pending(
         self, session_id: str, text: str, images: list[dict[str, Any]], run_ref: str | None = None,
         still_wanted: Callable[[], bool] | None = None,
-    ) -> int | None:
-        """The row of the queue, or None for a later turn of a round that was already told."""
+    ) -> tuple[int, dict[str, Any] | None] | None:
+        """The row of the queue and where it comes from (`_queued_origin`), or None for a later turn of a round
+        that was already told."""
         if still_wanted is not None and not still_wanted():
             raise SendWithdrawnError(SEND_WITHDRAWN_TEXT)
         with closing(db.connect(self.db_path)) as conn, db.transaction(conn):
@@ -2463,11 +2483,13 @@ class BotService:
                 run_id, message_id, _ = run_ref_parts(run_ref)
                 if followup_told(conn, run_id, message_id):  # in the same transaction as the row
                     return None
-            return conn.execute(
+            at = int(self.clock())
+            row_id = conn.execute(
                 "INSERT INTO bot_pending_sends (session_id, text, images, created_at, automation_run_id)"
                 " VALUES (?, ?, ?, ?, ?)",
-                (session_id, text, json.dumps(images), int(self.clock()), run_ref),
+                (session_id, text, json.dumps(images), at, run_ref),
             ).lastrowid
+            return row_id, self._queued_origin(conn, run_ref, at)
 
     @staticmethod
     def _run_is_dispatching(conn: sqlite3.Connection, run_id: str) -> bool:
@@ -2708,7 +2730,7 @@ class BotService:
                 self.sessions.remove_pending_message(old, row["item_id"])
             try:
                 await self.sessions.show_pending_message(
-                    session_id, row["item_id"], row["text"], row["images"]
+                    session_id, row["item_id"], row["text"], row["images"], row["origin"]
                 )
             except Exception:
                 logger.exception("Falha ao mostrar a mensagem da fila da sessão %s", session_id)

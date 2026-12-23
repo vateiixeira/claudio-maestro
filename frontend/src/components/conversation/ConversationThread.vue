@@ -18,12 +18,14 @@ import TurnScore from './TurnScore.vue'
 import WorkingBar from './WorkingBar.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
-import { CLOSED_COMPOSER, PAUSED_COMPOSER } from '../../bots/textsChat'
+import { fill } from '../../bots/texts'
+import { CLOSED_COMPOSER, PAUSED_COMPOSER, ROUND_REPORT } from '../../bots/textsChat'
 import { chatQuestions } from '../../bots/chatQuestions'
 import { useBotItemsStore } from '../../stores/botItems'
 import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
 import BotChatEmpty from '../bots/BotChatEmpty.vue'
+import RoundPrompts from '../bots/RoundPrompts.vue'
 import BotFirstScreen from '../bots/BotFirstScreen.vue'
 import BotChatQuestion from '../bots/items/BotChatQuestion.vue'
 import { useOrchestrationStore } from '../../stores/orchestration'
@@ -284,18 +286,33 @@ const chatBot = computed(() => {
     description: read?.description ?? null,
   }
 })
+// The id of the Home Chat of the bot of this chat: what the bots store read, else what the session says of itself.
+const homeId = computed(() => {
+  const ofSession = listedSession.value?.bot
+  if (!ofSession || !chatBot.value) return null
+  return botsStore.byId(ofSession.id)?.chat_session_id ?? (ofSession.home ? composerSession.value : null)
+})
+// The Home Chat is where what the rounds of the bot wait on shows too: their own requests and those of the workers they started.
+const homeBotId = computed(() => (homeId.value === composerSession.value ? listedSession.value?.bot?.id ?? null : null))
+// The workers' requests come with the dock of the conversation, which `WorkerDock` only reads for a coordinator.
+watch(
+  () => (homeBotId.value && !isCoordinator.value ? composerSession.value : null),
+  (sessionId, _, onCleanup) => { if (sessionId) onCleanup(orchestration.watch(sessionId)) },
+  { immediate: true },
+)
+const roundRequests = ref(0)
+watch(homeBotId, (id) => { if (!id) roundRequests.value = 0 })
 // What the bot asks the person on the items of this chat (Needs you), shown after the conversation like the requests of the Claude.
 const botItems = useBotItemsStore()
 const itemQuestions = computed(() => {
   const ofSession = listedSession.value?.bot
   if (!ofSession || !chatBot.value) return []
-  const homeId = botsStore.byId(ofSession.id)?.chat_session_id ?? (ofSession.home ? composerSession.value : null)
-  return chatQuestions(botItems.needsYouAll, { botId: ofSession.id, sessionId: composerSession.value, homeId })
+  return chatQuestions(botItems.needsYouAll, { botId: ofSession.id, sessionId: composerSession.value, homeId: homeId.value })
 })
 // The socket keeps the list fresh, but nobody reads it when the app opens straight on a chat.
 watch(() => (chatBot.value ? listedSession.value?.bot?.id : undefined), (botId) => { if (botId) void botItems.reloadNeedsYou() }, { immediate: true })
-/** The requests on screen that wait for the person, of either kind. */
-const requestCount = computed(() => (conv.value ? conv.value.prompts.length + itemQuestions.value.length : undefined))
+/** The requests on screen that wait for the person, of any kind. */
+const requestCount = computed(() => (conv.value ? conv.value.prompts.length + itemQuestions.value.length + roundRequests.value : undefined))
 // A closed chat of the bot (an earlier Home Chat, opened from the list of chats) takes no message: it is only to be read.
 const chatClosed = computed(() => {
   const ofSession = listedSession.value?.bot
@@ -334,7 +351,7 @@ const agent = computed(() => {
 })
 const asking = computed(() => conv.value?.state === 'awaiting_decision' || (conv.value?.prompts.length ?? 0) > 0)
 function goToRequest() {
-  const card = scroller.value?.querySelector<HTMLElement>(PROMPT_CARD)
+  const card = requestCard()
   if (!card) return jumpToEnd()
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
@@ -534,6 +551,11 @@ const atBottom = ref(true)
 const OWN_SEND_WINDOW_MS = 5000
 let ownSendAt = 0
 const PROMPT_CARD = '[data-prompt-card]'
+// The card a jump takes the person to: one of this conversation before those the rounds brought, which are not its own.
+function requestCard(): HTMLElement | undefined {
+  const cards = Array.from(scroller.value?.querySelectorAll<HTMLElement>(PROMPT_CARD) ?? [])
+  return cards.find((el) => !el.closest('[data-test="round-prompts"]')) ?? cards[0]
+}
 // Always on the way back: what is new says so, and without news the button only leads to the end.
 const jumpLabel = computed(() => (unseen.value === 'prompt' && (requestCount.value ?? 0) > 0 ? 'Pedido abaixo' : unseen.value ? 'Novidades abaixo' : 'Voltar ao fim'))
 // A smooth scroll to the end takes a while and passes through positions far from it: until it
@@ -562,7 +584,7 @@ function jumpToEnd() {
   releasePickedTurn()
   scrollToEnd(el, true)
   // Whoever jumped for a request is sent to it: keyboard and screen reader users land on the card.
-  if (toPrompt) el.querySelector<HTMLElement>(PROMPT_CARD)?.focus({ preventScroll: true })
+  if (toPrompt) requestCard()?.focus({ preventScroll: true })
 }
 // The browser tells of a scroll only in the next frame: what arrives in between must not pull back
 // whoever has just moved up.
@@ -641,6 +663,7 @@ const dispatchTitleMap = computed(() => dispatchTitles(orchestration.docks[props
 const currentTurnText = computed(() => {
   const user = turns.value[currentTurn.value]?.turn.user
   const mail = user?.origin?.kind === 'orchestration' ? mailTurnLabel(user.origin.messages, (id) => dispatchTitleMap.value.get(id)) : null
+  if (user?.origin?.kind === 'automation_result') return fill(ROUND_REPORT, { name: user.origin.name })
   if (mail || user?.text) return mail || user!.text
   if (user?.terminal_run) return user.terminal_run.command
   return user && isOwnMessage(user) ? (user.images?.length ? 'Pedido com anexo' : 'Trecho do terminal') : 'Início da conversa'
@@ -859,6 +882,7 @@ function resolvePrompt(promptId: string) {
             </section>
           </template>
           <BotChatQuestion v-for="item in itemQuestions" class="sm:ml-10" :key="item.uid" :item="item" :bot-name="chatBot?.name ?? ''" :paused="chatBot?.paused ?? false" />
+          <RoundPrompts v-if="homeBotId" :key="composerSession" :bot-id="homeBotId" @count="roundRequests = $event" />
           <PromptCards :session-id="conv.sessionId" :prompts="conv.prompts" :is-live="isLive" @resolved="resolvePrompt" />
         </div>
       </div>
@@ -897,7 +921,7 @@ function resolvePrompt(promptId: string) {
           >A mensagem buscada não está no trecho carregado da conversa.</p>
           <p v-if="loadError" role="alert" class="m-0 rounded-md border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg">{{ loadError }}</p>
           <StalledNotice v-if="listedSession" :session="listedSession" />
-          <WorkerApprovals v-if="isCoordinator" :session-id="composerSession" />
+          <WorkerApprovals v-if="isCoordinator || homeBotId" :session-id="composerSession" />
           <WorkerDock v-if="isCoordinator" :session-id="composerSession" />
           <!-- A paused bot does not take messages: the field is replaced by the reason, and the draft stays saved for when it returns. -->
           <p

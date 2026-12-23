@@ -1,5 +1,5 @@
 import type {
-  Bot, BotChat, BotCreate, BotMemory, BotMemoryChange, BotOverview, BotSkill, BotSoul, BotsSettings, BotUpdate,
+  Bot, BotChat, BotCreate, BotMemory, BotMemoryChange, BotOverview, BotRoundPrompts, BotSkill, BotSoul, BotsSettings, BotUpdate,
 } from '../types/api'
 import type { BotGitHubState } from '../types/api'
 import { request } from './http'
@@ -44,6 +44,11 @@ export function deleteBot(botId: string): Promise<void> {
 
 export function listBotChats(botId: string, includeClosed = false): Promise<BotChat[]> {
   return request('GET', `${at(botId)}/chats${includeClosed ? '?include_closed=true' : ''}`)
+}
+
+/** The permission requests the rounds of the bot wait on (the newest round first). */
+export function getRoundPrompts(botId: string): Promise<BotRoundPrompts[]> {
+  return request('GET', `${at(botId)}/round-prompts`)
 }
 
 /** A new side chat; `id` has the `chat:` prefix, `session_id` is the plain id. */

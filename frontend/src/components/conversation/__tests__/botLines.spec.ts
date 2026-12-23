@@ -20,6 +20,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('../../../api/socket', () => ({
   useEventSocket: () => ({
     onSession: (id: string, h: (e: unknown) => void) => { fake.session.set(id, h); return () => fake.session.delete(id) },
+    on: () => () => {},
     onReconnect: () => () => {},
     onOpen: () => () => {},
   }),

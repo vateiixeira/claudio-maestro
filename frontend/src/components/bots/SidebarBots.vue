@@ -18,7 +18,7 @@ import { openSessions } from '../sidebar/openList'
 import { deleteBotAndForget } from '../../bots/botActions'
 import { botSearch } from '../../bots/botSearch'
 import { BOT_SORT_MODES, botSort, type BotSortMode } from '../../bots/botSort'
-import { useBotOverview, useChatRests } from '../../bots/botWaiting'
+import { useBotOverview, useChatFailed, useChatRests } from '../../bots/botWaiting'
 import { botRoute } from '../../bots/routes'
 import { startedByBot } from '../../bots/startedByBot'
 import { readBotsPrefs, readEmptySkipped, writeBotsPrefs, writeEmptySkipped } from '../../bots/sidebarPrefs'
@@ -255,6 +255,7 @@ function chatTitle(chat: BotChat): string {
   return chat.home ? CHATS_HOME : chat.title || CHATS_UNTITLED
 }
 const chatRests = useChatRests()
+const chatFailed = useChatFailed()
 function chatActive(bot: Bot, chat: BotChat): boolean {
   if (route.name !== 'bot' || route.params.id !== bot.id) return false
   const open = route.query.chat
@@ -645,7 +646,7 @@ function skipEmpty() {
               :class="[sidebarNestedItemClass(chatActive(bot, chat), chat.unread || chat.state === 'running'), 'min-w-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary']"
               :aria-current="chatActive(bot, chat) ? 'page' : undefined"
             >
-              <span v-if="chat.state" class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="chat.state" :size="10" :quiet="chatRests(chat)" /></span>
+              <span v-if="chat.state" class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="chat.state" :size="10" :quiet="chatRests(chat)" :failed="chatFailed(chat)" /></span>
               <span
                 data-test="bot-chat-title"
                 :title="chatTitle(chat)"

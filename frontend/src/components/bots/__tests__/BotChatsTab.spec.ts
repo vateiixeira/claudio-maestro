@@ -5,7 +5,8 @@ import { createMemoryHistory } from 'vue-router'
 import BotChatsTab from '../BotChatsTab.vue'
 import { createAppRouter } from '../../../router'
 import { useBotsStore } from '../../../stores/bots'
-import { jsonResponse, makeBot, makeBotChat, makeBotOverview, routeFetch } from '../../../test/factories'
+import { useSessionsStore } from '../../../stores/sessions'
+import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../../test/factories'
 import type { BotChat } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
@@ -84,6 +85,16 @@ describe('aba Conversas', () => {
     ]
     const { wrapper } = await mountTab()
     expect(wrapper.findAll('[data-test="chat-state"]').map((el) => el.attributes('data-shape'))).toEqual(['fermata', 'rest'])
+  })
+
+  it('a ronda que parou com erro mostra o alerta, não a fermata nem a pausa', async () => {
+    chatsOpen = [makeBotChat({ id: 'chat:run4', sessionId: 'run4', home: false, title: 'Ronda de erros run 4', state: 'waiting' })]
+    useSessionsStore(pinia).botSessions.run4 = makeSession({
+      session_id: 'run4', state: 'error', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false },
+      automation_run: { automation_id: 'a1', run_id: 'r4', run_number: 4 },
+    })
+    const { wrapper } = await mountTab()
+    expect(wrapper.get('[data-test="chat-state"]').attributes('data-shape')).toBe('error')
   })
 
   it('abre o chat na página do bot', async () => {

@@ -34,6 +34,14 @@ describe('DisplayStateIcon', () => {
     expect(quiet.find('circle').exists()).toBe(false)
   })
 
+  it('parou com erro e não pede nada: o alerta vermelho, no lugar da pausa', () => {
+    const failed = icon({ display: 'waiting', quiet: true, failed: true })
+    expect(failed.attributes('data-shape')).toBe('error')
+    expect(failed.classes()).toContain('text-diff-del-fg')
+    expect(failed.classes()).not.toContain('text-secondary')
+    expect(icon({ display: 'finished', failed: true }).attributes('data-shape')).toBe('check')
+  })
+
   it('contagem zero de quem espera: a fermata sem o ponto e sem o âmbar', () => {
     const none = icon({ display: 'waiting', none: true })
     expect(none.attributes('data-shape')).toBe('fermata-none')

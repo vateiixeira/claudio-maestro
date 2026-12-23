@@ -20,7 +20,7 @@ import { errorMessage, markSessionSeen } from '../../api/http'
 import { botRoute } from '../../bots/routes'
 import { isDiscarded, markChipText, markLabels } from '../../conversation/marks'
 import { waitingReason } from '../../conversationList'
-import { waitsForYou } from '../../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { attentionActivity } from '../../conversation/rowActivity'
 import { useMinuteClock } from '../../minuteClock'
 import { formatActivity } from '../../format'
@@ -59,6 +59,7 @@ const planShown = computed(() => planVisible(props.session))
 const branchText = computed(() => worktree.value ?? (repo.value ? repoLabel(repo.value) : null))
 const reason = computed(() => waitingReason(props.session))
 const wantsYou = computed(() => waitsForYou(props.session))
+const failed = computed(() => isFailedRound(props.session))
 const now = useMinuteClock()
 // A session that looks stalled, a long command, or what runs in the background after the turn.
 const attention = computed(() => attentionActivity(props.session, now.value / 1000))
@@ -141,7 +142,7 @@ const action = 'h-8 rounded-md px-2 text-xs text-fg-muted hover:bg-elevated hove
         ? '@2xl:grid-cols-[0.875rem_minmax(0,1fr)_10rem_4.25rem] @4xl:grid-cols-[0.875rem_minmax(0,1fr)_15.5rem_4.25rem] @4xl:gap-x-4'
         : '@2xl:grid-cols-[0.875rem_minmax(0,1fr)_8.5rem_8.5rem_4.25rem] @2xl:items-center @4xl:grid-cols-[0.875rem_minmax(0,1fr)_12rem_11rem_4.25rem] @4xl:gap-x-4'"
     >
-      <DisplayStateIcon :display="session.display_state" :quiet="!wantsYou" class="mt-1" :class="projectLayout ? '' : '@2xl:mt-0'" />
+      <DisplayStateIcon :display="session.display_state" :quiet="!wantsYou" :failed="failed" class="mt-1" :class="projectLayout ? '' : '@2xl:mt-0'" />
       <!-- Not positioned, so the link's stretched ::after still covers the whole row (overflow-hidden only clips descendants whose containing block is inside it, and the ::after's is the row). -->
       <div data-test="row-title" class="flex min-w-0 flex-col gap-1 overflow-hidden">
         <div class="flex min-w-0 items-start gap-1.5 @2xl:items-center">
@@ -192,7 +193,7 @@ const action = 'h-8 rounded-md px-2 text-xs text-fg-muted hover:bg-elevated hove
             :class="attention.kind === 'stalled' ? 'text-warning-soft' : 'text-fg-muted'"
           >{{ attention.text }}</span>
           <slot name="status">
-            <span v-if="reason" data-test="waiting-reason" class="min-w-0 max-w-full truncate text-xs" :class="wantsYou ? 'text-secondary-soft' : 'text-fg-muted'">{{ reason }}</span>
+            <span v-if="reason" data-test="waiting-reason" class="min-w-0 max-w-full truncate text-xs" :class="wantsYou ? 'text-secondary-soft' : failed ? 'text-diff-del-fg' : 'text-fg-muted'">{{ reason }}</span>
           </slot>
         </div>
         <!-- Kept even when empty, so the columns line up from row to row. The actions float over the right end instead of taking room from them. -->

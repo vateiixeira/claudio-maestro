@@ -2,11 +2,28 @@ import type { Session } from '../types/api'
 import { hasRequest, isDiscarded } from './marks'
 
 /** What decides whether a session wants the user: a pending decision, an error, or news not yet seen. */
-export type NeedsYouFields = Pick<Session, 'unread' | 'state'> & { pending_kind?: string | null; mark?: Session['mark']; orchestration_role?: Session['orchestration_role'] }
+export type NeedsYouFields = Pick<Session, 'unread' | 'state'> & {
+  pending_kind?: string | null
+  mark?: Session['mark']
+  orchestration_role?: Session['orchestration_role']
+  bot?: Session['bot']
+  automation_run?: Session['automation_run']
+}
+
+/**
+ * A round: a conversation a run of an automation of a bot opened. Its owner does not follow it: what matters of it goes to the
+ * bot's Home Chat. The Home Chat itself is never one.
+ */
+export function isRound(s: Pick<Session, 'bot' | 'automation_run'>): boolean {
+  return !!s.automation_run && !!s.bot && !s.bot.home
+}
 
 /**
  * The one rule behind the orange: a real request from Claude (a pending decision, even before `pending_kind`
  * arrives, or an error), or something unread on a session with no mark. A marked session only wants you with a request.
+ *
+ * A round does not call for having ended in error. It still calls for a request, and for something unread: the backend only
+ * leaves it unread when the person wrote in it.
  *
  * The conversation of a worker of the orchestration reports to its coordinator, so it is never unread and an
  * error, a question or a plan do not call the person. Only a tool permission does (the stop on a decision whose
@@ -14,7 +31,13 @@ export type NeedsYouFields = Pick<Session, 'unread' | 'state'> & { pending_kind?
  */
 export function needsYou(s: NeedsYouFields): boolean {
   if (s.orchestration_role === 'worker') return s.pending_kind === 'tool' || (s.state === 'awaiting_decision' && !s.pending_kind)
-  return hasRequest(s) || (s.unread && !s.mark)
+  const request = isRound(s) ? Boolean(s.pending_kind) || s.state === 'awaiting_decision' : hasRequest(s)
+  return request || (s.unread && !s.mark)
+}
+
+/** A round that ended in error and asks for nothing: it stays in the lists with the sign of the error, without calling. */
+export function isFailedRound(s: NeedsYouFields): boolean {
+  return s.state === 'error' && isRound(s) && !needsYou(s)
 }
 
 /**

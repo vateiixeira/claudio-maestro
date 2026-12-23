@@ -156,6 +156,19 @@ describe('painel Início: Espera você', () => {
       expect(wrapper.get('[data-test="needs-row"]').text()).toContain('Pede permissão para Bash')
     })
 
+    it('uma ronda de automação que parou com erro não entra em "Espera você"; com um pedido, entra', async () => {
+      const run = (number: number) => ({ automation_id: 'a1', run_id: `r${number}`, run_number: number })
+      hold(
+        { session_id: 'run4', title: 'Ronda de erros run 4', state: 'error', automation_run: run(4) },
+        { session_id: 'run5', title: 'Ronda de erros run 5', state: 'awaiting_decision', pending_kind: 'tool', automation_run: run(5) },
+      )
+      const { wrapper } = await mountTab()
+      const rows = wrapper.findAll('[data-test="needs-row"]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.text()).toContain('Ronda de erros run 5')
+      expect(wrapper.get('[data-test="bot-state-line"]').text()).toBe('1 espera você')
+    })
+
     it('a que parou com erro diz isso, e a principal leva o nome dela', async () => {
       hold({ session_id: 'home1', title: 'Home Chat', state: 'error', bot: { ...ofBot, home: true } })
       const { wrapper } = await mountTab()

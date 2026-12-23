@@ -67,6 +67,16 @@ describe('transição que dispara', () => {
     expect(transitionKind(snapshotOf(running()), snapshotOf(idle({ unread: true })))).toBe('finished')
   })
 
+  it('uma ronda de automação que para com erro não avisa; com resposta esperando o dono, avisa', () => {
+    const ronda = {
+      bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 1 },
+    }
+    expect(transitionKind(snapshotOf(running(ronda)), snapshotOf(idle({ ...ronda, state: 'error' })))).toBeNull()
+    expect(transitionKind(snapshotOf(running(ronda)), snapshotOf(idle({ ...ronda, state: 'error', unread: true })))).toBe('finished')
+    // `session.state` brings the error first; that the owner waits on it comes in the next event.
+    expect(transitionKind(snapshotOf(idle({ ...ronda, state: 'error' })), snapshotOf(idle({ ...ronda, state: 'error', unread: true })))).toBe('finished')
+  })
+
   it('parar com erro dispara "finished"', () => {
     expect(transitionKind(snapshotOf(running()), snapshotOf(makeSession({ state: 'error', display_state: 'waiting', error: 'x' })))).toBe('finished')
   })

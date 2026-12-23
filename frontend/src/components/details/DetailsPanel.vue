@@ -21,7 +21,7 @@ import DigestSection from './DigestSection.vue'
 import FileDiffView from './FileDiffView.vue'
 import { useSessionChanges } from '../../conversation/sessionChanges'
 import { toolDiff } from '../../conversation/diff'
-import { waitsForYou } from '../../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { str } from '../../conversation/tool'
 import { waitingReason } from '../../conversationList'
 import { formatActivity } from '../../format'
@@ -344,7 +344,7 @@ function resetWidth() {
             <dl data-test="props-session" class="m-0 grid grid-cols-[7.2rem_1fr] gap-x-3 gap-y-2.5 py-3 text-sm">
               <dt class="text-fg-muted">Estado</dt>
               <dd data-test="prop-state" class="m-0 flex items-center gap-1.5" :class="session && waitsForYou(session) ? 'font-medium text-secondary-soft' : session?.display_state === 'waiting' ? 'text-fg-muted' : ''">
-                <DisplayStateIcon v-if="session" :display="session.display_state" :quiet="!waitsForYou(session)" />{{ stateText }}
+                <DisplayStateIcon v-if="session" :display="session.display_state" :quiet="!waitsForYou(session)" :failed="isFailedRound(session)" />{{ stateText }}
               </dd>
               <dt class="text-fg-muted">Agente</dt>
               <dd data-test="prop-provider" class="m-0 flex items-center gap-1.5"><KindMark :identity="agentIdentity(session?.provider)" :size="18" />{{ providerName }}</dd>

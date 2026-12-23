@@ -12,7 +12,8 @@ defineProps<{
   /** Whether a card arrived live (it enters with a motion). */
   isLive: (key: string) => boolean
 }>()
-defineEmits<{ resolved: [promptId: string] }>()
+// `already`: a permission answered somewhere else first.
+defineEmits<{ resolved: [promptId: string, already?: boolean] }>()
 </script>
 
 <template>
@@ -45,7 +46,7 @@ defineEmits<{ resolved: [promptId: string] }>()
       :session-id="sessionId"
       :prompt="prompt"
       :live="isLive(promptKey(prompt.prompt_id))"
-      @resolved="$emit('resolved', prompt.prompt_id)"
+      @resolved="(already) => $emit('resolved', prompt.prompt_id, already)"
     />
   </template>
 </template>

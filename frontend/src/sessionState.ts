@@ -1,4 +1,4 @@
-import { isRestingWorker, needsYou } from './conversation/needsYou'
+import { isFailedRound, isRestingWorker, needsYou } from './conversation/needsYou'
 import type { DisplayState, Session, SessionState } from './types/api'
 
 export const sessionStateLabels: Record<SessionState, string> = {
@@ -19,10 +19,11 @@ export const displayStateLabels: Record<DisplayState, string> = {
 
 /** Spoken/written label of a session's display state: one that needs the user is "Espera você", one that answered and was read "Já respondeu". */
 export function displayStateLabel(
-  session: Pick<Session, 'display_state' | 'unread' | 'state'> & { pending_kind?: string | null; interrupted?: boolean; mark?: Session['mark']; orchestration_role?: Session['orchestration_role'] },
+  session: Pick<Session, 'display_state' | 'unread' | 'state'> & { pending_kind?: string | null; interrupted?: boolean; mark?: Session['mark']; orchestration_role?: Session['orchestration_role']; bot?: Session['bot']; automation_run?: Session['automation_run'] },
 ): string {
   if (session.interrupted && !isWorking(session)) return 'Interrompida'
   if (isRestingWorker(session)) return 'Em repouso'
+  if (session.display_state === 'waiting' && isFailedRound(session)) return 'Parou com erro'
   if (session.display_state === 'waiting' && !needsYou(session)) return 'Já respondeu'
   return displayStateLabels[session.display_state]
 }

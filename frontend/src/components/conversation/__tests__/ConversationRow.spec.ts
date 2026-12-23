@@ -561,3 +561,17 @@ describe('linha de conversa com trabalho que dura', () => {
     expect(row.get('[data-test="cron-badge"]').text()).toContain('agendamento')
   })
 })
+
+describe('ronda de automação que parou com erro', () => {
+  it('continua na lista, com o erro escrito em vermelho e sem chamar', async () => {
+    const w = await mountRow(makeSession({
+      bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 1 },
+      display_state: 'waiting', state: 'error',
+    }))
+    expect(w.get('[data-shape]').attributes('data-shape')).toBe('error')
+    const reason = w.get('[data-test="waiting-reason"]')
+    expect(reason.text()).toBe('Parou com erro')
+    expect(reason.classes()).toContain('text-diff-del-fg')
+    expect(w.text()).not.toContain('Já respondeu')
+  })
+})

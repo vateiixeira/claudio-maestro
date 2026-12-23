@@ -9,7 +9,8 @@ import { prettyJson, str } from '../../conversation/tool'
 import type { PermissionPrompt, PromptDecision } from '../../types/conversation'
 
 const props = defineProps<{ sessionId: string; prompt: PermissionPrompt; live?: boolean }>()
-const emit = defineEmits<{ resolved: [] }>()
+// `already` says somebody else answered it first.
+const emit = defineEmits<{ resolved: [already?: boolean] }>()
 
 const sending = ref<PromptDecision | null>(null)
 const error = ref<string | null>(null)
@@ -50,8 +51,8 @@ async function decide(decision: PromptDecision) {
     await answerPrompt(props.sessionId, props.prompt.prompt_id, decision)
     emit('resolved')
   } catch (e) {
-    // 409: already answered (maybe in another tab). Nothing to warn about.
-    if (e instanceof ApiError && e.status === 409) emit('resolved')
+    // 409: already answered (maybe in another tab).
+    if (e instanceof ApiError && e.status === 409) emit('resolved', true)
     else error.value = errorMessage(e)
   } finally {
     sending.value = null

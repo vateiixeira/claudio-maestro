@@ -78,7 +78,9 @@ export function transitionKind(prev: Snapshot | undefined, next: Snapshot): Noti
   // A worker reports to its coordinator: only what just the person can answer (a tool permission) is worth a notice.
   if (next.worker) return next.pending && next.pending !== prev.pending && next.pending.startsWith('tool:') ? 'permission' : null
   if (next.pending && next.pending !== prev.pending) return KIND_OF_PENDING[next.pending.split(':', 1)[0]!] ?? null
-  if (next.state === 'error' && prev.state !== 'error') return 'finished'
+  // An error calls the person, except that of a round of an automation (`needsYou`). `session.state` brings the error first:
+  // that the person waits on the round may only come with the next summary.
+  if (next.state === 'error' && next.needsYou && (prev.state !== 'error' || !prev.needsYou)) return 'finished'
   if (next.needsYou && !prev.needsYou && !next.hasRequest) return 'finished'
   return null
 }

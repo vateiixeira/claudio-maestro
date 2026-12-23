@@ -4,7 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { createBotChat, newHomeChat, putBotsSettings, resumeBot } from '../../api/bots'
 import { errorMessage } from '../../api/http'
 import { adoptBot } from '../../bots/botActions'
-import { useBotOverview, useChatRests, usePanelWaiting } from '../../bots/botWaiting'
+import { useBotOverview, useChatFailed, useChatRests, usePanelWaiting } from '../../bots/botWaiting'
 import { pageBadge } from '../../bots/pageBadge'
 import { botRoute } from '../../bots/routes'
 import { type SecondLine, secondLine } from '../../bots/secondLine'
@@ -63,6 +63,7 @@ function stateOf(chat: BotChat) {
 }
 
 const rests = useChatRests()
+const failed = useChatFailed()
 
 // --- "+" menu ------------------------------------------------------------------------------------------
 
@@ -218,7 +219,7 @@ async function resume() {
           class="flex h-8 max-w-[200px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm pointer-coarse:h-11 no-underline focus-visible:outline-2 focus-visible:outline-primary"
           :class="activeChat === chat.sessionId ? 'bg-card font-semibold text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
         >
-          <DisplayStateIcon v-if="stateOf(chat)" :display="stateOf(chat)!" :size="11" :quiet="stateOf(chat) === 'waiting' && rests(chat)" data-test="chat-tab-state" />
+          <DisplayStateIcon v-if="stateOf(chat)" :display="stateOf(chat)!" :size="11" :quiet="stateOf(chat) === 'waiting' && rests(chat)" :failed="failed(chat)" data-test="chat-tab-state" />
           <span class="min-w-0 truncate">{{ chat.title || CHATS_UNTITLED }}</span>
         </RouterLink>
       </nav>

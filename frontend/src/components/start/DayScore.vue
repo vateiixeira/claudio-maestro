@@ -11,6 +11,7 @@ import { formatTime } from '../../deliveries'
 import { useProjectsStore } from '../../stores/projects'
 import { sessionTitle } from '../../sessionTitle'
 import type { Delivery, Session } from '../../types/api'
+import { isFailedRound } from '../../conversation/needsYou'
 
 // The day as a score: the clock on top, one line per conversation, a note where something was delivered. The right end of
 // the clock is now, so what runs reaches it and what waits for you is held there by the fermata.
@@ -87,7 +88,7 @@ const color = (s: Session) => s.bot?.color ?? projects.byId(s.project_id)?.color
           </span>
           <span class="flex min-w-0 items-center justify-end gap-1.5 text-xs tabular-nums" :class="line.kind === 'needs-you' ? 'font-medium text-secondary-soft' : line.kind === 'working' ? 'text-ok-soft' : 'text-fg-subtle'">
             <span class="truncate">{{ state(line) }}</span>
-            <DisplayStateIcon :display="line.session.display_state" :quiet="line.kind === 'rest'" :size="14" />
+            <DisplayStateIcon :display="line.session.display_state" :quiet="line.kind === 'rest'" :failed="isFailedRound(line.session)" :size="14" />
           </span>
         </RouterLink>
       </li>

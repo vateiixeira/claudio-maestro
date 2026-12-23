@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory } from 'vue-router'
+import { createAppRouter } from '../../../router'
 import UserMessage from '../UserMessage.vue'
 import type { UserItem } from '../../../types/conversation'
 
@@ -83,5 +86,34 @@ describe('UserMessage', () => {
     const w = mount(UserMessage, { props: { item: item({ text: '', terminal_snippets: ['a'] }) } })
     expect(w.find('[data-test="terminal-snippet"]').exists()).toBe(true)
     expect(w.find('[data-test="user-message"]').exists()).toBe(false)
+  })
+})
+
+describe('resultado de uma automação na Conversa principal', () => {
+  const result = item({
+    id: 'user-m9', text: 'Resultado de "Ronda de erros":\n\nTudo certo.',
+    origin: {
+      kind: 'automation_result', runId: 'r1', automationId: 'a1', name: 'Ronda de erros', trigger: 'scheduled', scheduledFor: null, dispatchedAt: null,
+    },
+  })
+
+  function mountResult(props: Record<string, unknown> = {}) {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    return mount(UserMessage, { props: { item: { ...result, ...props } }, global: { plugins: [pinia, createAppRouter(createMemoryHistory())] } })
+  }
+
+  it('é uma linha recolhida, nunca um balão da pessoa', () => {
+    const w = mountResult()
+    expect(w.get('[data-test="automation-row-summary"]').text()).toBe('Resultado de "Ronda de erros"')
+    expect(w.find('[data-test="user-message-card"]').exists()).toBe(false)
+    expect(w.find('[data-test="reuse-message"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Você')
+  })
+
+  it('na fila também não vira balão', () => {
+    const w = mountResult({ pending: true })
+    expect(w.find('[data-test="user-message-card"]').exists()).toBe(false)
+    expect(w.get('[data-test="automation-row-summary"]').text()).toContain('Na fila')
   })
 })

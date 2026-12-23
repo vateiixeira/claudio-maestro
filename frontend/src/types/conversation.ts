@@ -37,7 +37,7 @@ export interface UserItem {
    * Set when the Maestro wrote the message: the orchestration (mail of agents handed over as a card) or an automation run (the prompt
    * it sent). Either one is shown as a compact row, not a bubble.
    */
-  origin?: MessageOrigin | AutomationRunOrigin | null
+  origin?: MessageOrigin | AutomationRunOrigin | AutomationResultOrigin | null
   /** The notes a bot's turn carried before the words, by kind (`soul`, `memory`); the text may be empty. */
   bot_notes?: string[]
   /** The message that starts the setup of a bot (marked on every kickoff of the conversation): shown as a line, not a bubble. */
@@ -106,6 +106,14 @@ export interface AutomationRunOrigin {
   place?: GitHubRunPlace | null
   messages?: never
   pointer?: never
+}
+
+/**
+ * What a run of an automation said, told to the bot's Home Chat as a message (the result of the run, or a later turn of its
+ * conversation). Its text starts with `Resultado de "<name>":`. Same facts as the prompt's origin, none of them the conversation.
+ */
+export interface AutomationResultOrigin extends Omit<AutomationRunOrigin, 'kind'> {
+  kind: 'automation_result'
 }
 
 export interface TextItem {

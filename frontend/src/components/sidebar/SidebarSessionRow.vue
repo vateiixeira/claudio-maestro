@@ -11,7 +11,7 @@ import MarkPopover from '../marks/MarkPopover.vue'
 import { contextPoint } from '../marks/menuPoint'
 import { isQuietSession, sidebarItemClass, sidebarNestedItemClass } from './itemClass'
 import { hasRequest, markChipText, markLabels, untilShort } from '../../conversation/marks'
-import { waitsForYou } from '../../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { waitingReason } from '../../conversationList'
 import { attentionActivity } from '../../conversation/rowActivity'
 import { isWorking } from '../../sessionState'
@@ -54,6 +54,7 @@ const status = computed(() => {
   if (session.display_state === 'running' && session.stalled_since != null) return { label: 'Parece parada', tone: 'text-warning-soft' }
   if (session.display_state === 'running') return { label: 'Rodando', tone: 'text-ok-soft' }
   if (session.display_state === 'background') return { label: 'Em segundo plano', tone: 'text-ok-soft' }
+  if (isFailedRound(session) && session.display_state === 'waiting') return { label: 'Erro', tone: 'text-diff-del-fg' }
   if (waitsForYou(session)) return { label: hasRequest(session) ? 'Espera você' : session.interrupted ? 'Interrompida' : 'Resposta nova', tone: 'text-secondary-soft' }
   if (session.interrupted) return { label: 'Interrompida', tone: 'text-fg-muted' }
   if (session.unread) return { label: 'Não lida', tone: 'text-info-soft' }
@@ -100,7 +101,7 @@ const titleClass = computed(() => [
     :aria-current="active ? 'page' : undefined"
     @contextmenu.prevent="menuAt = contextPoint($event)"
   >
-    <span class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="session.display_state" :size="nested ? 10 : 11" :quiet="isQuietSession(session)" /></span>
+    <span class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="session.display_state" :size="nested ? 10 : 11" :quiet="isQuietSession(session)" :failed="isFailedRound(session)" /></span>
     <span data-test="row-line" class="flex min-h-5 min-w-0 flex-1 items-center gap-1" :class="{ 'collapsible-details': compactDetails }">
       <span data-test="row-title" :title="sessionTitle(session)" :class="titleClass">{{ sessionTitle(session) }}</span>
       <span v-if="automationRun" data-test="row-automation-run" role="img" :title="CHAT_KIND_AUTOMATION" :aria-label="CHAT_KIND_AUTOMATION" class="row-detail shrink-0 text-fg-muted">

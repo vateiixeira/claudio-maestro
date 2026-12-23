@@ -8,7 +8,7 @@ import LabelBadges from '../labels/LabelBadges.vue'
 import KindMark from '../ui/KindMark.vue'
 import ProjectMark from '../ui/ProjectMark.vue'
 import { botRoute, sessionRoute } from '../../bots/routes'
-import { waitsForYou } from '../../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { errorMessage, searchSessions } from '../../api/http'
 import { useCreations, type Creation } from '../../creations'
 import { formatActivity } from '../../format'
@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
                 <span v-if="hasLabels(option.session)" data-test="search-labels" class="flex w-full min-w-0"><LabelBadges :ids="option.session.label_ids" compact wrap /></span>
                 <span data-test="search-meta" class="flex min-w-0 items-center gap-3 text-xs text-fg-muted">
                   <span data-test="search-project" class="min-w-0 truncate">{{ option.session.bot?.name ?? projects.byId(option.session.project_id)?.name ?? 'Projeto removido' }}</span>
-                  <span class="inline-flex shrink-0 items-center gap-1.5"><DisplayStateIcon :display="option.session.display_state" :size="11" :quiet="!waitsForYou(option.session)" />{{ displayStateLabel(option.session) }}</span>
+                  <span class="inline-flex shrink-0 items-center gap-1.5"><DisplayStateIcon :display="option.session.display_state" :size="11" :quiet="!waitsForYou(option.session)" :failed="isFailedRound(option.session)" />{{ displayStateLabel(option.session) }}</span>
                 </span>
                 <span v-if="option.session.match" data-test="search-snippet" class="w-full min-w-0 text-xs leading-snug break-words text-fg-muted line-clamp-2">
                   <template v-for="(part, index) in option.session.match.parts" :key="index"><mark v-if="part.hit" class="rounded-[2px] bg-info/25 px-px text-fg">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>

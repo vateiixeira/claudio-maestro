@@ -1,6 +1,7 @@
 // Mirrors the backend contract (backend/claudio_maestro/api). Timestamps are Unix seconds.
 
 import type { LookAround, LookAroundPatch, TidyUpPatch, TidyUpSetting } from './botRoutines'
+import type { PermissionPrompt } from './conversation'
 
 export interface Project {
   id: number
@@ -1140,6 +1141,16 @@ export interface BotChat {
   workers: BotChatWorker[]
   /** The run of an automation that opened the chat, when the backend says so; else the screen asks the list of sessions. */
   automation_run?: SessionAutomationRun | null
+}
+
+/**
+ * The permission requests a round of the bot waits on (`GET /api/bots/{id}/round-prompts`), for the Home Chat to show. A round
+ * is a conversation a run of an automation opened; each request is answered in that conversation.
+ */
+export interface BotRoundPrompts {
+  sessionId: string
+  title: string
+  prompts: PermissionPrompt[]
 }
 
 /** The global switches of the section (`GET/PUT /api/bots/settings`). */

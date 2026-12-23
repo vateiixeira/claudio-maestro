@@ -1,4 +1,4 @@
-import { waitsForYou } from '../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../conversation/needsYou'
 import { useBotsStore } from '../stores/bots'
 import { useSessionsStore } from '../stores/sessions'
 import type { BotChat, BotOverview, BotPending, Session } from '../types/api'
@@ -50,5 +50,14 @@ export function useChatRests(): (chat: Pick<BotChat, 'sessionId' | 'unread'>) =>
   return (chat) => {
     const session = sessions.find(chat.sessionId)
     return session ? !waitsForYou(session) : !chat.unread
+  }
+}
+
+/** Whether a chat of a bot is a round that stopped with an error: it shows the error and calls nobody. */
+export function useChatFailed(): (chat: Pick<BotChat, 'sessionId'>) => boolean {
+  const sessions = useSessionsStore()
+  return (chat) => {
+    const session = sessions.find(chat.sessionId)
+    return !!session && isFailedRound(session)
   }
 }

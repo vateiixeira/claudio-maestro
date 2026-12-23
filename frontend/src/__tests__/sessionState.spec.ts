@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { deriveDisplay, displayStateLabel, isWorking } from '../sessionState'
+import { makeSession } from '../test/factories'
 
 describe('deriveDisplay', () => {
   it('fechada com o CLI no meio de um turno fica em execução', () => {
@@ -55,5 +56,20 @@ describe('em segundo plano', () => {
 
   it('nunca aparece como interrompida', () => {
     expect(displayStateLabel({ display_state: 'background', unread: false, state: 'idle', interrupted: true })).toBe('Em segundo plano')
+  })
+})
+
+describe('ronda de automação que parou com erro', () => {
+  const round = makeSession({
+    bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 1 },
+    display_state: 'waiting', state: 'error',
+  })
+
+  it('diz o erro em vez de "Já respondeu"', () => {
+    expect(displayStateLabel(round)).toBe('Parou com erro')
+  })
+
+  it('finalizada continua "Finalizada"', () => {
+    expect(displayStateLabel({ ...round, display_state: 'finished' })).toBe('Finalizada')
   })
 })

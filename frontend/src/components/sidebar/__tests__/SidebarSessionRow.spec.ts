@@ -356,3 +356,16 @@ describe('linha do menu com trabalho que dura', () => {
     expect(plain.find('[data-test="row-automation-run"]').exists()).toBe(false)
   })
 })
+
+describe('ronda de automação que parou com erro', () => {
+  it('fica com o sinal de erro, sem o âmbar de quem espera', async () => {
+    const row = await mountRow({
+      bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: false }, automation_run: { automation_id: 'a1', run_id: 'r1', run_number: 1 },
+      display_state: 'waiting', state: 'error',
+    })
+    expect(row.get('[data-shape]').attributes('data-shape')).toBe('error')
+    const status = row.get('[data-test="row-status"]')
+    expect(status.text()).toBe('Erro')
+    expect(status.classes()).toContain('text-diff-del-fg')
+  })
+})

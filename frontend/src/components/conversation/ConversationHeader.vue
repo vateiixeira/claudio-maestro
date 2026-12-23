@@ -20,7 +20,7 @@ import { finishWithUndo, markWithUndo } from '../marks/undo'
 import { errorMessage, openInEditor } from '../../api/http'
 import { behindCount, behindTitle } from '../../gitSync'
 import { isDiscarded, markChipText } from '../../conversation/marks'
-import { waitsForYou } from '../../conversation/needsYou'
+import { isFailedRound, waitsForYou } from '../../conversation/needsYou'
 import { useMinuteClock } from '../../minuteClock'
 import { useConversationStore } from '../../stores/conversation'
 import { repoLabel, useGitStore } from '../../stores/git'
@@ -225,7 +225,7 @@ async function openProject() {
     <span data-test="state-live" role="status" aria-live="polite" class="sr-only">{{ stateLabel }}</span>
     <div data-test="header-strip" class="flex min-h-10 items-center gap-2">
       <MobileNavigationButton v-if="showPath" />
-      <DisplayStateIcon v-if="listed" :display="listed.display_state" :size="18" :quiet="!waitsForYou(listed)" />
+      <DisplayStateIcon v-if="listed" :display="listed.display_state" :size="18" :quiet="!waitsForYou(listed)" :failed="isFailedRound(listed)" />
       <div data-test="header-title" class="flex min-w-0 grow items-center gap-1">
         <input
           v-if="editing"

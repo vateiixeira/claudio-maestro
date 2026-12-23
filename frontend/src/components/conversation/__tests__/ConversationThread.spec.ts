@@ -9,6 +9,7 @@ import { useBotItemsStore } from '../../../stores/botItems'
 import { useBotsStore } from '../../../stores/bots'
 import { useProjectsStore } from '../../../stores/projects'
 import { useConversationStore } from '../../../stores/conversation'
+import { useOrchestrationStore } from '../../../stores/orchestration'
 import { useChangesPanelStore } from '../../../stores/changesPanel'
 import { useSessionsStore } from '../../../stores/sessions'
 import type { WsEvent } from '../../../types/events'
@@ -16,10 +17,12 @@ import type { WsEvent } from '../../../types/events'
 const fake = vi.hoisted(() => ({
   session: new Map<string, (e: unknown) => void>(),
   reconnect: new Set<() => void>(),
+  on: new Map<string, (e: unknown) => void>(),
 }))
 vi.mock('../../../api/socket', () => ({
   useEventSocket: () => ({
     onSession: (id: string, h: (e: unknown) => void) => { fake.session.set(id, h); return () => fake.session.delete(id) },
+    on: (type: string, h: (e: unknown) => void) => { fake.on.set(type, h); return () => fake.on.delete(type) },
     onReconnect: (h: () => void) => { fake.reconnect.add(h); return () => fake.reconnect.delete(h) },
     onOpen: (h: () => void) => { fake.reconnect.add(h); return () => fake.reconnect.delete(h) },
   }),
@@ -35,6 +38,7 @@ beforeEach(() => {
   setActivePinia(pinia)
   fake.session.clear()
   fake.reconnect.clear()
+  fake.on.clear()
   const projects = useProjectsStore(pinia)
   projects.projects = [makeProject({ id: 1, name: 'loja-online' })]
   projects.loaded = true
@@ -73,6 +77,24 @@ describe('corpo da conversa', () => {
     expect(w.text()).toContain('Olá do retrato')
     expect(w.find('textarea').exists()).toBe(true)
     expect(w.find('[data-test="interrupt"]').exists()).toBe(false)
+  })
+
+  it('o resultado que espera na fila é a linha "Na fila", depois do turno em andamento, e não um balão', async () => {
+    const result = {
+      type: 'user', id: 'user-queued-1', text: 'Resultado de "Ronda de erros":\n\nTudo certo.', images: [], pending: true,
+      origin: { kind: 'automation_result', runId: 'r1', automationId: 'a1', name: 'Ronda de erros', trigger: 'scheduled', scheduledFor: null, dispatchedAt: null },
+    }
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({
+        state: 'running', items: [{ type: 'user', id: 'u1', text: 'Olhe isto', images: [] } as never, text('a', 'Olhando') as never, result as never],
+      })),
+    }))
+    const w = await mountView()
+    expect(w.findAll('[data-test="user-message-card"]')).toHaveLength(1)
+    expect(w.get('[data-test="automation-row-summary"]').text()).toBe('Resultado de "Ronda de erros", Na fila')
+    // The turn that runs is still the one before: only it has a head, and no turn has ended.
+    expect(w.findAll('[data-test="turn-head"]')).toHaveLength(1)
+    expect(w.find('[data-test="turn-end"]').exists()).toBe(false)
   })
 
   it('a pergunta de um item do bot aparece no fim do chat dela, antes dos pedidos do Claude', async () => {
@@ -149,6 +171,99 @@ describe('corpo da conversa', () => {
     useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', orchestration_role: null })] }
     await flushPromises()
     expect(w.find('[data-test="worker-approvals"]').exists()).toBe(false)
+  })
+
+  describe('o que vem das rondas do bot', () => {
+    const approvals = [{ approvalId: 'a1', dispatchId: 'ctx_1', title: 'Permitir Bash?', detail: 'ls', reason: null, tool: 'Bash', taskTitle: 'Listar', workerSessionId: 'w1', createdAt: 1 }]
+    const rounds = [{ sessionId: 'run4', title: 'Ronda de erros run 4', prompts: [{ kind: 'tool', prompt_id: 'r1', tool_name: 'Bash', input: { command: 'systemctl restart busca' }, can_always: false }] }]
+    const ownPrompt = { prompt_id: 'own1', tool_name: 'Bash', input: { command: 'git status' }, can_always: false }
+
+    function stub({ prompts = [] as unknown[], state = 'idle', round = () => rounds as unknown } = {}) {
+      const dock = vi.fn(() => jsonResponse({ rows: [], approvals, timeline: [] }))
+      const read = vi.fn(() => jsonResponse(round()))
+      vi.stubGlobal('fetch', routeFetch({
+        'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ state: state as never, prompts: prompts as never })),
+        'GET /api/orchestration/sessions/s1/coordinator': dock,
+        'GET /api/bots/b1/round-prompts': read,
+      }))
+      return { dock, read }
+    }
+
+    function chatOfBot({ home = true, enabled = true } = {}) {
+      const bots = useBotsStore(pinia)
+      bots.settings = { ...bots.settings, enabled }
+      bots.bots = [makeBot({ id: 'b1', name: 'Ana', chat_session_id: home ? 's1' : 'home1' })]
+      useSessionsStore(pinia).byProject = { 1: [makeSession({ session_id: 's1', bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home } })] }
+    }
+
+    it('a principal mostra os pedidos das rondas na conversa e os dos ajudantes acima do campo, sem ser coordenadora', async () => {
+      stub()
+      chatOfBot()
+      const w = await mountView()
+      expect(w.get('[data-test="chat-body-column"] [data-test="round-prompts"]').text()).toContain('systemctl restart busca')
+      expect(w.find('[data-test="chat-composer-column"] [data-test="worker-approvals"]').exists()).toBe(true)
+      expect(w.find('[data-test="worker-dock"]').exists()).toBe(false)
+    })
+
+    it('uma lateral não mostra nem lê nada disso', async () => {
+      const { dock, read } = stub()
+      chatOfBot({ home: false })
+      const w = await mountView()
+      expect(w.find('[data-test="round-prompts"]').exists()).toBe(false)
+      expect(w.find('[data-test="worker-approvals"]').exists()).toBe(false)
+      expect(dock).not.toHaveBeenCalled()
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it('com os bots desligados, também não', async () => {
+      const { dock, read } = stub()
+      chatOfBot({ enabled: false })
+      await mountView()
+      expect(dock).not.toHaveBeenCalled()
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it('ao sair da principal deixa de reler o dock dela', async () => {
+      const { dock } = stub()
+      chatOfBot()
+      const w = await mountView()
+      useOrchestrationStore(pinia).reloadWatched()
+      await flushPromises()
+      expect(dock).toHaveBeenCalledTimes(2)
+      w.unmount()
+      useOrchestrationStore(pinia).reloadWatched()
+      await flushPromises()
+      expect(dock).toHaveBeenCalledTimes(2)
+    })
+
+    it('o pedido de uma ronda que chega com a pessoa lendo acima conta como "Pedido abaixo"', async () => {
+      let current: unknown = []
+      stub({ round: () => current })
+      chatOfBot()
+      const w = await mountView({}, true)
+      const scroller = w.get('[data-test="conversation-scroller"]')
+      Object.defineProperty(scroller.element, 'scrollHeight', { configurable: true, value: 2000 })
+      Object.defineProperty(scroller.element, 'clientHeight', { configurable: true, value: 400 })
+      scroller.element.scrollTop = 0
+      await scroller.trigger('scroll')
+      current = rounds
+      fake.on.get('prompt.request')!(makeEvent('prompt.request', {}, 1, 'run4'))
+      await vi.waitFor(() => expect(w.get('[data-test="jump-to-end"]').text()).toContain('Pedido abaixo'))
+      // Whoever is reading above is not pulled.
+      expect(scroller.element.scrollTop).toBe(0)
+    })
+
+    it('o pedido da própria conversa vem depois dos das rondas, e é para ele que o "ver pedido" leva', async () => {
+      stub({ prompts: [ownPrompt], state: 'awaiting_decision' })
+      chatOfBot()
+      const w = await mountView({}, true)
+      const cards = w.findAll('[data-test="permission-card"]')
+      expect(cards).toHaveLength(2)
+      expect(cards[0]!.text()).toContain('systemctl restart busca')
+      expect(cards[1]!.text()).toContain('git status')
+      await w.get('[data-test="turn-live-request"]').trigger('click')
+      expect(document.activeElement).toBe(cards[1]!.element)
+    })
   })
 
   it('avisa quando a conversa não existe (404)', async () => {
