@@ -256,6 +256,7 @@ START_UNCONFIRMED = (
     "começar a tarefa {task}. Confira a conversa antes de tentar de novo."
 )
 START_UNCONFIRMED_MAIL = "A tarefa leva o correio que ele ainda não tinha lido:\n{messages}"
+WORKER_SHOW_COMMAND = "`maestro orchestration worker-show --dispatch {dispatch_id}`"
 START_UNCONFIRMED_SHOW = "Veja onde ele está com `maestro orchestration worker-show --dispatch {dispatch_id}`."
 START_UNCONFIRMED_STOP = (
     "Se ele estiver travado, pare-o com `maestro orchestration worker-stop --dispatch "

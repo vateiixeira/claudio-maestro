@@ -1015,7 +1015,7 @@ class WorkerService:
         elif state == "starting":
             receipt["next"] = texts.START_AGENT_STARTING
         elif state == "outcome_unknown":
-            receipt["next"] = texts.NEXT_START_UNOBSERVED.format(dispatch_id=dispatch_id)
+            receipt["next"] = _start_unobserved(dispatch_id)
         elif state == "failed":
             receipt["next"] = texts.NEXT_START_FAILED.format(
                 stage=failed_stage or "start", task_id=task_id, dispatch_id=dispatch_id
@@ -1443,7 +1443,7 @@ class WorkerService:
                     "liveness": view["liveness"], "agent": view.get("agent"),
                     "sessionId": view.get("sessionId"), "workspace": view.get("workspace"),
                     "attention": "waiting" if view["waitingOnHuman"] else None,
-                    "autoReleaseAt": view.get("autoReleaseAt"), "next": view["next"],
+                    "autoReleaseAt": view.get("autoReleaseAt"), "next": view.get("next"),
                 })
             page = views_[cursor:cursor + limit]
             more = cursor + limit if cursor + limit < len(views_) else None
@@ -1807,11 +1807,19 @@ def _last_error(worker: dict | None) -> str | None:
     return worker["last_error"]
 
 
+def _start_unobserved(dispatch_id: str) -> str:
+    return texts.NEXT_START_UNOBSERVED.format(
+        command=texts.WORKER_SHOW_COMMAND.format(dispatch_id=dispatch_id)
+    )
+
+
 def _show_next(view: dict[str, Any]) -> str | None:
     state = view["state"]
     dispatch_id = view["dispatchId"]
-    if state in ("starting", "start_unknown"):
-        return texts.NEXT_START_UNOBSERVED.format(dispatch_id=dispatch_id)
+    if state == "starting":
+        return texts.START_AGENT_STARTING
+    if state == "start_unknown":
+        return _start_unobserved(dispatch_id)
     if state == "ready":
         return texts.NEXT_AWAIT_WAKE
     if state in ("stopping", "stop_unknown"):

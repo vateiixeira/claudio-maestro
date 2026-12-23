@@ -1391,6 +1391,32 @@ async def test_mail_to_a_worker_whose_worktree_could_not_be_made_is_told(env, mo
     assert sent["messageId"] in notice["body"]
 
 
+async def test_a_start_in_doubt_or_under_way_is_shown_with_the_command_that_follows_it(env, monkeypatch):
+    await env.start_run()
+    receipt, pause = await working(env)
+    await env.report(receipt)
+    sending = asyncio.ensure_future(steer(env, receipt))
+    await settle(lambda: follow_ups(env, receipt) != [])
+    [new] = follow_ups(env, receipt)
+    shown = await env.call("workerShow", env.coord(), dispatch=new["id"])
+    assert (shown["state"], shown["next"]) == ("starting", texts.START_AGENT_STARTING)
+    # A worker that finished has nothing that comes next, and does not break the list.
+    listed = await env.call("workerList", env.coord())
+    assert [item["next"] for item in listed["workers"] if item["dispatchId"] == new["id"]] == [shown["next"]]
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("quebrou no meio")
+
+    monkeypatch.setattr(env.sessions, "send_mail", broken)
+    pause.release.set()
+    result = await asyncio.wait_for(sending, WAIT)
+    command = f"maestro orchestration worker-show --dispatch {new['id']}"
+    assert result["state"] == "outcome_unknown" and command in result["next"]
+    shown = await env.call("workerShow", env.coord(), dispatch=new["id"])
+    assert shown["state"] == "start_unknown" and command in shown["next"]
+    assert notices(env, texts.SUBJECT_START_UNCONFIRMED) == []  # the receipt said it
+
+
 # --- Interrupt ---------------------------------------------------------------------------------------------------------
 
 
