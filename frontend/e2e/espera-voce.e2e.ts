@@ -1,0 +1,80 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+
+// "Espera você" is one count in the whole app. The seeded conversations are all closed and read, so the lists that reach the page
+// are patched on the way in (nothing is written to the server): two ask for something, one has news, and the others only stopped,
+// one of them with a step of the person's before closing.
+const ASKS = 'Liste as tarefas pendentes'
+const FAILED = 'Como configuro a jornada do funil?'
+const UNREAD = 'Resuma o último commit'
+const STEP = 'Investigue o módulo de pagamentos'
+const WAITING = 3
+
+async function patchSessions(page: Page) {
+  await page.route(/\/api\/projects\/\d+\/sessions(\?.*)?$/, async (route) => {
+    const response = await route.fetch()
+    const sessions = (await response.json()) as Record<string, unknown>[]
+    for (const session of sessions) {
+      if (session.title === ASKS) Object.assign(session, { display_state: 'waiting', state: 'awaiting_decision', awaiting_decision: true, pending_kind: 'question' })
+      if (session.title === FAILED) Object.assign(session, { display_state: 'waiting', state: 'error' })
+      if (session.title === UNREAD) Object.assign(session, { display_state: 'waiting', unread: true })
+      if (session.title === STEP) Object.assign(session, { display_state: 'waiting', closure_verdict: 'user_action' })
+    }
+    await route.fulfill({ response, json: sessions })
+  })
+}
+const number = async (page: Page, selector: string) => Number((await page.locator(selector).first().innerText()).match(/\d+/)?.[0] ?? 0)
+
+for (const width of [1440, 390]) {
+  test(`"Espera você" mostra o mesmo número em todas as telas, em ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await patchSessions(page)
+
+    await page.goto('/inicio')
+    await expect(page.getByTestId('start-headline')).toHaveText(`${WAITING} conversas esperam você`)
+    await expect(page.getByTestId('start-waiting-count')).toHaveText(String(WAITING))
+    await expect(page.getByTestId('start-waiting')).toHaveCount(WAITING)
+    await expect(page.getByTestId('inbox-count').first()).toHaveText(String(WAITING))
+    await expect(page).toHaveTitle(`(${WAITING}) Cláudio Maestro`)
+    if (width === 1440) await expect(page.locator('[data-test="sidebar-filter"][data-filter="waiting"]')).toHaveAccessibleName(`${WAITING} conversas abertas esperam você`)
+    const answered = await number(page, '[data-test="start-answered-count"]')
+
+    await page.goto('/inbox')
+    await expect(page.locator('[data-test="inbox-tab"][data-tab="pede-voce"]')).toHaveText(new RegExp(`Espera você\\s*${WAITING}`))
+    await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(WAITING)
+
+    await page.goto('/dashboard')
+    await expect(page.getByTestId('figure-waiting')).toHaveText(new RegExp(`${WAITING}\\s*Espera você`))
+
+    await page.goto('/sessions?estado=espera-voce')
+    await expect(page.locator('[data-test="conversations-chip"][data-state="espera-voce"]')).toHaveText(new RegExp(`Espera você\\s*${WAITING}`))
+    await expect(page.getByTestId('conversation-row')).toHaveCount(WAITING)
+    expect(await number(page, '[data-test="conversations-chip"][data-state="ja-responderam"]')).toBe(answered)
+  })
+}
+
+test('"Passo seu para fechar" aparece, sem a fermata nem o nome de quem espera você', async ({ page }) => {
+  await patchSessions(page)
+  await page.goto('/sessions?estado=ja-responderam')
+  const row = page.getByTestId('conversation-row').filter({ hasText: STEP })
+  await expect(row.getByTestId('closure-badge')).toHaveText('Passo seu para fechar')
+  await expect(row.getByTestId('waiting-reason')).toHaveText('Já respondeu')
+  await expect(row.locator('[data-shape="rest"]')).toBeVisible()
+  await expect(row.locator('[data-shape="fermata"]')).toHaveCount(0)
+})
+
+test('em 390 px os textos de exemplo das buscas cabem inteiros', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const [path, field] of [['/inbox', 'inbox-search'], ['/sessions', 'conversations-search'], ['/projects', 'project-search'], ['/projects/1?visao=git', 'git-repo-search'], ['/projects/1?visao=conversas', 'conversation-search']] as const) {
+    await page.goto(path)
+    const input = page.getByTestId(field)
+    await expect(input).toBeVisible()
+    const spare = await input.evaluate((el: HTMLInputElement) => {
+      const style = getComputedStyle(el)
+      const pen = document.createElement('canvas').getContext('2d')!
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(el.placeholder).width
+    })
+    expect(spare, path).toBeGreaterThanOrEqual(0)
+  }
+})
