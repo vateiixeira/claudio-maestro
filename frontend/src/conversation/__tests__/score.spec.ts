@@ -17,6 +17,12 @@ describe('pauta de um pedido', () => {
     expect(score.notes.map((n) => [n.id, n.work, n.at, n.end])).toEqual([['a', 'read', 110, 130], ['b', 'command', 130, 170]])
   })
 
+  it('o aviso que chega sozinho horas depois não estica o pedido', () => {
+    const late = { type: 'notice', id: 'n', level: 'info', text: 'Agendada', at: 9000 } as ConversationItem
+    const score = scoreOf(turn([user(100), tool('a', 'Read', 110), text('t', 170), late]), { sessionActive: false })!
+    expect(score.end).toBe(170)
+  })
+
   it('passos que começaram juntos terminam juntos', () => {
     const score = scoreOf(turn([user(100), tool('a', 'Read', 110), tool('b', 'Grep', 110), text('t', 150)]), { sessionActive: false })!
     expect(score.notes.map((n) => n.end)).toEqual([150, 150])

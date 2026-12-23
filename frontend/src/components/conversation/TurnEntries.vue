@@ -57,7 +57,7 @@ const timeOf = (index: number): string => {
   if (at == null) return ''
   const text = clockTime(at)
   const before = index > 0 ? startOf(props.entries[index - 1]!) : null
-  return before != null && clockTime(before) === text ? '' : text
+  return before != null && clockTime(before) === text && dayAt(index) === undefined ? '' : text
 }
 
 const markKey = (mark: DockTimelineEntry) => (mark.kind === 'start' ? `start:${mark.dispatchId}:${mark.at}` : `approval:${mark.approvalId}`)

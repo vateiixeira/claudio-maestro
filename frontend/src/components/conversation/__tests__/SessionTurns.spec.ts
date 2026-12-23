@@ -443,7 +443,7 @@ describe('barra fixa do turno', () => {
     const scroller = w.find('[data-test="conversation-scroller"]')
     scroller.element.scrollTop = 0
     await scroller.trigger('scroll')
-    expect(bar.text()).toContain('Pedido 1 de 3')
+    expect(bar.text()).toContain('2 pedidos')
     expect(bar.text()).toContain('Início da conversa')
     const prev = w.find('[aria-label="Pedido anterior"]')
     const next = w.find('[aria-label="Próximo pedido"]')
@@ -452,7 +452,7 @@ describe('barra fixa do turno', () => {
 
     scroller.element.scrollTop = 520
     await scroller.trigger('scroll')
-    expect(bar.text()).toContain('Pedido 2 de 3')
+    expect(bar.text()).toContain('Pedido 1 de 2')
     expect(bar.text()).toContain('segundo pedido')
 
     const scroll = vi.fn()
@@ -465,7 +465,7 @@ describe('barra fixa do turno', () => {
 
     scroller.element.scrollTop = 1200
     await scroller.trigger('scroll')
-    expect(bar.text()).toContain('Pedido 3 de 3')
+    expect(bar.text()).toContain('Pedido 2 de 2')
     expect(next.attributes('disabled')).toBeDefined()
     await prev.trigger('click')
     expect(scroll.mock.contexts[1]).toBe(anchors[1]!.element)

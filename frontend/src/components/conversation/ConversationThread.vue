@@ -618,6 +618,12 @@ const currentTurnText = computed(() => {
   const mail = user?.origin?.kind === 'orchestration' ? mailTurnLabel(user.origin.messages, (id) => dispatchTitleMap.value.get(id)) : null
   return mail || user?.text || 'Início da conversa'
 })
+/** Only what the person asked counts: what came before the first message is not a request. */
+const currentTurnPlace = computed(() => {
+  const asked = turns.value.filter(({ turn }) => turn.user).length
+  const turn = turns.value[currentTurn.value]?.turn
+  return turn?.user ? `Pedido ${turn.number} de ${asked}` : `${asked} ${asked === 1 ? 'pedido' : 'pedidos'}`
+})
 function goToTurn(index: number) {
   const anchor = turnAnchors()[index]
   if (!anchor) return
@@ -708,7 +714,7 @@ function resolvePrompt(promptId: string) {
           class="sticky top-0 z-10 border-b border-line bg-surface"
         >
           <div data-test="chat-bar-column" class="mx-auto flex min-h-9 w-full max-w-(--chat-width) items-center gap-2.5 px-4 sm:px-6">
-            <span class="shrink-0 text-[0.8125rem] text-fg-subtle tabular-nums">Pedido {{ currentTurn + 1 }} de {{ turns.length }}</span>
+            <span class="shrink-0 text-[0.8125rem] text-fg-subtle tabular-nums">{{ currentTurnPlace }}</span>
             <span class="min-w-0 grow truncate text-[0.8125rem] text-fg">{{ currentTurnText }}</span>
             <button
               type="button"
@@ -802,7 +808,7 @@ function resolvePrompt(promptId: string) {
                     v-if="waiting"
                     type="button"
                     data-test="turn-waiting"
-                    class="flex min-h-8 cursor-pointer items-center gap-2 rounded border-none bg-transparent p-0 text-left text-[0.8125rem] text-fg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    class="flex min-h-8 pointer-coarse:min-h-11 cursor-pointer items-center gap-2 rounded border-none bg-transparent p-0 text-left text-[0.8125rem] text-fg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     title="Ir ao cartão"
                     @click="goToSubagent(backgroundRunning[0]!.id)"
                   >
@@ -847,7 +853,7 @@ function resolvePrompt(promptId: string) {
             class="m-0 rounded-md border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg"
           >
             {{ conv.error || 'A conversa parou com erro.' }} Você pode enviar de novo.
-            <button v-if="failedText" type="button" data-test="reuse-failed" class="ml-1 min-h-8 cursor-pointer border-0 bg-transparent p-0 font-semibold text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg focus-visible:outline-2 focus-visible:outline-primary" @click="reuse(failedText)">Usar o texto de novo</button>
+            <button v-if="failedText" type="button" data-test="reuse-failed" class="ml-1 min-h-8 pointer-coarse:min-h-11 cursor-pointer border-0 bg-transparent p-0 font-semibold text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg focus-visible:outline-2 focus-visible:outline-primary" @click="reuse(failedText)">Usar o texto de novo</button>
           </p>
           <!-- Outside the scroller: the thread is at its end by then, a notice at the top would go unseen. -->
           <p

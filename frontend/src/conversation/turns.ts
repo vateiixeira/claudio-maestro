@@ -102,7 +102,7 @@ export function buildTurns(items: ConversationItem[]): Turn[] {
     // The card that says a wait ended only updates the line of that wait: with the line in the chat it has no row of its own.
     if (item.type === 'notice' && item.automation_card?.presentation === 'wait-ended' && waitEndedIsCovered(items, item.automation_card)) continue
     if (item.type === 'user') {
-      current = { number: turns.length + 1, user: item, items: [], taskCalls: [] }
+      current = { number: turns.at(-1)?.user ? turns.at(-1)!.number + 1 : 1, user: item, items: [], taskCalls: [] }
       turns.push(current)
       continue
     }

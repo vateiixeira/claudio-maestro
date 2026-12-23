@@ -83,3 +83,10 @@ describe('TurnEntries: dia no meio do pedido', () => {
     expect(inSight(w)).toEqual(['2026-12-22'])
   })
 })
+
+it('a hora volta a aparecer depois de uma data, mesmo igual à da linha anterior', async () => {
+  const eight = (day: number) => new Date(2026, 11, day, 8).getTime() / 1000
+  const w = mountEntries([{ kind: 'item', item: text('a', eight(21)) }, { kind: 'item', item: text('b', eight(22)) }])
+  await w.setProps({ days: { 1: eight(22) } })
+  expect(w.findAll('[data-test="entry-time"]').map((time) => time.text())).toEqual(['08:00', '08:00'])
+})

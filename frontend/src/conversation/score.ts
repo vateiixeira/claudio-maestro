@@ -53,7 +53,9 @@ export function scoreOf(turn: Turn, options: { sessionActive: boolean; waiting?:
     item.at != null && (item.type === 'tool' || (item.type === 'thinking' && item.text.trim() !== '')))
   if (!steps.length) return null
   const start = Math.min(turn.user?.at ?? Infinity, ...times)
-  const end = Math.max(...times, options.endedAt ?? 0, options.now ?? 0)
+  // A notice is not work of the agent: in the chat of a bot, what arrives by itself hours later still joins the last turn.
+  const worked = items.filter((item) => item.type !== 'notice').map((item) => item.at).filter((at): at is number => at != null)
+  const end = Math.max(...worked, options.endedAt ?? 0, options.now ?? 0)
   // Steps that began together (a batch) end together: at the first thing that began after them.
   const starts = [...new Set(times)].sort((a, b) => a - b)
   const next = new Map(starts.map((time, index) => [time, starts[index + 1] ?? end]))
