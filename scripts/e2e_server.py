@@ -1222,7 +1222,7 @@ def build_app(port: int) -> FastAPI:
     real one, which with `restart=None` refuses before running anything).
 
     """
-    from claudio_maestro.agent.fake import FakeAgentClient, text_turn
+    from claudio_maestro.agent.fake import FakeAgentClient, model_switch_turn, text_turn
     from claudio_maestro.app import create_app
     from claudio_maestro.commands import NO_HOOKS
     from claudio_maestro.sessions import provider_factory
@@ -1235,8 +1235,12 @@ def build_app(port: int) -> FastAPI:
         # existing specs exercise.
         if not options.system_prompt_append and options.settings != NO_HOOKS:
             return refuse_agent(options)
+        # A message that asks to simulate a model swap gets that turn (see `model_switch_turn`).
         client = FakeAgentClient(
-            options, script=lambda content: text_turn(options.session_id, f"Resposta de teste: {content}")
+            options, script=lambda content: (
+                model_switch_turn(options.session_id, content)
+                or text_turn(options.session_id, f"Resposta de teste: {content}")
+            )
         )
         clients.append(client)
         return client

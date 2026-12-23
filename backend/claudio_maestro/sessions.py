@@ -54,6 +54,7 @@ from claudio_maestro.agent.base import (
     AgentFactory,
     AgentOptions,
     AttachInfo,
+    ReportsAppliedModel,
 )
 from claudio_maestro.authsettings import auxiliary_auth_settings
 from claudio_maestro.automations import chat_rows
@@ -68,7 +69,9 @@ from claudio_maestro.conversation import (
     ConversationBuilder,
     Event,
     cap_items,
+    model_is_choice,
     rate_limit_text,
+    same_model,
 )
 from claudio_maestro.digest import store as digest_store
 from claudio_maestro.digest.closure_store import closure_briefs
@@ -264,6 +267,7 @@ DEFAULT_CONTEXT_WINDOW = 200_000
 LARGE_CONTEXT_WINDOW = 1_000_000
 # How long a context read holds its slot; a call that takes longer is abandoned.
 CONTEXT_READ_LIMIT = 10.0  # seconds
+APPLIED_MODEL_LIMIT = 5.0  # seconds, for a reattached process to say which model it is on
 # How long a temporary process may take to measure a closed conversation, from its start
 # (connect included) to its answer.
 CONTEXT_PROBE_LIMIT = 30.0  # seconds
@@ -726,6 +730,7 @@ def describe(
     now: float | None = None,
     effort_pending: bool = False,
     model_resolved: str | None = None,
+    model_switch: dict[str, str] | None = None,
     context: dict[str, Any] | None = None,
     pending_permission: dict[str, Any] | None = None,
     last_action: str | None = None,
@@ -797,6 +802,7 @@ def describe(
         "awaiting_decision": state == "awaiting_decision",
         "effort_pending": effort_pending,
         "model_resolved": model_resolved,
+        "model_switch": model_switch,
         "context": context,
         "pending_permission": pending_permission,
         "last_action": last_action,
@@ -1475,12 +1481,27 @@ class ActiveSession:
         self.last_breakdown_at: float | None = None
         # Model id the CLI resolved (from the last init); not saved.
         self.model_resolved: str | None = None
+        # The CLI swapped the model of the session by itself ({original_model, fallback_model}):
+        # it stands until the person chooses a model again, the process goes away or the original
+        # model answers in a later turn. Memory only; `record.model` stays the person's choice.
+        self.model_switch: dict[str, str] | None = None
+        self._resolved_before: str | None = None
+        self._switch_turn_over = False
+        # Models a chain of swaps went through: an init naming one does not end the switch.
+        self._switch_passed: set[str] = set()
+        # The models of the last swap the saved conversation shows (`Transcript.model_chain`).
+        self._saved_model_chain: list[str] = []
+        # Counts what says which model is in use (the person's choice, a swap): an older
+        # answer of the process about it is then dropped.
+        self._model_changes = 0
+        self._model_query: asyncio.Task[None] | None = None
         # Last tool used by the main conversation, for the dashboard; memory only.
         self.last_action: str | None = None
         self._effort_task: asyncio.Task[None] | None = None
         self._context_task: asyncio.Task[None] | None = None
         self._context_again = False
-        # Every `get_context_usage()` call still running, including abandoned ones.
+        # Every background read of the client (context usage, model in use) still running,
+        # including abandoned ones.
         self._context_calls: set[asyncio.Future[Any]] = set()
         # The on-demand `full` read in flight (shared by simultaneous requests).
         self._details_task: asyncio.Task[dict[str, Any]] | None = None
@@ -2303,7 +2324,8 @@ class ActiveSession:
                 self._history_failed = True
                 return
             (entries, tool_results, skipped, compact, tool_times, entry_times,
-             task_endings, task_resumes, subagent_models, background_launches) = loaded
+             task_endings, task_resumes, subagent_models, background_launches,
+             model_switches) = loaded
             self._history_failed = False
             self._link_history_plan(entries)
             background_entries = None
@@ -2317,6 +2339,7 @@ class ActiveSession:
                 entry_times=entry_times, task_endings=task_endings, task_resumes=task_resumes,
                 subagent_models=subagent_models, process_started_at=process_started_at,
                 background_entries=background_entries, background_launches=background_launches,
+                model_switches=model_switches,
             )
             await self._restore_automation_rows()
             if (
@@ -2436,16 +2459,19 @@ class ActiveSession:
         self,
     ) -> tuple[
         list[Any], dict[str, dict[str, Any]], int, set[str], dict[str, dict[str, int]],
-        dict[str, int], dict[str, dict[str, Any]], dict[str, int], dict[str, str], dict[str, str]
+        dict[str, int], dict[str, dict[str, Any]], dict[str, int], dict[str, str], dict[str, str],
+        list[dict[str, Any]]
     ]:
         """(entries, tool results, skipped lines, compact summary uuids, subagent times,
-        entry times, task endings, task resumes, subagent models, background launches)."""
+        entry times, task endings, task resumes, subagent models, background launches,
+        model swaps)."""
         if self._read_transcript is not None:
             transcript = await asyncio.to_thread(
                 self._read_transcript, self.session_id, self.record.history_directory
             )
             if transcript is None:
-                return [], {}, 0, set(), {}, {}, {}, {}, {}, {}
+                return [], {}, 0, set(), {}, {}, {}, {}, {}, {}, []
+            self._saved_model_chain = list(getattr(transcript, "model_chain", None) or [])
             return (
                 list(transcript.messages), transcript.tool_results,
                 transcript.skipped_lines, set(transcript.compact_uuids),
@@ -2455,6 +2481,7 @@ class ActiveSession:
                 dict(getattr(transcript, "task_resumes", None) or {}),
                 dict(getattr(transcript, "subagent_models", None) or {}),
                 dict(getattr(transcript, "background_launches", None) or {}),
+                list(getattr(transcript, "model_switches", None) or []),
             )
         assert self._get_session_messages is not None
         entries = list(
@@ -2471,7 +2498,7 @@ class ActiveSession:
                 logger.exception(
                     "Falha ao ler os resultados de ferramentas da sessão %s", self.session_id
                 )
-        return entries, tool_results, 0, set(), {}, {}, {}, {}, {}, {}
+        return entries, tool_results, 0, set(), {}, {}, {}, {}, {}, {}, []
 
     async def _apply_pending_rename(self) -> None:
         """Write a title chosen before the conversation existed on disk."""
@@ -2498,6 +2525,7 @@ class ActiveSession:
             finished_after=DEFAULT_FINISHED_AFTER_DAYS * DAY_SECONDS,
             effort_pending=self.effort_pending,
             model_resolved=self.model_resolved,
+            model_switch=self.model_switch,
             context=self.context,
             pending_permission=self.pending_permission,
             last_action=self.last_action,
@@ -3006,6 +3034,9 @@ class ActiveSession:
                 self._revert_option(
                     "model", new, previous, f"Não foi possível trocar o modelo: {error.message_pt}"
                 )
+            else:
+                if self.model_switch is not None and self.client is client:
+                    self._end_model_switch(self._model_before_switch() if new == previous else None)
         if mode is not None:
             new, previous = mode
             try:
@@ -3299,6 +3330,7 @@ class ActiveSession:
                 had_subagents = self.builder.subagents_running
                 self._last_message_at = time.time()
                 self._emit_events(self.builder.handle(message))
+                self._follow_model_switch(message)
                 self._note_live_crons(message)
                 if any(self._attention_announced):
                     self.sync_attention()
@@ -4040,6 +4072,7 @@ class ActiveSession:
             "permission_mode": self.record.permission_mode,
             "effort_pending": self.effort_pending,
             "model_resolved": self.model_resolved,
+            "model_switch": self.model_switch,
             "remote_control": self.record.remote_control,
             "remote_control_state": self.remote_state,
             "remote_control_url": self.remote_url,
@@ -4057,7 +4090,13 @@ class ActiveSession:
             return
         changes = {}
         emit = False
-        if init.model and init.model != self.model_resolved:
+        if init.model and self.model_switch is not None:
+            # The CLI may name either model of a swap: neither says it is over. A third one does.
+            named = (*self.model_switch.values(), *self._switch_passed)
+            if not any(same_model(init.model, model) for model in named):
+                self._end_model_switch(init.model, announce=False)
+                emit = True
+        elif init.model and init.model != self.model_resolved:
             # The resolved id; `model` keeps the alias the user chose.
             self.model_resolved = init.model
             emit = True
@@ -4067,6 +4106,113 @@ class ActiveSession:
             self.save(**changes)
         if changes or emit:
             self._emit_options()
+
+    # Model swaps by the CLI ------------------------------------------------
+
+    def _start_model_switch(
+        self, original: str, fallback: str, passed: Collection[str] = ()
+    ) -> None:
+        if self.record.provider != providers_module.CLAUDE:
+            return
+        self._model_changes += 1
+        if self.model_switch is None:
+            self._resolved_before = self.model_resolved
+            self._switch_passed = set(passed)
+        else:
+            # A further swap: the way back is the same.
+            self._switch_passed |= {original, self.model_switch["fallback_model"], *passed}
+            original = self.model_switch["original_model"]
+        self.model_switch = {"original_model": original, "fallback_model": fallback}
+        self.model_resolved = fallback
+        self._switch_turn_over = False
+        self._emit_options()
+
+    def _ask_model_in_use(self, client: AgentClient) -> None:
+        """Ask a reattached process which model it is on, in the background."""
+        if self.record.provider != providers_module.CLAUDE \
+                or not isinstance(client, ReportsAppliedModel):
+            return
+        self._model_query = asyncio.create_task(
+            self._read_model_in_use(client, self._model_changes)
+        )
+
+    async def _read_model_in_use(self, client: ReportsAppliedModel, changes: int) -> None:
+        """The answer is the truth about the model; without one in time, nothing changes."""
+        call = asyncio.ensure_future(client.get_applied_model())
+        self._context_calls.add(call)
+        call.add_done_callback(self._context_call_done)
+        await asyncio.wait([call], timeout=APPLIED_MODEL_LIMIT)
+        if not call.done() or call.cancelled():
+            return  # abandoned, not cancelled: see `_request_context`
+        if call.exception() is not None:
+            logger.warning(
+                "Falha ao ler o modelo em uso da sessão %s", self.session_id,
+                exc_info=call.exception(),
+            )
+            return
+        in_use = call.result()
+        if not in_use or self.client is not client or changes != self._model_changes:
+            return
+        switch = self._saved_switch_standing(in_use)
+        if switch is not None:
+            self._start_model_switch(*switch)
+            # Between turns, the next answer of the original model is a later turn.
+            self._switch_turn_over = not (self.pending_turns or self._autonomous_turn)
+        elif in_use != self.model_resolved:
+            self.model_resolved = in_use
+            self._emit_options()
+
+    def _saved_switch_standing(self, in_use: str) -> tuple[str, str, list[str]] | None:
+        """(original, model in use, models between) when the process is still on the model the
+        last swap of the saved conversation fell to and the person did not choose it."""
+        chain = self._saved_model_chain
+        if len(chain) < 2 or not same_model(in_use, chain[-1]):
+            return None
+        # The way back is where the chain began, unless the person chose one of its steps.
+        start = 0
+        for step in range(1, len(chain) - 1):
+            if model_is_choice(self.record.model, chain[step], chain[step - 1]):
+                start = step
+        original = chain[start]
+        if same_model(original, in_use) or model_is_choice(self.record.model, in_use, original):
+            return None
+        return original, in_use, chain[start + 1:-1]
+
+    def _end_model_switch(self, resolved: str | None, *, announce: bool = True) -> None:
+        """The swap is over; `resolved` is the model in use now (None: the next init says)."""
+        self.model_switch = None
+        self.model_resolved = resolved
+        if announce:
+            self._emit_options()
+
+    def _model_before_switch(self) -> str:
+        assert self.model_switch is not None
+        original = self.model_switch["original_model"]
+        before = self._resolved_before
+        return before if before is not None and same_model(before, original) else original
+
+    def _drop_model_switch(self) -> None:
+        """The process that swapped is gone: the next one starts on the person's choice."""
+        if self.model_switch is not None:
+            self._end_model_switch(self._model_before_switch())
+
+    def _follow_model_switch(self, message: Any) -> None:
+        switch = self.builder.take_model_switch()
+        if switch is not None:
+            self._start_model_switch(*switch)
+        if self.model_switch is None:
+            return
+        if isinstance(message, ResultMessage):
+            self._switch_turn_over = True
+        elif (
+            self._switch_turn_over
+            and isinstance(message, AssistantMessage)
+            and message.parent_tool_use_id is None
+            and not message.error
+            and same_model(message.model, self.model_switch["original_model"])
+        ):
+            # A later turn answered by the original model: the CLI went back by itself.
+            self._end_model_switch(self._model_before_switch())
 
     async def set_options(
         self,
@@ -4082,7 +4228,8 @@ class ActiveSession:
         if permission_mode == "plan" and self._is_bot_conversation():
             raise InvalidDecisionError(BOT_PLAN_REFUSED)
         changes: dict[str, Any] = {}
-        if model is not None and model != self.record.model:
+        # After a swap by the CLI, choosing the saved model again is the way back.
+        if model is not None and (model != self.record.model or self.model_switch is not None):
             changes["model"] = model
         if effort is not None:
             next_effort = None if effort == DEFAULT_MODEL_VALUE else effort
@@ -4097,6 +4244,8 @@ class ActiveSession:
             "effort": self.record.effort,
             "permission_mode": self.record.permission_mode,
         }
+        if "model" in changes:
+            self._model_changes += 1
         self.save(**changes)
         client = self.client
         self._emit_options()
@@ -4162,6 +4311,7 @@ class ActiveSession:
         self.client = None
         self._reader = None
         self.builder.clear_local_echo()
+        self._drop_model_switch()
         self._remote_down()
         self._release_subagent_hold(announce=False)
         self._emit_events(self.builder.stop_running_subagents())
@@ -4336,6 +4486,7 @@ class ActiveSession:
         self._release_subagent_hold(announce=False)
         self.builder.clear_local_echo()
         self.builder.drop_sent_messages()
+        self._drop_model_switch()
         self._remote_lost(message)
         self._emit_events(self.builder.close_open_items())
         self._emit_events(self.builder.stop_running_subagents())
@@ -4386,6 +4537,7 @@ class ActiveSession:
         self._release_subagent_hold(announce=False)
         self.builder.clear_local_echo()
         self.builder.drop_sent_messages()
+        self._drop_model_switch()
         self._remote_down()
         if client is not None:
             self._emit_events(self.builder.stop_running_subagents())
@@ -4535,6 +4687,8 @@ class ActiveSession:
             # What other processes wrote while the backend was away counts too.
             detached_at = self.record.detached_at
             self._start_reader(client, since=detached_at)  # which clears it
+            # The process may have swapped its model, or gone back: this backend asks it.
+            self._ask_model_in_use(client)
             self._refresh_state()
             self.emit_updated()
             self._resume_remote(client)
@@ -6534,6 +6688,7 @@ class SessionManager:
             "orchestration_role": role,
             "bot": bot,
             "acting_for_bot": acting,
+            "model_switch": active.model_switch,
             "context": active.context,
             "pending_permission": active.pending_permission,
             "last_action": active.last_action,

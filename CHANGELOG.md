@@ -35,6 +35,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
+- Quando o Claude troca de modelo sozinho (filtro de segurança ou modelo indisponível), a conversa agora avisa, tira o trecho que ele retirou e, se a troca vale para a sessão, mostra o modelo em uso com o botão "Voltar para" o modelo de antes. Os erros do modelo passam a trazer também a explicação enviada pelo Claude.
 - Em "Conversas abertas", o grupo de um bot mostra quantas conversas dele estão trabalhando, inclusive os workers que ele iniciou. Antes, o bot parecia parado ali enquanto a seção Bots dizia "1 trabalhando".
 - A prévia de um arquivo HTML da conversa agora mostra as imagens, os vídeos, os estilos e as fontes que estão na pasta dele, e os links da página abrem em outra aba. Antes, as imagens apareciam quebradas e clicar nelas não fazia nada.
 - O link para um arquivo citado com caminho incompleto (comum em projetos com vários repositórios) ou de uma worktree já removida agora abre o arquivo certo. Se houver mais de um com esse caminho, você escolhe na lista. Quando não dá para abrir, a tela diz o motivo: não existe mais, era temporário ou está fora dos projetos.

@@ -18,6 +18,8 @@ const props = defineProps<{
   title?: string
   highlight?: boolean
   disabled?: boolean
+  /** Choosing the option already selected emits `select` too. */
+  reselect?: boolean
 }>()
 const emit = defineEmits<{ select: [value: string] }>()
 
@@ -184,7 +186,7 @@ watch(() => props.disabled, (disabled) => {
 
 function choose(value: string) {
   hide()
-  if (value !== props.selected) {
+  if (value !== props.selected || props.reselect) {
     refocus = true
     emit('select', value)
   }

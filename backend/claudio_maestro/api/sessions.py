@@ -141,6 +141,11 @@ class SessionActingBotOut(BaseModel):
     notifications: dict[str, bool] = {}
 
 
+class ModelSwitchOut(BaseModel):
+    original_model: str
+    fallback_model: str
+
+
 class SessionOut(BaseModel):
     session_id: str
     project_id: int
@@ -166,6 +171,8 @@ class SessionOut(BaseModel):
     permission_mode: str | None = None
     effort_pending: bool = False
     model_resolved: str | None = None
+    # The CLI swapped the model of the session by itself (safety filter); None otherwise.
+    model_switch: ModelSwitchOut | None = None
     # Context window usage; None when unknown.
     context: ContextOut | None = None
     # Oldest pending tool permission (answered by POST /sessions/{id}/prompts/{prompt_id}).

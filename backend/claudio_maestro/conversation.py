@@ -212,6 +212,97 @@ RESULT_ERROR_TEXT = {
     "error_during_execution": "O turno terminou com erro.",
 }
 
+# The `system` messages that say the CLI swapped the model by itself (same names in the saved file).
+MODEL_SWITCH_SUBTYPES = frozenset(
+    {"model_refusal_fallback", "model_refusal_no_fallback", "model_fallback"}
+)
+# Category of a refusal, an open set: one not listed here is not mentioned.
+REFUSAL_CATEGORIES = {
+    "cyber": "cibersegurança",
+    "bio": "biologia",
+    "frontier_llm": "desenvolvimento de modelos de IA",
+}
+ERROR_DETAIL_LIMIT = 2_000
+
+_MODEL_ALIASES = ("sonnet", "opus", "haiku", "fable")
+_CONTEXT_SUFFIX = re.compile(r"\[(\d+m)\]$", re.IGNORECASE)
+_DATE_SUFFIX = re.compile(r"-\d{8}$")
+
+
+def _model_key(model: str) -> str:
+    return _DATE_SUFFIX.sub("", re.sub(r"\[[^\]]*\]$", "", model.strip().lower()))
+
+
+def same_model(first: str | None, second: str | None) -> bool:
+    """The same model, whatever the context suffix (`[1m]`) or the date of the id."""
+    return bool(first) and bool(second) and _model_key(first) == _model_key(second)
+
+
+def model_is_choice(choice: str | None, model: str, swapped_from: str) -> bool:
+    """Whether the person's `choice` (an alias, an id or the default) is `model`, which the
+    session reached by a swap from `swapped_from`. An alias of the family that refused asked for
+    that one, not for the older model of the same family the CLI fell to."""
+    if not choice:
+        return False
+    if same_model(choice, model):
+        return True
+    alias = _model_key(choice)
+    return alias in _MODEL_ALIASES and _model_family(model) == alias \
+        and _model_family(swapped_from) != alias
+
+
+def _model_family(model: str) -> str | None:
+    name = _model_key(model).removeprefix("claude-")
+    found = re.fullmatch(r"([a-z]+)(?:-\d+){0,2}", name) \
+        or re.fullmatch(r"(?:\d+-){1,2}([a-z]+)", name)
+    return found[1] if found else None
+
+
+def format_model_name(model: str) -> str:
+    """A model id as people say it ("claude-opus-5-6" -> "Opus 5.6"), as `formatModelName` of
+    the frontend does; an id it does not know comes back as it is."""
+    context = _CONTEXT_SUFFIX.search(model.strip())
+    suffix = f" ({context[1].upper()})" if context else ""
+    key = _model_key(model)
+    claude = key.startswith("claude-")
+    name = key.removeprefix("claude-")
+    if name in _MODEL_ALIASES:
+        return name.capitalize() + suffix
+    if (found := re.fullmatch(r"([a-z]+)-(\d+)(?:-(\d+))?", name)) is not None:
+        family, major, minor = found.groups()
+    elif (found := re.fullmatch(r"(\d+)(?:-(\d+))?-([a-z]+)", name)) is not None:
+        major, minor, family = found.groups()
+    else:
+        return model
+    if not claude and family not in _MODEL_ALIASES:
+        return model
+    version = f"{major}.{minor}" if minor else major
+    return f"{family.capitalize()} {version}{suffix}"
+
+
+def _model_switch_notice(subtype: str, data: dict[str, Any]) -> tuple[NoticeLevel, str]:
+    def name(key: str, unknown: str) -> str:
+        value = data.get(key)
+        return format_model_name(value) if isinstance(value, str) and value else unknown
+
+    original = name("original_model", "modelo escolhido")
+    fallback = name("fallback_model", "outro modelo")
+    if subtype == "model_fallback":
+        return "warning", f"O {original} não está disponível agora. O {fallback} responde no lugar."
+    category = data.get("api_refusal_category")
+    label = REFUSAL_CATEGORIES.get(category) if isinstance(category, str) else None
+    about = f" ({label})" if label else ""
+    subject = f"O filtro de segurança do {original} barrou"
+    if subtype == "model_refusal_no_fallback":
+        return "error", f"{subject} esta mensagem{about}. Nenhum outro modelo respondeu no lugar."
+    if data.get("scope") == "local":
+        return "warning", (
+            f"{subject} um pedido de um subagente ou de uma pergunta lateral{about}. "
+            f"Só esse pedido foi para o {fallback}; o modelo da sessão não mudou."
+        )
+    return "warning", f"{subject} esta mensagem{about}. A sessão continua no {fallback}."
+
+
 BACKGROUND_ITEMS_MAX = 5
 BACKGROUND_LABEL_MAX = 80
 INTERRUPTED_REASONS = {"aborted_streaming", "aborted_tools"}
@@ -250,6 +341,11 @@ class _Stream:
     message_id: str | None = None
     open_index: int | None = None
     finalized: set[int] = field(default_factory=set)
+    # What `message_start` said answers it; `stopped` once the response ended, `refused` when
+    # it ended because the safety filter refused it.
+    model: str | None = None
+    stopped: bool = False
+    refused: bool = False
 
 
 class ConversationBuilder:
@@ -325,6 +421,18 @@ class ConversationBuilder:
         # Zeroed when the turn ends. The value is a total per message, never a sum of deltas,
         # so a replayed stream cannot count a message twice.
         self._turn_tokens: dict[str, int] = {}
+        # What each message of the stream (by its `uuid`) put here: item ids, and the tool calls
+        # it answered. The CLI names these uuids when it withdraws messages.
+        self._uuid_items: dict[str, list[str]] = {}
+        self._uuid_results: dict[str, list[str]] = {}
+        # Items whose block came in a complete message (the others are only what streamed).
+        self._whole_blocks: set[str] = set()
+        self._retracted_uuids: set[str] = set()
+        self._retracted_tools: set[str] = set()
+        # Model swap events already handled live (by their `uuid`): a replay changes nothing.
+        self._seen_switches: set[str] = set()
+        # (original, fallback) of a swap of the whole session not yet taken by the session.
+        self._model_switch: tuple[str, str] | None = None
         self.init: SessionInit | None = None
         self.last_result: TurnResult | None = None
         # The last turn ended with an error or an interruption: what still runs after it
@@ -582,6 +690,11 @@ class ConversationBuilder:
     def clear_local_echo(self) -> None:
         self._expected_echoes.clear()
 
+    def take_model_switch(self) -> tuple[str, str] | None:
+        """(original, fallback) when a message just handled swapped the model of the session."""
+        switch, self._model_switch = self._model_switch, None
+        return switch
+
     def add_notice(self, level: NoticeLevel, text: str) -> list[Event]:
         """Notice raised by the app itself (e.g. the agent process failed)."""
         return [self._notice(level, text)]
@@ -601,6 +714,7 @@ class ConversationBuilder:
         process_started_at: float | None = None,
         background_entries: list[Any] | None = None,
         background_launches: dict[str, str] | None = None,
+        model_switches: list[dict[str, Any]] | None = None,
     ) -> None:
         """Rebuild items from a saved conversation (`get_session_messages`).
 
@@ -637,6 +751,8 @@ class ConversationBuilder:
         background state is kept; their messages and tool cards are never rendered here.
         `background_launches` ({tool_use_id: name}) also supplies launches before compaction,
         collected from the entire transcript independently of its visible message chain.
+        `model_switches` ({after, at, subtype, data}) are the model swaps saved in the file: each
+        is shown after the entry whose uuid is `after`.
         `subagent_models` ({tool_use_id: model}, from the subagents' own transcripts) gives
         the cards the model they ran on, over the one the Agent call asked for.
         """
@@ -651,6 +767,9 @@ class ConversationBuilder:
         # Live only: the output tokens the saved messages of the open turn already generated
         # (those after the last message of the user), by message id.
         saved_tokens: dict[str, int] = {}
+        switches_after: dict[str, list[dict[str, Any]]] = {}
+        for switch in model_switches or []:
+            switches_after.setdefault(switch["after"], []).append(switch)
         for entry in entries:
             self._entry_time = entry_times.get(getattr(entry, "uuid", None) or "")
             if live:
@@ -684,8 +803,12 @@ class ConversationBuilder:
                             content=blocks,
                             model=str(message.get("model") or ""),
                             message_id=message.get("id") or entry.uuid,
+                            uuid=getattr(entry, "uuid", None),
                         )
                     )
+            for switch in switches_after.get(getattr(entry, "uuid", None) or "", []):
+                self._entry_time = switch.get("at")
+                self._on_model_switch(switch["subtype"], switch["data"])
         self._loading = False
         self._load_origin = None
         self._load_run_origin = None
@@ -951,6 +1074,8 @@ class ConversationBuilder:
                 continue
             if self._tool_item(str(raw.get("tool_use_id"))) is None:
                 continue
+            if entry_uuid:
+                self._uuid_results.setdefault(entry_uuid, []).append(raw["tool_use_id"])
             self._attach_tool_result(
                 ToolResultBlock(
                     tool_use_id=raw["tool_use_id"],
@@ -969,6 +1094,12 @@ class ConversationBuilder:
 
     def handle(self, message: Any) -> list[Event]:
         if isinstance(message, (AssistantMessage, UserMessage)) and \
+                getattr(message, "uuid", None) in self._retracted_uuids:
+            return []  # withdrawn by the CLI before it arrived
+        parent = getattr(message, "parent_tool_use_id", None)
+        if parent is not None and parent in self._retracted_tools:
+            return self._follow_orphan(message, parent)
+        if isinstance(message, (AssistantMessage, UserMessage)) and \
                 getattr(message, "uuid", None) in self._history_uuids:
             return self._close_stream_of(message)
         if isinstance(message, StreamEvent):
@@ -983,6 +1114,18 @@ class ConversationBuilder:
             return self._on_rate_limit(message)
         if isinstance(message, SystemMessage):
             return self._on_system(message)
+        return []
+
+    def _follow_orphan(self, message: Any, parent: str) -> list[Event]:
+        """A subagent whose call was withdrawn goes on talking: nothing of it is shown, nor of
+        what it launches. It is still a sign of life of the work being counted."""
+        if isinstance(message, AssistantMessage):
+            self._retracted_tools.update(
+                block.id for block in message.content
+                if isinstance(block, (ToolUseBlock, ServerToolUseBlock))
+            )
+        if parent in self._backgrounds:
+            self._subagent_started[parent] = time.monotonic()
         return []
 
     def _close_stream_of(self, message: Any) -> list[Event]:
@@ -1077,7 +1220,9 @@ class ConversationBuilder:
                 self._skipped_streams.add(parent)
                 return []
             self._skipped_streams.discard(parent)
-            self._streams[parent] = _Stream(message_id=message_id)
+            self._streams[parent] = _Stream(
+                message_id=message_id, model=(event.get("message") or {}).get("model")
+            )
             return []
         if parent in self._skipped_streams:
             return []
@@ -1087,11 +1232,20 @@ class ConversationBuilder:
             # reply twice. Skip the stream; the complete message still creates the item.
             self._skipped_streams.add(parent)
             return []
-        if kind == "message_delta" and parent is None:
+        if kind == "message_delta":
             stream = self._streams.get(parent)
+            if stream is None:
+                return []
+            if (event.get("delta") or {}).get("stop_reason") == "refusal":
+                stream.refused = True
             usage = event.get("usage")
-            if stream is not None and stream.message_id is not None and isinstance(usage, dict):
+            if parent is None and stream.message_id is not None and isinstance(usage, dict):
                 return self._note_tokens(stream.message_id, usage.get("output_tokens"))
+            return []
+        if kind == "message_stop":
+            stream = self._streams.get(parent)
+            if stream is not None:
+                stream.stopped = True
             return []
         if kind == "content_block_start":
             return self._on_block_start(parent, event)
@@ -1169,8 +1323,10 @@ class ConversationBuilder:
     def _on_assistant(self, message: AssistantMessage) -> list[Event]:
         if message.error:
             self._turn_error_shown = True
-            text = ASSISTANT_ERROR_TEXT.get(message.error, ASSISTANT_ERROR_TEXT["unknown"])
-            return [self._notice("error", text)]
+            event = self._notice("error", _assistant_error_text(message))
+            if message.uuid:
+                self._uuid_items.setdefault(message.uuid, []).append(event.data["id"])
+            return [event]
 
         parent = message.parent_tool_use_id
         message_id = message.message_id or message.uuid or f"msg-{uuid.uuid4().hex}"
@@ -1194,7 +1350,23 @@ class ConversationBuilder:
                 index = self._next_index.get(message_id, 0)
             self._next_index[message_id] = max(self._next_index.get(message_id, 0), index + 1)
             events.extend(self._apply_block(block, f"{message_id}:{index}", parent))
+            self._whole_blocks.add(
+                self._tools.get(block.id, f"{message_id}:{index}")
+                if isinstance(block, (ToolUseBlock, ServerToolUseBlock))
+                else f"{message_id}:{index}"
+            )
+            if message.uuid:
+                self._note_source(message.uuid, block, f"{message_id}:{index}")
         return events
+
+    def _note_source(self, message_uuid: str, block: Any, item_id: str) -> None:
+        """Keep what the block of a message put in the conversation (see `_retract`)."""
+        if isinstance(block, (ToolResultBlock, ServerToolResultBlock)) and self.get(item_id) is None:
+            self._uuid_results.setdefault(message_uuid, []).append(block.tool_use_id)
+            return
+        if isinstance(block, (ToolUseBlock, ServerToolUseBlock)):
+            item_id = self._tools.get(block.id, item_id)
+        self._uuid_items.setdefault(message_uuid, []).append(item_id)
 
     def _note_model(self, tool_use_id: str, model: str) -> list[Event]:
         """A message of the subagent names the model it really runs on."""
@@ -1281,6 +1453,8 @@ class ConversationBuilder:
         for block in message.content:
             if isinstance(block, ToolResultBlock):
                 events.extend(self._attach_tool_result(block, message.tool_use_result))
+                if message.uuid:
+                    self._uuid_results.setdefault(message.uuid, []).append(block.tool_use_id)
         return events
 
     def _on_remote_user(self, message: UserMessage) -> list[Event]:
@@ -1308,6 +1482,8 @@ class ConversationBuilder:
     ) -> list[Event]:
         tool = self._tool_item(block.tool_use_id)
         if tool is None:
+            if block.tool_use_id in self._retracted_tools:
+                return []
             return [
                 self._notice(
                     "warning",
@@ -1474,6 +1650,8 @@ class ConversationBuilder:
             return self._on_task(message)
         if message.subtype == "background_tasks_changed":
             return self._on_background_tasks(message.data)
+        if message.subtype in MODEL_SWITCH_SUBTYPES:
+            return self._on_model_switch(message.subtype, message.data)
         if message.subtype != "init":
             return []
         data = message.data
@@ -1484,6 +1662,172 @@ class ConversationBuilder:
             mcp_servers=_init_mcp_servers(data.get("mcp_servers")),
         )
         return [Event("session.init", asdict(self.init))]
+
+    # Model swaps by the CLI ------------------------------------------------
+
+    def _on_model_switch(self, subtype: str, data: dict[str, Any]) -> list[Event]:
+        """The CLI swapped the model: withdraw what it says it withdrew and tell the person.
+        The same event again (a replay, or one already read from the file) adds no notice and
+        swaps nothing: what the process is on now is asked to it."""
+        event_id = data.get("uuid") if isinstance(data.get("uuid"), str) else None
+        if event_id in self._retracted_uuids:
+            return []  # a provisional swap a later one withdrew
+        if not self._loading and event_id is not None:
+            if event_id in self._seen_switches:
+                return []
+            self._seen_switches.add(event_id)
+        item_id = f"notice-model-{event_id or uuid.uuid4().hex}"
+        shown = item_id in self._positions
+        events: list[Event] = []
+        if subtype == "model_refusal_fallback":
+            raw = data.get("retracted_message_uuids")
+            listed = isinstance(raw, list)
+            uuids = [u for u in raw if isinstance(u, str)] if listed else []
+            events = self._retract(uuids, self._take_refused_responses(data), listed=listed)
+        elif subtype == "model_fallback":
+            events = self._drop_unfinished(data.get("fallback_model"))
+        if not shown:
+            level, text = _model_switch_notice(subtype, data)
+            events.append(self._put(NoticeItem(id=item_id, level=level, text=text)))
+            if event_id is not None:
+                # A later swap of the same request withdraws this one by its uuid.
+                self._uuid_items[event_id] = [item_id]
+        original, fallback = data.get("original_model"), data.get("fallback_model")
+        if (
+            not shown
+            and not self._loading
+            and subtype == "model_refusal_fallback"
+            and data.get("scope") != "local"
+            and isinstance(original, str)
+            and isinstance(fallback, str)
+        ):
+            self._model_switch = (original, fallback)
+        return events
+
+    def _take_refused_responses(self, data: dict[str, Any]) -> list[str]:
+        """Ids of the responses being written that the refusal withdraws: those that ended
+        refused and, for a swap of the session, the main one still unfinished. Their half-written
+        blocks have no uuid the event could name."""
+        fallback = data.get("fallback_model")
+        session_wide = data.get("scope") != "local"
+        found: list[str] = []
+        for parent, stream in list(self._streams.items()):
+            unfinished = (
+                session_wide and parent is None and not stream.stopped
+                and not same_model(stream.model, fallback)
+            )
+            if stream.message_id is not None and (stream.refused or unfinished):
+                found.append(stream.message_id)
+                del self._streams[parent]
+        return found
+
+    def _drop_unfinished(self, fallback: Any) -> list[Event]:
+        """The request is made again elsewhere: a block still streaming will never finish."""
+        stream = self._streams.get(None)
+        if stream is None or stream.message_id is None or stream.stopped \
+                or same_model(stream.model, fallback):
+            return []
+        prefix = f"{stream.message_id}:"
+        del self._streams[None]
+        return self._remove_items({
+            item.id for item in self.items
+            if item.id.startswith(prefix) and getattr(item, "streaming", False)
+        })
+
+    def _retract(
+        self, uuids: list[str], message_ids: list[str], *, listed: bool
+    ) -> list[Event]:
+        """Take out what the messages `uuids` put in the conversation, and what was being written
+        of the responses `message_ids` (all of them when the CLI `listed` no uuids at all). An
+        unknown or already withdrawn uuid does nothing."""
+        item_ids: set[str] = set()
+        answered: list[str] = []
+        if self._loading:
+            # The uuids of the blocks of a saved message are derived from it: like the CLI, only
+            # the first 24 characters are compared.
+            stems = {u[:24] for u in uuids}
+            known = self._uuid_items.keys() | self._uuid_results.keys()
+            uuids = [*uuids, *(u for u in known if u[:24] in stems and u not in uuids)]
+        for message_uuid in uuids:
+            self._retracted_uuids.add(message_uuid)
+            item_ids.update(self._uuid_items.pop(message_uuid, []))
+            answered.extend(self._uuid_results.pop(message_uuid, []))
+        prefixes = tuple(f"{message_id}:" for message_id in message_ids)
+        if prefixes:
+            item_ids.update(
+                item.id for item in self.items
+                if item.id.startswith(prefixes) and not (listed and item.id in self._whole_blocks)
+            )
+        events = self._remove_items(item_ids)
+        for tool_use_id in answered:
+            tool = self._tool_item(tool_use_id)
+            if tool is not None and tool.result is not None:
+                tool.result = None
+                events.append(self._put(tool))
+        return events
+
+    def _remove_items(self, item_ids: set[str]) -> list[Event]:
+        """Remove items (and everything under a removed tool call), keeping positions, tools,
+        subagents and per-message counts coherent."""
+        doomed = {item_id for item_id in item_ids if item_id in self._positions}
+        parents = [
+            item.tool_use_id for item in self.items
+            if item.id in doomed and isinstance(item, ToolItem)
+        ]
+        while parents:
+            parent = parents.pop()
+            for item in self.items:
+                if item.id not in doomed and getattr(item, "parent_tool_use_id", None) == parent:
+                    doomed.add(item.id)
+                    if isinstance(item, ToolItem):
+                        parents.append(item.tool_use_id)
+        if not doomed:
+            return []
+        removed = [item for item in self.items if item.id in doomed]
+        self._turn_floor -= sum(1 for item in self.items[: self._turn_floor] if item.id in doomed)
+        self.items = [item for item in self.items if item.id not in doomed]
+        self._positions = {item.id: index for index, item in enumerate(self.items)}
+        for item in removed:
+            if isinstance(item, ToolItem):
+                self._forget_tool(item)
+        events = [Event("item.remove", {"item_id": item.id}) for item in removed]
+        if any(isinstance(item, NoticeItem) and item.level == "error" for item in removed):
+            self._turn_error_shown = False  # that error did not happen after all
+
+        def message_of(item_id: str) -> str:
+            return item_id.rpartition(":")[0]
+
+        emptied = {message_of(item.id) for item in removed} - {message_of(i.id) for i in self.items}
+        counted = self.turn_output_tokens
+        for message_id in emptied:
+            self._turn_tokens.pop(message_id, None)
+            self._next_index.pop(message_id, None)
+        if self.turn_output_tokens != counted:
+            events.append(Event("turn.tokens", {"output_tokens": self.turn_output_tokens}))
+        return events
+
+    def _forget_tool(self, item: ToolItem) -> None:
+        """Drop the state of a withdrawn tool call. A task it left running in the background may
+        still be alive: it stays counted, without a card."""
+        tool_use_id = item.tool_use_id
+        self._retracted_tools.add(tool_use_id)
+        if self._tools.get(tool_use_id) == item.id:
+            del self._tools[tool_use_id]
+        sub = self._subagents.pop(tool_use_id, None)
+        foreground = tool_use_id in self._foreground_subagents
+        self._foreground_subagents.discard(tool_use_id)
+        self._lapsed.discard(tool_use_id)
+        if sub is not None and sub["status"] == "running" and sub["task_id"] and not foreground:
+            self._backgrounds[tool_use_id] = {
+                "task_id": sub["task_id"], "status": "running", "summary": None,
+            }
+        state = self._backgrounds.get(tool_use_id)
+        if state is not None and state["status"] == "running":
+            return
+        self._backgrounds.pop(tool_use_id, None)
+        self._subagent_started.pop(tool_use_id, None)
+        for task_id in [t for t, owner in self._task_tools.items() if owner == tool_use_id]:
+            del self._task_tools[task_id]
 
     def _running_states(self) -> Iterator[tuple[str, dict[str, Any]]]:
         """(tool_use_id, state) of every subagent and background Bash/Monitor."""
@@ -1949,6 +2293,19 @@ def _init_mcp_servers(raw: Any) -> list[dict[str, str]]:
             status = entry.get("status")
             servers.append({"name": entry["name"], "status": status if isinstance(status, str) else ""})
     return servers
+
+
+def _assistant_error_text(message: AssistantMessage) -> str:
+    """The sentence of the error and, when the message brings one, the text of the CLI."""
+    text = ASSISTANT_ERROR_TEXT.get(message.error or "", ASSISTANT_ERROR_TEXT["unknown"])
+    detail = "\n".join(b.text for b in message.content if isinstance(b, TextBlock)).strip()
+    # "Please run /login" says what the sentence about the login already says.
+    if not detail or detail in text or (
+        message.error == "authentication_failed" and "/login" in detail
+    ):
+        return text
+    detail = _cut(detail, ERROR_DETAIL_LIMIT)
+    return detail if text in detail else f"{text}\n{detail}"
 
 
 def result_error_text(message: ResultMessage) -> str:

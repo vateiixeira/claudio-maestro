@@ -167,6 +167,12 @@ class FakeAgentClient:
         self.stopped_tasks: list[str] = []
         self.model_calls: list[str | None] = []
         self.permission_mode_calls: list[str] = []
+        # Answer of `get_applied_model()` (None: the CLI does not say), what it raises
+        # instead, and where it stops until the test releases it.
+        self.applied_model: str | None = None
+        self.applied_model_error: Exception | None = None
+        self.applied_model_pause: PauseStep | None = None
+        self.applied_model_calls = 0
         # Raised by set_model / set_permission_mode (after recording the call).
         self.set_model_error: AgentError | None = None
         self.set_permission_mode_error: AgentError | None = None
@@ -292,6 +298,15 @@ class FakeAgentClient:
         self.model_calls.append(model)
         if self.set_model_error is not None:
             raise self.set_model_error
+
+    async def get_applied_model(self) -> str | None:
+        self.applied_model_calls += 1
+        if self.applied_model_pause is not None:
+            self.applied_model_pause.reached.set()
+            await self.applied_model_pause.release.wait()
+        if self.applied_model_error is not None:
+            raise self.applied_model_error
+        return self.applied_model
 
     async def set_permission_mode(self, mode: str) -> None:
         self.permission_mode_calls.append(mode)
@@ -421,10 +436,17 @@ class FakeAgentFactory:
         self.script = script
         self.connect_error = connect_error
         self.server_info = server_info
+        # Copied to every client built from here on (see `FakeAgentClient.get_applied_model`).
+        self.applied_model: str | None = None
+        self.applied_model_error: Exception | None = None
+        self.applied_model_pause: PauseStep | None = None
         self.clients: list[FakeAgentClient] = []
 
     def __call__(self, options: AgentOptions) -> FakeAgentClient:
         client = FakeAgentClient(options, self.script, self.connect_error, self.server_info)
+        client.applied_model = self.applied_model
+        client.applied_model_error = self.applied_model_error
+        client.applied_model_pause = self.applied_model_pause
         self.clients.append(client)
         return client
 
@@ -796,6 +818,164 @@ def task_notification_message(
         session_id=session_id, tool_use_id=tool_use_id,
         usage=usage,  # type: ignore[arg-type]
     )
+
+
+# Model swaps by the CLI ----------------------------------------------------
+
+SWITCH_ORIGINAL_MODEL = "claude-opus-5-6"
+SWITCH_FALLBACK_MODEL = "claude-opus-4-8"
+# Words in a message that make `model_switch_turn` script a swap (the E2E types them).
+SWITCH_TRIGGER = "simular troca de modelo"
+LOCAL_SWITCH_TRIGGER = "simular troca de modelo no subagente"
+NO_FALLBACK_TRIGGER = "simular recusa sem substituto"
+UNAVAILABLE_TRIGGER = "simular modelo indisponível"
+
+
+def _system(subtype: str, session_id: str, message_uuid: str | None, **fields: Any) -> SystemMessage:
+    return SystemMessage(
+        subtype=subtype,
+        data={"type": "system", "subtype": subtype, "uuid": message_uuid or str(uuid.uuid4()),
+              "session_id": session_id, **fields},
+    )
+
+
+def model_refusal_fallback_message(
+    session_id: str,
+    *,
+    original_model: str = SWITCH_ORIGINAL_MODEL,
+    fallback_model: str = SWITCH_FALLBACK_MODEL,
+    category: str | None = "cyber",
+    scope: str = "session",
+    retracted: list[str] | None = None,
+    message_uuid: str | None = None,
+) -> SystemMessage:
+    """What the CLI sends when a safety filter refused a request and it asks another model."""
+    return _system(
+        "model_refusal_fallback", session_id, message_uuid,
+        trigger="refusal", direction="retry", scope=scope,
+        original_model=original_model, fallback_model=fallback_model, request_id="req_fake",
+        api_refusal_category=category, api_refusal_explanation=None,
+        retracted_message_uuids=list(retracted or []), refused_user_message_uuid=None,
+        content="Switched models after a safety refusal.",
+    )
+
+
+def model_refusal_no_fallback_message(
+    session_id: str,
+    *,
+    original_model: str = SWITCH_ORIGINAL_MODEL,
+    category: str | None = "cyber",
+    message_uuid: str | None = None,
+) -> SystemMessage:
+    return _system(
+        "model_refusal_no_fallback", session_id, message_uuid,
+        original_model=original_model, request_id="req_fake",
+        api_refusal_category=category, api_refusal_explanation=None, content="",
+    )
+
+
+def model_fallback_message(
+    session_id: str,
+    *,
+    original_model: str = SWITCH_ORIGINAL_MODEL,
+    fallback_model: str = SWITCH_FALLBACK_MODEL,
+    message_uuid: str | None = None,
+) -> SystemMessage:
+    """What the CLI sends when the model is overloaded or unavailable."""
+    return _system(
+        "model_fallback", session_id, message_uuid,
+        trigger="overloaded", original_model=original_model, fallback_model=fallback_model,
+        content="Switched models.",
+    )
+
+
+def _assistant_uuids(messages: list[Message]) -> list[str]:
+    return [m.uuid for m in messages if isinstance(m, AssistantMessage) and m.uuid]
+
+
+def _half_written(session_id: str, model: str, text: str) -> list[Message]:
+    """A response cut in the middle: a streamed block that no AssistantMessage completes."""
+    events = [
+        {"type": "message_start",
+         "message": {"id": new_message_id(), "type": "message", "role": "assistant",
+                     "model": model, "content": []}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+    ]
+    return [_stream(session_id, event, None) for event in events]
+
+
+def model_switch_turn(session_id: str, content: str | list[dict[str, Any]]) -> list[Step] | None:
+    """The turn of a message that asks to simulate a model swap, or None for any other one."""
+    if not isinstance(content, str):
+        return None
+    asked = content.lower()
+    original, fallback = SWITCH_ORIGINAL_MODEL, SWITCH_FALLBACK_MODEL
+    opening: list[Step] = [init_message(session_id, original), status_message(session_id)]
+    if NO_FALLBACK_TRIGGER in asked:
+        return [
+            *opening,
+            model_refusal_no_fallback_message(session_id),
+            result_message(session_id),
+        ]
+    if UNAVAILABLE_TRIGGER in asked:
+        text = "Resposta do modelo substituto."
+        return [
+            *opening,
+            model_fallback_message(session_id),
+            *response_messages(session_id, [TextBlock(text=text)], model=fallback),
+            result_message(session_id, result=text),
+        ]
+    if LOCAL_SWITCH_TRIGGER in asked:
+        call = new_tool_use_id()
+        refused = response_messages(
+            session_id, [TextBlock(text="Trecho do subagente que o filtro retira.")],
+            model=original, parent_tool_use_id=call, stop_reason="refusal",
+        )
+        text = "O subagente terminou."
+        return [
+            *opening,
+            *response_messages(
+                session_id,
+                [ToolUseBlock(id=call, name="Agent", input={"description": "Revisar a rede"})],
+                model=original, stop_reason="tool_use",
+            ),
+            task_started_message(session_id, "task-fake-switch", call, is_backgrounded=False),
+            *refused,
+            model_refusal_fallback_message(
+                session_id, scope="local", retracted=_assistant_uuids(refused)
+            ),
+            *response_messages(
+                session_id, [TextBlock(text="Trecho do subagente refeito.")],
+                model=fallback, parent_tool_use_id=call,
+            ),
+            task_notification_message(session_id, "task-fake-switch", call),
+            tool_result_message(call, "Revisão pronta."),
+            *response_messages(session_id, [TextBlock(text=text)], model=original),
+            result_message(session_id, result=text),
+        ]
+    if SWITCH_TRIGGER not in asked:
+        return None
+    call = new_tool_use_id()
+    refused = response_messages(
+        session_id,
+        [TextBlock(text="Trecho que o filtro vai retirar."),
+         ToolUseBlock(id=call, name="Bash", input={"command": "echo retirado"})],
+        model=original, stop_reason="tool_use",
+    )
+    result = tool_result_message(call, "retirado")
+    text = "Resposta do modelo substituto."
+    return [
+        *opening,
+        *refused,
+        result,
+        *_half_written(session_id, original, "Este pedaço também sai"),
+        model_refusal_fallback_message(
+            session_id, retracted=[*_assistant_uuids(refused), result.uuid]
+        ),
+        *response_messages(session_id, [TextBlock(text=text)], model=fallback),
+        result_message(session_id, result=text),
+    ]
 
 
 # Bash/Monitor in the background --------------------------------------------
