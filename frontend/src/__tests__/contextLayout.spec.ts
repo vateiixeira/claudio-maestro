@@ -40,7 +40,7 @@ describe('contextLayout: barra', () => {
     expect(segments.map((s) => s.label)).toEqual(['Messages', 'System tools', 'MCP tools', 'Skills', 'Outros', 'Autocompact buffer'])
     expect(segments[4].tokens).toBe(7700 + 2100 + 1300 + 787)
     expect(segments.slice(0, 4).map((s) => s.color)).toEqual([
-      'var(--color-type-command)', 'var(--color-secondary-soft)', 'var(--color-type-file)', 'var(--color-type-think)',
+      'var(--color-type-command)', 'var(--color-info-soft)', 'var(--color-type-file)', 'var(--color-type-think)',
     ])
     expect(segments[4].color).toBe('var(--color-fg-subtle)')
     expect(segments[5].color).toBe('var(--color-line-strong)')
@@ -86,7 +86,7 @@ describe('contextLayout: barra', () => {
     expect(segments.every((s) => typeof s.color === 'string' && s.color.startsWith('var(--color-'))).toBe(true)
     expect(rows.every((r) => typeof r.color === 'string' && r.color.startsWith('var(--color-'))).toBe(true)
     expect(rows.map((r) => r.color)).toEqual([
-      'var(--color-type-command)', 'var(--color-secondary-soft)', 'var(--color-type-file)',
+      'var(--color-type-command)', 'var(--color-info-soft)', 'var(--color-type-file)',
       'var(--color-type-think)', 'var(--color-type-agent)', 'var(--color-fg-subtle)',
     ])
   })

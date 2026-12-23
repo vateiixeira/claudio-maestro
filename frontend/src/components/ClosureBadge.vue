@@ -4,11 +4,11 @@ import { CLOSURE_BADGE_CLASS, CLOSURE_MARK_CLASS, CLOSURE_LABELS, shownVerdict }
 import type { Session } from '../types/api'
 import IconAlert from './icons/IconAlert.vue'
 import IconCheck from './icons/IconCheck.vue'
-import IconFermata from './icons/IconFermata.vue'
+import IconStep from './icons/IconStep.vue'
 
 const props = defineProps<{ session: Pick<Session, 'display_state' | 'closure_verdict'>; compact?: boolean }>()
-// In a narrow line the verdict is a shape, never a bare dot: the fermata of what waits for the person, a check, an alert.
-const MARKS = { can_close: IconCheck, user_action: IconFermata, incomplete: IconAlert }
+// In a narrow line the verdict is a shape, never a bare dot: an empty box to tick, a check, an alert.
+const MARKS = { can_close: IconCheck, user_action: IconStep, incomplete: IconAlert }
 const verdict = computed(() => shownVerdict(props.session))
 </script>
 

@@ -28,7 +28,7 @@ export interface ContextRow {
 /** Series colors, in order: the first ones go to the largest used categories. */
 const PALETTE = [
   'var(--color-type-command)',
-  'var(--color-secondary-soft)',
+  'var(--color-info-soft)',
   'var(--color-type-file)',
   'var(--color-type-think)',
   'var(--color-type-agent)',

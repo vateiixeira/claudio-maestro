@@ -7,7 +7,14 @@ const s = (closure_verdict: string | null, display_state = 'waiting') => ({ clos
 describe('ClosureBadge', () => {
   it('shows the label', () => {
     const w = mount(ClosureBadge, { props: { session: s('user_action') } })
-    expect(w.get('[data-test="closure-badge"]').text()).toBe('Falta ação sua')
+    expect(w.get('[data-test="closure-badge"]').text()).toBe('Passo seu para fechar')
+  })
+  it('a step of the person before closing is not "Espera você": no fermata and no amber', () => {
+    for (const compact of [true, false]) {
+      const w = mount(ClosureBadge, { props: { session: s('user_action'), compact } })
+      expect(w.html()).not.toContain('secondary')
+      expect(w.findComponent({ name: 'IconFermata' }).exists()).toBe(false)
+    }
   })
   it('compact shows only a mark with an accessible name', () => {
     const w = mount(ClosureBadge, { props: { session: s('can_close'), compact: true } })

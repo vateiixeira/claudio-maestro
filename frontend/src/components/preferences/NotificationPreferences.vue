@@ -2,6 +2,7 @@
 import ToggleSwitch from '../ui/ToggleSwitch.vue'
 import { BTN, BTN_PRIMARY } from '../ui/buttonStyles'
 import IconCheck from '../icons/IconCheck.vue'
+import IconAlert from '../icons/IconAlert.vue'
 import IconFermata from '../icons/IconFermata.vue'
 import PreferencePage from './PreferencePage.vue'
 import PreferenceRow from './PreferenceRow.vue'
@@ -23,7 +24,7 @@ type Group = { id: 'needs-you' | 'follow' | 'how'; title: string; options: Optio
 const GROUPS: Group[] = [
   {
     id: 'needs-you',
-    title: 'Precisa de você',
+    title: 'Espera você',
     options: [
       { key: 'permission', title: 'Pedido de permissão', hint: 'O Claude quer rodar um comando ou editar um arquivo.', label: 'Avisar em pedido de permissão' },
       { key: 'question', title: 'Pergunta', hint: 'O Claude parou para perguntar algo.', label: 'Avisar em pergunta' },
@@ -47,7 +48,7 @@ const GROUPS: Group[] = [
   },
 ]
 
-const noticeClass = 'flex flex-wrap items-center gap-x-3 gap-y-3 rounded-xl border border-secondary/50 bg-secondary-tint px-3.5 py-3 text-sm leading-relaxed text-fg'
+const noticeClass = 'flex flex-wrap items-center gap-x-3 gap-y-3 rounded-xl border border-line-strong bg-card px-3.5 py-3 text-sm leading-relaxed text-fg'
 
 // The permission can change in the browser's own settings while this screen stays closed.
 refreshNotificationPermission()
@@ -64,9 +65,9 @@ function ask() {
     </p>
 
     <div v-else-if="notificationPermission === 'default'" data-test="notif-notice" :class="noticeClass">
-      <IconFermata :size="18" class="shrink-0 text-secondary" />
+      <IconAlert :size="18" class="shrink-0 text-warning-soft" />
       <p class="m-0 min-w-0 flex-1 basis-60">
-        <strong class="font-semibold text-secondary-soft">Ainda não ativadas neste navegador.</strong>
+        <strong class="font-semibold">Ainda não ativadas neste navegador.</strong>
         As escolhas abaixo só passam a valer depois de ativar; o navegador vai pedir a sua confirmação.
       </p>
       <button
@@ -79,7 +80,7 @@ function ask() {
     </div>
 
     <div v-else-if="notificationPermission === 'denied'" data-test="notif-denied" role="status" :class="noticeClass">
-      <IconFermata :size="18" class="shrink-0 text-secondary" />
+      <IconAlert :size="18" class="shrink-0 text-warning-soft" />
       <p class="m-0 min-w-0 flex-1">
         As notificações deste site estão bloqueadas no navegador. Para liberar, abra as configurações do site
         (o ícone ao lado do endereço), permita as notificações e volte aqui.

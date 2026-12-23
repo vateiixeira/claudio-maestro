@@ -58,7 +58,7 @@ describe('bloco Fechamento', () => {
   it('mostra o selo, o que falta fazer com Já fiz e o que falta implementar sem botão', async () => {
     setup('user_action', closure())
     const w = await mountBlock()
-    expect(w.get('[data-test="closure-badge"]').text()).toBe('Falta ação sua')
+    expect(w.get('[data-test="closure-badge"]').text()).toBe('Passo seu para fechar')
     const action = w.get('[data-test="closure-action"]')
     expect(action.text()).toContain('Reiniciar os serviços')
     expect(action.get('[data-test="closure-done"]').text()).toBe('Já fiz')

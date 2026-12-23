@@ -37,7 +37,7 @@ describe('preferências de notificações', () => {
     expect(notice).not.toBeNull()
     expect(notice.textContent).toContain('Ainda não ativadas neste navegador.')
     expect(notice.textContent).toContain('o navegador vai pedir a sua confirmação')
-    expect(notice.className).toContain('bg-secondary-tint')
+    expect(notice.className).toContain('bg-card')
     await button.trigger('click')
     await flushPromises()
     expect(FakeNotification.requestPermission).toHaveBeenCalledOnce()
@@ -66,7 +66,7 @@ describe('preferências de notificações', () => {
     const denied = w.find('[data-test="notif-denied"]')
     expect(denied.text()).toContain('bloqueadas')
     expect(denied.text()).toContain('configurações do site')
-    expect(denied.classes()).toContain('bg-secondary-tint')
+    expect(denied.classes()).toContain('bg-card')
     expect(w.find('[data-test="notif-enable"]').exists()).toBe(false)
     expect(w.find('[data-test="notif-test"]').attributes('disabled')).toBeDefined()
   })
@@ -76,7 +76,7 @@ describe('preferências de notificações', () => {
     const w = mount(NotificationPreferences)
     expect(w.find('[data-test="notif-unsupported"]').exists()).toBe(true)
     // Nothing for the person to do, so no orange (orange is for what waits on them).
-    expect(w.find('[data-test="notif-unsupported"]').classes()).not.toContain('bg-secondary-tint')
+    expect(w.find('[data-test="notif-unsupported"]').classes()).not.toContain('bg-card')
     expect(w.find('[data-test="notif-unsupported"]').html()).not.toContain('secondary')
     expect(w.find('[data-test="notif-enable"]').exists()).toBe(false)
     expect(w.find('[data-test="notif-test"]').attributes('disabled')).toBeDefined()
@@ -84,14 +84,14 @@ describe('preferências de notificações', () => {
     expect(w.text()).toContain('Estas escolhas valem só neste navegador.')
   })
 
-  it('três grupos: precisa de você, para acompanhar e como', () => {
+  it('três grupos: espera você, para acompanhar e como', () => {
     const w = mountWith('granted')
     const all = groups(w)
     expect(all.map((g) => g.attributes('data-group'))).toEqual(['needs-you', 'follow', 'how'])
     expect(keysOf(all[0]!)).toEqual(['permission', 'question', 'plan'])
     expect(keysOf(all[1]!)).toEqual(['finished'])
     expect(keysOf(all[2]!)).toEqual(['onlyWhenHidden', 'sound'])
-    expect(all[0]!.text()).toContain('Precisa de você')
+    expect(all[0]!.text()).toContain('Espera você')
     expect(all[1]!.text()).toContain('Para acompanhar')
     expect(all[2]!.text()).toContain('Como')
     // "Subagente falhou" fica fora da tela enquanto a lista de sessões não traz essa informação.
