@@ -744,7 +744,7 @@ async def _refuse_picker(initial: Path) -> str | None:
 
 
 BOT_ITEM_STATUSES = ("planned", "in_progress", "waiting", "needs_you")
-BOT_ITEM_FIELDS = ("bot_id", "title", "status", "description", "done_means", "wait", "question")
+BOT_ITEM_FIELDS = ("bot_id", "title", "status", "description", "done_means", "wait", "question", "session_id")
 
 
 def mount_bot_item_seed(app: FastAPI) -> None:
@@ -756,8 +756,11 @@ def mount_bot_item_seed(app: FastAPI) -> None:
     Needs you) and the journal come out as in a real write. The middleware of the app already asks
     `/api/` for `X-Maestro` and a write for the Origin of the app.
 
+    With `session_id` the call comes from that chat of the bot (as from a run of an automation) instead of
+    from its Home Chat; a conversation that is not a chat of the bot is refused.
+
     Body: `{bot_id, title, status?: planned|in_progress|waiting|needs_you, description?, done_means?,
-    wait?, question?: {text, ask? | asks?}}`. `asks` is 1 to 5 decisions, `ask` one; not both. Each is
+    wait?, question?: {text, ask? | asks?}, session_id?}`. `asks` is 1 to 5 decisions, `ask` one; not both. Each is
     `{prompt, options: [{label, detail?}], recommended?, multi?}`.
     Answers `{uid, number}` with 201; a refusal is `detail: {code, message}`.
     """
@@ -829,7 +832,16 @@ def mount_bot_item_seed(app: FastAPI) -> None:
         bot = await asyncio.to_thread(read_bot)
         if bot is None:
             raise refuse(404, "bot_not_found", store.BOT_NOT_FOUND)
-        chat_id = bot.chat_session_id or await chats.ensure_home_chat(service, bot)
+        chat_id = text_of(body, "session_id")
+        if chat_id is None:
+            chat_id = bot.chat_session_id or await chats.ensure_home_chat(service, bot)
+        else:
+            def chat_of_bot() -> bool:
+                with closing(db.connect(db_path)) as conn:
+                    return bool(chats.chat_records(conn, bot, chat_id))
+
+            if not await asyncio.to_thread(chat_of_bot):
+                raise refuse(404, "session_not_found", "A conversa não é deste bot.")
         context = MethodContext(SessionCaller(chat_id), request.app.state, "e2e-seed", db_path)
 
         async def call(method: str, **params: object) -> dict:
@@ -870,6 +882,58 @@ def mount_bot_item_seed(app: FastAPI) -> None:
                 comment=question["text"] if question else None, asks=asks,
             )
         return JSONResponse({"uid": added["item"]["uid"], "number": number}, status_code=201)
+
+
+BOT_HELPER_FIELDS = ("sessionId", "folder", "title", "spec")
+
+
+def mount_bot_helper_seed(app: FastAPI) -> None:
+    """`POST /api/e2e/bot-helper`: a helper (worker) started by a conversation of a bot, for the specs.
+
+    Only `build_app` calls this, so the real app has no such route. The call is the one `maestro orchestration
+    worker-start` makes (`orchestration.workerStart`) with that conversation as the caller. Refuses (403) unless the
+    database is the throwaway one (`require_e2e_database`); the conversation has to be one of a bot.
+
+    Body: `{sessionId, folder, title, spec}` (`folder` is the folder of a registered project). Answers what
+    `worker-start` answers.
+    """
+    from fastapi import HTTPException, Request
+
+    from claudio_maestro.runtime_rpc.methods import METHODS, MethodContext
+    from claudio_maestro.runtime_rpc.protocol import RpcError, SessionCaller
+
+    def refuse(status_code: int, code: str, message: str) -> HTTPException:
+        return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+    @app.post("/api/e2e/bot-helper", status_code=201)
+    async def seed_bot_helper(request: Request) -> dict:
+        db_path = request.app.state.settings.db_path
+        require_e2e_database(db_path)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or set(body) != set(BOT_HELPER_FIELDS) or not all(
+            isinstance(value, str) and value for value in body.values()
+        ):
+            raise refuse(400, "invalid_argument", f"O corpo precisa ser {{{', '.join(BOT_HELPER_FIELDS)}}}.")
+
+        def of_a_bot() -> bool:
+            with closing(db.connect(db_path)) as conn:
+                return conn.execute(
+                    "SELECT 1 FROM sessions s JOIN bots b ON b.project_id = s.project_id WHERE s.session_id = ?",
+                    (body["sessionId"],),
+                ).fetchone() is not None
+
+        if not await asyncio.to_thread(of_a_bot):
+            raise refuse(404, "session_not_found", "A conversa não é de um bot.")
+        context = MethodContext(SessionCaller(body["sessionId"]), request.app.state, "e2e-seed", db_path)
+        try:
+            return await METHODS["orchestration.workerStart"](context, {
+                "spec": body["spec"], "task_title": body["title"], "worktree": body["folder"], "agent": "claude", "timeout_ms": 5000,
+            })
+        except RpcError as error:
+            raise refuse(400, error.code, error.message) from None
 
 
 AUTOMATION_CHAT_FIELDS = ("sessionId", "kind", "id", "payload", "text")
@@ -1206,6 +1270,61 @@ def mount_github_fixture(app: FastAPI) -> None:
         return {"status": await signin.status(refresh=True)}
 
 
+# Words in a message that make the fake agent play something else than the plain answer. The answers it gives never
+# repeat them: what a run says is sent to the Home Chat of its bot, which must not play them again.
+E2E_PERMISSION = "[e2e:permissao]"
+E2E_TWO_PERMISSIONS = "[e2e:duas-permissoes]"
+E2E_FAILURE = "[e2e:falha]"
+
+
+def round_client(options: AgentOptions, fallback) -> AgentClient:
+    """A fake client that also asks for permission (one request, or two at once) when the
+    message says so (or dies in the middle of it); anything else goes to `fallback(content)`."""
+    from claudio_maestro.agent import fake
+
+    class TwoPermissions:
+        def __init__(self, *calls: tuple[str, dict]) -> None:
+            self.calls = calls
+
+    class Client(fake.FakeAgentClient):
+        async def _run_steps(self, steps: list) -> None:
+            for step in steps:
+                if isinstance(step, TwoPermissions):
+                    await asyncio.gather(*(
+                        self.options.can_use_tool(name, data, fake.ToolPermissionContext(
+                            suggestions=[], tool_use_id=fake.new_tool_use_id(), display_name=name,
+                        ))
+                        for name, data in step.calls
+                    ))
+                    continue
+                await super()._run_steps([step])
+                if isinstance(step, fake.FailStep):
+                    return
+
+    def script(content) -> list:
+        text = content if isinstance(content, str) else " ".join(
+            str(block.get("text", "")) for block in content if isinstance(block, dict)
+        )
+        session_id = options.session_id
+        if E2E_TWO_PERMISSIONS in text:
+            return [
+                fake.init_message(session_id), fake.status_message(session_id),
+                TwoPermissions(("Bash", {"command": "echo primeiro"}), ("Bash", {"command": "echo segundo"})),
+                *fake.response_messages(session_id, [fake.TextBlock(text="Os dois comandos rodaram.")]),
+                fake.result_message(session_id, result="Os dois comandos rodaram."),
+            ]
+        if E2E_PERMISSION in text:
+            return fake.tool_turn(
+                session_id, tool_name="Bash", tool_input={"command": "rm -rf build"}, ask_permission=True,
+                final_text="Comando conferido.",
+            )
+        if E2E_FAILURE in text:  # the process dies in the middle of the turn: the conversation stops with an error
+            return [fake.init_message(session_id), fake.status_message(session_id), fake.FailStep("Falha simulada.")]
+        return fallback(content)
+
+    return Client(options, script=script)
+
+
 def build_app(port: int) -> FastAPI:
     """The app on top of the real frontend build, with every way out switched off.
 
@@ -1233,17 +1352,27 @@ def build_app(port: int) -> FastAPI:
         # Conversations that append to the system prompt (without a project) and read-only
         # command probes use the fake. Ordinary conversations retain the refusal that the
         # existing specs exercise.
-        if not options.system_prompt_append and options.settings != NO_HOOKS:
+        # The helper a bot's conversation started (`POST /api/e2e/bot-helper`) has no system prompt of its own either.
+        if not options.system_prompt_append and options.settings != NO_HOOKS and not is_helper(options.session_id):
             return refuse_agent(options)
         # A message that asks to simulate a model swap gets that turn (see `model_switch_turn`).
-        client = FakeAgentClient(
-            options, script=lambda content: (
+        client = round_client(
+            options, lambda content: (
                 model_switch_turn(options.session_id, content)
                 or text_turn(options.session_id, f"Resposta de teste: {content}")
             )
         )
         clients.append(client)
         return client
+
+    def is_helper(session_id: str) -> bool:
+        with closing(db.connect(load_settings().db_path)) as conn:
+            return conn.execute(
+                "SELECT 1 FROM orch_dispatches d JOIN orch_runs r ON r.id = d.run_id"
+                " JOIN sessions c ON c.session_id = r.coordinator_session_id JOIN bots b ON b.project_id = c.project_id"
+                " WHERE d.assignee_session_id = ?",
+                (session_id,),
+            ).fetchone() is not None
 
     chat_enabled = os.environ.get("MAESTRO_E2E_CHAT") == "1"
 
@@ -1278,6 +1407,7 @@ def build_app(port: int) -> FastAPI:
     )
     mount_bot_item_seed(app)
     mount_automation_chat_seed(app)
+    mount_bot_helper_seed(app)
     mount_bot_routines_seed(app)
     mount_github_fixture(app)
     return app
