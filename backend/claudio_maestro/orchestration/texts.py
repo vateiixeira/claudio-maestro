@@ -170,6 +170,7 @@ SUBJECT_USAGE_LIMIT = "Worker bateu no limite de uso"
 SUBJECT_USAGE_LIMIT_STILL = "Worker continua no limite de uso"
 SUBJECT_MODEL_WAIT = "Worker sem progresso"
 SUBJECT_MODEL_RETRYING = "Worker está tentando de novo a API do modelo"
+SUBJECT_MAIL_NOT_READ = "Worker terminou sem ler o correio"
 SUBJECT_BACKGROUND_FINISHED = "A sua tarefa em segundo plano terminou"
 
 # Orca worker-turn-stop-wording.ts:165,172-175,189 (REF 5.2). `{task}` is `"<title>" (<taskId>)`.
@@ -851,6 +852,27 @@ FOLLOW_UP_CONTEXT = (
     "O histórico anterior não pôde ser retomado; esta é uma conversa nova.\n\n"
 )
 FOLLOW_UP_SUBJECT_TASK = "{subject}"
+# Mail the worker had not read when it reported, as its next Task (Orca's
+# settled-worker-follow-through.ts). The Task carries the messages themselves.
+UNREAD_MAIL_TITLE = "{subject} (+{more})"
+UNREAD_MAIL_ITEM = "{position}. {subject}"
+UNREAD_MAIL_PAYLOAD = "[Payload: {payload}]"
+UNREAD_MAIL_NOTE = (
+    "(Isto chegou enquanto você trabalhava na Task {task_id}, antes do seu relato. Se já estiver "
+    "feito, confira e diga isso no worker_done desta Task.)"
+)
+# Under the report of a worker that already works on something else.
+REPORT_CONTINUES = (
+    'Este worker já continua no Dispatch {dispatch_id} (Task {task_id}: "{title}") e relata quando '
+    "terminar. Não mande esse pedido de novo."
+)
+MAIL_NOT_READ = (
+    "O worker do Dispatch {dispatch_id} ({task}) terminou sem ler o que segue, e o Maestro não vai "
+    "entregar:\n{messages}\nSe ainda for preciso, mande de novo: a um worker que relatou, com "
+    "maestro orchestration send --to dispatch:{dispatch_id}; no lugar de um que não relatou, inicie "
+    "outro. O texto completo está em maestro orchestration inbox --run {run_id}."
+)
+MAIL_NOT_READ_LINE = "- {message_id} ({type}, de {sender}): {subject}"
 INTERRUPT_ONLY_DISPATCH = "--interrupt só vale com --to dispatch:<id>."
 INTERRUPT_NO_REPORTS = (
     "--interrupt não vale com worker_done, heartbeat, escalation nem decision_gate."

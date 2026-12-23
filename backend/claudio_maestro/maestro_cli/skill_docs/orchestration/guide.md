@@ -73,7 +73,11 @@ CLI ausente falha como um timeout `agent_readiness`.
   para que a mensagem chegue como o próximo turno dele, depois de qualquer prompt já na fila
   (um worker ocioso, ou um interrupt que o provedor recuse, recebe correio normal);
   um worker que terminou ou foi fechado a recebe como uma Task de follow-up e relata com
-  `worker_done`. O recibo diz qual foi o caso.
+  `worker_done`. O recibo diz qual foi o caso: `messageId` é correio; `delivery` e `dispatchId`
+  são a Task de follow-up, que já existe, então não mande de novo.
+  Se o worker relatar antes de ler a mensagem, ela vira o follow-up dele, e o relato diz em qual
+  Dispatch ele continua. O que não puder continuar um worker que terminou volta a você num aviso
+  "Worker terminou sem ler o correio".
 
 Nunca:
 

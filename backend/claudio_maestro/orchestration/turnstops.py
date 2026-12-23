@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 from claudio_maestro.orchestration import texts
 from claudio_maestro.orchestration.addressing import report_mailbox
+from claudio_maestro.orchestration.delivery import take_back_worker_mail
 from claudio_maestro.orchestration.store.dispatches import (
     active_dispatch_for_session,
     fail_dispatch,
@@ -619,6 +620,7 @@ class TurnStops:
             ),
             reason="lost",
         )
+        take_back_worker_mail(unit, dispatch["id"])
         return False
 
     async def close_deleted(self) -> None:

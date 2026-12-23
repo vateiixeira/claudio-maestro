@@ -414,23 +414,26 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
         send_params["item"] = item
     states = service.sessions.session_states() if to and to.startswith("@idle") else {}
     resumable: dict[str, bool] = {}
-    if to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
+    if kind == "worker_done" and session_id is not None:
+        # The mail this worker did not read may continue it (`continue_unread_mail`).
+        states = service.sessions.session_states()
+        resumable[session_id] = await service.sessions.can_resume(session_id)
+    elif to and to.startswith("dispatch:") and kind in FOLLOW_UP_TYPES:
         # Whether a worker that finished can be resumed is asked before the transaction: it reads
-        # the history of the conversation, which a transaction must not wait for.
+        # the history of the conversation, which a transaction must not wait for. It is asked of a
+        # working one too: its report may land before the transaction.
         states = service.sessions.session_states()
         target_id = to.removeprefix("dispatch:")
 
-        def finished_assignee(unit: Unit) -> str | None:
+        def latest_assignee(unit: Unit) -> str | None:
             found = get_dispatch(unit.conn, target_id)
-            found = lineage_latest(unit.conn, found) if found else None
-            if found is None or found["status"] in ACTIVE_DISPATCH_STATES:
-                return None
-            return found["assignee_session_id"]
+            return lineage_latest(unit.conn, found)["assignee_session_id"] if found else None
 
-        assignee = await service.read(finished_assignee)
+        assignee = await service.read(latest_assignee)
         if assignee:
             resumable[assignee] = await service.sessions.can_resume(assignee)
     interrupted: dict[str, str] = {}
+    continued: list[PendingFollowUp] = []
 
     def work(unit: Unit) -> tuple[Any, OrchestrationError | None]:
         sender = identify(unit.conn, session_id)
@@ -448,6 +451,16 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
                 # is written for a `--item` that could not start anything. What `_send_one` raises
                 # (a Dispatch that is gone, one that ended and takes no such mail) comes first.
                 raise arguments.invalid(bot_texts.REQUEST_ITEM_FOLLOW_UP_ONLY)
+            settled = answered[0].get("lifecycle")
+            if answered[1] is None and settled and not settled["duplicate"]:
+                dispatch_id = _report_ids(send_params, sender)[1] or ""
+                pending = service.workers.continue_unread_mail(
+                    unit, dispatch_id, resumable=resumable, states=states
+                )
+                if pending is not None:
+                    continued.append(pending)
+                    # The conversation goes on with the follow-up, which arms itself when it reports.
+                    unit.armed = [item for item in unit.armed if item != dispatch_id]
             return answered
         except _FollowUp as follow:
             pending = service.workers.prepare_follow_up(
@@ -456,6 +469,8 @@ async def send(context: Any, params: dict[str, Any]) -> dict:
             return pending, None
 
     answer, refusal = await service.run(work)
+    for pending in continued:
+        service.workers.deliver_in_background(pending)
     if refusal is not None:
         raise refusal
     if isinstance(answer, PendingFollowUp):
