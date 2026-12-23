@@ -30,12 +30,12 @@ test.describe('automações no chat do bot', () => {
       const saved = page.locator('[data-test="automation-row"][data-kind="saved"]')
       await expect(saved).toHaveCount(1)
       await expect(saved.getByTestId('automation-row-summary')).toHaveText('Automação criada, Resumo do cartão, Pausada')
-      await expect(saved.getByTestId('automation-row-note')).toContainText('resultados em cada run')
+      await expect(saved.getByTestId('automation-row-note')).toContainText('resultados em cada execução')
       await expect(saved.getByTestId('automation-row-note')).toContainText('pausada')
 
       await saved.getByTestId('automation-row-toggle').click()
       await expect(saved.getByTestId('card-details')).toBeVisible()
-      await expect(saved.getByTestId('card-no-runs')).toHaveText('Nenhum run ainda')
+      await expect(saved.getByTestId('card-no-runs')).toHaveText('Nenhuma execução ainda')
       await expect(saved.getByTestId('card-prompt')).toHaveText('Faça o resumo do dia')
 
       // A chave liga a automação (o cartão relê e a nota deixa de dizer "pausada").

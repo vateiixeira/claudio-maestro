@@ -1,25 +1,27 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createAutomation, updateAutomation } from '../../../api/automations'
 import { ApiError } from '../../../api/http'
 import { openBotChatWithDraft } from '../../../automations/drafts'
 import {
-  cronState, defaultSchedule, ruleToSchedule, sameSchedule, scheduleToRule, type EditorSchedule,
+  cronState, defaultSchedule, nextOccurrence, ruleToSchedule, sameSchedule, scheduleText, scheduleToRule, type EditorSchedule,
 } from '../../../automations/schedule'
 import { AGENT_SAME, BOT_TARGET, CANCEL, RESULTS_NONE, RUNS_IN_HOME, RUNS_IN_NEW, RUNS_IN_UNTITLED } from '../../../automations/texts'
 import { CARD_EDIT_IN_CHAT } from '../../../automations/textsChat'
 import {
   CRON_ENTER, CRON_INVALID, EDITOR_ADD_EVENTS_DRAFT, EDITOR_AGENT, EDITOR_AGENT_IN_CHAT, EDITOR_AGENT_IN_CHAT_HELP, EDITOR_CREATE,
   EDITOR_EDIT, EDITOR_EFFORT, EDITOR_EVENTS, EDITOR_EVENTS_EDIT_DRAFT, EDITOR_FOOTER, EDITOR_GRACE, EDITOR_GRACE_HELP, EDITOR_LET_REACT,
-  EDITOR_LET_REACT_HELP, EDITOR_MODEL, EDITOR_NAME, EDITOR_NAME_MISSING, EDITOR_NAME_PLACEHOLDER, EDITOR_ON_EVENTS_DRAFT, EDITOR_PRECHECK,
-  EDITOR_PRECHECK_PLACEHOLDER, EDITOR_PRECHECK_TIMEOUT, EDITOR_PROMPT_BOT, EDITOR_PROMPT_MISSING, EDITOR_PROMPT_PLACEHOLDER,
+  EDITOR_LET_REACT_HELP, EDITOR_MODEL, EDITOR_NAME, EDITOR_NAME_MISSING, EDITOR_NAME_PLACEHOLDER, EDITOR_NEXT, EDITOR_NEXT_CRON,
+  EDITOR_NEXT_PAUSED, EDITOR_ON_EVENTS_DRAFT, EDITOR_PRECHECK, EDITOR_PRECHECK_HELP, EDITOR_PRECHECK_PLACEHOLDER, EDITOR_PRECHECK_TIMEOUT, EDITOR_PROMPT_BOT, EDITOR_PROMPT_MISSING, EDITOR_PROMPT_PLACEHOLDER,
   EDITOR_PROMPT_PROJECT, EDITOR_RESULTS_TO, EDITOR_RUNS_IN, EDITOR_SAVE_CREATE, EDITOR_SAVE_EDIT, EDITOR_SAVE_FAILED, EDITOR_SAVING,
-  EDITOR_SESSION, EDITOR_SESSION_FRESH, EDITOR_SESSION_HELP, EDITOR_SESSION_REUSE, EDITOR_WHEN, EDITOR_WORKSPACE, GRACE_OPTIONS,
+  EDITOR_SESSION, EDITOR_SESSION_FRESH, EDITOR_SESSION_HELP, EDITOR_SESSION_REUSE, EDITOR_WHEN, EDITOR_WHERE, EDITOR_WORKSPACE, GRACE_OPTIONS,
   PRECHECK_TIMEOUTS,
 } from '../../../automations/textsEditor'
 import { DETAIL_AGENT_DEFAULT } from '../../../automations/textsPage'
+import { upcomingInline } from '../../../automations/when'
 import { fill } from '../../../bots/texts'
+import { useMinuteClock } from '../../../minuteClock'
 import { ALL_EFFORTS, EFFORT_LABELS } from '../../../sessionOptions'
 import { useBotsStore } from '../../../stores/bots'
 import { useModelsStore } from '../../../stores/models'
@@ -28,14 +30,17 @@ import { useSessionsStore } from '../../../stores/sessions'
 import type { Effort } from '../../../types/api'
 import type { Automation, AutomationInput, BotInput } from '../../../types/automations'
 import { worktreeLabel } from '../../../worktree'
+import { BTN, BTN_PRIMARY, ERROR } from '../../ui/buttonStyles'
+import ChoiceList, { type Choice } from '../../ui/ChoiceList.vue'
+import GroupHeader from '../../ui/GroupHeader.vue'
+import TextField from '../../ui/TextField.vue'
 import ToggleSwitch from '../../ui/ToggleSwitch.vue'
-import { BTN } from '../../ui/buttonStyles'
 import OptionMenu, { type MenuOption } from '../../session/OptionMenu.vue'
 import { graceText } from '../page/display'
 import AutomationSchedulePicker from './AutomationSchedulePicker.vue'
 import AutomationTargetField, { type TargetOption } from './AutomationTargetField.vue'
 
-// Create or edit an automation (RA U 5, SPEC 4.12). `automation` null creates; an automation edits it and sends only what changed.
+// Create or edit an automation (RA U 5, SPEC 4.12), in one step: what it does, for whom, when, and how it runs. `automation` null creates; an automation edits it and sends only what changed.
 // A bot automation never moves to another bot or to a project. Events are read here: they are edited in the chat of the bot.
 
 const props = defineProps<{ automation?: Automation | null; botId?: string | null }>()
@@ -58,10 +63,8 @@ const INHERIT = 'inherit'
 
 const editing = computed(() => props.automation ?? null)
 const titleId = useId()
-const nameId = useId()
-const promptId = useId()
 const panel = ref<HTMLElement | null>(null)
-const nameInput = ref<HTMLInputElement | null>(null)
+const nameField = ref<InstanceType<typeof TextField> | null>(null)
 const requestedOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
 // --- the first values ---
@@ -129,6 +132,8 @@ const timeout = ref(initial.timeout)
 const nameError = ref<string | null>(null)
 const promptError = ref<string | null>(null)
 const error = ref<string | null>(null)
+watch(name, () => { nameError.value = null })
+watch(prompt, () => { promptError.value = null })
 const saving = ref(false)
 
 // --- the target ---
@@ -142,9 +147,9 @@ const botName = computed(() => bot.value?.name ?? '')
 
 const targetOptions = computed<TargetOption[]>(() => {
   const botOptions: TargetOption[] = bots.settings.enabled || editing.value?.bot
-    ? bots.bots.map((entry) => ({ value: `bot:${entry.id}`, label: fill(BOT_TARGET, { name: entry.name }), kind: 'bot' as const }))
+    ? bots.bots.map((entry) => ({ value: `bot:${entry.id}`, label: fill(BOT_TARGET, { name: entry.name }), kind: 'bot' as const, bot: entry }))
     : []
-  const projectOptions: TargetOption[] = projects.regular.map((entry) => ({ value: `project:${entry.id}`, label: entry.name, kind: 'project' as const }))
+  const projectOptions: TargetOption[] = projects.regular.map((entry) => ({ value: `project:${entry.id}`, label: entry.name, kind: 'project' as const, projectId: entry.id }))
   // A bot cannot move to a project nor the other way: an edit sees only its own kind.
   if (editing.value) return editing.value.bot ? botOptions : projectOptions
   return [...botOptions, ...projectOptions]
@@ -166,18 +171,16 @@ const eventLabels = computed(() => (editing.value?.on ?? []).map((rule) => {
 }))
 
 const savedChat = computed(() => editing.value?.bot?.chat)
-const runsInOptions = computed<MenuOption[]>(() => [
+const runsInOptions = computed<Choice<RunsIn>[]>(() => [
   { value: 'new', label: RUNS_IN_NEW },
   { value: 'home', label: fill(RUNS_IN_HOME, { name: botName.value }) },
-  ...(savedChat.value ? [{ value: 'chat', label: savedChat.value.title || RUNS_IN_UNTITLED }] : []),
+  ...(savedChat.value ? [{ value: 'chat' as const, label: savedChat.value.title || RUNS_IN_UNTITLED }] : []),
 ])
-const runsInText = computed(() => runsInOptions.value.find((option) => option.value === runsIn.value)?.label ?? RUNS_IN_NEW)
 
-const resultsOptions = computed<MenuOption[]>(() => [
+const resultsOptions = computed<Choice<string>[]>(() => [
   { value: 'chat', label: fill(RUNS_IN_HOME, { name: botName.value }) },
   { value: 'none', label: RESULTS_NONE },
 ])
-const resultsText = computed(() => resultsOptions.value.find((option) => option.value === resultsTo.value)?.label ?? resultsOptions.value[0]!.label)
 
 const showLetReact = computed(() => isBot.value && resultsTo.value === 'chat' && runsIn.value === 'new')
 const ownAgent = computed(() => !isBot.value || runsIn.value === 'new')
@@ -212,9 +215,9 @@ const workspaceOptions = computed<MenuOption[]>(() => {
 })
 const workspaceText = computed(() => workspaceOptions.value.find((option) => option.value === workspace.value)?.label ?? project.value?.name ?? '')
 
-const sessionOptions: MenuOption[] = [
-  { value: 'reuse', label: EDITOR_SESSION_REUSE },
-  { value: 'fresh', label: EDITOR_SESSION_FRESH },
+const sessionOptions: Choice<boolean>[] = [
+  { value: false, label: EDITOR_SESSION_FRESH },
+  { value: true, label: EDITOR_SESSION_REUSE },
 ]
 
 const graceOptions = computed<MenuOption[]>(() => {
@@ -222,11 +225,22 @@ const graceOptions = computed<MenuOption[]>(() => {
   return GRACE_MINUTES.includes(grace.value) ? known : [...known, { value: String(grace.value), label: graceText(grace.value) }]
 })
 const graceLabel = computed(() => graceOptions.value.find((option) => option.value === String(grace.value))?.label ?? '')
-const timeoutOptions = computed<MenuOption[]>(() => {
-  const known = TIMEOUT_SECONDS.map((seconds, index) => ({ value: String(seconds), label: PRECHECK_TIMEOUTS[index]! }))
-  return TIMEOUT_SECONDS.includes(timeout.value) ? known : [...known, { value: String(timeout.value), label: `${timeout.value} s` }]
+const timeoutOptions = computed<Choice<number>[]>(() => {
+  const known = TIMEOUT_SECONDS.map((seconds, index) => ({ value: seconds, label: PRECHECK_TIMEOUTS[index]! }))
+  return TIMEOUT_SECONDS.includes(timeout.value) ? known : [...known, { value: timeout.value, label: `${timeout.value} s` }]
 })
-const timeoutLabel = computed(() => timeoutOptions.value.find((option) => option.value === String(timeout.value))?.label ?? '')
+
+// --- when it runs next ---
+
+const now = useMinuteClock()
+/** The schedule in words and its next run, before saving. A cron is only read by the backend, and a paused one does not run. */
+const nextText = computed(() => {
+  const sentence = scheduleText(schedule.value)
+  if (editing.value && !editing.value.enabled) return [sentence ? `${sentence}.` : '', EDITOR_NEXT_PAUSED].filter(Boolean).join(' ')
+  const next = nextOccurrence(schedule.value, now.value)
+  if (sentence && next !== null) return `${sentence}. ${fill(EDITOR_NEXT, { time: upcomingInline(next, now.value) })}`
+  return schedule.value.cadence === 'cron' && cronState(schedule.value.cron) === 'ok' ? EDITOR_NEXT_CRON : ''
+})
 
 // --- the body of a save ---
 
@@ -396,7 +410,7 @@ function onDocumentKey(event: KeyboardEvent): void {
 // Ctrl+Enter (or Cmd+Enter) saves from anywhere; Enter alone saves from the name and breaks the line in the prompt.
 function onPanelKey(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return
-  if (event.ctrlKey || event.metaKey || event.target === nameInput.value) {
+  if (event.ctrlKey || event.metaKey || nameField.value?.$el.contains(event.target as Node)) {
     event.preventDefault()
     void submit()
   }
@@ -405,18 +419,18 @@ function onPanelKey(event: KeyboardEvent): void {
 onMounted(async () => {
   document.addEventListener('keydown', onDocumentKey)
   await nextTick()
-  nameInput.value?.focus()
+  nameField.value?.focus()
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onDocumentKey)
   if (requestedOpener?.isConnected) requestedOpener.focus()
 })
 
-const LABEL = 'text-xs text-fg-subtle'
-const FIELD = 'w-full rounded-md border border-line-strong bg-elevated px-2.5 text-sm text-fg placeholder:text-fg-subtle focus-visible:outline-2 focus-visible:outline-primary'
-const MENU = '[&_button[aria-haspopup]]:w-full [&_button[aria-haspopup]]:justify-between'
-const HELP = 'm-0 text-xs text-fg-subtle'
-const GROUP = 'flex flex-col gap-1'
+const LABEL = 'text-sm font-medium text-fg'
+const MENU = '[&_button[aria-haspopup]]:h-10 [&_button[aria-haspopup]]:w-full [&_button[aria-haspopup]]:justify-between [&_button[aria-haspopup]]:border-line-strong pointer-coarse:[&_button[aria-haspopup]]:h-11'
+const HELP = 'm-0 text-[0.8125rem] text-fg-muted'
+const GROUP = 'flex min-w-0 flex-col gap-1.5'
+const PAIR = 'grid gap-4 @lg:grid-cols-2'
 </script>
 
 <template>
@@ -427,134 +441,91 @@ const GROUP = 'flex flex-col gap-1'
       aria-modal="true"
       :aria-labelledby="titleId"
       data-test="automation-editor"
-      class="dialog-panel flex max-h-full w-full max-w-[52rem] flex-col"
+      class="dialog-panel flex max-h-full w-full max-w-[44rem] flex-col"
       @keydown="onPanelKey"
     >
-      <h2 :id="titleId" data-test="editor-title" class="m-0 px-5 pt-4 pb-2 text-lg font-semibold tracking-[-0.015em]">{{ editing ? EDITOR_EDIT : EDITOR_CREATE }}</h2>
-      <div class="@container min-h-0 grow overflow-y-auto px-5 py-3">
-        <div class="flex flex-col gap-5 @[35rem]:flex-row">
-          <div class="flex min-w-0 grow flex-col gap-3">
-            <div :class="GROUP">
-              <input
-                :id="nameId"
-                ref="nameInput"
-                v-model="name"
-                type="text"
-                data-test="editor-name"
-                :aria-label="EDITOR_NAME"
-                :aria-invalid="nameError !== null"
-                :placeholder="EDITOR_NAME_PLACEHOLDER"
-                autocomplete="off"
-                class="h-9"
-                :class="FIELD"
-                @input="nameError = null"
-              />
-              <p v-if="nameError" data-test="editor-name-error" role="alert" class="m-0 text-xs text-diff-del-fg">{{ nameError }}</p>
-            </div>
-            <div class="flex grow flex-col gap-1">
-              <label :for="promptId" :class="LABEL">{{ isBot ? EDITOR_PROMPT_BOT : EDITOR_PROMPT_PROJECT }}</label>
-              <textarea
-                :id="promptId"
-                v-model="prompt"
-                data-test="editor-prompt"
-                rows="9"
-                :aria-invalid="promptError !== null"
-                :placeholder="EDITOR_PROMPT_PLACEHOLDER"
-                class="min-h-40 grow resize-y py-2"
-                :class="FIELD"
-                @input="promptError = null"
-              />
-              <p v-if="promptError" data-test="editor-prompt-error" role="alert" class="m-0 text-xs text-diff-del-fg">{{ promptError }}</p>
-            </div>
+      <h2 :id="titleId" data-test="editor-title" class="m-0 px-5 pt-5 pb-3 text-xl font-semibold tracking-[-0.015em]">{{ editing ? EDITOR_EDIT : EDITOR_CREATE }}</h2>
+      <div class="scroll-thin @container flex min-h-0 grow flex-col gap-7 overflow-y-auto px-5 pt-1 pb-6">
+        <div class="flex flex-col gap-5">
+          <TextField ref="nameField" v-model="name" data-test="editor-name-field" test="editor-name" :label="EDITOR_NAME" :placeholder="EDITOR_NAME_PLACEHOLDER" :error="nameError" />
+          <TextField v-model="prompt" data-test="editor-prompt-field" test="editor-prompt" multiline :rows="5" :max-rows="14" :label="isBot ? EDITOR_PROMPT_BOT : EDITOR_PROMPT_PROJECT" :placeholder="EDITOR_PROMPT_PLACEHOLDER" :error="promptError" />
+          <AutomationTargetField :model-value="target" :options="targetOptions" :disabled="editing !== null && editing.bot !== null" @update:model-value="chooseTarget" />
+        </div>
+
+        <section class="flex flex-col gap-4">
+          <GroupHeader :title="EDITOR_WHEN" />
+          <AutomationSchedulePicker v-model="schedule" :is-bot="isBot" :has-events="hasEvents" @events="onEvents" />
+          <p v-if="nextText" data-test="editor-next" role="status" class="m-0 text-[0.9375rem] text-fg">{{ nextText }}</p>
+          <div v-if="editing && hasEvents && isBot" data-test="editor-events" :class="GROUP">
+            <span :class="LABEL">{{ EDITOR_EVENTS }}</span>
+            <ul class="m-0 flex list-none flex-col gap-0.5 p-0 text-sm text-fg">
+              <li v-for="label in eventLabels" :key="label" data-test="editor-event" class="[overflow-wrap:anywhere]">{{ label }}</li>
+            </ul>
+            <button type="button" data-test="editor-events-edit" :class="`${BTN} w-fit`" @click="editEventsInChat">{{ CARD_EDIT_IN_CHAT }}</button>
           </div>
+        </section>
 
-          <div class="flex w-full shrink-0 flex-col gap-4 @[35rem]:w-64" data-test="editor-settings">
-            <AutomationTargetField :model-value="target" :options="targetOptions" :disabled="editing !== null && editing.bot !== null" @update:model-value="chooseTarget" />
-
-            <div :class="GROUP">
-              <span :class="LABEL">{{ EDITOR_WHEN }}</span>
-              <AutomationSchedulePicker v-model="schedule" :is-bot="isBot" :has-events="hasEvents" @events="onEvents" />
-            </div>
-
-            <div v-if="editing && hasEvents && isBot" data-test="editor-events" :class="GROUP">
-              <span :class="LABEL">{{ EDITOR_EVENTS }}</span>
-              <ul class="m-0 flex list-none flex-col gap-0.5 p-0 text-sm text-fg">
-                <li v-for="label in eventLabels" :key="label" data-test="editor-event" class="[overflow-wrap:anywhere]">{{ label }}</li>
-              </ul>
-              <button type="button" data-test="editor-events-edit" :class="`${BTN} w-fit`" @click="editEventsInChat">{{ CARD_EDIT_IN_CHAT }}</button>
-            </div>
-
-            <div v-if="isBot" data-test="editor-bot-fields" class="flex flex-col gap-4">
-              <div :class="GROUP">
-                <span :class="LABEL">{{ EDITOR_RUNS_IN }}</span>
-                <OptionMenu data-test="editor-runs-in" :class="MENU" :name="EDITOR_RUNS_IN" :text="runsInText" :options="runsInOptions" :selected="runsIn" @select="(value) => (runsIn = value as RunsIn)" />
-              </div>
-              <div :class="GROUP">
-                <span :class="LABEL">{{ EDITOR_RESULTS_TO }}</span>
-                <OptionMenu data-test="editor-results-to" :class="MENU" :name="EDITOR_RESULTS_TO" :text="resultsText" :options="resultsOptions" :selected="resultsTo" @select="(value) => (resultsTo = value)" />
-              </div>
-              <div v-if="showLetReact" :class="GROUP">
-                <div class="flex items-center justify-between gap-3">
-                  <span class="text-sm text-fg">{{ fill(EDITOR_LET_REACT, { name: botName }) }}</span>
-                  <ToggleSwitch v-model="letReact" data-test="editor-let-react" :label="fill(EDITOR_LET_REACT, { name: botName })" />
-                </div>
+        <section class="flex flex-col gap-5" data-test="editor-settings">
+          <GroupHeader :title="EDITOR_WHERE" />
+          <div v-if="isBot" data-test="editor-bot-fields" class="flex flex-col gap-5">
+            <ChoiceList v-model="runsIn" data-test="editor-runs-in" test="editor-runs-in-option" :label="EDITOR_RUNS_IN" :options="runsInOptions" />
+            <ChoiceList v-model="resultsTo" data-test="editor-results-to" test="editor-results-to-option" :label="EDITOR_RESULTS_TO" :options="resultsOptions" />
+            <div v-if="showLetReact" class="flex items-center justify-between gap-4 border-y border-line py-3">
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <span :class="LABEL">{{ fill(EDITOR_LET_REACT, { name: botName }) }}</span>
                 <p data-test="editor-let-react-help" :class="HELP">{{ fill(EDITOR_LET_REACT_HELP, { name: botName }) }}</p>
               </div>
-              <div :class="GROUP">
-                <span :class="LABEL">{{ EDITOR_AGENT }}</span>
-                <template v-if="ownAgent">
-                  <OptionMenu data-test="editor-model" :class="MENU" :name="EDITOR_MODEL" :prefix="`${EDITOR_MODEL}:`" :text="modelText" :options="modelOptions" :selected="model ?? INHERIT" @select="(value) => (model = value === INHERIT ? null : value)" />
-                  <OptionMenu data-test="editor-effort" :class="MENU" :name="EDITOR_EFFORT" :prefix="`${EDITOR_EFFORT}:`" :text="effortText" :options="effortOptions" :selected="effort ?? INHERIT" @select="(value) => (effort = value === INHERIT ? null : value)" />
-                </template>
-                <template v-else>
-                  <span data-test="editor-agent-in-chat" class="inline-flex h-9 items-center rounded-md border border-line-strong px-2.5 text-sm text-fg-muted opacity-60">{{ EDITOR_AGENT_IN_CHAT }}</span>
-                  <p data-test="editor-agent-in-chat-help" :class="HELP">{{ EDITOR_AGENT_IN_CHAT_HELP }}</p>
-                </template>
-              </div>
+              <ToggleSwitch v-model="letReact" data-test="editor-let-react" :label="fill(EDITOR_LET_REACT, { name: botName })" />
             </div>
-
-            <div v-else data-test="editor-project-fields" class="flex flex-col gap-4">
-              <div :class="GROUP">
-                <span :class="LABEL">{{ EDITOR_WORKSPACE }}</span>
-                <OptionMenu data-test="editor-workspace" :class="MENU" :name="EDITOR_WORKSPACE" :text="workspaceText" :options="workspaceOptions" :selected="workspace" @select="(value) => (workspace = value)" />
-              </div>
-              <div :class="GROUP">
-                <span :class="LABEL">{{ EDITOR_SESSION }}</span>
-                <OptionMenu data-test="editor-session" :class="MENU" :name="EDITOR_SESSION" :text="reuse ? EDITOR_SESSION_REUSE : EDITOR_SESSION_FRESH" :options="sessionOptions" :selected="reuse ? 'reuse' : 'fresh'" @select="(value) => (reuse = value === 'reuse')" />
-                <p data-test="editor-session-help" :class="HELP">{{ EDITOR_SESSION_HELP }}</p>
-              </div>
-              <div :class="GROUP">
+            <div :class="GROUP">
+              <span :class="LABEL">{{ EDITOR_AGENT }}</span>
+              <div v-if="ownAgent" :class="PAIR">
                 <OptionMenu data-test="editor-model" :class="MENU" :name="EDITOR_MODEL" :prefix="`${EDITOR_MODEL}:`" :text="modelText" :options="modelOptions" :selected="model ?? INHERIT" @select="(value) => (model = value === INHERIT ? null : value)" />
                 <OptionMenu data-test="editor-effort" :class="MENU" :name="EDITOR_EFFORT" :prefix="`${EDITOR_EFFORT}:`" :text="effortText" :options="effortOptions" :selected="effort ?? INHERIT" @select="(value) => (effort = value === INHERIT ? null : value)" />
               </div>
-              <div :class="GROUP">
-                <span :class="LABEL">{{ EDITOR_GRACE }}</span>
-                <OptionMenu data-test="editor-grace" :class="MENU" :name="EDITOR_GRACE" :text="graceLabel" :options="graceOptions" :selected="String(grace)" @select="(value) => (grace = Number(value))" />
-                <p data-test="editor-grace-help" :class="HELP">{{ EDITOR_GRACE_HELP }}</p>
-              </div>
-              <div :class="GROUP">
-                <label for="automation-precheck" :class="LABEL">{{ EDITOR_PRECHECK }}</label>
-                <input id="automation-precheck" v-model="command" type="text" data-test="editor-precheck" :placeholder="EDITOR_PRECHECK_PLACEHOLDER" autocomplete="off" spellcheck="false" class="h-9 font-mono" :class="FIELD" />
-                <div v-if="command.trim()" :class="GROUP">
-                  <span :class="LABEL">{{ EDITOR_PRECHECK_TIMEOUT }}</span>
-                  <OptionMenu data-test="editor-precheck-timeout" :class="MENU" :name="EDITOR_PRECHECK_TIMEOUT" :text="timeoutLabel" :options="timeoutOptions" :selected="String(timeout)" @select="(value) => (timeout = Number(value))" />
-                </div>
-              </div>
+              <template v-else>
+                <span data-test="editor-agent-in-chat" class="text-sm text-fg">{{ EDITOR_AGENT_IN_CHAT }}</span>
+                <p data-test="editor-agent-in-chat-help" :class="HELP">{{ EDITOR_AGENT_IN_CHAT_HELP }}</p>
+              </template>
             </div>
           </div>
-        </div>
-        <p v-if="error" data-test="editor-error" role="alert" class="m-0 mt-3 text-sm text-diff-del-fg">{{ error }}</p>
+
+          <div v-else data-test="editor-project-fields" class="flex flex-col gap-5">
+            <div :class="GROUP">
+              <span :class="LABEL">{{ EDITOR_WORKSPACE }}</span>
+              <OptionMenu data-test="editor-workspace" :class="MENU" :name="EDITOR_WORKSPACE" :text="workspaceText" :options="workspaceOptions" :selected="workspace" @select="(value) => (workspace = value)" />
+            </div>
+            <div :class="GROUP">
+              <ChoiceList v-model="reuse" data-test="editor-session" test="editor-session-option" :label="EDITOR_SESSION" :options="sessionOptions" />
+              <p data-test="editor-session-help" :class="HELP">{{ EDITOR_SESSION_HELP }}</p>
+            </div>
+            <div :class="GROUP">
+              <span :class="LABEL">{{ EDITOR_AGENT }}</span>
+              <div :class="PAIR">
+                <OptionMenu data-test="editor-model" :class="MENU" :name="EDITOR_MODEL" :prefix="`${EDITOR_MODEL}:`" :text="modelText" :options="modelOptions" :selected="model ?? INHERIT" @select="(value) => (model = value === INHERIT ? null : value)" />
+                <OptionMenu data-test="editor-effort" :class="MENU" :name="EDITOR_EFFORT" :prefix="`${EDITOR_EFFORT}:`" :text="effortText" :options="effortOptions" :selected="effort ?? INHERIT" @select="(value) => (effort = value === INHERIT ? null : value)" />
+              </div>
+            </div>
+            <div :class="GROUP">
+              <span :class="LABEL">{{ EDITOR_GRACE }}</span>
+              <OptionMenu data-test="editor-grace" class="max-w-xs" :class="MENU" :name="EDITOR_GRACE" :text="graceLabel" :options="graceOptions" :selected="String(grace)" @select="(value) => (grace = Number(value))" />
+              <p data-test="editor-grace-help" :class="HELP">{{ EDITOR_GRACE_HELP }}</p>
+            </div>
+            <TextField v-model="command" mono test="editor-precheck" :label="EDITOR_PRECHECK" :hint="EDITOR_PRECHECK_HELP" :placeholder="EDITOR_PRECHECK_PLACEHOLDER" />
+            <ChoiceList v-if="command.trim()" v-model="timeout" data-test="editor-precheck-timeout" test="editor-precheck-timeout-option" :label="EDITOR_PRECHECK_TIMEOUT" :options="timeoutOptions" />
+          </div>
+        </section>
       </div>
-      <div class="flex flex-wrap items-center gap-2 px-5 pt-2 pb-4">
-        <span data-test="editor-footer" class="grow text-xs text-fg-subtle">{{ EDITOR_FOOTER }}</span>
-        <button type="button" data-test="editor-cancel" :disabled="saving" :class="BTN" @click="close">{{ CANCEL }}</button>
-        <button
-          type="button"
-          data-test="editor-save"
-          :disabled="saving || target === ''"
-          class="h-9 cursor-pointer rounded-lg border-0 bg-primary px-3.5 text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
-          @click="submit"
-        >{{ saving ? EDITOR_SAVING : editing ? EDITOR_SAVE_EDIT : EDITOR_SAVE_CREATE }}</button>
+      <!-- Always in sight: the fields scroll above it. -->
+      <div class="flex flex-col gap-3 border-t border-line px-5 pt-3 pb-4">
+        <p v-if="error" data-test="editor-error" role="alert" :class="ERROR">{{ error }}</p>
+        <div class="flex flex-wrap items-center gap-3">
+          <p v-if="!editing" data-test="editor-footer" class="m-0 min-w-0 grow text-[0.8125rem] text-fg-muted">{{ EDITOR_FOOTER }}</p>
+          <div class="dialog-actions ml-auto flex justify-end gap-2 max-sm:w-full">
+            <button type="button" data-test="editor-cancel" :disabled="saving" :class="BTN" @click="close">{{ CANCEL }}</button>
+            <button type="button" data-test="editor-save" :disabled="saving || target === ''" :class="BTN_PRIMARY" @click="submit">{{ saving ? EDITOR_SAVING : editing ? EDITOR_SAVE_EDIT : EDITOR_SAVE_CREATE }}</button>
+          </div>
+        </div>
       </div>
     </section>
   </div>

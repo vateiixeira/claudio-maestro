@@ -58,7 +58,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('BotLookAroundRow', () => {
   it('mostra o nome, o ícone de olho e o próximo horário curto no fim', async () => {
     const { wrapper } = await mountRow()
-    expect(wrapper.get('[data-test="look-name"]').text()).toBe('Look around')
+    expect(wrapper.get('[data-test="look-name"]').text()).toBe('Ronda')
     expect(wrapper.get('[data-test="routine-icon"]').attributes('data-icon')).toBe('eye')
     expect(wrapper.get('[data-test="routine-next"]').text()).toBe('12h')
     expect(wrapper.attributes('data-state')).toBeUndefined()
@@ -149,7 +149,7 @@ describe('BotLookAroundRow', () => {
   it('desligada: o botão é "Retomar" e liga o Look around', async () => {
     const { wrapper } = await mountRow({ look_around: { on: false, every: 'every-4h', weekdaysOnly: true, focus: '' } }, null)
     const button = wrapper.get('[data-test="routine-primary"]')
-    expect(button.attributes('aria-label')).toBe('Retomar Look around')
+    expect(button.attributes('aria-label')).toBe('Retomar Ronda')
     await button.trigger('click')
     await flushPromises()
     expect(patches).toEqual([{ look_around: { on: true } }])
@@ -159,7 +159,7 @@ describe('BotLookAroundRow', () => {
     const { wrapper } = await mountRow()
     await wrapper.get('[data-test="more-menu"]').trigger('click')
     const items = Array.from(document.body.querySelectorAll<HTMLElement>('[data-test="more-menu-item"]'))
-    expect(items.map((node) => node.textContent?.trim())).toEqual(['Olhar agora', 'Pausar', 'Configurações do Look around'])
+    expect(items.map((node) => node.textContent?.trim())).toEqual(['Olhar agora', 'Pausar', 'Configurações da ronda'])
     items[1]!.click()
     await flushPromises()
     expect(patches).toEqual([{ look_around: { on: false } }])

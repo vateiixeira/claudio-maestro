@@ -33,13 +33,13 @@ describe('AutomationRecentRuns', () => {
       makeAutomationRun({ id: 'r2', status: 'dispatch_failed', trigger: 'manual', startedAt: NOW - 5 * 60_000 }),
       makeAutomationRun({ id: 'r1', status: 'completed', trigger: 'scheduled', startedAt: NOW - 2 * 3600_000 }),
     ])
-    expect(wrapper.get('[data-test="recent-runs-title"]').text()).toBe('Runs recentes')
+    expect(wrapper.get('[data-test="recent-runs-title"]').text()).toBe('Execuções recentes')
     const rows = wrapper.findAll('[data-test="recent-run"]')
     expect(rows.map((r) => r.attributes('href'))).toEqual(['/automacoes/runs/r2', '/automacoes/runs/r1'])
     expect(rows[0]!.text()).toContain('Falhou')
-    expect(rows[0]!.text()).toContain('Rodar agora')
+    expect(rows[0]!.text()).toContain('A pedido')
     expect(rows[0]!.text()).toContain('há 5 min')
-    expect(rows[1]!.text()).toContain('Concluído')
+    expect(rows[1]!.text()).toContain('Deu certo')
     expect(rows[1]!.text()).toContain('Agendada')
   })
 
@@ -51,19 +51,19 @@ describe('AutomationRecentRuns', () => {
   it('o link para todos os runs leva ao histórico, com a contagem', async () => {
     const wrapper = await mountRuns([makeAutomationRun({ id: 'r1' }), makeAutomationRun({ id: 'r2' })])
     const link = wrapper.get('[data-test="automation-all-runs"]')
-    expect(link.text()).toBe('Todos os 2 runs')
+    expect(link.text()).toBe('Todas as 2 execuções')
     expect(link.attributes('href')).toBe('/automacoes/a1/runs')
   })
 
   it('com um run só, o link fica no singular', async () => {
     const wrapper = await mountRuns([makeAutomationRun({ id: 'r1' })])
-    expect(wrapper.get('[data-test="automation-all-runs"]').text()).toBe('Ver o run')
+    expect(wrapper.get('[data-test="automation-all-runs"]').text()).toBe('Ver a execução')
   })
 
   it('com mais runs do que cabem, a contagem leva um mais', async () => {
     const runs = Array.from({ length: 8 }, (_, i) => makeAutomationRun({ id: `r${i}` }))
     const wrapper = await mountRuns(runs, 'next')
-    expect(wrapper.get('[data-test="automation-all-runs"]').text()).toBe('Todos os 8+ runs')
+    expect(wrapper.get('[data-test="automation-all-runs"]').text()).toBe('Todas as 8+ execuções')
   })
 
   it('sem runs não desenha nada', async () => {

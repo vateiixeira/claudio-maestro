@@ -53,9 +53,9 @@ describe('useAutomationDelete e AutomationDeleteDialog', () => {
     await wrapper.get('[data-test="ask"]').trigger('click')
     await flushPromises()
     const dialog = document.body.querySelector('[role="dialog"]')!
-    expect(dialog.querySelector('h2')!.textContent).toBe('Apagar')
-    expect(dialog.textContent).toContain('Apagar Resumo e o histórico de runs.')
-    expect(dialog.textContent).not.toContain('conversas abertas por runs anteriores')
+    expect(dialog.querySelector('h2')!.textContent).toBe('Apagar a automação “Resumo”?')
+    expect(dialog.textContent).toContain('O histórico de execuções também é apagado.')
+    expect(dialog.textContent).not.toContain('As conversas que ela abriu')
     expect(dialog.textContent).toContain('Não perguntar de novo')
     expect(dialog.querySelector('[data-test="confirm-ok"]')!.textContent).toBe('Apagar')
     wrapper.unmount()
@@ -66,7 +66,7 @@ describe('useAutomationDelete e AutomationDeleteDialog', () => {
     await wrapper.get('[data-test="ask"]').trigger('click')
     await flushPromises()
     expect(document.body.querySelector('[role="dialog"]')!.textContent).toContain(
-      'Apagar Faxina e o histórico de runs. As conversas abertas por runs anteriores não são apagadas.',
+      'O histórico de execuções também é apagado. As conversas que ela abriu continuam.',
     )
     wrapper.unmount()
   })

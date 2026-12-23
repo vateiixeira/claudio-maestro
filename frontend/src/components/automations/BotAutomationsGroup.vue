@@ -147,21 +147,21 @@ async function remove(automation: Automation): Promise<void> {
 
 <template>
   <section data-test="bot-automations" :aria-label="GROUP_TITLE" class="flex flex-col gap-0.5">
-    <div class="group flex h-8 items-center gap-1 border-b border-line">
+    <div class="group flex min-h-10 items-center gap-1 border-b border-line-strong">
       <h3 class="m-0 min-w-0 grow">
         <button
           type="button"
           data-test="automations-toggle"
           :aria-expanded="open"
           :aria-label="open ? GROUP_FOLD : GROUP_UNFOLD"
-          class="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1 text-left text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex h-10 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1 text-left text-fg focus-visible:outline-2 focus-visible:outline-primary"
           @click="toggle"
         >
           <svg
             width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
             class="shrink-0 transition-transform motion-reduce:transition-none" :class="open ? 'rotate-90' : ''"
           ><path d="m9 6 6 6-6 6" /></svg>
-          <span data-test="automations-title" class="truncate text-xs font-semibold">{{ GROUP_TITLE }}</span>
+          <span data-test="automations-title" class="truncate text-[0.9375rem] font-semibold">{{ GROUP_TITLE }}</span>
         </button>
       </h3>
       <button
@@ -169,7 +169,7 @@ async function remove(automation: Automation): Promise<void> {
         data-test="automations-new"
         :aria-label="GROUP_NEW"
         :title="GROUP_NEW"
-        class="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-fg-subtle opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-card hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+        class="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-fg-subtle opacity-0 pointer-coarse:size-11 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-card hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
         @click="newAutomation"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -198,7 +198,7 @@ async function remove(automation: Automation): Promise<void> {
         v-if="open && moreThanShown"
         :to="automationsRoute({ bot: bot.id })"
         data-test="automations-all"
-        class="flex h-8 items-center justify-between gap-2 rounded-md px-1.5 text-xs text-fg-muted no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        class="flex min-h-8 items-center justify-between gap-2 rounded-md px-1.5 text-[0.8125rem] pointer-coarse:min-h-11 text-fg-muted no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
       >
         <span class="truncate">{{ allText }}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shrink-0"><path d="m9 6 6 6-6 6" /></svg>
@@ -206,6 +206,9 @@ async function remove(automation: Automation): Promise<void> {
       <p v-if="open && isEmpty" data-test="automations-empty" class="m-0 px-1.5 py-1 text-sm text-fg-muted">{{ fill(GROUP_EMPTY, { name: bot.name }) }}</p>
     </template>
 
-    <AutomationDeleteDialog v-if="dialog" v-bind="dialog" @confirm="confirm" @cancel="cancel" />
+    <!-- To <body>: the panel may sit inside a size container, which would make it the frame of a fixed dialog. -->
+    <Teleport to="body">
+      <AutomationDeleteDialog v-if="dialog" v-bind="dialog" @confirm="confirm" @cancel="cancel" />
+    </Teleport>
   </section>
 </template>

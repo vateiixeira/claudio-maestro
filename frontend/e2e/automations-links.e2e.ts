@@ -29,7 +29,7 @@ test.describe('automações nos itens e nas conversas do bot', () => {
     }
   })
 
-  test('Rodar agora numa automação que roda em conversa nova põe "Run de automação" na aba Conversas', async ({ page, baseURL }) => {
+  test('Rodar agora numa automação que roda em conversa nova põe "Execução de automação" na aba Conversas', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Run Automação')
     try {
       const automation = await createAutomation(page, baseURL, bot, 'Run manual', { runsIn: 'new', enabled: false })
@@ -40,7 +40,7 @@ test.describe('automações nos itens e nas conversas do bot', () => {
       await page.getByRole('tab', { name: 'Conversas' }).or(page.getByRole('button', { name: 'Conversas' })).first().click()
       const row = page.getByTestId('chat-row').filter({ has: page.getByTestId('chat-run-icon') })
       await expect(row).toHaveCount(1)
-      await expect(row.getByTestId('chat-kind')).toHaveText('Run de automação')
+      await expect(row.getByTestId('chat-kind')).toHaveText('Execução de automação')
     } finally {
       await remove(page, baseURL, bot.id)
     }

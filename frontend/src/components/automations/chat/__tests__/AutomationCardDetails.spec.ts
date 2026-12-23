@@ -90,14 +90,14 @@ describe('AutomationCardDetails', () => {
     automation = makeAutomation({ bot: { botId: 'b1', runsIn: 'chat', resultsTo: 'chat', chat: { sessionId: 's2', title: 'Planejamento' } } })
     expect((await details()).get('[data-test="card-runs-in"]').text()).toContain('Planejamento')
     automation = makeAutomation({ bot: { botId: 'b1', runsIn: 'chat', resultsTo: 'chat', chat: { sessionId: 's2' } } })
-    expect((await details()).get('[data-test="card-runs-in"]').text()).toContain('Um chat sem título')
+    expect((await details()).get('[data-test="card-runs-in"]').text()).toContain('Uma conversa sem título')
   })
 
-  it('Resultados: Nenhum lugar quando não vai a lugar nenhum; Em cada run quando não diz', async () => {
+  it('Resultados: Nenhum lugar quando não vai a lugar nenhum; Em cada execução quando não diz', async () => {
     automation = makeAutomation({ bot: { botId: 'b1', runsIn: 'new', resultsTo: 'none' } })
     expect((await details()).get('[data-test="card-results"]').text()).toContain('Nenhum lugar')
     automation = makeAutomation({ bot: { botId: 'b1', runsIn: 'new' } as never })
-    expect((await details()).get('[data-test="card-results"]').text()).toContain('Em cada run')
+    expect((await details()).get('[data-test="card-results"]').text()).toContain('Em cada execução')
   })
 
   it('Agente: o modelo próprio no lugar de "Igual a"', async () => {
@@ -109,7 +109,7 @@ describe('AutomationCardDetails', () => {
 
   it('Quando de uma automação só de eventos diz que roda em eventos', async () => {
     automation = makeAutomation({ schedule: null, on: [{ source: 'x' }] })
-    expect((await details()).get('[data-test="card-when"]').text()).toContain('Roda em eventos')
+    expect((await details()).get('[data-test="card-when"]').text()).toContain('Quando algo acontece')
   })
 
   it('o prompt fica numa caixa de até 6 linhas', async () => {
@@ -128,7 +128,7 @@ describe('AutomationCardDetails', () => {
     expect(links[0]!.text()).toContain('Run 1')
   })
 
-  it('sem runs diz Nenhum run ainda', async () => {
+  it('sem runs diz Nenhuma execução ainda', async () => {
     runs = []
     const w = await details()
     expect(w.get('[data-test="card-no-runs"]').text()).toBe(CARD_NO_RUNS)

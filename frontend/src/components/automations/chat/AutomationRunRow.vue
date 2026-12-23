@@ -76,7 +76,7 @@ const place = computed(() => run.value.trigger === 'event' ? run.value.place : n
 const placeLabel = computed(() => {
   const value = place.value
   if (!value) return ''
-  const names = { pr: 'PR', issue: 'Issue', run: 'Run' }
+  const names = { pr: 'PR', issue: 'Issue', run: 'Execução' }
   return `${names[value.kind]} ${value.repo}#${value.number}`
 })
 const placeHref = computed(() => {
@@ -211,7 +211,7 @@ async function sendAgain(): Promise<void> {
         class="h-6 shrink-0 cursor-pointer rounded-md border border-line-strong bg-transparent px-2 text-xs text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
         @click="sendAgain"
       >{{ RUN_SEND_AGAIN }}</button>
-      <span v-else-if="notStarted && sentAgain" data-test="run-sent-again" class="shrink-0 text-xs text-fg-subtle">{{ RUN_SENT_AGAIN }}</span>
+      <span v-else-if="notStarted && sentAgain" data-test="run-sent-again" class="shrink-0 text-[0.8125rem] text-fg-muted">{{ RUN_SENT_AGAIN }}</span>
     </template>
     <template v-if="placeLabel" #note>
       <a
@@ -236,7 +236,7 @@ async function sendAgain(): Promise<void> {
         :class="long && !showAll ? 'line-clamp-6' : ''"
       >{{ run.text }}</div>
     </div>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem]">
       <button
         v-if="long"
         type="button"

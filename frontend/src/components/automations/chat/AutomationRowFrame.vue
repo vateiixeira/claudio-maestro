@@ -66,12 +66,12 @@ function onEsc(event: KeyboardEvent) {
           ><path d="m6 6 12 12M18 6 6 18" /></svg>
         </span>
         <span data-test="automation-row-summary" class="min-w-0 grow truncate">{{ summary }}</span>
-        <span v-if="time" data-test="automation-row-time" class="shrink-0 font-mono text-xs text-fg-subtle">{{ time }}</span>
+        <span v-if="time" data-test="automation-row-time" class="shrink-0 text-[0.8125rem] text-fg-subtle tabular-nums">{{ time }}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 transition-transform" :class="open ? 'rotate-90' : ''" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>
       <slot name="aside" />
     </div>
-    <p v-if="$slots.note" data-test="automation-row-note" class="m-0 pl-6 text-xs text-fg-subtle [overflow-wrap:anywhere]"><slot name="note" /></p>
+    <p v-if="$slots.note" data-test="automation-row-note" class="m-0 pl-6 text-[0.8125rem] text-fg-muted [overflow-wrap:anywhere]"><slot name="note" /></p>
     <div v-if="open" :id="bodyId" data-test="automation-row-body" class="flex flex-col gap-2.5 border-t border-line pt-2 pl-6 text-fg">
       <slot />
     </div>

@@ -33,7 +33,7 @@ describe('telas dos runs', () => {
   it('a página do run mostra o run', async () => {
     const wrapper = await open('/automacoes/runs/r1')
     expect(wrapper.find('[data-test="automation-run-page"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="run-title"]').text()).toBe('Run #1')
+    expect(wrapper.get('[data-test="run-title"]').text()).toBe('Execução 1')
     expect(wrapper.get('[data-test="run-output-body"]').text()).toBe('Pronto.')
   })
 })

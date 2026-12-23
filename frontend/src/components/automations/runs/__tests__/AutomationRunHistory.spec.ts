@@ -47,27 +47,27 @@ describe('AutomationRunHistory', () => {
     const { wrapper } = await mountHistory({
       'limit=25': {
         runs: [
-          makeAutomationRun({ id: 'r2', title: 'Resumo diário #2', status: 'dispatch_failed', scheduledFor: at(16, 9) }),
+          makeAutomationRun({ id: 'r2', runNumber: 2, title: 'Resumo diário #2', status: 'dispatch_failed', scheduledFor: at(16, 9) }),
           makeAutomationRun({ id: 'r1', title: 'Resumo diário #1', status: 'completed', scheduledFor: at(15, 17, 30) }),
         ],
         nextCursor: null,
       },
     })
-    expect(wrapper.get('[data-test="history-columns"]').text()).toContain('Run')
+    expect(wrapper.get('[data-test="history-columns"]').text()).toContain('Execução')
     expect(wrapper.get('[data-test="history-columns"]').text()).toContain('Resultado')
     const rows = wrapper.findAll('[data-test="history-run"]')
     expect(rows.map((r) => r.attributes('href'))).toEqual(['/automacoes/runs/r2', '/automacoes/runs/r1'])
-    expect(rows[0]!.get('[data-test="history-run-title"]').text()).toBe('Resumo diário #2')
+    expect(rows[0]!.get('[data-test="history-run-title"]').text()).toBe('Execução 2')
     expect(rows[0]!.get('[data-test="history-run-time"]').text()).toBe('09h')
     expect(rows[0]!.get('[data-test="history-run-result"]').text()).toBe('Falhou')
     expect(rows[0]!.attributes('data-status')).toBe('dispatch_failed')
     expect(rows[1]!.get('[data-test="history-run-time"]').text()).toBe('15 dez, 17:30')
-    expect(rows[1]!.get('[data-test="history-run-result"]').text()).toBe('Concluído')
+    expect(rows[1]!.get('[data-test="history-run-result"]').text()).toBe('Deu certo')
   })
 
   it('sem título, usa o número do run', async () => {
     const { wrapper } = await mountHistory({ 'limit=25': { runs: [makeAutomationRun({ id: 'r1', runNumber: 4, title: null })], nextCursor: null } })
-    expect(wrapper.get('[data-test="history-run-title"]').text()).toBe('Run #4')
+    expect(wrapper.get('[data-test="history-run-title"]').text()).toBe('Execução 4')
   })
 
   it('o resumo conta os runs e os concluídos', async () => {
@@ -81,8 +81,15 @@ describe('AutomationRunHistory', () => {
         nextCursor: null,
       },
     })
-    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('3 runs, 2 concluídos')
+    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('3 execuções, 2 deram certo')
     expect(wrapper.find('[data-test="history-more"]').exists()).toBe(false)
+    // How they ended, side by side, with the count written.
+    expect(wrapper.findAll('[data-test="history-results"] [data-test="bar-row"]').map((r) => r.text())).toEqual(['Deu certo2', 'Falhou1'])
+  })
+
+  it('quando todas terminaram do mesmo jeito, não há o que comparar', async () => {
+    const { wrapper } = await mountHistory({ 'limit=25': { runs: runs(1, 3), nextCursor: null } })
+    expect(wrapper.find('[data-test="history-results"]').exists()).toBe(false)
   })
 
   it('pede 25 por página; "Carregar mais" segue o cursor e junta a página nova', async () => {
@@ -91,20 +98,20 @@ describe('AutomationRunHistory', () => {
       'limit=25&cursor=c1': { runs: runs(1, 5), nextCursor: null },
     })
     expect(wrapper.findAll('[data-test="history-run"]')).toHaveLength(25)
-    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('25+ runs, 25 concluídos')
+    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('25+ execuções, 25 deram certo')
     const more = wrapper.get('[data-test="history-more"]')
     expect(more.text()).toBe('Carregar mais')
     await more.trigger('click')
     await flushPromises()
     expect(urls).toEqual(['limit=25', 'limit=25&cursor=c1'])
     expect(wrapper.findAll('[data-test="history-run"]')).toHaveLength(30)
-    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('30 runs, 30 concluídos')
+    expect(wrapper.get('[data-test="history-summary"]').text()).toBe('30 execuções, 30 deram certo')
     expect(wrapper.find('[data-test="history-more"]').exists()).toBe(false)
   })
 
   it('sem runs, diz que ainda não há nenhum', async () => {
     const { wrapper } = await mountHistory({ 'limit=25': { runs: [], nextCursor: null } })
-    expect(wrapper.get('[data-test="history-empty"]').text()).toBe('Nenhum run ainda.')
+    expect(wrapper.get('[data-test="history-empty"]').text()).toBe('Nenhuma execução ainda. Use Rodar agora na automação para ver a primeira.')
     expect(wrapper.find('[data-test="history-summary"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="history-columns"]').exists()).toBe(false)
   })

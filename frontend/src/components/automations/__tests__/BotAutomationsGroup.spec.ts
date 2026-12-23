@@ -295,7 +295,7 @@ describe('grupo Automações: ações da linha', () => {
     const { wrapper } = await mountGroup(mixed())
     await pickMenu(wrapper, 'Cedo', 'run')
     expect(calls).toEqual(['run 3'])
-    expect(useNoticeStore().message).toBe('Run da automação na fila.')
+    expect(useNoticeStore().message).toBe('Execução na fila.')
   })
 
   it('um erro em Rodar agora mostra o aviso e reabilita o botão', async () => {
@@ -318,7 +318,7 @@ describe('grupo Automações: ações da linha', () => {
   it('Apagar pergunta antes e só apaga com o sim', async () => {
     const { wrapper, store } = await mountGroup(mixed())
     await pickMenu(wrapper, 'Cedo', 'delete')
-    expect(document.body.querySelector('[data-test="automation-delete-body"]')!.textContent).toBe('Apagar Cedo e o histórico de runs.')
+    expect(document.body.querySelector('[data-test="automation-delete-body"]')!.textContent).toBe('O histórico de execuções também é apagado.')
     expect(calls).toEqual([])
     ;(document.body.querySelector('[data-test="confirm-cancel"]') as HTMLElement).click()
     await flushPromises()
@@ -474,7 +474,7 @@ describe('grupo Automações: rotinas do bot', () => {
       'tidy-row', 'look-row', 'automation-row', 'automation-row', 'automation-row', 'automation-row', 'automation-row', 'wait-row',
     ])
     expect(wrapper.get('[data-test="tidy-name"]').text()).toBe('Arrumar memória')
-    expect(wrapper.get('[data-test="look-name"]').text()).toBe('Look around')
+    expect(wrapper.get('[data-test="look-name"]').text()).toBe('Ronda')
   })
 
   it('aparecem mesmo sem nenhuma automação, e o texto de vazio vem depois delas', async () => {

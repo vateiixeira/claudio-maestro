@@ -34,7 +34,7 @@ test.describe('grupo Automações no painel do bot', () => {
       await row.hover()
       await row.getByTestId('more-menu').click()
       await page.getByRole('menuitem', { name: 'Rodar agora' }).click()
-      await expect(page.getByText('Run da automação na fila.')).toBeVisible()
+      await expect(page.getByText('Execução na fila.')).toBeVisible()
 
       // Cancelar a espera tira a linha, sem confirmação.
       await wait.getByTestId('wait-cancel').click()
@@ -46,7 +46,7 @@ test.describe('grupo Automações no painel do bot', () => {
       await row.hover()
       await row.getByTestId('more-menu').click()
       await page.getByRole('menuitem', { name: 'Apagar' }).click()
-      await expect(page.getByTestId('automation-delete-body')).toHaveText('Apagar Resumo diário e o histórico de runs.')
+      await expect(page.getByTestId('automation-delete-body')).toHaveText('O histórico de execuções também é apagado.')
       await page.getByTestId('dont-ask').check()
       await page.getByTestId('confirm-ok').click()
       await expect(row).toHaveCount(0)

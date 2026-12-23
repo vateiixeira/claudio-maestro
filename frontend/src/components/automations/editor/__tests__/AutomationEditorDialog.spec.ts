@@ -49,8 +49,15 @@ async function mountEditor(props: { automation?: Automation | null; botId?: stri
 const find = (wrapper: VueWrapper, name: string) => wrapper.find(`[data-test="${name}"]`)
 const get = (wrapper: VueWrapper, name: string) => wrapper.get(`[data-test="${name}"]`)
 
-/** Opens an option field and picks the item with that label (the menu lives in <body>). */
+/** Picks an option by its label: a choice already on the screen, or an item of the menu the field opens (it lives in <body>). */
 async function pick(wrapper: VueWrapper, field: string, label: string) {
+  const choices = wrapper.findAll(`[data-test="${field}"] [role="radio"]`)
+  if (choices.length > 0) {
+    const choice = choices.find((entry) => entry.text().startsWith(label))
+    if (!choice) throw new Error(`Sem opção "${label}" em ${field}`)
+    await choice.trigger('click')
+    return
+  }
   await wrapper.get(`[data-test="${field}"] button[aria-haspopup]`).trigger('click')
   await flushPromises()
   const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((entry) => entry.textContent?.trim().startsWith(label))
@@ -58,6 +65,10 @@ async function pick(wrapper: VueWrapper, field: string, label: string) {
   item.click()
   await flushPromises()
 }
+
+const chosen = (wrapper: VueWrapper, field: string) => wrapper.get(`[data-test="${field}"] [aria-checked="true"]`).text()
+const choices = (wrapper: VueWrapper, field: string) => wrapper.findAll(`[data-test="${field}"] [role="radio"]`).map((entry) => entry.text())
+const fieldError = (wrapper: VueWrapper, field: string) => wrapper.get(`[data-test="${field}-field"] [role="alert"]`).text()
 
 async function pickTarget(wrapper: VueWrapper, value: string) {
   await get(wrapper, 'editor-target').trigger('click')
@@ -81,7 +92,7 @@ describe('AutomationEditorDialog: criar', () => {
     const { wrapper } = await mountEditor()
     expect(get(wrapper, 'editor-title').text()).toBe('Criar automação')
     expect(get(wrapper, 'editor-name').attributes('placeholder')).toBe('Revisão do repositório nos dias úteis')
-    expect(get(wrapper, 'editor-name').attributes('aria-label')).toBe('Nome da automação')
+    expect(get(wrapper, 'editor-name-field').get('label').text()).toBe('Nome da automação')
     expect(wrapper.text()).toContain('O que ela deve fazer?')
     expect(get(wrapper, 'editor-footer').text()).toBe('Depois de salva, roda sozinha até ser pausada.')
     expect(get(wrapper, 'editor-save').text()).toBe('Criar')
@@ -116,7 +127,7 @@ describe('AutomationEditorDialog: criar', () => {
   it('de bot com resultados, conversa e agente próprios', async () => {
     const { wrapper } = await mountEditor()
     await fillBasics(wrapper)
-    await pick(wrapper, 'editor-cadence', 'De hora em hora')
+    await pick(wrapper, 'editor-cadence', 'A cada hora')
     await get(wrapper, 'editor-minute').setValue('15')
     await pick(wrapper, 'editor-model', 'Haiku 4.5')
     await pick(wrapper, 'editor-effort', 'alto')
@@ -136,8 +147,7 @@ describe('AutomationEditorDialog: criar', () => {
     expect(find(wrapper, 'editor-let-react').exists()).toBe(false)
     expect(find(wrapper, 'editor-model').exists()).toBe(false)
     expect(get(wrapper, 'editor-agent-in-chat').text()).toBe('O agente deste chat')
-    expect(get(wrapper, 'editor-agent-in-chat').classes()).toEqual(expect.arrayContaining(['border-line-strong', 'text-sm']))
-    expect(get(wrapper, 'editor-agent-in-chat-help').text()).toBe('Um run num chat continua no agente desse chat.')
+    expect(get(wrapper, 'editor-agent-in-chat-help').text()).toBe('Quando roda numa conversa, a automação usa o agente dessa conversa.')
     await fillBasics(wrapper)
     await save(wrapper)
     expect(sent[0]!.body.bot).toEqual({ botId: 'b1', runsIn: 'chat', resultsTo: 'chat' })
@@ -152,15 +162,14 @@ describe('AutomationEditorDialog: criar', () => {
     expect(sent[0]!.body.bot).toEqual({ botId: 'b1', runsIn: 'new', resultsTo: 'none' })
   })
 
-  it('bot não mostra Pasta, Sessão, Tolerância nem Precheck; projeto mostra', async () => {
+  it('bot não mostra pasta, conversa, horário perdido nem checagem; projeto mostra', async () => {
     const { wrapper } = await mountEditor()
     for (const field of ['editor-workspace', 'editor-session', 'editor-grace', 'editor-precheck']) expect(find(wrapper, field).exists()).toBe(false)
-    expect(get(wrapper, 'editor-settings').text()).not.toContain('Tolerância')
+    expect(get(wrapper, 'editor-settings').text()).not.toContain('Se perder o horário')
     await pickTarget(wrapper, 'project:7')
     for (const field of ['editor-workspace', 'editor-session', 'editor-grace', 'editor-precheck']) expect(find(wrapper, field).exists()).toBe(true)
     for (const field of ['editor-runs-in', 'editor-results-to', 'editor-let-react']) expect(find(wrapper, field).exists()).toBe(false)
-    expect(wrapper.text()).toContain('Prompt')
-    expect(wrapper.text()).not.toContain('O que ela deve fazer?')
+    expect(get(wrapper, 'editor-settings').text()).toContain('Se perder o horário')
   })
 
   it('as seções do bot e do projeto envolvem todos os campos delas', async () => {
@@ -176,8 +185,8 @@ describe('AutomationEditorDialog: criar', () => {
     const { wrapper } = await mountEditor()
     await fillBasics(wrapper, 'Auditoria', 'Rode a auditoria.')
     await pickTarget(wrapper, 'project:7')
-    await pick(wrapper, 'editor-cadence', 'De hora em hora')
-    await pick(wrapper, 'editor-session', 'Reaproveitar')
+    await pick(wrapper, 'editor-cadence', 'A cada hora')
+    await pick(wrapper, 'editor-session', 'Continuar a última')
     await pick(wrapper, 'editor-grace', '3 horas')
     await pick(wrapper, 'editor-model', 'Sonnet 5')
     await get(wrapper, 'editor-precheck').setValue("gh pr list --json number -q '.[0].number'")
@@ -240,28 +249,46 @@ describe('AutomationEditorDialog: criar', () => {
     expect(get(wrapper, 'editor-target-empty').text()).toBe('Nenhum bot ou projeto bate com a busca.')
   })
 
+  it('diz a agenda em palavras e a próxima execução antes de salvar', async () => {
+    const { wrapper } = await mountEditor()
+    await get(wrapper, 'editor-time').setValue('08:30')
+    expect(get(wrapper, 'editor-next').text()).toMatch(/^Todo dia às 08:30\. A próxima execução será (hoje|amanhã) às 08:30\.$/)
+    await pick(wrapper, 'editor-cadence', 'Expressão cron')
+    expect(find(wrapper, 'editor-next').exists()).toBe(false)
+    await get(wrapper, 'editor-cron').setValue('*/5 * * * *')
+    expect(get(wrapper, 'editor-next').text()).toBe('O Maestro calcula a próxima execução ao salvar.')
+  })
+
+  it('Enter no nome salva', async () => {
+    const { wrapper } = await mountEditor()
+    await fillBasics(wrapper)
+    await get(wrapper, 'editor-name').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(sent).toHaveLength(1)
+  })
+
   it('nome vazio e prompt vazio avisam e não mandam nada', async () => {
     const { wrapper } = await mountEditor()
     await save(wrapper)
-    expect(get(wrapper, 'editor-name-error').text()).toBe('Dê um nome à automação.')
-    expect(get(wrapper, 'editor-prompt-error').text()).toBe('Diga o que ela deve fazer.')
+    expect(fieldError(wrapper, 'editor-name')).toBe('Dê um nome à automação.')
+    expect(fieldError(wrapper, 'editor-prompt')).toBe('Diga o que ela deve fazer.')
     expect(sent).toHaveLength(0)
   })
 
   it('cron vazio ou com campos errados não é enviado', async () => {
     const { wrapper } = await mountEditor()
     await fillBasics(wrapper)
-    await pick(wrapper, 'editor-cadence', 'Cron personalizado')
-    expect(get(wrapper, 'editor-cron-status').text()).toBe('Digite um cron de cinco campos.')
+    await pick(wrapper, 'editor-cadence', 'Expressão cron')
+    expect(get(wrapper, 'editor-cron-status').text()).toBe('Escreva os cinco campos, separados por espaço.')
     await save(wrapper)
-    expect(get(wrapper, 'editor-error').text()).toBe('Digite um cron de cinco campos.')
+    expect(get(wrapper, 'editor-error').text()).toBe('Escreva os cinco campos, separados por espaço.')
     await get(wrapper, 'editor-cron').setValue('* * *')
-    expect(get(wrapper, 'editor-cron-status').text()).toBe('Digite um cron válido de cinco campos antes de salvar.')
+    expect(get(wrapper, 'editor-cron-status').text()).toBe('Faltam campos: são cinco, separados por espaço.')
     await save(wrapper)
-    expect(get(wrapper, 'editor-error').text()).toBe('Digite um cron válido de cinco campos antes de salvar.')
+    expect(get(wrapper, 'editor-error').text()).toBe('Faltam campos: são cinco, separados por espaço.')
     expect(sent).toHaveLength(0)
     await get(wrapper, 'editor-cron').setValue('*/5 9-17 * * 1-5')
-    expect(get(wrapper, 'editor-cron-status').text()).toBe('Cron válido')
+    expect(get(wrapper, 'editor-cron-status').text()).toBe('Os cinco campos estão preenchidos.')
     expect(get(wrapper, 'editor-cron-fields').text()).toBe('MinutoHoraDiaMêsDia da semana')
     await save(wrapper)
     expect(sent[0]!.body.rrule).toBe('*/5 9-17 * * 1-5')
@@ -299,7 +326,8 @@ describe('AutomationEditorDialog: criar', () => {
 
   it('"Quando algo acontecer…" grava o rascunho no chat do bot e fecha', async () => {
     const { wrapper, router } = await mountEditor()
-    await pick(wrapper, 'editor-cadence', 'Quando algo acontecer…')
+    await get(wrapper, 'editor-on-events').trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('close')).toHaveLength(1)
     expect(loadDraftText('home1')).toBe('Configure uma automação que rode quando ')
     expect(router.currentRoute.value.name).toBe('bot')
@@ -309,15 +337,14 @@ describe('AutomationEditorDialog: criar', () => {
   it('para projeto não há "Quando algo acontecer…" nem "Só em eventos"', async () => {
     const { wrapper } = await mountEditor()
     await pickTarget(wrapper, 'project:7')
-    await wrapper.get('[data-test="editor-cadence"] button[aria-haspopup]').trigger('click')
-    const labels = [...document.body.querySelectorAll('[role="menuitemradio"]')].map((entry) => entry.textContent?.trim())
-    expect(labels).toEqual(['De hora em hora', 'Diária', 'Dias úteis', 'Semanal', 'Cron personalizado'])
+    expect(choices(wrapper, 'editor-cadence')).toEqual(['A cada hora', 'Todo dia', 'Dias úteis', 'Um dia da semana', 'Expressão cron'])
+    expect(find(wrapper, 'editor-on-events').exists()).toBe(false)
   })
 
   it('semanal pede o dia, e o domingo é o zero', async () => {
     const { wrapper } = await mountEditor()
     await fillBasics(wrapper)
-    await pick(wrapper, 'editor-cadence', 'Semanal')
+    await pick(wrapper, 'editor-cadence', 'Um dia da semana')
     await pick(wrapper, 'editor-day', 'Domingo')
     await save(wrapper)
     expect(sent[0]!.body.rrule).toBe('FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0')
@@ -336,6 +363,11 @@ describe('AutomationEditorDialog: editar', () => {
     expect((get(wrapper, 'editor-time').element as HTMLInputElement).value).toBe('08:30')
     expect(get(wrapper, 'editor-target').attributes('disabled')).toBeDefined()
     expect(get(wrapper, 'editor-save').text()).toBe('Salvar alterações')
+  })
+
+  it('uma pausada diz que não roda até ser retomada', async () => {
+    const { wrapper } = await mountEditor({ automation: { ...saved, enabled: false } })
+    expect(get(wrapper, 'editor-next').text()).toBe('Todo dia às 08:30. Está pausada: não roda até ser retomada.')
   })
 
   it('manda só o que mudou', async () => {
@@ -364,7 +396,7 @@ describe('AutomationEditorDialog: editar', () => {
 
     it('aparece como "Agenda personalizada", com a regra como está e sem aviso', async () => {
       const { wrapper } = await mountEditor({ automation: makeAutomation({ id: 'a1', rrule: odd }) })
-      expect(get(wrapper, 'editor-cadence').text()).toContain('Agenda personalizada')
+      expect(chosen(wrapper, 'editor-cadence')).toBe('Agenda personalizada')
       expect(get(wrapper, 'editor-custom-rule').text()).toBe(odd)
       expect(find(wrapper, 'editor-cron').exists()).toBe(false)
       expect(find(wrapper, 'editor-cron-status').exists()).toBe(false)
@@ -382,14 +414,14 @@ describe('AutomationEditorDialog: editar', () => {
     it('dá para trocar por um preset', async () => {
       const { wrapper } = await mountEditor({ automation: makeAutomation({ id: 'a1', rrule: odd }) })
       answer = () => jsonResponse({ automation: saved })
-      await pick(wrapper, 'editor-cadence', 'Diária')
+      await pick(wrapper, 'editor-cadence', 'Todo dia')
       await save(wrapper)
       expect(sent[0]!.body.rrule).toBe('FREQ=DAILY;BYHOUR=9;BYMINUTE=0')
     })
 
     it('trocar por cron começa com o campo vazio, não com a RRULE', async () => {
       const { wrapper } = await mountEditor({ automation: makeAutomation({ id: 'a1', rrule: odd }) })
-      await pick(wrapper, 'editor-cadence', 'Cron personalizado')
+      await pick(wrapper, 'editor-cadence', 'Expressão cron')
       expect((get(wrapper, 'editor-cron').element as HTMLInputElement).value).toBe('')
     })
 
@@ -405,14 +437,14 @@ describe('AutomationEditorDialog: editar', () => {
       const { wrapper } = await mountEditor({ automation: makeAutomation({ id: 'a1', rrule: '*/5 * * * *' }) })
       await get(wrapper, 'editor-cron').setValue('* * *')
       await save(wrapper)
-      expect(get(wrapper, 'editor-error').text()).toBe('Digite um cron válido de cinco campos antes de salvar.')
+      expect(get(wrapper, 'editor-error').text()).toBe('Faltam campos: são cinco, separados por espaço.')
       expect(sent).toHaveLength(0)
     })
   })
 
   it('um cron equivalente ao preset conta como a mesma agenda', async () => {
     const { wrapper } = await mountEditor({ automation: makeAutomation({ id: 'a1', rrule: '30 8 * * *' }) })
-    expect(get(wrapper, 'editor-cadence').text()).toContain('Diária')
+    expect(chosen(wrapper, 'editor-cadence')).toBe('Todo dia')
     await save(wrapper)
     expect(sent).toHaveLength(0)
     expect(wrapper.emitted('close')).toHaveLength(1)
@@ -440,7 +472,7 @@ describe('AutomationEditorDialog: editar', () => {
   it('de bot com chat salvo pela CLI: aparece pelo título e fica selecionado', async () => {
     const inChat = makeAutomation({ id: 'a1', bot: { botId: 'b1', runsIn: 'chat', resultsTo: 'chat', chat: { sessionId: 'c9', title: 'Revisões' } } })
     const { wrapper } = await mountEditor({ automation: inChat })
-    expect(get(wrapper, 'editor-runs-in').text()).toContain('Revisões')
+    expect(chosen(wrapper, 'editor-runs-in')).toBe('Revisões')
     expect(find(wrapper, 'editor-model').exists()).toBe(false)
     await pick(wrapper, 'editor-runs-in', 'Uma conversa nova')
     await pick(wrapper, 'editor-runs-in', 'Revisões')
@@ -478,7 +510,7 @@ describe('AutomationEditorDialog: editar', () => {
     const withEvents = makeAutomation({ id: 'a1', name: 'Vigia', rrule: '', on: [{ id: 'r1', source: 'github', event: 'pr_opened' }] })
     const { wrapper, router } = await mountEditor({ automation: withEvents })
     expect(get(wrapper, 'editor-event').text()).toBe('github.pr_opened')
-    expect(get(wrapper, 'editor-cadence').text()).toContain('Só em eventos')
+    expect(chosen(wrapper, 'editor-cadence')).toBe('Só em eventos')
     expect(get(wrapper, 'editor-events-edit').text()).toBe('Editar no chat')
     await get(wrapper, 'editor-events-edit').trigger('click')
     await flushPromises()
@@ -490,16 +522,14 @@ describe('AutomationEditorDialog: editar', () => {
   it('com eventos, "Quando algo acontecer…" usa o rascunho de acrescentar', async () => {
     const withEvents = makeAutomation({ id: 'a1', name: 'Vigia', on: [{ id: 'r1', source: 'github', event: 'pr_opened' }] })
     const { wrapper } = await mountEditor({ automation: withEvents })
-    await pick(wrapper, 'editor-cadence', 'Quando algo acontecer…')
+    await get(wrapper, 'editor-on-events').trigger('click')
     expect(loadDraftText('home1')).toBe('Mude a automação “Vigia” para que também rode quando ')
   })
 
   it('sem eventos não há a seção nem "Só em eventos"', async () => {
     const { wrapper } = await mountEditor({ automation: saved })
     expect(find(wrapper, 'editor-events').exists()).toBe(false)
-    await wrapper.get('[data-test="editor-cadence"] button[aria-haspopup]').trigger('click')
-    const labels = [...document.body.querySelectorAll('[role="menuitemradio"]')].map((entry) => entry.textContent?.trim())
-    expect(labels).not.toContain('Só em eventos')
-    expect(labels).toContain('Quando algo acontecer…')
+    expect(choices(wrapper, 'editor-cadence')).not.toContain('Só em eventos')
+    expect(get(wrapper, 'editor-on-events').text()).toBe('Quando algo acontecer…')
   })
 })

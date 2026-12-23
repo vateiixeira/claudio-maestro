@@ -7,6 +7,7 @@ import { automationRunRoute, automationsRoute } from '../../automations/routes'
 import { DELETE, OPEN_ON_PAGE, PAUSE, PAUSE_NAMED, PAUSED, RESUME, RESUME_NAMED, RUN_NOW } from '../../automations/texts'
 import { ROW_DELETING, ROW_FAILED, ROW_MORE, ROW_NEXT, ROW_RUNNING } from '../../automations/textsPanel'
 import { nextAtAria, ranText, upcomingAt, upcomingShort } from '../../automations/when'
+import { useAutomationToggle } from '../../automations/useAutomationToggle'
 import { useAutomationsStore } from '../../stores/automations'
 import type { Automation } from '../../types/automations'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
@@ -23,11 +24,12 @@ const router = useRouter()
 const store = useAutomationsStore()
 const descriptionId = useId()
 const busy = ref(false)
+const { busy: toggling, toggle: pauseOrResume } = useAutomationToggle()
 
 const state = computed(() => rowState(props.automation))
 const paused = computed(() => state.value === 'paused')
 const next = computed(() => (props.deleting ? null : nextAt(props.automation, props.now)))
-const blocked = computed(() => busy.value || props.deleting)
+const blocked = computed(() => busy.value || props.deleting || toggling.value.has(props.automation.id))
 
 const icon = computed(() => {
   if (props.deleting) return 'deleting'
@@ -42,7 +44,7 @@ const stateLabel = computed(() => {
   return state.value === 'paused' ? PAUSED : null
 })
 
-/** "Próximo Hoje às 18:30 · Todo dia às 18:30", or the schedule alone when nothing is coming. */
+/** "Próximo Hoje às 18:30, Todo dia às 18:30", or the schedule alone when nothing is coming. */
 const whenFact = computed(() => {
   const { schedule } = props.automation
   if (next.value === null) return schedule
@@ -92,7 +94,9 @@ async function whileBusy(action: () => Promise<boolean>): Promise<void> {
   }
 }
 
-const toggle = () => whileBusy(() => store.setEnabled(props.automation.id, !props.automation.enabled))
+async function toggle(): Promise<void> {
+  if (!blocked.value) await pauseOrResume(props.automation)
+}
 
 function onMenu(id: string): void {
   if (id === 'run') void whileBusy(() => store.runNow(props.automation.id))
@@ -108,7 +112,7 @@ function onMenu(id: string): void {
     :data-id="automation.id"
     :data-state="deleting ? 'deleting' : (state ?? undefined)"
     :title="description || undefined"
-    class="group relative flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-card focus-within:bg-card"
+    class="group relative flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm pointer-coarse:min-h-11 hover:bg-card focus-within:bg-card"
     :class="paused ? 'opacity-60' : ''"
   >
     <span
@@ -146,7 +150,7 @@ function onMenu(id: string): void {
 
     <span
       data-test="automation-actions"
-      class="absolute top-0.5 right-1 flex items-center gap-0.5 rounded-md bg-card opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-has-[[aria-expanded=true]]:opacity-100"
+      class="absolute top-0.5 right-1 flex items-center gap-0.5 rounded-md bg-card opacity-0 pointer-coarse:static pointer-coarse:translate-y-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 group-has-[[aria-expanded=true]]:opacity-100"
     >
       <button
         type="button"
@@ -154,7 +158,7 @@ function onMenu(id: string): void {
         :disabled="blocked"
         :aria-label="fill(automation.enabled ? PAUSE_NAMED : RESUME_NAMED, { name: automation.name })"
         :title="automation.enabled ? PAUSE : RESUME"
-        class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+        class="inline-flex size-7 pointer-coarse:size-11 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
         @click="toggle"
       >
         <svg v-if="automation.enabled" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg>

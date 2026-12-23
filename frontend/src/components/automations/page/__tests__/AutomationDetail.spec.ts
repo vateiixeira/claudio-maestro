@@ -49,7 +49,7 @@ describe('AutomationDetail', () => {
     const { wrapper } = await mountDetail(makeAutomation())
     expect(wrapper.get('h2').text()).toBe('Resumo diário')
     expect(text(wrapper, 'automation-detail-state')).toBe('Ativa')
-    expect(text(wrapper, 'automation-detail-line')).toBe('Todo dia às 08:30, Bot, Ana')
+    expect(text(wrapper, 'automation-detail-line')).toBe('Todo dia às 08:30AnaAtiva')
   })
 
   it('pausada ganha o selo Pausada e o Próximo run diz Pausada', async () => {
@@ -60,7 +60,7 @@ describe('AutomationDetail', () => {
 
   it('a saúde mostra o último e o próximo run', async () => {
     const { wrapper } = await mountDetail(makeAutomation({ nextRunAt: at(16, 18, 30), lastRun: makeAutomationRun({ status: 'completed', startedAt: NOW - 2 * 3600_000 }) }))
-    expect(text(wrapper, 'health-last')).toBe('Concluído há 2 h')
+    expect(text(wrapper, 'health-last')).toBe('Deu certo há 2 h')
     expect(text(wrapper, 'health-next')).toBe('Hoje às 18:30')
   })
 
@@ -71,7 +71,7 @@ describe('AutomationDetail', () => {
 
   it('o último run que falhou mostra o aviso com o erro', async () => {
     const { wrapper } = await mountDetail(makeAutomation({ lastRun: makeAutomationRun({ status: 'dispatch_failed', error: 'O bot está pausado.' }) }))
-    expect(text(wrapper, 'detail-failed')).toBe('O último run falhou. O bot está pausado.')
+    expect(text(wrapper, 'detail-failed')).toBe('A última execução falhou. O bot está pausado.')
   })
 
   it('sem falha não há o aviso', async () => {
@@ -97,22 +97,43 @@ describe('AutomationDetail', () => {
       const toggle = wrapper.get('[data-test="prompt-toggle"]')
       expect(toggle.text()).toBe('Mostrar mais')
       expect(toggle.attributes('aria-expanded')).toBe('false')
-      expect(wrapper.get('[data-test="detail-prompt"]').classes()).toContain('line-clamp-6')
+      expect(wrapper.get('[data-test="detail-prompt"]').attributes('data-cut')).toBe('true')
       await toggle.trigger('click')
       expect(toggle.text()).toBe('Mostrar menos')
       expect(toggle.attributes('aria-expanded')).toBe('true')
-      expect(wrapper.get('[data-test="detail-prompt"]').classes()).not.toContain('line-clamp-6')
+      expect(wrapper.get('[data-test="detail-prompt"]').attributes('data-cut')).toBe('false')
     })
 
     it('Copiar prompt copia o texto e diz Copiado', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined)
       vi.stubGlobal('navigator', { clipboard: { writeText } })
       const { wrapper } = await mountDetail(makeAutomation({ prompt: 'Resuma os PRs.' }))
-      expect(text(wrapper, 'prompt-copy')).toBe('Copiar prompt')
+      expect(text(wrapper, 'prompt-copy')).toBe('Copiar instruções')
       await wrapper.get('[data-test="prompt-copy"]').trigger('click')
       await flushPromises()
       expect(writeText).toHaveBeenCalledWith('Resuma os PRs.')
       expect(text(wrapper, 'prompt-copy-status')).toBe('Copiado')
+    })
+
+    it('editar um trecho salva só as instruções', async () => {
+      const bodies: unknown[] = []
+      handlers['PATCH /api/automations/a1'] = (init) => {
+        const body = JSON.parse(String(init?.body)) as { prompt: string }
+        bodies.push(body)
+        return jsonResponse({ automation: makeAutomation(body) })
+      }
+      const { wrapper } = await mountDetail(makeAutomation({ prompt: 'Resuma os PRs.' }), { editable: true })
+      await wrapper.get('[data-test="part-edit"]').trigger('click')
+      await wrapper.get('[data-test="part-field"]').setValue('Resuma os PRs abertos hoje.')
+      await wrapper.get('[data-test="part-save"]').trigger('submit')
+      await flushPromises()
+      expect(bodies).toEqual([{ prompt: 'Resuma os PRs abertos hoje.' }])
+      expect(useAutomationsStore().byId('a1')?.prompt).toBe('Resuma os PRs abertos hoje.')
+    })
+
+    it('uma espera só mostra as instruções', async () => {
+      const { wrapper } = await mountDetail(makeAutomation({ schedule: null, once: {} }), { editable: true })
+      expect(wrapper.find('[data-test="part-edit"]').exists()).toBe(false)
     })
 
     it('se não deu para copiar, diz isso', async () => {
@@ -125,19 +146,20 @@ describe('AutomationDetail', () => {
   })
 
   describe('seções', () => {
-    it('Agenda mostra Repete, Tolerância e Precheck', async () => {
+    it('Agenda mostra Repete, a tolerância e o comando de checagem', async () => {
       const { wrapper } = await mountDetail(makeAutomation({ missedRunGraceMinutes: 180, precheck: { command: 'true', timeoutSeconds: 30 } }))
       const section = wrapper.get('[data-test="section-schedule"]')
       expect(section.text()).toContain('Agenda')
       expect(text(wrapper, 'schedule-repeats')).toBe('Todo dia às 08:30')
       expect(text(wrapper, 'schedule-grace')).toBe('3 horas')
       expect(text(wrapper, 'schedule-precheck')).toBe('Ligado, 30 s')
+      expect(text(wrapper, 'schedule-precheck-command')).toBe('true')
     })
 
-    it('Execução de bot: Agente igual ao bot, o Bot e nenhuma linha de Sessão', async () => {
+    it('Execução de bot: Agente igual ao bot, o Bot e nenhuma linha de Conversa', async () => {
       const { wrapper } = await mountDetail(makeAutomation())
       const section = wrapper.get('[data-test="section-execution"]')
-      expect(section.text()).toContain('Execução')
+      expect(section.text()).toContain('Como roda')
       expect(text(wrapper, 'execution-agent')).toBe('Igual a Ana')
       expect(text(wrapper, 'execution-target')).toBe('Ana')
       expect(wrapper.get('[data-test="execution-target-label"]').text()).toBe('Bot')
@@ -169,17 +191,17 @@ describe('AutomationDetail', () => {
       expect(text(wrapper, 'execution-target')).toBe('Bot apagado')
     })
 
-    it('Execução de projeto: Agente padrão, o Projeto e a Sessão', async () => {
+    it('Execução de projeto: Agente padrão, o Projeto e a Conversa', async () => {
       const { wrapper } = await mountDetail(makeAutomation({ bot: null, projectId: 7, workspacePath: '/x', reuseSession: true }))
       expect(text(wrapper, 'execution-agent')).toBe('Padrão das Preferências')
       expect(wrapper.get('[data-test="execution-target-label"]').text()).toBe('Projeto')
       expect(text(wrapper, 'execution-target')).toBe('loja-online')
-      expect(text(wrapper, 'execution-session')).toBe('Reaproveita a sessão viva')
+      expect(text(wrapper, 'execution-session')).toBe('Continua a última conversa aberta')
     })
 
     it('a sessão nova a cada run e o modelo da automação', async () => {
       const { wrapper } = await mountDetail(makeAutomation({ bot: null, projectId: 7, reuseSession: false, model: 'haiku', effort: 'high' }))
-      expect(text(wrapper, 'execution-session')).toBe('Nova a cada run')
+      expect(text(wrapper, 'execution-session')).toBe('Nova a cada execução')
       expect(text(wrapper, 'execution-agent')).toBe('Haiku 4.5, raciocínio alto')
     })
   })
@@ -197,6 +219,7 @@ describe('AutomationDetail', () => {
       await flushPromises()
       expect(bodies).toEqual([{ enabled: false }])
       expect(useAutomationsStore().byId('a1')?.enabled).toBe(false)
+      expect(useNoticeStore().action?.label).toBe('Desfazer')
     })
 
     it('numa pausada o botão diz Retomar e manda enabled=true', async () => {
@@ -226,7 +249,7 @@ describe('AutomationDetail', () => {
       await flushPromises()
       expect(button.text()).toBe('Rodar agora')
       expect(button.attributes('disabled')).toBeUndefined()
-      expect(useNoticeStore().message).toBe('Run da automação na fila.')
+      expect(useNoticeStore().message).toBe('Execução na fila.')
     })
 
     it('Editar vem desabilitado até quem usa a página ligar o editor, e então avisa', async () => {
@@ -253,8 +276,9 @@ describe('AutomationDetail', () => {
       expect(item.textContent).toBe('Apagar automação')
       item.click()
       await flushPromises()
-      expect(wrapper.find('[data-test="automation-delete-body"]').text()).toBe('Apagar Resumo diário e o histórico de runs.')
-      await wrapper.get('[data-test="confirm-ok"]').trigger('click')
+      expect(document.body.querySelector('[role="dialog"] h2')!.textContent).toBe('Apagar a automação “Resumo diário”?')
+      expect(document.body.querySelector('[data-test="automation-delete-body"]')!.textContent).toBe('O histórico de execuções também é apagado.')
+      document.body.querySelector<HTMLElement>('[data-test="confirm-ok"]')!.click()
       await flushPromises()
       expect(useAutomationsStore().byId('a1')).toBeUndefined()
       expect(wrapper.emitted('deleted')).toHaveLength(1)
@@ -267,7 +291,8 @@ describe('AutomationDetail', () => {
       await wrapper.get('[data-test="automation-actions"]').trigger('click')
       document.body.querySelector<HTMLElement>('[data-test="more-menu-item"][data-id="delete"]')!.click()
       await flushPromises()
-      await wrapper.get('[data-test="confirm-ok"]').trigger('click')
+      document.body.querySelector<HTMLElement>('[data-test="confirm-ok"]')!.click()
+      await flushPromises()
       // The store drops the automation (the screen passes null) before `deleted` takes the page away.
       await wrapper.setProps({ automation: null })
       expect(wrapper.find('[data-test="automation-not-found"]').exists()).toBe(false)
@@ -283,7 +308,7 @@ describe('AutomationDetail', () => {
       await wrapper.get('[data-test="automation-actions"]').trigger('click')
       document.body.querySelector<HTMLElement>('[data-test="more-menu-item"][data-id="delete"]')!.click()
       await flushPromises()
-      await wrapper.get('[data-test="confirm-cancel"]').trigger('click')
+      document.body.querySelector<HTMLElement>('[data-test="confirm-cancel"]')!.click()
       await flushPromises()
       expect(useAutomationsStore().byId('a1')).toBeDefined()
       expect(wrapper.emitted('deleted')).toBeUndefined()

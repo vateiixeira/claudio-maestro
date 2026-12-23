@@ -13,9 +13,9 @@ const dontAsk = ref(false)
 </script>
 
 <template>
-  <ConfirmDialog :title="DELETE_TITLE" :confirm-label="DELETE" tone="danger" @confirm="emit('confirm', dontAsk)" @cancel="emit('cancel')">
-    <p data-test="automation-delete-body" class="m-0 text-sm text-fg-muted">{{ fill(props.kind === 'bot' ? DELETE_BOT_BODY : DELETE_PROJECT_BODY, { name: props.name }) }}</p>
-    <label class="flex cursor-pointer items-center gap-2 text-sm text-fg">
+  <ConfirmDialog :title="fill(DELETE_TITLE, { name: props.name })" :confirm-label="DELETE" tone="danger" @confirm="emit('confirm', dontAsk)" @cancel="emit('cancel')">
+    <p data-test="automation-delete-body" class="m-0 text-[0.9375rem] text-fg-muted">{{ props.kind === 'bot' ? DELETE_BOT_BODY : DELETE_PROJECT_BODY }}</p>
+    <label class="flex cursor-pointer items-center gap-2 text-sm text-fg pointer-coarse:min-h-11">
       <input v-model="dontAsk" type="checkbox" data-test="dont-ask" class="size-4 accent-primary" />
       {{ DELETE_DONT_ASK }}
     </label>

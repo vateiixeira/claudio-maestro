@@ -119,15 +119,15 @@ async function cancel(): Promise<void> {
         <dd class="m-0">{{ then }}</dd>
       </div>
     </dl>
-    <p v-else-if="state !== 'cancelled'" data-test="wait-waits-for" class="m-0 text-xs text-fg-subtle">{{ WAIT_WAITS_FOR }} {{ waitsFor }}</p>
-    <div v-if="live || state === 'waiting'" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    <p v-else-if="state !== 'cancelled'" data-test="wait-waits-for" class="m-0 text-[0.8125rem] text-fg-muted">{{ WAIT_WAITS_FOR }} {{ waitsFor }}</p>
+    <div v-if="live || state === 'waiting'" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem]">
       <RouterLink v-if="live" data-test="wait-open-automation" :to="automationRoutes.automation(facts.id)" class="text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ OPEN_AUTOMATION }}</RouterLink>
       <button
         v-if="state === 'waiting'"
         type="button"
         data-test="wait-cancel"
         :disabled="busy"
-        class="h-7 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-xs text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+        class="h-8 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-[0.8125rem] text-fg pointer-coarse:h-11 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
         @click="cancel"
       >{{ CANCEL }}</button>
     </div>

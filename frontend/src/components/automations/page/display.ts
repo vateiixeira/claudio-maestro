@@ -1,14 +1,15 @@
 import type { Automation } from '../../../types/automations'
 import { fill } from '../../../bots/texts'
 import { formatActivity } from '../../../format'
+import { ruleToSchedule, scheduleText } from '../../../automations/schedule'
 import { formatWaitTime, upcomingAt } from '../../../automations/when'
 import { isWait } from '../../../automations/rows'
-import { BOT_TARGET, DELETED_BOT, PAUSED, RUN_STATUS, RUNS_ON_EVENTS, WAIT_NO_DEADLINE, WAIT_UNTIL } from '../../../automations/texts'
-import { DETAIL_GRACE_HOUR, DETAIL_GRACE_HOURS, DETAIL_GRACE_MINUTES, DETAIL_GRACE_NONE, DETAIL_PRECHECK_NONE, DETAIL_PRECHECK_ON, LAST_RUN_DONE, LAST_RUN_FAILED } from '../../../automations/textsPage'
+import { PAUSED, RUN_STATUS, RUNS_ON_EVENTS, WAIT_NO_DEADLINE, WAIT_UNTIL } from '../../../automations/texts'
+import { DETAIL_GRACE_HOUR, DETAIL_GRACE_HOURS, DETAIL_GRACE_MINUTES, DETAIL_GRACE_NONE, DETAIL_NOT_RUN_YET, DETAIL_PRECHECK_NONE, DETAIL_PRECHECK_ON, LAST_RUN_DONE, LAST_RUN_FAILED } from '../../../automations/textsPage'
 
 // The words of the list and the detail that come from the data of an automation. Pure.
 
-const NONE = '—'
+const NO_NEXT = 'Sem previsão'
 /** The precheck times out after this many seconds when the automation does not say (`precheck.DEFAULT_TIMEOUT_S`). */
 const DEFAULT_PRECHECK_TIMEOUT_S = 60
 
@@ -17,32 +18,18 @@ function waitLine(automation: Automation, now: number): string {
   return by == null ? WAIT_NO_DEADLINE : fill(WAIT_UNTIL, { time: formatWaitTime(by, now) })
 }
 
-/** The line of the schedule: its sentence, `Roda em eventos` or the deadline of a wait. */
+/** The line of the schedule: its sentence, `Quando algo acontece` or the deadline of a wait. */
 export function scheduleLine(automation: Automation, now: number): string {
-  if (automation.schedule) return automation.schedule
+  // The backend's sentence is the last resort: a preset reads better in the words of the editor.
+  if (automation.schedule) return scheduleText(ruleToSchedule(automation.rrule)) ?? automation.schedule
   return isWait(automation) ? waitLine(automation, now) : RUNS_ON_EVENTS
 }
 
-/** The "Próximo run" cell: `Pausada`, the time, `Roda em eventos` (or the deadline of a wait) or a dash. */
+/** The next run: `Pausada`, the time, `Quando algo acontece` (or the deadline of a wait), or that there is none. */
 export function nextRunText(automation: Automation, now: number): string {
   if (!automation.enabled) return PAUSED
   if (automation.schedule === null) return scheduleLine(automation, now)
-  return automation.nextRunAt === null ? NONE : upcomingAt(automation.nextRunAt, now)
-}
-
-export interface TargetNames {
-  bot: (id: string) => string | undefined
-  project: (id: number) => string | undefined
-}
-
-/** What the automation runs on: `Bot · <name>`, `Bot apagado`, the name of the project or its folder. */
-export function targetLabel(automation: Automation, names: TargetNames): string {
-  if (automation.bot) {
-    const name = names.bot(automation.bot.botId)
-    return name === undefined ? DELETED_BOT : fill(BOT_TARGET, { name })
-  }
-  const project = automation.projectId === null ? undefined : names.project(automation.projectId)
-  return project ?? automation.workspacePath ?? NONE
+  return automation.nextRunAt === null ? NO_NEXT : upcomingAt(automation.nextRunAt, now)
 }
 
 /** The tolerance for a missed run, in words. */
@@ -65,10 +52,16 @@ export function precheckText(precheck: unknown): string {
   return fill(DETAIL_PRECHECK_ON, { timeout: timeoutText(seconds) })
 }
 
-/** The "Último run" cell: `Concluído há 2 h`, `Falhou ontem`; another status (queued, skipped) says its own name; a dash for none. */
+/** The command itself, or null when there is none. */
+export function precheckCommand(precheck: unknown): string | null {
+  const command = (precheck as { command?: unknown } | null)?.command
+  return typeof command === 'string' && command.trim() ? command : null
+}
+
+/** The last run: `Deu certo há 2 h`, `Falhou ontem`; another status (queued, skipped) says its own name; `Ainda não rodou` for none. */
 export function lastRunText(automation: Automation, now: number): string {
   const run = automation.lastRun
-  if (!run) return NONE
+  if (!run) return DETAIL_NOT_RUN_YET
   const relative = formatActivity((run.startedAt ?? run.createdAt) / 1000, new Date(now))
   if (run.status === 'dispatch_failed') return fill(LAST_RUN_FAILED, { relative })
   if (run.status === 'completed') return fill(LAST_RUN_DONE, { relative })

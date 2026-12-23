@@ -1,4 +1,4 @@
-import { createAutomation, type AutomationInfo } from './automations-support'
+import { type AutomationInfo } from './automations-support'
 import { createBot, headers, remove } from './bots-items-support'
 import { expect, test, type Page } from './fixtures'
 
@@ -38,6 +38,10 @@ async function pickMenu(page: Page, name: string, option: string) {
   await page.getByRole('menuitemradio', { name: option }).click()
 }
 
+async function pickChoice(page: Page, field: string, option: string) {
+  await page.getByTestId(field).getByRole('radio', { name: option }).click()
+}
+
 async function read(page: Page, baseURL: string | undefined, id: string): Promise<Saved> {
   const response = await page.request.get(`/api/automations/${id}`, { headers: headers(baseURL) })
   expect(response.ok(), await response.text()).toBeTruthy()
@@ -55,22 +59,23 @@ test.describe('editor de automação', () => {
     const bot = await createBot(page, baseURL, 'Bot Editor Automações')
     try {
       const dialog = await openEditor(page)
-      // As configurações ficam à direita do prompt.
+      // Um passo só: as configurações ficam abaixo das instruções, na mesma coluna.
       const prompt = await page.getByTestId('editor-prompt').boundingBox()
       const settings = await page.getByTestId('editor-settings').boundingBox()
-      expect(settings!.x).toBeGreaterThan(prompt!.x + prompt!.width - 1)
+      expect(settings!.y).toBeGreaterThan(prompt!.y + prompt!.height - 1)
 
       // Sem nome ou sem prompt, o diálogo avisa e não fecha.
       await pickTargetByKeyboard(page, 'Bot Editor', `Bot, ${bot.name}`)
       await page.getByTestId('editor-save').click()
-      await expect(page.getByTestId('editor-name-error')).toHaveText('Dê um nome à automação.')
+      await expect(page.getByTestId('editor-name-field').getByRole('alert')).toHaveText('Dê um nome à automação.')
       await page.getByTestId('editor-name').fill('Resumo matinal do editor')
       await page.getByTestId('editor-save').click()
-      await expect(page.getByTestId('editor-prompt-error')).toHaveText('Diga o que ela deve fazer.')
+      await expect(page.getByTestId('editor-prompt-field').getByRole('alert')).toHaveText('Diga o que ela deve fazer.')
       await page.getByTestId('editor-prompt').fill('Resuma as novidades do dia')
 
-      await expect(page.getByTestId('editor-cadence')).toContainText('Diária')
+      await expect(page.getByTestId('editor-cadence').getByRole('radio', { name: 'Todo dia' })).toBeChecked()
       await page.getByTestId('editor-time').fill('08:30')
+      await expect(page.getByTestId('editor-next')).toContainText('Todo dia às 08:30. A próxima execução será')
       await expect(page.getByTestId('editor-footer')).toHaveText('Depois de salva, roda sozinha até ser pausada.')
       await page.getByTestId('editor-save').click()
 
@@ -97,7 +102,7 @@ test.describe('editor de automação', () => {
       await expect(page.getByTestId('editor-target')).toBeDisabled()
       await expect(page.getByTestId('editor-name')).toHaveValue('Resumo matinal do editor')
       await expect(page.getByTestId('editor-time')).toHaveValue('08:30')
-      await pickMenu(page, 'Cadência', 'Dias úteis')
+      await pickChoice(page, 'editor-cadence', 'Dias úteis')
       await expect(page.getByTestId('editor-time')).toHaveValue('08:30')
       await page.getByTestId('editor-save').click()
       await expect(page.getByTestId('notice-text')).toHaveText('Automação alterada.')
@@ -125,7 +130,7 @@ test.describe('editor de automação', () => {
       await expect(page.getByTestId('editor-grace')).toContainText('12 horas')
       await page.getByTestId('editor-name').fill('Varredura horária do editor')
       await page.getByTestId('editor-prompt').fill('Confira o estado do projeto')
-      await pickMenu(page, 'Cadência', 'De hora em hora')
+      await pickChoice(page, 'editor-cadence', 'A cada hora')
       await page.getByTestId('editor-minute').fill('15')
       await page.getByTestId('editor-save').click()
       await expect(dialog).toHaveCount(0)
@@ -140,7 +145,7 @@ test.describe('editor de automação', () => {
       await page.getByTestId('editor-target-option').filter({ hasText: PROJECT }).click()
       await page.getByTestId('editor-name').fill('Sem tolerância do editor')
       await page.getByTestId('editor-prompt').fill('Rode sem esperar por horários perdidos')
-      await pickMenu(page, 'Tolerância', 'Sem tolerância')
+      await pickMenu(page, 'Se perder o horário', 'Sem tolerância')
       await expect(page.getByTestId('editor-grace')).toContainText('Sem tolerância')
       await page.getByTestId('editor-save').click()
       await expect(page.getByTestId('editor-error')).toHaveCount(0)
@@ -170,7 +175,7 @@ test.describe('editor de automação', () => {
 
       await page.goto(`/automacoes?automation=${automation.id}`)
       await page.getByTestId('automation-edit').click()
-      await expect(page.getByTestId('editor-cadence')).toContainText('Agenda personalizada')
+      await expect(page.getByTestId('editor-cadence').getByRole('radio', { name: 'Agenda personalizada' })).toBeChecked()
       await expect(page.getByTestId('editor-custom-rule')).toHaveText(rrule)
       await page.getByTestId('editor-name').fill('Segunda quarta sexta renomeada')
       await page.getByTestId('editor-save').click()
@@ -184,12 +189,10 @@ test.describe('editor de automação', () => {
     }
   })
 
-  test('em tela estreita a barra de configurações desce abaixo do prompt', async ({ page }) => {
+  test('em tela estreita os botões continuam à vista e Esc fecha', async ({ page }) => {
     await page.setViewportSize({ width: 520, height: 800 })
     await openEditor(page)
-    const prompt = await page.getByTestId('editor-prompt').boundingBox()
-    const settings = await page.getByTestId('editor-settings').boundingBox()
-    expect(settings!.y).toBeGreaterThanOrEqual(prompt!.y + prompt!.height - 1)
+    await expect(page.getByTestId('editor-save')).toBeInViewport()
     // Esc fecha o diálogo.
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('automation-editor')).toHaveCount(0)

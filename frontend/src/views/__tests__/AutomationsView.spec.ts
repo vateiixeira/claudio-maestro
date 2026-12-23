@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router'
 import AutomationsView from '../AutomationsView.vue'
 import { createAppRouter } from '../../router'
 import { useBotsStore } from '../../stores/bots'
-import { jsonResponse, makeAutomation, makeBot, routeFetch } from '../../test/factories'
+import { jsonResponse, makeAutomation, makeAutomationRun, makeBot, routeFetch } from '../../test/factories'
 import { useNoticeStore } from '../../stores/notice'
 import type { Automation } from '../../types/automations'
 
@@ -49,8 +49,26 @@ describe('AutomationsView', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.automation).toBe('a1')
     expect(wrapper.get('[data-test="automation-detail"] h2').text()).toBe('Resumo diário')
-    expect(wrapper.find('[data-test="automation-list"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="automation-new"]').exists()).toBe(false)
+    // The list stays beside it, with the open one marked.
+    expect(wrapper.get('[data-test="automation-row"][data-id="a1"]').attributes('data-selected')).toBe('true')
+  })
+
+  it('abrir e fechar o detalhe não perde a busca nem os filtros', async () => {
+    const { wrapper, router } = await mountAt('/automacoes?busca=resumo&estado=enabled')
+    await wrapper.get('[data-test="automation-row"][data-id="a1"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ busca: 'resumo', estado: 'enabled', automation: 'a1' })
+    await wrapper.get('[data-test="automation-back"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ busca: 'resumo', estado: 'enabled' })
+  })
+
+  it('a linha abaixo do título conta as ativas, diz a próxima e a que falhou', async () => {
+    const { wrapper } = await mountAt('/automacoes', [
+      makeAutomation({ id: 'a1', name: 'Resumo', nextRunAt: new Date(2099, 0, 5, 9).getTime() }),
+      makeAutomation({ id: 'a2', name: 'Faxina', enabled: false, lastRun: makeAutomationRun({ status: 'dispatch_failed' }) }),
+    ])
+    expect(wrapper.get('.page-lead').text()).toBe('1 ativa e 1 pausada. A próxima é Resumo, 5 jan, 09h. Faxina falhou na última execução.')
   })
 
   it('o endereço com ?automation= abre direto o detalhe', async () => {

@@ -1,4 +1,4 @@
-import type { RouteLocationRaw } from 'vue-router'
+import type { LocationQuery, RouteLocationRaw } from 'vue-router'
 
 // The pages of the automations. The route records live in `router/index.ts` (they import the views, and the views import this).
 
@@ -26,4 +26,13 @@ export function automationRunsRoute(automationId: string): RouteLocationRaw {
 
 export function automationRunRoute(runId: string): RouteLocationRaw {
   return { name: AUTOMATION_RUN_ROUTE, params: { runId } }
+}
+
+/** The same address with another automation (or none) open: the filters of the list stay. */
+export function withAutomation(query: LocationQuery, automation: string | null): RouteLocationRaw {
+  const next: LocationQuery = { ...query }
+  delete next.nova
+  delete next.automation
+  if (automation) next.automation = automation
+  return { name: AUTOMATIONS_ROUTE, query: next }
 }

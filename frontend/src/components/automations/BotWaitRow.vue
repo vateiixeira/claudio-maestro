@@ -36,7 +36,7 @@ async function cancel(): Promise<void> {
     data-test="wait-row"
     :data-id="automation.id"
     :title="deadline"
-    class="group relative flex h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-card focus-within:bg-card"
+    class="group relative flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm pointer-coarse:min-h-11 hover:bg-card focus-within:bg-card"
   >
     <span data-test="automation-icon" data-icon="wait" class="flex size-4 shrink-0 items-center justify-center text-fg-subtle" aria-hidden="true">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></svg>
@@ -49,7 +49,7 @@ async function cancel(): Promise<void> {
       :disabled="busy"
       :aria-label="fill(WAIT_CANCEL_NAMED, { name: automation.name })"
       :aria-describedby="descriptionId"
-      class="absolute top-1/2 right-1 -translate-y-1/2 cursor-pointer rounded-md border-0 bg-card px-2 py-0.5 text-xs text-fg-muted opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-elevated hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+      class="absolute top-1/2 right-1 -translate-y-1/2 cursor-pointer rounded-md border-0 bg-card px-2 py-0.5 text-[0.8125rem] text-fg-muted opacity-0 pointer-coarse:static pointer-coarse:h-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-elevated hover:text-fg focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
       @click="cancel"
     >{{ CANCEL }}</button>
   </li>

@@ -22,27 +22,27 @@ test.describe('histórico e página do run', () => {
       await expect(page.getByTestId('recent-run')).toHaveCount(2)
 
       const all = page.getByTestId('automation-all-runs')
-      await expect(all).toHaveText('Todos os 2 runs')
+      await expect(all).toHaveText('Todas as 2 execuções')
       await all.click()
 
       // Histórico: resumo, colunas, duas linhas concluídas.
       await expect(page).toHaveURL(new RegExp(`/automacoes/${automation.id}/runs$`))
       await expect(page.getByTestId('history-name')).toHaveText('Automação dos runs')
-      await expect(page.getByTestId('history-summary')).toHaveText('2 runs, 2 concluídos')
-      await expect(page.getByTestId('history-columns')).toContainText('Run')
+      await expect(page.getByTestId('history-summary')).toHaveText('2 execuções, 2 deram certo')
+      await expect(page.getByTestId('history-columns')).toContainText('Execução')
       await expect(page.getByTestId('history-columns')).toContainText('Resultado')
       const rows = page.getByTestId('history-run')
       await expect(rows).toHaveCount(2)
-      await expect(rows.getByTestId('history-run-result')).toHaveText(['Concluído', 'Concluído'])
+      await expect(rows.getByTestId('history-run-result')).toHaveText(['Deu certo', 'Deu certo'])
       await expect(page.getByTestId('history-more')).toHaveCount(0)
 
       // A página do run: título, pílula, gatilho, saída do agente falso.
       await rows.first().click()
       await expect(page).toHaveURL(/\/automacoes\/runs\/[^/]+$/)
-      await expect(page.getByTestId('run-title')).toHaveText('Run #2')
-      await expect(page.getByTestId('run-status')).toHaveText('Concluído')
-      await expect(page.getByTestId('run-meta')).toContainText('Rodar agora')
-      await expect(page.getByTestId('run-output-title')).toHaveText('Saída')
+      await expect(page.getByTestId('run-title')).toHaveText('Execução 2')
+      await expect(page.getByTestId('run-status')).toHaveText('Deu certo')
+      await expect(page.getByTestId('run-meta')).toContainText('A pedido')
+      await expect(page.getByTestId('run-output-title')).toHaveText('Resposta')
       await expect(page.getByTestId('run-output-body')).toContainText(`Resposta de teste: ${prompt}`)
       await expect(page.getByTestId('run-rerun')).toHaveCount(0)
       await expect(page.getByTestId('run-back')).toHaveText('Automação dos runs')
@@ -63,7 +63,7 @@ test.describe('histórico e página do run', () => {
 
       // Abrir a automação leva ao detalhe.
       await rows.last().click()
-      await expect(page.getByTestId('run-title')).toHaveText('Run #1')
+      await expect(page.getByTestId('run-title')).toHaveText('Execução 1')
       await page.getByTestId('run-open-automation').click()
       await expect(page).toHaveURL(new RegExp(`/automacoes\\?automation=${automation.id}`))
     } finally {
@@ -73,7 +73,7 @@ test.describe('histórico e página do run', () => {
 
   test('um run que não existe mostra o aviso e o caminho de volta', async ({ page, consoleErrors }) => {
     await page.goto('/automacoes/runs/00000000-0000-4000-8000-000000000000')
-    await expect(page.getByTestId('run-not-found')).toContainText('Este run não existe mais')
+    await expect(page.getByTestId('run-not-found')).toContainText('Esta execução não existe mais')
     await page.getByTestId('run-go-back').click()
     await expect(page).toHaveURL(/\/automacoes$/)
     await expect(page.getByTestId('automations-page')).toBeVisible()

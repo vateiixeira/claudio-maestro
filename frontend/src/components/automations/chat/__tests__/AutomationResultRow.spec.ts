@@ -82,7 +82,7 @@ describe('AutomationResultRow', () => {
     const w = await row()
     await open(w)
     const link = w.get('[data-test="result-open-run"]')
-    expect(link.text()).toBe('Abrir run')
+    expect(link.text()).toBe('Abrir execução')
     expect(link.attributes('href')).toBe('/automacoes/runs/r1')
   })
 })

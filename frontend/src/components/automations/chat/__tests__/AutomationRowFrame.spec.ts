@@ -71,7 +71,7 @@ describe('AutomationRowFrame', () => {
   })
 
   it('o nome acessível pode ser trocado', () => {
-    const w = frame({ label: 'Run de automação. Agendada: Resumo.' })
-    expect(w.get('[data-test="automation-row-toggle"]').attributes('aria-label')).toBe('Run de automação. Agendada: Resumo.')
+    const w = frame({ label: 'Execução de automação. Agendada: Resumo.' })
+    expect(w.get('[data-test="automation-row-toggle"]').attributes('aria-label')).toBe('Execução de automação. Agendada: Resumo.')
   })
 })

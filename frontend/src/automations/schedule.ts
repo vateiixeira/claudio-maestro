@@ -128,3 +128,46 @@ export function cronState(cron: string): 'empty' | 'invalid' | 'ok' {
   if (text === '') return 'empty'
   return text.split(/\s+/).length === 5 ? 'ok' : 'invalid'
 }
+
+/** `às 9h`, `às 08:30`: the hour as a person says it. */
+function atTime(time: string): string {
+  const { hour, minute } = parts(time)
+  return minute === 0 ? `às ${hour}h` : `às ${clock(hour, minute)}`
+}
+
+const WEEKDAY_SENTENCES = ['Todo domingo', 'Toda segunda', 'Toda terça', 'Toda quarta', 'Toda quinta', 'Toda sexta', 'Todo sábado']
+
+/** The schedule as a sentence ("Todo dia às 9h"), for the presets; null for any other rule (the backend writes that one). */
+export function scheduleText(schedule: EditorSchedule): string | null {
+  switch (schedule.cadence) {
+    case 'hourly': return schedule.minute === 0 ? 'A cada hora' : `A cada hora, no minuto ${schedule.minute}`
+    case 'daily': return `Todo dia ${atTime(schedule.time)}`
+    case 'weekdays': return `Dias úteis ${atTime(schedule.time)}`
+    case 'weekly': return `${WEEKDAY_SENTENCES[schedule.day] ?? WEEKDAY_SENTENCES[DEFAULT_DAY]} ${atTime(schedule.time)}`
+    default: return null
+  }
+}
+
+/** When a preset would run next, in the time zone of this browser; null for what only the backend can tell (a cron, an event). */
+export function nextOccurrence(schedule: EditorSchedule, now: number): number | null {
+  const next = new Date(now)
+  next.setSeconds(0, 0)
+  if (schedule.cadence === 'hourly') {
+    next.setMinutes(schedule.minute)
+    if (next.getTime() <= now) next.setHours(next.getHours() + 1)
+    return next.getTime()
+  }
+  const { hour, minute } = parts(schedule.time)
+  const runsOn = (day: number) => {
+    if (schedule.cadence === 'daily') return true
+    if (schedule.cadence === 'weekdays') return day >= 1 && day <= 5
+    return schedule.cadence === 'weekly' && day === schedule.day
+  }
+  next.setHours(hour, minute)
+  for (let i = 0; i <= 7; i++) {
+    if (next.getTime() > now && runsOn(next.getDay())) return next.getTime()
+    next.setDate(next.getDate() + 1)
+    next.setHours(hour, minute)
+  }
+  return null
+}

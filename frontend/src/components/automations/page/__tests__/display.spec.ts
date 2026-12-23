@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { graceText, lastRunText, nextRunText, precheckText, scheduleLine, targetLabel } from '../display'
+import { graceText, lastRunText, nextRunText, precheckCommand, precheckText, scheduleLine } from '../display'
 import { makeAutomation, makeAutomationRun } from '../../../../test/factories'
 
 const NOW = new Date(2026, 11, 16, 10, 0, 0).getTime()
@@ -14,37 +14,26 @@ describe('nextRunText', () => {
     expect(nextRunText(makeAutomation({ nextRunAt: at(17, 9) }), NOW)).toBe('Amanhã às 09h')
   })
   it('só eventos diz Roda em eventos', () => {
-    expect(nextRunText(makeAutomation({ schedule: null, nextRunAt: null, on: [{}] }), NOW)).toBe('Roda em eventos')
+    expect(nextRunText(makeAutomation({ schedule: null, nextRunAt: null, on: [{}] }), NOW)).toBe('Quando algo acontece')
   })
   it('uma espera mostra o prazo ou diz Sem prazo', () => {
     expect(nextRunText(makeAutomation({ schedule: null, once: { by: at(18, 17) } }), NOW)).toBe('Até sex 17h')
     expect(nextRunText(makeAutomation({ schedule: null, once: {} }), NOW)).toBe('Sem prazo')
   })
-  it('sem horário previsto mostra um traço', () => {
-    expect(nextRunText(makeAutomation({ nextRunAt: null }), NOW)).toBe('—')
+  it('sem horário previsto diz que não há previsão', () => {
+    expect(nextRunText(makeAutomation({ nextRunAt: null }), NOW)).toBe('Sem previsão')
   })
 })
 
 describe('scheduleLine', () => {
-  it('usa a frase da agenda', () => {
-    expect(scheduleLine(makeAutomation({ schedule: 'Todo dia às 08:30' }), NOW)).toBe('Todo dia às 08:30')
+  it('escreve por extenso as agendas conhecidas e usa a frase do servidor nas outras', () => {
+    expect(scheduleLine(makeAutomation(), NOW)).toBe('Todo dia às 08:30')
+    expect(scheduleLine(makeAutomation({ rrule: 'FREQ=HOURLY;BYMINUTE=0', schedule: 'De hora em hora, aos :00' }), NOW)).toBe('A cada hora')
+    expect(scheduleLine(makeAutomation({ rrule: '0 9 1 * *', schedule: 'Cron 0 9 1 * *' }), NOW)).toBe('Cron 0 9 1 * *')
   })
   it('sem agenda diz Roda em eventos, e a espera diz o prazo', () => {
-    expect(scheduleLine(makeAutomation({ schedule: null }), NOW)).toBe('Roda em eventos')
+    expect(scheduleLine(makeAutomation({ schedule: null }), NOW)).toBe('Quando algo acontece')
     expect(scheduleLine(makeAutomation({ schedule: null, once: { by: at(18, 17) } }), NOW)).toBe('Até sex 17h')
-  })
-})
-
-describe('targetLabel', () => {
-  const names = { bot: (id: string) => (id === 'b1' ? 'Maestro' : undefined), project: (id: number) => (id === 7 ? 'Loja' : undefined) }
-  it('bot com nome, bot apagado e projeto', () => {
-    expect(targetLabel(makeAutomation(), names)).toBe('Bot, Maestro')
-    expect(targetLabel(makeAutomation({ bot: { botId: 'x', runsIn: 'new', resultsTo: 'chat' } }), names)).toBe('Bot apagado')
-    expect(targetLabel(makeAutomation({ bot: null, projectId: 7 }), names)).toBe('Loja')
-  })
-  it('projeto desconhecido cai para a pasta', () => {
-    expect(targetLabel(makeAutomation({ bot: null, projectId: 9, workspacePath: '/tmp/loja' }), names)).toBe('/tmp/loja')
-    expect(targetLabel(makeAutomation({ bot: null, projectId: null, workspacePath: null }), names)).toBe('—')
   })
 })
 
@@ -68,12 +57,20 @@ describe('precheckText', () => {
   })
 })
 
+describe('precheckCommand', () => {
+  it('traz o comando, e nada quando não há', () => {
+    expect(precheckCommand({ command: 'test -f pronto' })).toBe('test -f pronto')
+    expect(precheckCommand({ command: ' ' })).toBeNull()
+    expect(precheckCommand(null)).toBeNull()
+  })
+})
+
 describe('lastRunText', () => {
   const run = (status: Parameters<typeof makeAutomationRun>[0] = {}) => makeAutomation({ lastRun: makeAutomationRun({ startedAt: NOW - 2 * 3600_000, ...status }) })
   it('concluído, falhou, outro status e nunca rodou', () => {
-    expect(lastRunText(run({ status: 'completed' }), NOW)).toBe('Concluído há 2 h')
+    expect(lastRunText(run({ status: 'completed' }), NOW)).toBe('Deu certo há 2 h')
     expect(lastRunText(run({ status: 'dispatch_failed' }), NOW)).toBe('Falhou há 2 h')
-    expect(lastRunText(run({ status: 'skipped_missed' }), NOW)).toBe('Pulado há 2 h')
-    expect(lastRunText(makeAutomation({ lastRun: null }), NOW)).toBe('—')
+    expect(lastRunText(run({ status: 'skipped_missed' }), NOW)).toBe('Pulada há 2 h')
+    expect(lastRunText(makeAutomation({ lastRun: null }), NOW)).toBe('Ainda não rodou')
   })
 })

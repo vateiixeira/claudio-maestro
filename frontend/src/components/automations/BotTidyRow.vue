@@ -71,7 +71,7 @@ function onMenu(id: string): void {
     data-test="tidy-row"
     :data-state="state ?? undefined"
     :title="description"
-    class="group relative flex h-8 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-card focus-within:bg-card"
+    class="group relative flex min-h-8 items-center gap-2 rounded-md px-1.5 text-sm pointer-coarse:min-h-11 hover:bg-card focus-within:bg-card"
     :class="paused ? 'opacity-60' : ''"
   >
     <span
@@ -96,7 +96,7 @@ function onMenu(id: string): void {
 
     <span
       data-test="routine-actions"
-      class="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-card opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-has-[[aria-expanded=true]]:opacity-100"
+      class="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 rounded-md bg-card opacity-0 pointer-coarse:static pointer-coarse:translate-y-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 group-has-[[aria-expanded=true]]:opacity-100"
     >
       <button
         type="button"
@@ -104,7 +104,7 @@ function onMenu(id: string): void {
         :disabled="busy"
         :aria-label="toggleLabel"
         :title="on ? PAUSE : RESUME"
-        class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+        class="inline-flex size-7 pointer-coarse:size-11 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
         @click="toggle"
       >
         <svg v-if="on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6v12M15 6v12" /></svg>

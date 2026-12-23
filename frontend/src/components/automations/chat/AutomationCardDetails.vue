@@ -121,8 +121,8 @@ function editInChat(): void {
 
 <template>
   <div data-test="card-details" class="@container flex flex-col gap-3">
-    <p v-if="state === 'loading'" data-test="card-loading" role="status" class="m-0 text-xs text-fg-subtle">{{ CARD_LOADING }}</p>
-    <p v-else-if="state === 'deleted'" data-test="card-deleted" class="m-0 text-xs text-fg-subtle">{{ CARD_DELETED }}</p>
+    <p v-if="state === 'loading'" data-test="card-loading" role="status" class="m-0 text-[0.8125rem] text-fg-muted">{{ CARD_LOADING }}</p>
+    <p v-else-if="state === 'deleted'" data-test="card-deleted" class="m-0 text-[0.8125rem] text-fg-muted">{{ CARD_DELETED }}</p>
     <p v-else-if="state === 'failed'" data-test="card-load-failed" role="alert" class="m-0 text-xs text-diff-del-fg">{{ CARD_LOAD_FAILED }}</p>
     <template v-else-if="automation">
       <div class="grid grid-cols-1 gap-x-6 gap-y-3 @md:grid-cols-2">
@@ -154,7 +154,7 @@ function editInChat(): void {
                 class="flex min-w-0 items-baseline gap-2 rounded text-fg no-underline hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <span class="min-w-0 truncate">{{ runTitle(run) }}</span>
-                <span class="shrink-0 text-xs text-fg-subtle">{{ runWhen(run) }}</span>
+                <span class="shrink-0 text-[0.8125rem] text-fg-muted">{{ runWhen(run) }}</span>
               </RouterLink>
             </li>
           </ul>
@@ -167,13 +167,13 @@ function editInChat(): void {
           type="button"
           data-test="card-run-now"
           :disabled="busy"
-          class="h-7 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-xs text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
+          class="h-8 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-[0.8125rem] text-fg pointer-coarse:h-11 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50"
           @click="runNow"
         >{{ RUN_NOW }}</button>
         <button
           type="button"
           data-test="card-edit"
-          class="h-7 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-xs text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+          class="h-8 cursor-pointer rounded-md border border-line-strong bg-transparent px-2.5 text-[0.8125rem] text-fg pointer-coarse:h-11 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
           @click="editInChat"
         >{{ CARD_EDIT_IN_CHAT }}</button>
         <span class="grow" />
@@ -185,7 +185,7 @@ function editInChat(): void {
           @update:model-value="setEnabled"
         />
       </div>
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem]">
         <RouterLink data-test="card-open-page" :to="links.page(botId)" class="text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ CARD_OPEN_PAGE }}</RouterLink>
         <RouterLink data-test="card-open-automation" :to="links.automation(automation.id)" class="text-fg-muted underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">{{ OPEN_AUTOMATION }}</RouterLink>
       </div>

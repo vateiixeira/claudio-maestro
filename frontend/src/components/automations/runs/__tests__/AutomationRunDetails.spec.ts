@@ -48,11 +48,11 @@ describe('AutomationRunDetails', () => {
     const { wrapper } = await mountRun(makeAutomationRun({
       runNumber: 3, status: 'completed', scheduledFor: at(9), startedAt: at(9, 0, 5), outputSnapshot: 'Tudo **certo** hoje.',
     }))
-    expect(text(wrapper, 'run-title')).toBe('Run #3')
-    expect(text(wrapper, 'run-status')).toBe('Concluído')
-    expect(text(wrapper, 'run-meta')).toBe('Agendado 09h, Agendada')
+    expect(text(wrapper, 'run-title')).toBe('Execução 3')
+    expect(text(wrapper, 'run-status')).toBe('Deu certo')
+    expect(text(wrapper, 'run-meta')).toBe('Prevista para 09h, Agendada')
     expect(wrapper.get('[data-test="run-output-body"] strong').text()).toBe('certo')
-    expect(text(wrapper, 'run-output-title')).toBe('Saída')
+    expect(text(wrapper, 'run-output-title')).toBe('Resposta')
     expect(wrapper.find('[data-test="run-failed"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="run-precheck"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="run-output-truncated"]').exists()).toBe(false)
@@ -65,12 +65,12 @@ describe('AutomationRunDetails', () => {
 
   it('começou mais de um minuto depois do agendado: mostra os dois horários', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ scheduledFor: at(9), startedAt: at(9, 3), trigger: 'scheduled' }))
-    expect(text(wrapper, 'run-meta')).toBe('Agendado 09h, Iniciado 09:03, Agendada')
+    expect(text(wrapper, 'run-meta')).toBe('Prevista para 09h, Começou 09:03, Agendada')
   })
 
   it('run manual, sem horário agendado, diz quando iniciou', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ scheduledFor: null, startedAt: at(9, 30), trigger: 'manual' }))
-    expect(text(wrapper, 'run-meta')).toBe('Iniciado 09:30, Rodar agora')
+    expect(text(wrapper, 'run-meta')).toBe('Começou 09:30, A pedido')
   })
 
   it('sem número, o título é o horário agendado', async () => {
@@ -80,24 +80,24 @@ describe('AutomationRunDetails', () => {
 
   it('run que falhou: o erro vem junto, e a saída diz que não há', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ status: 'dispatch_failed', error: 'O agente não respondeu.' }))
-    expect(text(wrapper, 'run-failed')).toBe('O run falhou. O agente não respondeu.')
-    expect(text(wrapper, 'run-no-output')).toBe('Sem saída.')
+    expect(text(wrapper, 'run-failed')).toBe('A execução falhou. O agente não respondeu.')
+    expect(text(wrapper, 'run-no-output')).toBe('Sem resposta guardada.')
     expect(wrapper.get('[data-test="run-status"]').attributes('data-status')).toBe('dispatch_failed')
   })
 
   it('run que falhou sem erro usa o texto de reserva', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ status: 'dispatch_failed', error: null }))
-    expect(text(wrapper, 'run-failed')).toBe('O run falhou.')
+    expect(text(wrapper, 'run-failed')).toBe('A execução falhou.')
   })
 
   it('pulado pelo precheck: o código e o fim da saída do comando', async () => {
     const lines = Array.from({ length: 30 }, (_, i) => `linha ${i + 1}`).join('\n')
     const { wrapper } = await mountRun(makeAutomationRun({
-      status: 'skipped_precheck', error: 'O precheck saiu com o código 2.',
+      status: 'skipped_precheck', error: 'O comando de checagem saiu com o código 2.',
       precheckResult: { exitCode: 2, timedOut: false, error: null, stdout: lines, stderr: 'deu ruim\n' },
     }))
-    expect(text(wrapper, 'run-status')).toBe('Pulado pelo precheck')
-    expect(wrapper.get('[data-test="run-precheck-title"]').text()).toBe('Precheck')
+    expect(text(wrapper, 'run-status')).toBe('Pulada pela checagem')
+    expect(wrapper.get('[data-test="run-precheck-title"]').text()).toBe('Comando de checagem')
     expect(text(wrapper, 'run-precheck-exit')).toBe('Saiu com o código 2')
     const tail = text(wrapper, 'run-precheck-output')
     expect(tail).toContain('deu ruim')
@@ -118,12 +118,12 @@ describe('AutomationRunDetails', () => {
 
   it('saída cortada avisa do limite', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ outputSnapshot: 'abc', outputTruncated: true }))
-    expect(text(wrapper, 'run-output-truncated')).toBe('Saída cortada em 8.000 caracteres.')
+    expect(text(wrapper, 'run-output-truncated')).toBe('Resposta cortada em 8.000 caracteres.')
   })
 
   it('run ainda andando chama a saída de última saída salva', async () => {
     const { wrapper } = await mountRun(makeAutomationRun({ status: 'dispatched', outputSnapshot: 'parcial' }))
-    expect(text(wrapper, 'run-output-title')).toBe('Última saída salva')
+    expect(text(wrapper, 'run-output-title')).toBe('Última resposta guardada')
   })
 
   it.each([
@@ -146,7 +146,7 @@ describe('AutomationRunDetails', () => {
     await wrapper.get('[data-test="run-rerun"]').trigger('click')
     await flushPromises()
     expect(posts).toEqual(['run'])
-    expect(useNoticeStore().message).toBe('Run da automação na fila.')
+    expect(useNoticeStore().message).toBe('Execução na fila.')
   })
 
   it('"Abrir automação" leva ao detalhe da automação', async () => {
@@ -185,7 +185,7 @@ describe('AutomationRunDetails', () => {
 
   it('run que não existe: avisa e oferece voltar', async () => {
     const { wrapper } = await mountRun(null)
-    expect(text(wrapper, 'run-not-found')).toContain('Este run não existe mais')
+    expect(text(wrapper, 'run-not-found')).toContain('Esta execução não existe mais')
     const back = wrapper.get('[data-test="run-go-back"]')
     expect(back.text()).toBe('Ir para Automações')
     expect(back.attributes('href')).toBe('/automacoes')
@@ -199,7 +199,7 @@ describe('AutomationRunDetails', () => {
     status = 'completed'
     useAutomationsStore().version++
     await flushPromises()
-    expect(text(wrapper, 'run-status')).toBe('Concluído')
+    expect(text(wrapper, 'run-status')).toBe('Deu certo')
   })
 
   it('Esc volta à página de onde veio', async () => {

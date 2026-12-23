@@ -17,7 +17,8 @@ onMounted(() => { void store.load() })
 
 <template>
   <PageFrame :title="PAGE_TITLE" data-test="automation-runs-page">
-    <p v-if="!store.loaded && store.failed" data-test="automations-load-failed" role="alert" class="m-0 py-8 text-center text-sm text-diff-del-fg">{{ LOAD_FAILED }}</p>
+    <p v-if="!store.loaded && store.failed" data-test="automations-load-failed" role="alert" class="m-0 py-8 text-sm text-diff-del-fg">{{ LOAD_FAILED }}</p>
     <AutomationRunHistory v-else-if="store.loaded" :automation-id="id" :now="now" />
+    <div v-else class="page-skeleton" aria-hidden="true"><span /><span /><span /></div>
   </PageFrame>
 </template>

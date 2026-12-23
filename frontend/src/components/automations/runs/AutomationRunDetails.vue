@@ -8,7 +8,7 @@ import { OPEN_AUTOMATION, RUN_FAILURE_FALLBACK, RUN_STATUS, TRIGGER_LABEL } from
 import { DETAIL_GO_BACK } from '../../../automations/textsPage'
 import {
   RUN_ANSWERED_IN_CHAT, RUN_FAILED, RUN_LATEST_OUTPUT, RUN_NO_OUTPUT, RUN_NOT_FOUND, RUN_OUTPUT, RUN_OUTPUT_TRUNCATED, RUN_PRECHECK,
-  RUN_PRECHECK_EXIT, RUN_RERUN, RUN_SCHEDULED_AT, RUN_STARTED_AT, RUN_VIEW_CONVERSATION,
+  RUN_PRECHECK_EXIT, RUN_PRECHECK_HELP, RUN_RERUN, RUN_SCHEDULED_AT, RUN_STARTED_AT, RUN_VIEW_CONVERSATION,
 } from '../../../automations/textsRuns'
 import { fill } from '../../../bots/texts'
 import { onCodeCopyClick } from '../../../conversation/codeCopy'
@@ -16,7 +16,9 @@ import { renderMarkdown } from '../../../conversation/markdown'
 import { useAutomationsStore } from '../../../stores/automations'
 import type { AutomationRun } from '../../../types/automations'
 import IconBack from '../../icons/IconBack.vue'
-import { BTN } from '../../ui/buttonStyles'
+import { BTN, BTN_QUIET } from '../../ui/buttonStyles'
+import GroupHeader from '../../ui/GroupHeader.vue'
+import RunResultIcon from '../RunResultIcon.vue'
 import { canRerun, conversationRoute, precheckFacts, runTime, runTitle, startedLate } from './display'
 import { useEscapeBack } from './useEscapeBack'
 
@@ -87,55 +89,53 @@ async function rerun(found: AutomationRun): Promise<void> {
   }
 }
 
-const SECTION_TITLE = 'm-0 mb-1 text-xs font-semibold text-fg-subtle'
-const pillTone = (status: AutomationRun['status']) => (status === 'dispatch_failed' ? 'border-diff-del-fg/40 text-diff-del-fg' : status === 'completed' ? 'border-line text-fg' : 'border-line text-fg-muted')
+const statusTone = (status: AutomationRun['status']) => (status === 'dispatch_failed' ? 'text-diff-del-fg' : status === 'completed' ? 'text-ok' : 'text-fg-muted')
 </script>
 
 <template>
   <div v-if="gone" data-test="run-not-found" class="flex flex-col items-start gap-3 py-6">
-    <p class="m-0 text-sm text-fg-muted">{{ RUN_NOT_FOUND }}</p>
-    <RouterLink :to="automationsRoute()" data-test="run-go-back" :class="`${BTN} inline-flex items-center no-underline`">{{ DETAIL_GO_BACK }}</RouterLink>
+    <p class="m-0 text-[0.9375rem] text-fg-muted">{{ RUN_NOT_FOUND }}</p>
+    <RouterLink :to="automationsRoute()" data-test="run-go-back" :class="BTN">{{ DETAIL_GO_BACK }}</RouterLink>
   </div>
 
   <p v-else-if="run === null && failure" data-test="run-load-failed" role="alert" class="m-0 py-6 text-sm text-diff-del-fg">{{ failure }}</p>
 
-  <div v-else-if="run" data-test="run-detail" class="flex max-w-3xl flex-col gap-5">
-    <RouterLink :to="automationsRoute({ automation: run.automationId })" data-test="run-back" class="inline-flex w-fit items-center gap-1 text-xs text-fg-muted no-underline hover:text-fg focus-visible:outline-2 focus-visible:outline-primary">
-      <IconBack :size="13" />{{ automation?.name ?? OPEN_AUTOMATION }}
-    </RouterLink>
-
-    <header class="flex flex-wrap items-start gap-3">
-      <div class="flex min-w-0 grow flex-col gap-1">
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 data-test="run-title" class="m-0 min-w-0 text-lg font-semibold text-fg [overflow-wrap:anywhere]">{{ runTitle(run, now) }}</h2>
-          <span data-test="run-status" :data-status="run.status" class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs" :class="pillTone(run.status)">{{ RUN_STATUS[run.status] }}</span>
+  <article v-else-if="run" data-test="run-detail" class="flex max-w-4xl flex-col gap-7">
+    <header class="flex flex-col gap-3">
+      <RouterLink :to="automationsRoute({ automation: run.automationId })" data-test="run-back" :class="`${BTN_QUIET} -ml-2.5 w-fit max-w-full`"><IconBack :size="14" /><span class="truncate">{{ automation?.name ?? OPEN_AUTOMATION }}</span></RouterLink>
+      <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+          <h2 data-test="run-title" class="m-0 min-w-0 text-[1.375rem] leading-tight font-semibold tracking-[-0.02em] text-fg [overflow-wrap:anywhere]">{{ runTitle(run, now) }}</h2>
+          <span class="inline-flex items-center gap-2 text-[0.9375rem] font-medium" :class="statusTone(run.status)"><RunResultIcon :status="run.status" :size="16" /><span data-test="run-status" :data-status="run.status">{{ RUN_STATUS[run.status] }}</span></span>
         </div>
-        <p data-test="run-meta" class="m-0 text-sm text-fg-muted">{{ metaLine }}</p>
+        <p data-test="run-meta" class="m-0 text-[0.9375rem] text-fg-muted">{{ metaLine }}</p>
+        <p v-if="answeredInChat" data-test="run-answered-in-chat" class="m-0 text-[0.8125rem] text-fg-muted">{{ RUN_ANSWERED_IN_CHAT }}</p>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <button v-if="canRerun(run)" type="button" data-test="run-rerun" :class="BTN" :disabled="rerunning" @click="rerun(run)">{{ RUN_RERUN }}</button>
-        <RouterLink v-if="conversation" :to="conversation" data-test="run-view-conversation" :class="`${BTN} inline-flex items-center no-underline`">{{ RUN_VIEW_CONVERSATION }}</RouterLink>
-        <RouterLink :to="automationsRoute({ automation: run.automationId })" data-test="run-open-automation" :class="`${BTN} inline-flex items-center no-underline`">{{ OPEN_AUTOMATION }}</RouterLink>
+        <RouterLink v-if="conversation" :to="conversation" data-test="run-view-conversation" :class="BTN">{{ RUN_VIEW_CONVERSATION }}</RouterLink>
+        <RouterLink :to="automationsRoute({ automation: run.automationId })" data-test="run-open-automation" :class="BTN">{{ OPEN_AUTOMATION }}</RouterLink>
       </div>
     </header>
 
-    <p v-if="answeredInChat" data-test="run-answered-in-chat" class="m-0 -mt-3 text-xs text-fg-muted">{{ RUN_ANSWERED_IN_CHAT }}</p>
-
-    <p v-if="failed" data-test="run-failed" role="alert" class="m-0 rounded-lg border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg [overflow-wrap:anywhere]">{{ failureText }}</p>
+    <p v-if="failed" data-test="run-failed" role="alert" class="m-0 rounded-lg bg-diff-del-bg px-3.5 py-3 text-sm text-diff-del-fg [overflow-wrap:anywhere]">{{ failureText }}</p>
     <p v-else-if="run.error" data-test="run-error" class="m-0 text-sm text-fg-muted [overflow-wrap:anywhere]">{{ run.error }}</p>
 
-    <section v-if="precheck" data-test="run-precheck" class="flex flex-col gap-1.5">
-      <h3 data-test="run-precheck-title" :class="SECTION_TITLE">{{ RUN_PRECHECK }}</h3>
+    <section v-if="precheck" data-test="run-precheck" class="flex flex-col gap-2">
+      <GroupHeader data-test="run-precheck-title" :title="RUN_PRECHECK" />
+      <p class="m-0 text-[0.8125rem] text-fg-muted">{{ RUN_PRECHECK_HELP }}</p>
       <p v-if="precheck.exitCode !== null" data-test="run-precheck-exit" class="m-0 text-sm text-fg">{{ fill(RUN_PRECHECK_EXIT, { code: precheck.exitCode }) }}</p>
       <p v-if="precheck.error" data-test="run-precheck-error" class="m-0 text-sm text-fg-muted [overflow-wrap:anywhere]">{{ precheck.error }}</p>
-      <pre v-if="precheck.tail" data-test="run-precheck-output" class="m-0 max-h-72 overflow-auto rounded-lg border border-line bg-card px-3 py-2 font-mono text-xs whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">{{ precheck.tail }}</pre>
+      <pre v-if="precheck.tail" data-test="run-precheck-output" tabindex="0" class="scroll-thin m-0 max-h-72 overflow-auto rounded-lg bg-panel px-3.5 py-3 font-mono text-[0.8125rem] whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">{{ precheck.tail }}</pre>
     </section>
 
-    <section data-test="run-output" class="flex flex-col gap-1.5">
-      <h3 data-test="run-output-title" :class="SECTION_TITLE" class="!mb-0">{{ going ? RUN_LATEST_OUTPUT : RUN_OUTPUT }}</h3>
-      <div v-if="outputHtml" data-test="run-output-body" class="markdown rounded-lg border border-line bg-card px-3 py-2 text-[0.84375rem] leading-[1.6]" @click="onCodeCopyClick" v-html="outputHtml" />
+    <section data-test="run-output" class="flex flex-col gap-3">
+      <GroupHeader data-test="run-output-title" :title="going ? RUN_LATEST_OUTPUT : RUN_OUTPUT" />
+      <div v-if="outputHtml" data-test="run-output-body" class="markdown max-w-[72ch] text-[0.9375rem] leading-[1.6]" @click="onCodeCopyClick" v-html="outputHtml" />
       <p v-else data-test="run-no-output" class="m-0 text-sm text-fg-muted">{{ RUN_NO_OUTPUT }}</p>
-      <p v-if="run.outputTruncated" data-test="run-output-truncated" class="m-0 text-xs text-fg-subtle">{{ RUN_OUTPUT_TRUNCATED }}</p>
+      <p v-if="run.outputTruncated" data-test="run-output-truncated" class="m-0 text-[0.8125rem] text-fg-muted">{{ RUN_OUTPUT_TRUNCATED }}</p>
     </section>
-  </div>
+  </article>
+
+  <div v-else class="page-skeleton" aria-hidden="true"><span /><span /><span /></div>
 </template>

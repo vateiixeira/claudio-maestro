@@ -65,6 +65,12 @@ export function upcomingAt(ms: number, now: number): string {
   return formatWaitTime(ms, now)
 }
 
+/** `upcomingAt` in the middle of a sentence: `hoje às 18:30`. */
+export function upcomingInline(ms: number, now: number): string {
+  const text = upcomingAt(ms, now)
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}
+
 /** When the last run ran: `Rodou 09:15` today (to the minute), `Rodou ontem`, `Rodou 11 nov` before. */
 export function ranText(ms: number, now: number): string {
   const days = dayDistance(ms, now)

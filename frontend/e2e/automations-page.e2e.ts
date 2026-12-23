@@ -9,7 +9,7 @@ import { expect, test } from './fixtures'
 test.describe('página de automações', () => {
   test.use({ viewport: { width: 1500, height: 900 } })
 
-  test('lista, busca, filtro, detalhe, Retomar, Rodar agora, copiar o prompt e Apagar', async ({ page, baseURL, context }) => {
+  test('lista, busca, filtro, detalhe, Retomar, Rodar agora, copiar as instruções e Apagar', async ({ page, baseURL, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.request.put('/api/bots/settings', { headers: headers(baseURL), data: { confirm_delete_automation: true } })
     const bot = await createBot(page, baseURL, 'Bot Página Automações')
@@ -37,7 +37,7 @@ test.describe('página de automações', () => {
       await expect(rows).toHaveCount(1)
       await expect(rowOf('Beta limpeza pausada')).toBeVisible()
       await search.fill('zzz-nada')
-      await expect(page.getByTestId('automations-empty')).toHaveText('Nenhuma automação bate com a busca')
+      await expect(page.getByTestId('automations-empty')).toContainText('Nenhuma automação combina com a busca')
       await search.fill('')
       await expect(rowOf('Alfa relatório semanal')).toBeVisible()
 
@@ -47,6 +47,18 @@ test.describe('página de automações', () => {
       await expect(paused).toHaveAttribute('aria-pressed', 'true')
       await expect(rowOf('Alfa relatório semanal')).toHaveCount(0)
       await expect(rowOf('Beta limpeza pausada')).toBeVisible()
+      // O filtro fica no endereço: recarregar não o perde.
+      await expect(page).toHaveURL(/estado=paused/)
+      await page.reload()
+      await expect(paused).toHaveAttribute('aria-pressed', 'true')
+      await expect(rowOf('Alfa relatório semanal')).toHaveCount(0)
+
+      // A chave da linha retoma ali mesmo, e o aviso desfaz.
+      const rowSwitch = rowOf('Beta limpeza pausada').getByTestId('automation-row-switch')
+      await rowSwitch.click()
+      await expect(page.getByTestId('notice-text')).toHaveText('Beta limpeza pausada: ativa de novo.')
+      await page.getByTestId('notice-action').click()
+      await expect(rowOf('Beta limpeza pausada').getByTestId('automation-next')).toHaveText('Pausada')
 
       // Detalhe da automação pausada.
       await rowOf('Beta limpeza pausada').getByTestId('automation-name').click()
@@ -54,7 +66,7 @@ test.describe('página de automações', () => {
       const detail = page.getByTestId('automation-detail')
       await expect(detail).toContainText('Beta limpeza pausada')
       await expect(page.getByTestId('automation-detail-state')).toHaveText('Pausada')
-      await expect(page.getByTestId('detail-prompt')).toHaveText('Limpe a pasta temporária')
+      await expect(page.getByTestId('detail-prompt')).toContainText('Limpe a pasta temporária')
       await expect(page.getByTestId('health-last')).toHaveText('Ainda não rodou')
 
       // Retomar.
@@ -62,12 +74,12 @@ test.describe('página de automações', () => {
       await expect(page.getByTestId('automation-detail-state')).toHaveText('Ativa')
       await expect(page.getByTestId('automation-toggle')).toHaveText('Pausar')
 
-      // Rodar agora: o run entra nos recentes e o último run deixa de ser "Ainda não rodou".
+      // Rodar agora: a execução entra nas recentes e a última deixa de ser "Ainda não rodou".
       await page.getByTestId('automation-run-now').click()
       await expect(page.getByTestId('recent-run')).toHaveCount(1)
       await expect(page.getByTestId('health-last')).not.toHaveText('Ainda não rodou')
 
-      // Copiar o prompt.
+      // Copiar as instruções.
       await page.getByTestId('prompt-copy').click()
       await expect(page.getByTestId('prompt-copy-status')).toHaveText('Copiado')
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Limpe a pasta temporária')

@@ -103,11 +103,11 @@ describe('AutomationRunRow: run que rodou', () => {
 
   it('o nome acessível diz o tipo, o nome e o motivo', async () => {
     const label = (w: Wrapper) => toggle(w).attributes('aria-label')
-    expect(await label(await row(runItem()))).toBe('Run de automação. Agendada: Resumo diário. Prevista 14h.')
-    expect(await label(await row(runItem({}, { pending: true })))).toBe('Run de automação. Agendada: Resumo diário. Na fila.')
-    expect(await label(await row(runItem({ trigger: 'manual', scheduledFor: null })))).toBe('Run de automação. Rodar agora: Resumo diário.')
+    expect(await label(await row(runItem()))).toBe('Execução de automação. Agendada: Resumo diário. Prevista 14h.')
+    expect(await label(await row(runItem({}, { pending: true })))).toBe('Execução de automação. Agendada: Resumo diário. Na fila.')
+    expect(await label(await row(runItem({ trigger: 'manual', scheduledFor: null })))).toBe('Execução de automação. Rodar agora: Resumo diário.')
     const wait = makeAutomation({ once: {} })
-    expect(await label(await row(runItem(), { listed: [wait] }))).toBe('Run de automação. Espera encerrada: Resumo diário. Prazo atingido.')
+    expect(await label(await row(runItem(), { listed: [wait] }))).toBe('Execução de automação. Espera encerrada: Resumo diário. Prazo atingido.')
   })
 
   it('aberta mostra as instruções; curtas ficam inteiras, sem "Mostrar tudo"', async () => {
@@ -150,7 +150,7 @@ describe('AutomationRunRow: não começou', () => {
     const w = await row(notStartedItem())
     expect(summary(w)).toBe('Não começou, Resumo diário')
     expect(w.find('[data-test="automation-failed-mark"]').exists()).toBe(true)
-    expect(toggle(w).attributes('aria-label')).toBe('Run de automação. Não começou: Resumo diário. Não começou.')
+    expect(toggle(w).attributes('aria-label')).toBe('Execução de automação. Não começou: Resumo diário. Não começou.')
   })
 
   it('aberta mostra o erro e as instruções que iam ser enviadas', async () => {
