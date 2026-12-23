@@ -49,7 +49,7 @@ const md = new MarkdownIt({
 
 // `file:` is refused by default. These addresses never reach the page: they become links to the reader or plain text.
 const validateLink = md.validateLink
-md.validateLink = (url) => /^file:\/\/(?:localhost)?\//i.test(url) || validateLink(url)
+md.validateLink = (url) => /^file:\/\/(?:localhost)?\/(?!\/)/i.test(url) || validateLink(url)
 
 export interface MarkdownRef { path: string; anchor: string | null }
 export interface RenderOptions {
@@ -157,14 +157,14 @@ const NAMED_FILE = /(?:^|\/)(?:Dockerfile|Caddyfile|Makefile|Procfile|Justfile|G
 // Outside an explicit link, what only looks like a path: patterns, assignments and elided names…
 const NOT_A_PATH = /[{}*=^<>…]|\/\.\.\.\//
 // …versions, models and addresses (`okhttp/4.12.0`, `127.0.0.1:80`), and hosts with a port.
-const VERSION_OR_HOST = /^(?![/~]|\.{1,2}\/)(?:.*\.\d[^/]*|\d{1,3}(?:\.\d{1,3}){3}\/.*|[^/]+\.(?:com|net|org|br|io|app|dev|local|localhost))$/i
+const VERSION_OR_HOST = /^(?![/~]|\.{1,2}\/)(?:.*\.\d[^/.]*|\d{1,3}(?:\.\d{1,3}){3}\/.*|[^/]+\.(?:com|net|org|br|io|app|dev|local|localhost))$/i
 const FILE_EXT = /\.[^\s./#]+$/u
 const SCRATCHPAD = /^\/(?:[^/]+\/)*claude-\d+\/[^/]+\/([\da-f-]{36})\/scratchpad\//i
 // In prose require an absolute path and leave the surrounding punctuation out of the link.
 const PATH_IN_TEXT = /(^|[\s([{<"'“‘])((?:~\/|\/(?!\/))[\p{L}\p{M}\p{N}_./%+@~-]+?(?::\d+(?::\d+|[-–]\d+)?(?:,\d+(?:[-–]\d+)?)*|#L\d+(?:[-–]L?\d+)?)?)(?=$|[\s)\]}>,'"”’!?;]|[.:](?=\s|$))/giu
 
 function withoutFileScheme(value: string): string {
-  return value.trim().replace(/^file:\/\/(?:localhost)?(?=\/)/i, '')
+  return value.trim().replace(/^file:\/\/(?:localhost)?(?=\/(?!\/))/i, '')
 }
 
 /** The address of a link or image is a file (well formed or not), and not another site or an anchor. */

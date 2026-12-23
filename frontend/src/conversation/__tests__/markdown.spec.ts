@@ -351,6 +351,18 @@ describe('formatos de caminho que as respostas usam', () => {
     expect(dom(renderMarkdown('![foto](file:///p/loja/tela.png)')).querySelector('img')).toBeNull()
   })
 
+  it('recusa file:// de outra máquina', () => {
+    for (const source of ['[a](file:////evil/x.txt)', '[a](file://localhost//evil.com/x)', '![a](file:////evil/x.png)', '[a](file://servidor/x.txt)']) {
+      const el = dom(renderMarkdown(source, { sessionId: 's1' }))
+      expect(el.querySelector('a[href], img'), source).toBeNull()
+    }
+  })
+
+  it('abre arquivos com versão ou data no nome', () => {
+    expect(hrefs('`docs/release-0.1.2.txt` `logs/app.2024-01-01.log` `docs/v1.2.pdf`'))
+      .toEqual([file('docs/release-0.1.2.txt'), file('logs/app.2024-01-01.log'), file('docs/v1.2.pdf')])
+  })
+
   it('abre arquivos sem extensão e pastas quando são um link', () => {
     expect(hrefs('[Caddy](web/deployment/Caddyfile#L14) [saída](/p/filtro/stderr:228) [QA](/p/dashboard-qa/) [prévia](docs/index.html?modelo=b)'))
       .toEqual([file('web/deployment/Caddyfile', 14), file('/p/filtro/stderr', 228), file('/p/dashboard-qa/'), file('docs/index.html')])

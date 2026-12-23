@@ -30,11 +30,13 @@ describe('localPath', () => {
     expect(localPath('file:///p/fora.png', '/p/site/index.html')).toBe('/p/fora.png')
     expect(localPath('a.png', 'docs/index.html')).toBe('docs/a.png')
     expect(localPath('a.png', 'index.html')).toBe('a.png')
+    expect(localPath('a.png', '../outra/index.html')).toBe('../outra/a.png')
+    expect(localPath('../../a.png', 'docs/index.html')).toBe('../a.png')
     expect(localPath('a.png', '~/docs/index.html')).toBe('~/docs/a.png')
   })
 
   it('não trata como arquivo local o que tem outro endereço', () => {
-    for (const ref of ['', '#fim', '?q=1', 'https://exemplo.com/a.png', '//exemplo.com/a.png', 'data:image/png;base64,AA', 'javascript:alert(1)', 'java\nscript:alert(1)', 'file://servidor/a.png']) {
+    for (const ref of ['', '#fim', '?q=1', 'https://exemplo.com/a.png', '//exemplo.com/a.png', 'data:image/png;base64,AA', 'javascript:alert(1)', 'java\nscript:alert(1)', 'file://servidor/a.png', 'file:////servidor/a.png']) {
       expect(localPath(ref, '/p/site/index.html'), ref).toBeNull()
     }
   })
@@ -60,6 +62,11 @@ describe('prepareHtmlPreview', () => {
     expect(style.textContent).toContain('url(https://exemplo.com/x.png)')
     expect(style.textContent).toContain('p { color: red }')
     expect(style.textContent).not.toContain('@import')
+  })
+
+  it('tira o @import de outro site sem estragar a regra seguinte', async () => {
+    const page = await prepare('<style>@import url(https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap);\n:root { --cor: red }</style>')
+    expect(page.querySelector('style')!.textContent!.trim()).toBe(':root { --cor: red }')
   })
 
   it('mantém a página quando um arquivo falta e não lê tipos que não são imagem', async () => {
@@ -93,11 +100,12 @@ describe('prepareHtmlPreview', () => {
     expect(still.querySelectorAll('script[src]')).toHaveLength(3)
 
     const running = await prepare(html, true)
-    const scripts = [...running.querySelectorAll('script')]
-    expect(scripts.map((script) => script.getAttribute('src'))).toEqual([null, null, 'https://cdn.exemplo.com/x.js', null])
+    // None of them runs by itself: only the app's script, the first one, starts them.
+    const [runner, ...scripts] = running.querySelectorAll('script')
+    expect(runner!.nonce || runner!.getAttribute('nonce')).toMatch(/.{20}/)
+    expect(scripts.map((script) => [script.type, script.dataset.run])).toEqual([['text/plain', 'defer'], ['text/plain', ''], ['text/plain', '']])
+    expect(scripts[0]!.textContent).toBe('depois()')
     expect(scripts[1]!.textContent).toBe('document.title = "<\\/script>"')
-    // `defer` waits for the page, and an inline script does not: it goes to the end.
-    expect(scripts[3]!.textContent).toBe('depois()')
     expect(running.querySelector('p')!.textContent).toBe('Oi')
   })
 

@@ -23,7 +23,7 @@ const otherTypes = new Map([
   ['svg', 'image/svg+xml'], ['ico', 'image/x-icon'],
   ['woff2', 'font/woff2'], ['woff', 'font/woff'], ['ttf', 'font/ttf'], ['otf', 'font/otf'],
 ])
-const CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^'")\s;]+))\s*\)?\s*([^;]*);/gi
+const CSS_IMPORT = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]+))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi
 const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]+))\s*\)/gi
 const XLINK = 'http://www.w3.org/1999/xlink'
 
@@ -33,7 +33,7 @@ function embeddedType(path: string): string | undefined {
 
 /** Path of the file `ref` points to, read from the file `from`; null when it is not a local file. */
 export function localPath(ref: string, from: string): string | null {
-  const value = ref.trim().replace(/^file:\/\/(?=\/)/i, '')
+  const value = ref.trim().replace(/^file:\/\/(?=\/(?!\/))/i, '')
   const raw = value.split(/[?#]/, 1)[0]!
   if (!raw || raw.startsWith('//') || /^[^/]*:/.test(raw)) return null
   let path = raw
@@ -41,8 +41,15 @@ export function localPath(ref: string, from: string): string | null {
     path = decodeURIComponent(raw)
   } catch { /* a stray % is part of the name */ }
   if (/[\u0000-\u001f\u007f]/.test(path)) return null
-  const resolved = joinPath(dirname(from), path)
-  return /^[/~]/.test(path) || from.startsWith('/') ? resolved : resolved.slice(1)
+  if (/^[/~]/.test(path) || from.startsWith('/')) return joinPath(dirname(from), path)
+  // From a relative path, `..` can go above where it starts.
+  const parts: string[] = []
+  for (const part of [...from.split('/').slice(0, -1), ...path.split('/')]) {
+    if (!part || part === '.') continue
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop()
+    else parts.push(part)
+  }
+  return parts.join('/')
 }
 
 function toDataUrl(blob: Blob, type: string): Promise<string> {
@@ -73,24 +80,77 @@ function hasScripts(page: Document): boolean {
     || [...page.querySelectorAll('*')].some((element) => element.getAttributeNames().some((name) => name.startsWith('on')))
 }
 
-function policy(scripts: boolean): string {
-  const rules = [
-    "default-src 'none'", 'img-src data: blob:', 'media-src data: blob:', "style-src 'unsafe-inline'", 'font-src data:',
-    "base-uri 'none'", "form-action 'none'", ...(scripts ? ["script-src 'unsafe-inline'"] : []),
-  ]
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${rules.join('; ')}">`
+const BASE_RULES = [
+  "default-src 'none'", 'img-src data: blob:', 'media-src data: blob:', "style-src 'unsafe-inline'", 'font-src data:',
+  "base-uri 'none'", "form-action 'none'",
+]
+
+function policy(rules: string[]): string {
+  return `<meta http-equiv="Content-Security-Policy" content="${rules.join('; ')}">`
 }
 
-// Without an origin the page has no storage, and reading `localStorage` throws: one in memory lets it run.
-const MEMORY_STORAGE = `<script>for (const name of ['localStorage', 'sessionStorage']) {
-  try { window[name] } catch {
-    const items = new Map()
-    Object.defineProperty(window, name, { value: {
-      get length() { return items.size }, key: (i) => [...items.keys()][i] ?? null, clear: () => items.clear(),
-      getItem: (k) => items.get(String(k)) ?? null, setItem: (k, v) => { items.set(String(k), String(v)) }, removeItem: (k) => { items.delete(String(k)) },
-    } })
+/**
+ * How the scripts of the page run. The CSP keeps them from the network, but not from WebRTC, and taking
+ * WebRTC away from the page is not enough: a frame created by it is born with everything back. So no
+ * script starts by itself, in the page or in such a frame. Only this one does, by a key used once, and
+ * then it erases the key and starts the others by hand, which `strict-dynamic` allows.
+ */
+const RUNNER = `(() => {
+  document.currentScript.remove()
+  for (const meta of document.querySelectorAll('meta[http-equiv]')) meta.remove()
+  for (const name of Object.getOwnPropertyNames(window)) if (/^(webkit)?RTC/.test(name)) delete window[name]
+  // Without an origin the page has no storage, and reading it throws: one in memory lets the page run.
+  for (const name of ['localStorage', 'sessionStorage']) {
+    try { window[name] } catch {
+      const items = new Map()
+      Object.defineProperty(window, name, { value: {
+        get length() { return items.size }, key: (i) => [...items.keys()][i] ?? null, clear: () => items.clear(),
+        getItem: (k) => items.get(String(k)) ?? null, setItem: (k, v) => { items.set(String(k), String(v)) },
+        removeItem: (k) => { items.delete(String(k)) },
+      } })
+    }
   }
-}</script>`
+  // Handlers written in the HTML count as inline scripts, and the key does not cover them.
+  const bind = (root) => {
+    if (root.nodeType !== 1) return
+    for (const element of [root, ...root.querySelectorAll('*')]) {
+      for (const { name, value } of [...element.attributes]) {
+        if (!name.startsWith('on') || !(name in element)) continue
+        element.removeAttribute(name) // first: removing it also drops the handler
+        try { element[name] = new Function('event', 'with (document) { with (this) {' + value + '\\n} }') } catch (error) { console.error(error) }
+      }
+    }
+  }
+  const run = (pending) => new Promise((done) => {
+    const script = document.createElement('script')
+    if (pending.dataset.run === 'module') script.type = 'module'
+    script.async = false
+    script.onload = script.onerror = done
+    script.src = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(pending.textContent)
+    pending.replaceWith(script)
+  })
+  window.addEventListener('load', async () => {
+    bind(document.documentElement)
+    new MutationObserver((records) => records.forEach((record) => record.addedNodes.forEach(bind)))
+      .observe(document, { childList: true, subtree: true })
+    const scripts = [...document.querySelectorAll('script[data-run]:not([src])')]
+    for (const script of scripts.filter((item) => !item.dataset.run)) await run(script)
+    for (const script of scripts.filter((item) => item.dataset.run)) await run(script)
+    // Already gone when the scripts of the page start to listen.
+    document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }))
+    window.dispatchEvent(new Event('load'))
+  }, { once: true })
+})()`
+
+function opening(scripts: boolean): string {
+  if (!scripts) return `<!doctype html>${policy(BASE_RULES)}`
+  const key = crypto.randomUUID()
+  return '<!doctype html>'
+    + policy([...BASE_RULES, `script-src 'nonce-${key}' 'strict-dynamic' 'unsafe-eval'`, 'worker-src blob:'])
+    // Both policies apply: what `strict-dynamic` lets in still cannot come from the network.
+    + policy(["script-src data: 'unsafe-inline' 'unsafe-eval'", 'worker-src blob:'])
+    + `<script nonce="${key}">${RUNNER}</script>`
+}
 
 export async function prepareHtmlPreview(html: string, source: PreviewSource): Promise<{ html: string; hasScripts: boolean }> {
   const page = new DOMParser().parseFromString(html, 'text/html')
@@ -129,9 +189,9 @@ export async function prepareHtmlPreview(html: string, source: PreviewSource): P
       return url ? `url("${url}")` : match[0]
     })
     return replaceAsync(own, CSS_IMPORT, async (match) => {
-      const text = await readCss(match[1] ?? match[2] ?? match[3]!, from, parents)
+      const text = await readCss(match.slice(1, 6).find((ref) => ref !== undefined)!, from, parents)
       if (text === null) return ''
-      return match[4] ? `@media ${match[4]} {\n${text}\n}` : text
+      return match[6] ? `@media ${match[6]} {\n${text}\n}` : text
     })
   }
 
@@ -147,6 +207,7 @@ export async function prepareHtmlPreview(html: string, source: PreviewSource): P
     if (url) element.setAttribute(name, url)
   }
 
+  const deferred = new Set(page.querySelectorAll('script[src][defer]:not([async])'))
   async function embedScript(script: HTMLScriptElement) {
     const path = localPath(script.getAttribute('src')!, source.path)
     const blob = path !== null && /\.m?js$/i.test(path) ? await load(path) : null
@@ -191,14 +252,15 @@ export async function prepareHtmlPreview(html: string, source: PreviewSource): P
   await Promise.all(work)
 
   for (const link of page.querySelectorAll('a, area')) prepareLink(link, source)
+  const scripted = hasScripts(page)
   if (source.scripts) {
-    // `defer` waits for the page only with an address: embedded, the script has to come last.
-    for (const script of page.querySelectorAll<HTMLScriptElement>('script[defer]:not([src]):not([type="module"])')) page.body.append(script)
+    for (const script of page.querySelectorAll('script')) {
+      if (!SCRIPT_TYPE.test(script.type.trim())) continue
+      script.dataset.run = script.type.trim().toLowerCase() === 'module' ? 'module' : deferred.has(script) ? 'defer' : ''
+      script.type = 'text/plain'
+    }
   }
-  return {
-    html: policy(source.scripts) + (source.scripts ? MEMORY_STORAGE : '') + page.documentElement.outerHTML,
-    hasScripts: hasScripts(page),
-  }
+  return { html: opening(source.scripts) + page.documentElement.outerHTML, hasScripts: scripted }
 }
 
 function prepareLink(link: Element, source: PreviewSource) {

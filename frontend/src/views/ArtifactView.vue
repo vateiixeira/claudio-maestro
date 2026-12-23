@@ -156,7 +156,7 @@ const buttonClass = 'shrink-0 rounded-md border border-line-strong px-2.5 py-1 t
         v-if="page?.hasScripts"
         type="button"
         :class="buttonClass"
-        :title="page.running ? undefined : 'Os scripts desta página estão parados. Rode só se você confia no arquivo; eles não têm acesso à internet nem ao Maestro.'"
+        :title="page.running ? undefined : 'Os scripts desta página estão parados. Rode só se você confia no arquivo: eles ficam isolados do Maestro e com os pedidos à internet bloqueados.'"
         @click="preparePage?.(!page.running)"
       >{{ page.running ? 'Parar scripts' : 'Rodar scripts' }}</button>
       <button v-if="id && path" type="button" :class="buttonClass" @click="copyPath">Copiar caminho</button>
