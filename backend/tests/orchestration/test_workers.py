@@ -1174,6 +1174,34 @@ async def test_a_reply_to_a_worker_that_is_over_is_refused_not_lost(env):
     assert env.rows("SELECT COUNT(*) AS n FROM orch_messages") == before
 
 
+async def test_a_reply_to_a_worker_that_is_over_goes_to_whoever_still_reads_it(env):
+    """The follow-up of the worker, or its coordinator when a colleague answers it."""
+    await env.start_run()
+    receipt, pause = await working(env)
+    peer = await env.start(spec="Other")
+    asked = [
+        (await env.call(
+            "send", env.session(receipt["sessionId"]), to=f"dispatch:{peer['dispatchId']}",
+            subject=subject, body="Qual porta?",
+        ))["messageId"]
+        for subject in ("Uma", "Duas")
+    ]
+    await env.report(receipt)
+    await env.call("reply", env.session(peer["sessionId"]), id=asked[0], body="A 6620")
+    [told] = env.rows("SELECT * FROM orch_messages WHERE body LIKE '%A 6620'")
+    assert told["to_address"] == f"run:{receipt['runId']}" and '"Uma"' in told["body"]
+
+    sending = asyncio.ensure_future(steer(env, receipt))
+    await settle(lambda: follow_ups(env, receipt) != [])
+    [new] = follow_ups(env, receipt)
+    await env.call("reply", env.session(peer["sessionId"]), id=asked[1], body="A 6630")
+    [told] = env.rows("SELECT * FROM orch_messages WHERE body = 'A 6630'")
+    assert told["to_address"] == f"dispatch:{new['id']}"
+    pause.release.set()
+    await asyncio.wait_for(sending, WAIT)
+    await settle(lambda: any("A 6630" in text for text in env.sent(receipt["sessionId"])))
+
+
 async def test_a_follow_up_that_cannot_be_made_does_not_lose_the_report_or_the_mail(env, monkeypatch):
     await env.start_run()
     receipt, pause = await working(env)

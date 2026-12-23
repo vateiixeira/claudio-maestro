@@ -533,6 +533,10 @@ REPLY_FINISHED = (
     "A Task da mensagem {message_id} já terminou; para continuar o worker use"
     " `maestro orchestration send --to dispatch:{dispatch_id}`."
 )
+REPLY_FOR_FINISHED = (
+    'Resposta a "{subject}" ({message_id}), que o worker do Dispatch {dispatch_id} ({task}) mandou '
+    "antes de terminar. Ele não a lê mais; decida se ela muda o que ele entregou."
+)
 RECIPIENT_NOT_FOUND = "Não achei o destinatário {to}."
 RECIPIENT_GROUP_EMPTY = "Nenhum destinatário vivo em {group}."
 UNKNOWN_GROUP = "Grupo desconhecido: {group}. Use @all, @idle, @claude, @codex, @kimi ou @worktree:<pasta>."

@@ -27,7 +27,7 @@ from claudio_maestro.orchestration.addressing import (
     run_address,
     session_address,
 )
-from claudio_maestro.orchestration.delivery import report_hint
+from claudio_maestro.orchestration.delivery import report_hint, resolve_session
 from claudio_maestro.orchestration.errors import OrchestrationError
 from claudio_maestro.orchestration.rpc import (
     method,
@@ -61,6 +61,7 @@ from claudio_maestro.orchestration.store.questions import (
     get_question,
 )
 from claudio_maestro.orchestration.store.runs import get_run, resolve_run
+from claudio_maestro.orchestration.store.tasks import get_task
 from claudio_maestro.orchestration.workers import FOLLOW_UP_TYPES, PendingFollowUp
 
 if TYPE_CHECKING:
@@ -891,27 +892,61 @@ def _reply(unit: Unit, sender: Sender, message_id: str, body: str, run_id: str |
         raise OrchestrationError(
             "forbidden", texts.REPLY_NOT_YOURS.format(message_id=message_id)
         )
-    source = message["from_address"]
-    parsed = parse(source)
-    if parsed and parsed[0] == "dispatch":
-        # Nobody reads the mailbox of a worker that is over: a reply left there would be lost.
-        finished = get_dispatch(unit.conn, parsed[1])
-        if finished is not None and finished["status"] not in ACTIVE_DISPATCH_STATES:
-            raise OrchestrationError(
-                "dispatch_inactive",
-                texts.REPLY_FINISHED.format(message_id=message_id, dispatch_id=parsed[1]),
-                {"dispatch_id": parsed[1], "followUp": True},
-            )
+    source, run_id = message["from_address"], message["run_id"]
     subject = message["subject"]
     answer = _record_bot_answer(unit, message)
+    parsed = parse(source)
+    finished = get_dispatch(unit.conn, parsed[1]) if parsed and parsed[0] == "dispatch" else None
+    if finished is not None and finished["status"] not in ACTIVE_DISPATCH_STATES:
+        # Nobody reads the mailbox of a worker that is over: a reply left there would be lost.
+        reader = None
+        if message["type"] != "worker_done":
+            reader = _reader_after(unit, finished, message, session, requested=answer is not None)
+        if reader is not None:
+            source = reader
+            if source == report_mailbox(unit.conn, finished):
+                # Not who asked: the one the worker reported to reads what this answers.
+                run_id, answer = finished["run_id"], None
+                body = texts.REPLY_FOR_FINISHED.format(
+                    message_id=message_id, dispatch_id=finished["id"],
+                    subject=" ".join(subject.split()),
+                    task=texts.task_label(
+                        (get_task(unit.conn, finished["task_id"]) or {}).get("task_title", ""),
+                        finished["task_id"],
+                    ),
+                ) + "\n\n" + body
+        elif answer is None:
+            raise OrchestrationError(
+                "dispatch_inactive",
+                texts.REPLY_FINISHED.format(message_id=message_id, dispatch_id=finished["id"]),
+                {"dispatch_id": finished["id"], "followUp": True},
+            )
     reply = insert_message(
-        unit.conn, run_id=message["run_id"], from_address=message["to_address"], to_address=source,
+        unit.conn, run_id=run_id, from_address=message["to_address"], to_address=source,
         subject=subject if subject.startswith(texts.REPLY_PREFIX) else texts.REPLY_PREFIX + subject, body=body,
         type="status", thread_id=message["thread_id"] or message["id"], reply_to=message["id"],
         payload=answer, clock=unit.clock,
     )
     unit.wake.append(reply)
     return {"message": views.message(reply), "next": texts.NEXT_FINISH_MAILBOX}
+
+
+def _reader_after(
+    unit: Unit, finished: dict, message: dict, replier: str, *, requested: bool
+) -> str | None:
+    """Who reads a reply to a worker that is over: the worker itself when it goes on with a follow-up,
+    or else whom it reported to. A request to a bot (`requested`) that the conversation made after its
+    report was not for that work, so its answer goes back to the conversation. None when that leaves
+    nobody, or only the one who replies: the way to go on is then the follow-up they can start."""
+    latest = lineage_latest(unit.conn, finished)
+    boxes = [dispatch_address(latest["id"]), report_mailbox(unit.conn, finished)]
+    if requested:
+        own = session_address(finished["assignee_session_id"] or "")
+        later = finished["completed_at"] is not None and message["created_at"] > finished["completed_at"]
+        boxes.insert(0 if later else len(boxes), own)
+    return next(
+        (box for box in boxes if resolve_session(unit.conn, box) not in (None, replier)), None
+    )
 
 
 def _record_bot_answer(unit: Unit, message: dict) -> str | None:
