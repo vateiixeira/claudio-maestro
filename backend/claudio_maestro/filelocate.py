@@ -27,7 +27,7 @@ MAX_ENTRIES = 1000
 MAX_CHECKED = 2000
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-_WORKTREE = re.compile(r"^(?:.*/)?\.claude/worktrees/[^/]+/(.+)$")
+_WORKTREE = re.compile(r"^(?:.*/)?(?:\.claude/worktrees|\.worktrees)/[^/]+/(.+)$")
 
 EntryType = Literal["file", "directory"]
 

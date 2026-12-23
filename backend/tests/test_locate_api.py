@@ -78,6 +78,7 @@ def test_a_file_of_a_removed_worktree_is_found_in_the_repository(api, home):  # 
     gone = root / ".claude" / "worktrees" / "tarefa" / "docs" / "guia.md"
     assert paths(locate(api, sid, str(gone))) == [str(target)]
     assert paths(locate(api, sid, ".claude/worktrees/tarefa/docs/guia.md")) == [str(target)]
+    assert paths(locate(api, sid, str(root / ".worktrees" / "tarefa" / "docs" / "guia.md"))) == [str(target)]
 
 
 def test_opens_from_the_worktree_the_session_recorded(api, home):  # noqa: F811

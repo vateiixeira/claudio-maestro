@@ -25,6 +25,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Em janelas estreitas, o menu lateral de Bots e Automações fica recolhido. Use “Abrir navegação” para acessar o menu e Esc para voltar à página.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 - A pergunta que um bot faz num item aparece também no chat, num cartão no fim da conversa, com as opções e a resposta livre. Responder ali vale o mesmo que responder na página do item, e o campo de mensagem continua livre.
+- O leitor de arquivos toca vídeo e áudio, mostra PDF e lista o conteúdo de pastas. Nas páginas HTML com script, o botão "Rodar scripts" roda a página isolada, sem acesso à internet nem ao Maestro.
 - As conversas que um bot inicia sozinho (workers e rondas de automação) aparecem só na seção Bots do menu lateral, com o estado de cada uma, e não mais em "Conversas abertas". Se uma delas pede permissão ou resposta, aparece mesmo com o bot recolhido.
 
 ### Removido
@@ -34,7 +35,10 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ### Corrigido
 
-- A prévia de um arquivo HTML da conversa agora mostra as imagens, os estilos e as fontes que estão na pasta dele, e os links da página abrem em outra aba. Antes, as imagens apareciam quebradas e clicar nelas não fazia nada.
+- A prévia de um arquivo HTML da conversa agora mostra as imagens, os vídeos, os estilos e as fontes que estão na pasta dele, e os links da página abrem em outra aba. Antes, as imagens apareciam quebradas e clicar nelas não fazia nada.
+- O link para um arquivo citado com caminho incompleto (comum em projetos com vários repositórios) ou de uma worktree já removida agora abre o arquivo certo. Se houver mais de um com esse caminho, você escolhe na lista. Quando não dá para abrir, a tela diz o motivo: não existe mais, era temporário ou está fora dos projetos.
+- As conversas reconhecem mais formatos de caminho (`arquivo.py:35–45`, `arquivo.py:3,7-9`, `file:///…`, `Dockerfile`) e deixam de criar links para o que só parece arquivo, como `127.0.0.1:5173` e `okhttp/4.12.0`.
+- Links para arquivos em subpastas do scratchpad da conversa agora abrem.
 - O link que um bot escreve para um item dele agora abre o item na página do bot. Antes, clicar não fazia nada.
 - O menu `/` das conversas do Claude agora sugere `/goal` quando o CLI instalado oferece o comando.
 - O menu `/` do Codex agora sugere `/goal`, `/plan`, `/review` e `/compact` em conversas novas e abertas. Use `/goal <objetivo>` para definir uma meta, `/goal` para consultar e `/goal pause`, `/goal resume` ou `/goal clear` para pausar, retomar ou remover.
