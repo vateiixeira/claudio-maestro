@@ -99,6 +99,8 @@ function hide(returnFocus = true) {
 
 function onOutside(event: Event) {
   const target = event.target as Node
+  // The veil of a phone closes on the click, not before it: closing sooner would let the same touch reach the row below.
+  if (target instanceof Element && target.classList.contains('menu-scrim')) return
   if (!root.value?.contains(target) && !menu.value?.contains(target)) hide(false)
 }
 // Closing because the layout changed: the focus only moves if it was inside the
@@ -194,7 +196,7 @@ function choose(item: MoreMenuItem) {
       </slot>
     </button>
     <Teleport to="body">
-      <div v-if="open" class="menu-scrim" aria-hidden="true" />
+      <div v-if="open" class="menu-scrim" aria-hidden="true" @click="hide(false)" />
       <div
         v-if="open"
         ref="menu"

@@ -1,26 +1,33 @@
 import { computed, nextTick, ref, watch, type WritableComputedRef } from 'vue'
 import { useRoute, useRouter, type Router } from 'vue-router'
 
-// What changed since the last write, by query key. Filters set in the same moment leave together, in one navigation:
-// two `replace` calls in a row would each start from the old address and the last one would drop the first.
-const pending = new WeakMap<Router, Map<string, string | undefined>>()
+// What the filters asked for and the address does not show yet. Filters set in the same moment leave together, in one
+// navigation; and one set while the last navigation is still on its way takes along what that one carried, because it
+// starts from the old address and cancels it.
+interface Waiting {
+  changes: Map<string, string | undefined>
+  scheduled: boolean
+  run: number
+}
+const pending = new WeakMap<Router, Waiting>()
 
 function write(router: Router, key: string, value: string | undefined): void {
-  const waiting = pending.get(router)
-  if (waiting) {
-    waiting.set(key, value)
-    return
-  }
-  const changes = new Map([[key, value]])
-  pending.set(router, changes)
-  void nextTick(() => {
-    pending.delete(router)
+  const waiting = pending.get(router) ?? { changes: new Map(), scheduled: false, run: 0 }
+  pending.set(router, waiting)
+  waiting.changes.set(key, value)
+  if (waiting.scheduled) return
+  waiting.scheduled = true
+  void nextTick(async () => {
+    waiting.scheduled = false
+    const run = ++waiting.run
     const query = { ...router.currentRoute.value.query }
-    for (const [name, next] of changes) {
+    for (const [name, next] of waiting.changes) {
       if (next === undefined) delete query[name]
       else query[name] = next
     }
-    void router.replace({ query })
+    // A navigation to another page that starts right after this one cancels it, and that is fine.
+    await router.replace({ query }).catch(() => {})
+    if (waiting.run === run && !waiting.scheduled) waiting.changes.clear()
   })
 }
 

@@ -8,6 +8,7 @@ import { createAppRouter } from '../../../router'
 import { clockNow } from '../../../minuteClock'
 import { sidebarFilter } from '../../../sidebarFilter'
 import { isCollapsed, setCollapsed } from '../../../sidebarCollapse'
+import { useNoticeStore } from '../../../stores/notice'
 import { useGroupsStore } from '../../../stores/groups'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
@@ -180,46 +181,25 @@ describe('agrupadores no menu', () => {
     expect(foreign[0]!.text()).toBe('web')
   })
 
-  it('remove o agrupador ativo pelo botão da linha, depois de confirmar', async () => {
+  it('remove o agrupador na hora e oferece desfazer', async () => {
     const fetchMock = routeFetch({ 'DELETE /api/groups/1': () => new Response(null, { status: 204 }) })
     vi.stubGlobal('fetch', fetchMock)
     const w = await mountGroups()
-    expect(w.find('[data-test="group-confirm-remove"]').exists()).toBe(false)
     const button = w.findAll('[data-test="sidebar-group-remove"]')[0]!
     expect(button.attributes('aria-label')).toBe('Remover o agrupador Checkout')
     await button.trigger('click')
-    expect(w.find('[data-test="group-confirm-remove"]').text()).toContain('Remover o agrupador Checkout?')
-    await w.find('[data-test="group-confirm-ok"]').trigger('click')
     await flushPromises()
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/groups/1' && init?.method === 'DELETE')).toBe(true)
     expect(useGroupsStore(pinia).byId(1)).toBeUndefined()
+    expect(useNoticeStore(pinia).action?.label).toBe('Desfazer')
   })
 
-  it('Esc cancela a remoção devolvendo o foco ao botão da linha', async () => {
-    const w = await mountGroups('/projects/1', true)
-    const buttons = w.findAll('[data-test="sidebar-group-remove"]')
-    expect(buttons).toHaveLength(1)
-    await buttons[0]!.trigger('click')
-    expect(w.find('[data-test="group-confirm-remove"]').text()).toContain('Remover o agrupador Checkout?')
-    await w.find('[data-test="group-confirm-remove"]').trigger('keydown', { key: 'Escape' })
-    await flushPromises()
-    expect(w.find('[data-test="group-confirm-remove"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(w.findAll('[data-test="sidebar-group-remove"]')[0]!.element)
-  })
-
-  it('mostra o erro quando a remoção falha: a confirmação fecha e o agrupador fica', async () => {
-    const fetchMock = routeFetch({ 'DELETE /api/groups/1': () => jsonResponse({ detail: 'Falhou' }, 500) })
-    vi.stubGlobal('fetch', fetchMock)
+  it('quando a remoção falha o agrupador fica e o aviso diz por quê', async () => {
+    vi.stubGlobal('fetch', routeFetch({ 'DELETE /api/groups/1': () => jsonResponse({ detail: 'Falhou' }, 500) }))
     const w = await mountGroups()
     await w.findAll('[data-test="sidebar-group-remove"]')[0]!.trigger('click')
-    await w.find('[data-test="group-confirm-ok"]').trigger('click')
     await flushPromises()
-    expect(w.find('[data-test="group-confirm-remove"]').exists()).toBe(false)
-    expect(useGroupsStore(pinia).byId(1)).toBeDefined()
     expect(w.findAll('[data-test="sidebar-group"]')).toHaveLength(1)
-    expect(w.find('[role="alert"]').text()).toBe('Falhou')
-    // opening a new confirmation clears the old message
-    await w.findAll('[data-test="sidebar-group-remove"]')[0]!.trigger('click')
-    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(useNoticeStore(pinia).message).toBe('O agrupador Checkout não foi removido. Falhou')
   })
 })

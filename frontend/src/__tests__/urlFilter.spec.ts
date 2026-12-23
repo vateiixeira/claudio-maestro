@@ -36,6 +36,16 @@ describe('useUrlFilter', () => {
     expect(router.currentRoute.value.query).toEqual({ aba: '2', busca: 'nota', estado: 'ativas' })
   })
 
+  it('uma mudança com a navegação anterior ainda a caminho não perde a primeira', async () => {
+    const { router, filters } = await setup('/')
+    filters.search.value = 'nota'
+    await nextTick()
+    filters.state.value = 'ativas'
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ busca: 'nota', estado: 'ativas' })
+    expect(filters.search.value).toBe('nota')
+  })
+
   it('o valor padrão e o vazio saem do endereço', async () => {
     const { router, filters } = await setup('/?busca=nota&estado=ativas')
     filters.search.value = ''

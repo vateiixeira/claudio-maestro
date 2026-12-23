@@ -5,9 +5,12 @@
 .page-lead { margin: 6px 0 0; font-size: 0.9375rem; line-height: 1.5; color: var(--color-fg-muted); max-width: 72ch; }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .page-body { max-width: 1360px; padding: 8px 40px 56px; margin: auto; min-width: 0; }
-.page-frame :is(button, select, textarea, input) { font: inherit; }
-.page-frame button { cursor: pointer; }
-.page-frame button:disabled { cursor: default; opacity: .5; }
+/* In the base layer: the utilities of each button and field still win. */
+@layer base {
+  .page-frame :is(button, select, textarea, input) { font: inherit; }
+  .page-frame button { cursor: pointer; }
+  .page-frame button:disabled { cursor: default; opacity: .5; }
+}
 .page-frame :is(button, a, select, input, textarea):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .page-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; border: 1px solid var(--color-line-strong); border-radius: 8px; padding: 6px 14px; background: transparent; color: var(--color-fg); font-size: 0.875rem; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .page-button:hover { background: var(--color-card); }
