@@ -144,6 +144,13 @@ describe('agrupadores no menu', () => {
     expect(row.get('[data-test="row-title"]').classes()).toContain('font-medium')
   })
 
+  it('o worker de um bot não aparece no agrupador', async () => {
+    const wrapper = await mountGroups()
+    useSessionsStore(pinia).find('a2')!.acting_for_bot = { id: 'ana', name: 'Ana', mascot: 'A1', color: '#b3dbf4' }
+    await flushPromises()
+    expect(wrapper.findAll('[data-test="sidebar-session"]').map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Carrinho'])
+  })
+
   it('o filtro do menu deixa só as conversas que batem e tira o agrupador sem nenhuma', async () => {
     const wrapper = await mountGroups()
     expect(wrapper.findAll('[data-test="sidebar-session"]')).toHaveLength(2)

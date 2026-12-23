@@ -6,6 +6,7 @@ import SidebarSessionRow from '../sidebar/SidebarSessionRow.vue'
 import { sidebarItemClass } from '../sidebar/itemClass'
 import { openSessions } from '../sidebar/openList'
 import { botRoute } from '../../bots/routes'
+import { startedByBot } from '../../bots/startedByBot'
 import { matchesSidebarFilter, sidebarFilter } from '../../sidebarFilter'
 import { useBotsStore } from '../../stores/bots'
 import { useSessionsStore } from '../../stores/sessions'
@@ -13,6 +14,7 @@ import type { Session, SessionBot } from '../../types/api'
 
 // The open conversations of the bots in "Conversas abertas": one group per bot, in the place of a project's row, with the
 // face of the bot and its name. Each conversation opens on the page of its bot. Never under a project.
+// The rounds of its automations are left out: the "Bots" section lists them.
 const sessions = useSessionsStore()
 const bots = useBotsStore()
 const route = useRoute()
@@ -24,7 +26,7 @@ interface Group {
 
 // The order of `openSessions` (what waits for you first) decides the order of the groups: a bot's first conversation places it.
 const groups = computed<Group[]>(() => {
-  const ofBots = sessions.withBots.filter((s) => s.bot && matchesSidebarFilter(s, sidebarFilter.value))
+  const ofBots = sessions.withBots.filter((s) => s.bot && !startedByBot(s) && matchesSidebarFilter(s, sidebarFilter.value))
   const byBot = new Map<string, Group>()
   for (const session of openSessions(ofBots)) {
     const bot = session.bot!
@@ -69,7 +71,6 @@ const active = (group: Group) =>
           data-test="project-session"
           :session="s"
           :bot-id="group.bot.id"
-          :automation-run="!!s.automation_run"
           hide-project
           nested
         />

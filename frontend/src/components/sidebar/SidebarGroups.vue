@@ -2,12 +2,14 @@
 import { computed, nextTick, ref } from 'vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import SidebarSessionRow from './SidebarSessionRow.vue'
+import { withoutBotStarted } from '../../bots/startedByBot'
 import { isDiscarded } from '../../conversation/marks'
 import { needsYou } from '../../conversation/needsYou'
 import { isCollapsed, setCollapsed } from '../../sidebarCollapse'
 import { sidebarFilter } from '../../sidebarFilter'
 import { filteredProjectTree } from '../../sidebarTree'
 import { sessionsOf } from '../../groupList'
+import { useBotsStore } from '../../stores/bots'
 import { useGroupsStore } from '../../stores/groups'
 import { useSessionsStore } from '../../stores/sessions'
 import type { SessionGroup } from '../../types/api'
@@ -19,12 +21,14 @@ import IconGroup from '../icons/IconGroup.vue'
 const props = defineProps<{ projectId: number }>()
 const groups = useGroupsStore()
 const sessions = useSessionsStore()
+const bots = useBotsStore()
 
 // A group created in another project can hold conversations from several: the tree lists all of them.
-// With the sidebar filter on, only the ones that match; a group with none is left out.
+// What a bot started stays in the "Bots" section. With the sidebar filter on, only the ones that match; a group with none is left out.
 const tree = computed(() => {
   const filter = sidebarFilter.value
-  return filteredProjectTree(groups.visibleIn(props.projectId, sessions.all), sessions.all, filter).map((item) => ({
+  const listed = withoutBotStarted(sessions.all, bots.settings.enabled)
+  return filteredProjectTree(groups.visibleIn(props.projectId, sessions.all), listed, filter).map((item) => ({
     ...item,
     // The badge counts what the group shows.
     waiting: item.sessions.filter((s) => s.display_state === 'waiting' && needsYou(s)).length,

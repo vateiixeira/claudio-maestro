@@ -13,13 +13,13 @@ vi.mock('../../../api/socket', () => ({
 
 import AppSidebar from '../AppSidebar.vue'
 import { createAppRouter } from '../../../router'
-import { collapsed } from '../../../sidebarCollapse'
+import { collapsed, setCollapsed } from '../../../sidebarCollapse'
 import { sidebarFilter } from '../../../sidebarFilter'
 import { useBotsStore } from '../../../stores/bots'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
 import { makeBot, makeProject, makeSession } from '../../../test/factories'
-import type { Session, SessionBot } from '../../../types/api'
+import type { Session, SessionActingBot, SessionBot } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -100,19 +100,6 @@ describe('menu lateral: bots', () => {
     expect(wrapper.get('[data-test="project-session"]').attributes('aria-current')).toBe('page')
   })
 
-  it('a conversa aberta por um run de automação leva o ícone de agenda com o rótulo "Run de automação"', async () => {
-    const { wrapper } = await mountSidebar([
-      botSession({ session_id: 'h1', title: 'Home Chat', bot: ana }),
-      botSession({ session_id: 'r1', title: 'Resumo da manhã', bot: { ...ana, home: false }, automation_run: { automation_id: 'a1', run_id: 'run1', run_number: 2 } }),
-    ])
-    const rows = wrapper.findAll('[data-test="project-session"]')
-    expect(rows.map((row) => row.find('[data-test="row-automation-run"]').exists())).toEqual([false, true])
-    const icon = rows[1]!.get('[data-test="row-automation-run"]')
-    expect(icon.attributes('aria-label')).toBe('Run de automação')
-    expect(icon.attributes('title')).toBe('Run de automação')
-    expect(rows[1]!.attributes('href')).toBe('/bots/ana?chat=r1')
-  })
-
   it('a conversa de um bot encerrada não aparece', async () => {
     const { wrapper } = await mountSidebar([
       botSession({ session_id: 'h1', bot: ana }),
@@ -148,5 +135,61 @@ describe('menu lateral: bots', () => {
     const none = await mountSidebar([list[1]!], '/bots/ana')
     expect(none.wrapper.get('[data-test="bot-session-head"]').classes()).toContain('bg-card')
     expect(none.wrapper.get('[data-test="bot-session-head"]').attributes('aria-current')).toBe('page')
+  })
+})
+
+describe('menu lateral: o que os bots iniciaram fica só na seção Bots', () => {
+  const byAna: SessionActingBot = { id: 'ana', name: 'Ana', mascot: 'A1', color: '#b3dbf4' }
+  const run = { automation_id: 'a1', run_id: 'run1', run_number: 2 }
+  const worker = (overrides: Partial<Session> = {}) =>
+    makeSession({ session_id: 'w1', project_id: 1, title: 'Diagnosticar', display_state: 'running', acting_for_bot: byAna, orchestration_role: 'worker', ...overrides })
+  const mine = makeSession({ session_id: 'm1', project_id: 1, title: 'Minha conversa', display_state: 'running' })
+  const open = (w: Awaited<ReturnType<typeof mountSidebar>>['wrapper']) => w.findAll('[data-test="project-session"]').map((r) => r.get('[data-test="row-title"]').text())
+
+  async function withProject(list: Session[], botSessions: Session[] = []) {
+    const mounted = await mountSidebar(botSessions)
+    useSessionsStore(pinia).setForProject(1, list)
+    setCollapsed('project', 1, false)
+    await flushPromises()
+    return mounted
+  }
+
+  it('o worker de um bot não aparece no projeto nem conta nele; a conversa da pessoa continua', async () => {
+    const { wrapper } = await withProject([mine, worker()])
+    expect(open(wrapper)).toEqual(['Minha conversa'])
+    expect(wrapper.get('[data-test="project-running-count"]').text()).toBe('1')
+  })
+
+  it('um projeto só com o worker de um bot vai para "Outros projetos"', async () => {
+    const { wrapper } = await withProject([worker()])
+    expect(open(wrapper)).toEqual([])
+    expect(wrapper.find('[data-test="project-running"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="no-open"]').exists()).toBe(true)
+  })
+
+  it('a ronda de uma automação do bot não aparece; o Home Chat continua', async () => {
+    const { wrapper } = await mountSidebar([
+      botSession({ session_id: 'h1', title: 'Home Chat', bot: ana }),
+      botSession({ session_id: 'r1', title: 'Ronda', bot: { ...ana, home: false }, automation_run: run }),
+    ])
+    expect(open(wrapper)).toEqual(['Home Chat'])
+  })
+
+  it('só com a ronda aberta, nem o grupo do bot aparece', async () => {
+    const { wrapper } = await mountSidebar([botSession({ session_id: 'r1', bot: { ...ana, home: false }, automation_run: run })])
+    expect(wrapper.find('[data-test="bot-session-group"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="no-open"]').exists()).toBe(true)
+  })
+
+  it('os filtros não contam o que não está na lista', async () => {
+    const { wrapper } = await withProject([worker()])
+    expect(wrapper.find('[data-test="sidebar-filter"]').exists()).toBe(false)
+  })
+
+  it('com os bots desligados, o worker volta para o projeto', async () => {
+    const { wrapper } = await withProject([mine, worker()])
+    useBotsStore(pinia).settings = { ...useBotsStore(pinia).settings, enabled: false }
+    await flushPromises()
+    expect(open(wrapper)).toEqual(expect.arrayContaining(['Minha conversa', 'Diagnosticar']))
   })
 })

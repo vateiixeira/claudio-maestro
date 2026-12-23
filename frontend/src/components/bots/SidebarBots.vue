@@ -12,11 +12,14 @@ import DisplayStateIcon from '../DisplayStateIcon.vue'
 import IconCheck from '../icons/IconCheck.vue'
 import IconChevron from '../icons/IconChevron.vue'
 import IconPlus from '../icons/IconPlus.vue'
+import SidebarSessionRow from '../sidebar/SidebarSessionRow.vue'
 import { sidebarNestedItemClass } from '../sidebar/itemClass'
+import { openSessions } from '../sidebar/openList'
 import { deleteBotAndForget } from '../../bots/botActions'
 import { botSearch } from '../../bots/botSearch'
 import { BOT_SORT_MODES, botSort, type BotSortMode } from '../../bots/botSort'
 import { botRoute } from '../../bots/routes'
+import { startedByBot } from '../../bots/startedByBot'
 import { readBotsPrefs, readEmptySkipped, writeBotsPrefs, writeEmptySkipped } from '../../bots/sidebarPrefs'
 import { COLLAPSED_NEEDS_YOU, ROW_NEEDS_YOU_ONE, ROW_NEEDS_YOU_OTHER, ROW_PAUSED, ROW_UNREAD, ROW_WORKING, fill } from '../../bots/texts'
 import {
@@ -28,17 +31,21 @@ import {
   SEARCH_PAUSED_MATCHES_OTHER, SEARCH_SHOW, SECTION_COLLAPSE, SECTION_EXPAND, SECTION_NEW_BOT, SECTION_NEW_MENU, SECTION_SUMMARY,
   SECTION_TITLE, SECTION_TOTAL_ONE, SECTION_TOTAL_OTHER, SECTION_UNREAD_ONE, SECTION_UNREAD_OTHER,
 } from '../../bots/textsSidebar'
+import { hasRequest } from '../../conversation/marks'
+import { needsYou } from '../../conversation/needsYou'
 import { formatElapsedShort } from '../../format'
 import { useMinuteClock } from '../../minuteClock'
 import { isBotUnfolded, isSectionCollapsed, setBotUnfolded, setSectionCollapsed } from '../../sidebarCollapse'
 import { useBotsStore } from '../../stores/bots'
 import { useNewBotStore } from '../../stores/newBot'
-import type { Bot, BotChat } from '../../types/api'
+import { useSessionsStore } from '../../stores/sessions'
+import type { Bot, BotChat, Session } from '../../types/api'
 
 // The "Bots" section of the sidebar: the bots in the order and with the filters the person chose, a search, the menu of each
 // bot and, unfolded, its chats and the workers they started. Folded, the section is a strip of faces ordered by urgency.
 const bots = useBotsStore()
 const newBot = useNewBotStore()
+const sessions = useSessionsStore()
 const route = useRoute()
 const router = useRouter()
 const now = useMinuteClock()
@@ -244,6 +251,19 @@ function chatActive(bot: Bot, chat: BotChat): boolean {
   if (route.name !== 'bot' || route.params.id !== bot.id) return false
   const open = route.query.chat
   return open === chat.sessionId || (!open && chat.home)
+}
+
+// This section is the only place of the sidebar with what a bot started, so nothing open may be missing from it: the open
+// workers no listed chat shows (kept open after their work ended, or of a chat out of the list), and what asks for the
+// person even with the bot folded.
+const startedOpen = computed(() => openSessions(sessions.withBots.filter(startedByBot)))
+const asksForYou = (s: Session) => s.display_state === 'waiting' && (s.bot ? hasRequest(s) : needsYou(s))
+function alsoStarted(bot: Bot): Session[] {
+  const unfolded = isBotUnfolded(bot.id)
+  const visible = new Set(unfolded ? chatsOf(bot).shown.flatMap((chat) => [chat.sessionId, ...chat.workers.map((w) => w.sessionId)]) : [])
+  return startedOpen.value.filter(
+    (s) => (s.bot ?? s.acting_for_bot)?.id === bot.id && !visible.has(s.session_id) && ((unfolded && !s.bot) || asksForYou(s)),
+  )
 }
 
 // --- Actions of the menu ---------------------------------------------------------------------------------
@@ -604,12 +624,12 @@ function skipEmpty() {
           @rename-cancel="cancelRename"
         />
         <div
-          v-if="isBotUnfolded(bot.id) && chatsOf(bot).shown.length"
+          v-if="(isBotUnfolded(bot.id) && chatsOf(bot).shown.length) || alsoStarted(bot).length"
           role="group"
           :aria-label="fill(ROW_CHATS, { name: bot.name })"
           class="ml-[14px] flex flex-col gap-px border-l border-line pl-2"
         >
-          <template v-for="chat in chatsOf(bot).shown" :key="chat.sessionId">
+          <template v-for="chat in isBotUnfolded(bot.id) ? chatsOf(bot).shown : []" :key="chat.sessionId">
             <RouterLink
               data-test="bot-chat"
               :to="botRoute(bot.id, chat.sessionId)"
@@ -628,8 +648,16 @@ function skipEmpty() {
               <span class="shrink-0 font-mono text-[0.6875rem] text-fg-subtle tabular-nums">{{ formatElapsedShort(chat.lastActivityAt, now) }}</span>
             </RouterLink>
             <template v-for="worker in chat.workers" :key="worker.dispatchId">
+              <SidebarSessionRow
+                v-if="worker.sessionId && sessions.find(worker.sessionId)"
+                data-test="bot-worker"
+                class="ml-3"
+                :session="sessions.find(worker.sessionId)!"
+                hide-project
+                nested
+              />
               <RouterLink
-                v-if="worker.sessionId"
+                v-else-if="worker.sessionId"
                 data-test="bot-worker"
                 :to="{ name: 'session', params: { id: worker.sessionId } }"
                 :title="`${worker.title} · ${worker.state}`"
@@ -643,8 +671,18 @@ function skipEmpty() {
               >{{ worker.title }}</span>
             </template>
           </template>
+          <SidebarSessionRow
+            v-for="s in alsoStarted(bot)"
+            :key="s.session_id"
+            :data-test="s.bot ? 'bot-round' : 'bot-worker'"
+            :session="s"
+            :bot-id="s.bot ? bot.id : undefined"
+            :automation-run="!!s.automation_run"
+            hide-project
+            nested
+          />
           <button
-            v-if="chatsOf(bot).older"
+            v-if="isBotUnfolded(bot.id) && chatsOf(bot).older"
             type="button"
             data-test="bot-older"
             class="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-1 text-left text-xs text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"

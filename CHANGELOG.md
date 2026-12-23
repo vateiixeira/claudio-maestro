@@ -25,6 +25,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Em janelas estreitas, o menu lateral de Bots e Automações fica recolhido. Use “Abrir navegação” para acessar o menu e Esc para voltar à página.
 - O Codex ganhou atalhos para modelo (`/model`), permissões (`/permissions`), limites da conta (`/usage`), arquivos (`/mention`) e nova conversa (`/new`). Consulte a sessão com `/status`, `/pwd`, `/skills`, `/mcp` e `/ps`.
 - A pergunta que um bot faz num item aparece também no chat, num cartão no fim da conversa, com as opções e a resposta livre. Responder ali vale o mesmo que responder na página do item, e o campo de mensagem continua livre.
+- As conversas que um bot inicia sozinho (workers e rondas de automação) aparecem só na seção Bots do menu lateral, com o estado de cada uma, e não mais em "Conversas abertas". Se uma delas pede permissão ou resposta, aparece mesmo com o bot recolhido.
 
 ### Removido
 

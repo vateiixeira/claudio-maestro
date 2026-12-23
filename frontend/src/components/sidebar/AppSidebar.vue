@@ -18,6 +18,7 @@ import { looseOpenSessions, openSessions } from './openList'
 import { sidebarItemClass } from './itemClass'
 import { AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_ROUTE, automationsRoute } from '../../automations/routes'
 import { NAV_AUTOMATIONS } from '../../automations/textsPage'
+import { withoutBotStarted } from '../../bots/startedByBot'
 import { SECTION_TITLE as NAV_BOTS } from '../../bots/textsSidebar'
 import { isActive } from '../../groupList'
 import { isDiscarded } from '../../conversation/marks'
@@ -95,11 +96,15 @@ const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou
 const bots = useBotsStore()
 const botItemsWaiting = computed(() => (bots.settings.enabled ? Object.values(bots.overview).reduce((sum, entry) => sum + entry.needsYou, 0) : 0))
 const waitingCount = computed(() => sessions.withBots.filter(isWaitingOnYou).length + botItemsWaiting.value)
+// What a bot started on its own stays in the "Bots" section: "Conversas abertas", its counts and its filters leave it out.
+const listed = computed(() => withoutBotStarted(sessions.all, bots.settings.enabled))
+const listedWithBots = computed(() => withoutBotStarted(sessions.withBots, bots.settings.enabled))
+const listedIn = (projectId: number) => withoutBotStarted(sessions.forProject(projectId), bots.settings.enabled)
 function waitingIn(projectId: number): number {
-  return sessions.forProject(projectId).filter(isWaitingOnYou).length
+  return listedIn(projectId).filter(isWaitingOnYou).length
 }
 function runningIn(projectId: number): number {
-  return sessions.forProject(projectId).filter((s) => isWorking(s) && !isDiscarded(s)).length
+  return listedIn(projectId).filter((s) => isWorking(s) && !isDiscarded(s)).length
 }
 
 // The chips above the projects: what the sidebar lists (open, not discarded) that each filter keeps.
@@ -107,7 +112,7 @@ const FILTERS: SidebarFilter[] = ['running', 'waiting', 'unread']
 const filterCounts = computed<Record<SidebarFilter, number>>(() => {
   const counts = { running: 0, waiting: 0, unread: 0 }
   // The conversations of the bots are listed too (grouped by bot), so the chips count them.
-  for (const s of sessions.withBots) {
+  for (const s of listedWithBots.value) {
     if (!isActive(s)) continue
     for (const f of FILTERS) if (matchesSidebarFilter(s, f)) counts[f]++
   }
@@ -132,7 +137,7 @@ const groupsByProject = computed(() => {
 // so it does not count as a child.
 const listedGroupsByProject = computed(() => {
   const map = new Map<number, number>()
-  for (const [id, list] of groupsByProject.value) map.set(id, filteredProjectTree(list, sessions.all, sidebarFilter.value).length)
+  for (const [id, list] of groupsByProject.value) map.set(id, filteredProjectTree(list, listed.value, sidebarFilter.value).length)
   return map
 })
 // Open conversations of each project outside its groups that match the filter, the ones waiting for you first;
@@ -140,7 +145,7 @@ const listedGroupsByProject = computed(() => {
 const looseByProject = computed(() => {
   const map = new Map<number, Session[]>()
   for (const p of projects.projects) {
-    const loose = looseOpenSessions(sessions.all, p.id, new Set((groupsByProject.value.get(p.id) ?? []).map((g) => g.id)))
+    const loose = looseOpenSessions(listed.value, p.id, new Set((groupsByProject.value.get(p.id) ?? []).map((g) => g.id)))
     map.set(p.id, loose.filter((s) => matchesSidebarFilter(s, sidebarFilter.value)))
   }
   return map
@@ -149,9 +154,9 @@ function hasChildren(projectId: number): boolean {
   return (listedGroupsByProject.value.get(projectId) ?? 0) > 0 || (looseByProject.value.get(projectId)?.length ?? 0) > 0
 }
 // The open conversations of the bots show in "Conversas abertas" too, each group in place of a project's row.
-const hasOpenBotSessions = computed(() => openSessions(sessions.withBots.filter((s) => s.bot)).length > 0)
+const hasOpenBotSessions = computed(() => openSessions(listedWithBots.value.filter((s) => s.bot)).length > 0)
 // "Conversas abertas": projects with an open conversation. "Outros projetos": the rest, kept in one folded line.
-const split = computed(() => splitProjects(projects.projects, sessions.all))
+const split = computed(() => splitProjects(projects.projects, listed.value))
 // With a filter on, a collapsed project still shows the conversations that match: they are what was asked for.
 const projectOpen = (id: number) => sidebarFilter.value !== null || !isCollapsed('project', id)
 // With a filter on, the projects with no conversation that matches leave the list; the one on screen stays, so you can tell where you are.

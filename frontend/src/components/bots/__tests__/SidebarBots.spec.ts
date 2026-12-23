@@ -7,8 +7,9 @@ import { createAppRouter } from '../../../router'
 import { collapsed, setBotUnfolded } from '../../../sidebarCollapse'
 import { useBotsStore } from '../../../stores/bots'
 import { useNewBotStore } from '../../../stores/newBot'
-import { jsonResponse, makeBot, makeBotChat, makeBotOverview, routeFetch } from '../../../test/factories'
-import type { BotOverview } from '../../../types/api'
+import { useSessionsStore } from '../../../stores/sessions'
+import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../../test/factories'
+import type { BotOverview, Session } from '../../../types/api'
 
 enableAutoUnmount(afterEach)
 
@@ -631,5 +632,61 @@ describe('seção Bots: renomear', () => {
     await flushPromises()
     expect(wrapper.get('[data-test="bots-error"]').text()).toContain('Já existe outro bot com esse nome.')
     expect(wrapper.find('[data-test="bot-rename-input"]').exists()).toBe(true)
+  })
+})
+
+describe('seção Bots: o que o bot iniciou', () => {
+  const byAna = { id: 'ana', name: 'Ana', mascot: 'A1', color: '#b3dbf4' }
+  const worker = (overrides: Partial<Session> = {}) =>
+    makeSession({ session_id: 'w1', title: 'Conferir extratos', display_state: 'running', acting_for_bot: byAna, ...overrides })
+  const home = (workers: { dispatchId: string; sessionId: string | null; title: string; state: string }[] = []) =>
+    ({ ana: [makeBotChat({ sessionId: 'ana-home', title: 'Home Chat', home: true, workers })] })
+  const listed = { dispatchId: 'd1', sessionId: 'w1', title: 'Conferir extratos', state: 'working' }
+  const workers = (w: ReturnType<typeof mount>) => w.findAll('[data-test="bot-worker"]')
+
+  it('o worker mostra o estado da conversa e fica marcado quando está aberto', async () => {
+    useSessionsStore().setForProject(1, [worker()])
+    setBotUnfolded('ana', true)
+    const { wrapper } = await mountBots({ chats: home([listed]), at: '/sessions/w1' })
+    expect(workers(wrapper)).toHaveLength(1)
+    const row = workers(wrapper)[0]!
+    expect(row.get('[data-test="row-title"]').text()).toBe('Conferir extratos')
+    expect(row.get('[data-test="row-status"]').text()).toBe('Rodando')
+    expect(row.attributes('href')).toBe('/sessions/w1')
+    expect(row.attributes('aria-current')).toBe('page')
+  })
+
+  it('o worker aberto que nenhum chat da lista mostra aparece no fim; os encerrados e os de outro bot não', async () => {
+    useSessionsStore().setForProject(1, [
+      worker({ session_id: 'w2', title: 'Mantido aberto', display_state: 'waiting' }),
+      worker({ session_id: 'w3', title: 'Encerrado', display_state: 'finished' }),
+      worker({ session_id: 'w4', title: 'Do Caio', acting_for_bot: { ...byAna, id: 'caio', name: 'Caio' } }),
+      makeSession({ session_id: 'm1', title: 'Da pessoa', display_state: 'running' }),
+    ])
+    setBotUnfolded('ana', true)
+    const { wrapper } = await mountBots({ chats: home() })
+    expect(workers(wrapper).map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Mantido aberto'])
+  })
+
+  it('com o bot dobrado, só aparece o worker que precisa de você', async () => {
+    useSessionsStore().setForProject(1, [
+      worker(),
+      worker({ session_id: 'w2', title: 'Pede permissão', display_state: 'waiting', pending_kind: 'tool', orchestration_role: 'worker' }),
+    ])
+    const { wrapper } = await mountBots({ chats: home([listed]) })
+    expect(workers(wrapper).map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Pede permissão'])
+    expect(wrapper.findAll('[data-test="bot-chat"]')).toHaveLength(0)
+  })
+  it('com o bot dobrado, a ronda que pede algo aparece e abre na página do bot; a que só tem novidade não', async () => {
+    const run = { automation_id: 'a1', run_id: 'run1', run_number: 2 }
+    const bot = { ...byAna, home: false }
+    useSessionsStore().setForProject(90, [
+      makeSession({ session_id: 'r1', title: 'Ronda com pergunta', project_id: 90, bot, automation_run: run, pending_kind: 'question', state: 'awaiting_decision' }),
+      makeSession({ session_id: 'r2', title: 'Ronda lida depois', project_id: 90, bot, automation_run: run, unread: true }),
+    ])
+    const { wrapper } = await mountBots({ chats: home() })
+    const rounds = wrapper.findAll('[data-test="bot-round"]')
+    expect(rounds.map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Ronda com pergunta'])
+    expect(rounds[0]!.attributes('href')).toBe('/bots/ana?chat=r1')
   })
 })
