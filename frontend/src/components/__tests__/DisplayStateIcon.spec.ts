@@ -35,11 +35,17 @@ describe('DisplayStateIcon', () => {
   })
 
   it('contagem zero de rodando: o pêndulo para e perde a cor', () => {
-    const quiet = icon({ display: 'running', quiet: true })
+    const quiet = icon({ display: 'running', none: true })
     expect(quiet.attributes('data-shape')).toBe('pendulum')
     expect(quiet.attributes('data-quiet')).toBe('true')
     expect(quiet.classes()).toContain('text-fg-subtle')
     expect(quiet.find('.pendulum').exists()).toBe(false)
+  })
+
+  it('rodando sempre balança em verde: `quiet` só fala de quem espera', () => {
+    const running = icon({ display: 'running', quiet: true })
+    expect(running.classes()).toContain('text-ok')
+    expect(running.find('.pendulum').exists()).toBe(true)
   })
 
   it('terminada: o visto, neutro, mesmo com quiet', () => {

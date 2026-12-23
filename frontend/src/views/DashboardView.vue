@@ -133,7 +133,7 @@ const EMPTY = 'm-0 py-4 text-sm leading-relaxed text-fg-muted'
     <div v-else class="flex flex-col gap-9">
       <div @click="onFigureClick">
         <FigureStrip :figures="figures" label="Números de agora">
-          <template #icon-running><DisplayStateIcon display="running" :size="18" :quiet="running === 0" /></template>
+          <template #icon-running><DisplayStateIcon display="running" :size="18" :none="running === 0" /></template>
           <template #icon-waiting><DisplayStateIcon display="waiting" :size="18" :quiet="waiting === 0" /></template>
           <template #icon-review><MarkIcon mark="review" class="text-fg-subtle" /></template>
           <template #icon-finished-today><DisplayStateIcon display="finished" :size="18" /></template>

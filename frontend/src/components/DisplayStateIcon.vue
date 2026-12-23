@@ -6,8 +6,9 @@ import type { DisplayState } from '../types/api'
 
 // Each state has a shape of its own, so nothing rests on color alone: the arm of a metronome swinging while it works, the
 // same arm still when only the background goes on, a fermata when it waits for you, a check when finished.
-// `quiet` on waiting (a plain wait, nothing new) is the grey arc without the dot; on running (a count of zero) the arm stops.
-const props = withDefaults(defineProps<{ display: DisplayState; size?: number; quiet?: boolean }>(), { size: 12, quiet: false })
+// `quiet` is a plain wait, nothing new: the grey arc without the dot. It says nothing of what runs, which always swings.
+// `none` is the sign of a count of zero: the arm stops.
+const props = withDefaults(defineProps<{ display: DisplayState; size?: number; quiet?: boolean; none?: boolean }>(), { size: 12, quiet: false, none: false })
 const shape = computed(() => {
   if (props.display === 'running') return 'pendulum'
   if (props.display === 'background') return 'background'
@@ -15,7 +16,7 @@ const shape = computed(() => {
   return 'check'
 })
 const tone = computed(() => {
-  if (props.display === 'running') return props.quiet ? 'text-fg-subtle' : 'text-ok'
+  if (props.display === 'running') return props.none ? 'text-fg-subtle' : 'text-ok'
   if (props.display === 'background') return 'text-ok'
   if (props.display === 'waiting') return props.quiet ? 'text-fg-subtle' : 'text-secondary'
   return 'text-fg-muted'
@@ -28,10 +29,10 @@ const tone = computed(() => {
     :class="tone"
     :style="{ width: `${size}px` }"
     :data-shape="shape"
-    :data-quiet="display === 'running' && quiet ? 'true' : undefined"
+    :data-quiet="display === 'running' && none ? 'true' : undefined"
     aria-hidden="true"
   >
-    <IconPendulum v-if="display === 'running' || display === 'background'" :size="size" :still="display === 'background' || quiet" />
+    <IconPendulum v-if="display === 'running' || display === 'background'" :size="size" :still="display === 'background' || none" />
     <IconFermata v-else-if="display === 'waiting'" :size="size" :open="quiet" />
     <svg v-else :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7" /></svg>
   </span>
