@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as api from '../api/http'
+import { projectEmojis } from '../projectIdentity'
 import type { Project, ProjectCreate } from '../types/api'
 import { useGroupsStore } from './groups'
 import { useSessionsStore } from './sessions'
@@ -19,6 +20,10 @@ export const useProjectsStore = defineStore('projects', () => {
   /** Projects the user registered: everything but the built-in "Sem projeto". */
   const regular = computed(() => projects.value.filter((p) => !isScratch(p)))
   const scratch = computed(() => projects.value.find((p) => isScratch(p)))
+
+  /** The emoji of each project (chosen by the person or suggested), one table for every screen. */
+  const emojis = computed(() => projectEmojis(projects.value))
+  const emojiOf = (id: number): string => emojis.value.get(id) ?? ''
 
   function byId(id: number): Project | undefined {
     return projects.value.find((p) => p.id === id)
@@ -69,5 +74,5 @@ export const useProjectsStore = defineStore('projects', () => {
     useGitLogStore().forgetProject(id)
   }
 
-  return { projects, regular, scratch, loaded, loadError, byId, load, create, rename, remove }
+  return { projects, regular, scratch, loaded, loadError, byId, emojiOf, load, create, rename, remove }
 })

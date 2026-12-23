@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     data-test="new-bot-backdrop"
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    class="dialog-overlay"
     @mousedown="onBackdropDown"
     @click="onBackdropClick"
   >
@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
       aria-modal="true"
       :aria-labelledby="titleId"
       data-test="new-bot-dialog"
-      class="flex max-h-full w-full max-w-[480px] flex-col rounded-2xl border border-line-strong bg-panel shadow-2xl"
+      class="dialog-panel flex max-h-full w-full max-w-[480px] flex-col"
       @keydown="onPanelKey"
     >
       <h2 :id="titleId" class="m-0 px-5 pt-4 pb-2 text-lg font-semibold tracking-[-0.015em]">{{ NEW_TITLE }}</h2>

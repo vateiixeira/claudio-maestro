@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
 import { computed, ref } from 'vue'
 import { ApiError, answerPrompt, errorMessage } from '../../api/http'
 import DiffLines from './DiffLines.vue'
@@ -61,7 +62,7 @@ async function decide(decision: PromptDecision) {
 <template>
   <div data-test="permission-card" class="flex flex-col gap-3 rounded-xl border border-secondary/50 bg-panel p-3.5" :class="{ 'animate-decision': live }">
     <div class="flex items-center gap-2">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-secondary" aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /><line x1="12" y1="10" x2="12" y2="14" /><line x1="12" y1="17" x2="12" y2="17.01" /></svg>
+      <IconFermata :size="16" class="shrink-0 text-secondary" />
       <span class="font-semibold text-secondary-soft">{{ heading }}</span>
       <span class="ml-auto font-mono text-xs text-secondary-soft">{{ toolLabel }}</span>
     </div>

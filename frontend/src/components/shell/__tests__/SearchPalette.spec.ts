@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { createMemoryHistory, type Router } from 'vue-router'
-import AppSidebar from '../AppSidebar.vue'
+import SearchPalette from '../SearchPalette.vue'
 import { createAppRouter } from '../../../router'
 import { useBotsStore } from '../../../stores/bots'
 import { useLabelsStore } from '../../../stores/labels'
 import { useProjectsStore } from '../../../stores/projects'
+import { useSearchStore } from '../../../stores/search'
+import { useSessionsStore } from '../../../stores/sessions'
 import { jsonResponse, makeLabel, makeProject, makeSession } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
@@ -14,11 +16,12 @@ enableAutoUnmount(afterEach)
 let pinia: Pinia
 let router: Router
 
-beforeEach(() => {
+beforeEach(async () => {
   pinia = createPinia()
   setActivePinia(pinia)
   vi.useFakeTimers()
   router = createAppRouter(createMemoryHistory())
+  await router.push('/preferencias')
   const projects = useProjectsStore(pinia)
   projects.projects = [makeProject({ id: 1, name: 'loja-online', color: '#B28CFF' })]
   projects.loaded = true
@@ -30,15 +33,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mountSidebar() {
-  return mount(AppSidebar, { attachTo: document.body, global: { plugins: [pinia, router] } })
+function mountSearch() {
+  useSearchStore(pinia).open()
+  return mount(SearchPalette, { attachTo: document.body, global: { plugins: [pinia, router] } })
 }
 
-async function type(w: ReturnType<typeof mountSidebar>, value: string) {
+async function type(w: ReturnType<typeof mountSearch>, value: string) {
   await w.find('[data-test="search-input"]').setValue(value)
 }
 
-describe('busca no menu lateral', () => {
+describe('busca geral: conversas', () => {
   it('espera ~250 ms antes de consultar e mostra título, projeto, estado e data', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       expect(url).toContain('/api/sessions/search?')
@@ -46,7 +50,7 @@ describe('busca no menu lateral', () => {
       return jsonResponse([makeSession({ session_id: 'x', title: 'Cupom expirado', display_state: 'finished' })])
     })
     vi.stubGlobal('fetch', fetchMock)
-    const w = mountSidebar()
+    const w = mountSearch()
 
     await type(w, 'cup')
     await vi.advanceTimersByTimeAsync(100)
@@ -63,17 +67,17 @@ describe('busca no menu lateral', () => {
     expect(result.text()).toContain('Finalizada')
   })
 
-  it('resultados em espera comum têm o triângulo discreto, e o que precisa de você o laranja', async () => {
+  it('resultados em espera comum têm o arco discreto, e o que precisa de você o laranja', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([
       makeSession({ session_id: 'a', title: 'Calma', display_state: 'waiting', unread: false }),
       makeSession({ session_id: 'b', title: 'Pede', display_state: 'waiting', unread: true }),
     ])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     const shapes = w.findAll('[data-test="search-result"]').map((r) => r.find('[data-shape]').attributes('data-shape'))
-    expect(shapes).toEqual(['triangle-quiet', 'triangle'])
+    expect(shapes).toEqual(['fermata-quiet', 'fermata'])
   })
 
   it('o ícone de estado tem 11 px e o rótulo diferencia espera comum de espera que pede você', async () => {
@@ -81,12 +85,12 @@ describe('busca no menu lateral', () => {
       makeSession({ session_id: 'a', title: 'Calma', display_state: 'waiting', state: 'idle', unread: false }),
       makeSession({ session_id: 'b', title: 'Pede', display_state: 'waiting', state: 'awaiting_decision', pending_kind: 'plan' }),
     ])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
     const results = w.findAll('[data-test="search-result"]')
-    expect(results[0]!.find('svg').attributes('width')).toBe('11')
+    expect(results[0]!.get('[data-shape] svg').attributes('width')).toBe('11')
     expect(results[0]!.text()).toContain('Sua vez')
     expect(results[1]!.text()).toContain('Aguardando você')
   })
@@ -97,7 +101,7 @@ describe('busca no menu lateral', () => {
       makeSession({ session_id: 'a', title: 'Com etiquetas', label_ids: [1, 2] }),
       makeSession({ session_id: 'b', title: 'Sem etiquetas', label_ids: [] }),
     ])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -115,7 +119,7 @@ describe('busca no menu lateral', () => {
   it('mostra todas as etiquetas, com o nome inteiro, na linha própria', async () => {
     useLabelsStore(pinia).labels = [1, 2, 3, 4].map((id) => makeLabel({ id, slug: id === 1 ? 'subir-e-acompanhar-deploy' : `et${id}` }))
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([makeSession({ session_id: 'a', label_ids: [1, 2, 3, 4] })])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -131,7 +135,7 @@ describe('busca no menu lateral', () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>((resolve) => {
       pending[new URL(url, 'http://x').searchParams.get('q')!] = resolve
     })))
-    const w = mountSidebar()
+    const w = mountSearch()
 
     await type(w, 'velha')
     await vi.advanceTimersByTimeAsync(300)
@@ -146,25 +150,18 @@ describe('busca no menu lateral', () => {
     expect(w.text()).not.toContain('Resultado velho')
   })
 
-  it('mostra "Nenhuma sessão encontrada"', async () => {
+  it('sem nada em lugar nenhum, diz isso', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'nada')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
-    expect(w.text()).toContain('Nenhuma sessão encontrada')
-  })
-
-  it('o atalho Ctrl K não quebra em duas linhas', () => {
-    const w = mountSidebar()
-    const kbd = w.findAll('kbd').find((k) => k.text() === 'Ctrl K')!
-    expect(kbd).toBeTruthy()
-    expect(kbd.classes()).toEqual(expect.arrayContaining(['whitespace-nowrap', 'shrink-0']))
+    expect(w.text()).toContain('Nada encontrado para “nada”.')
   })
 
   it('o erro da busca usa a cor de erro', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ detail: 'Busca fora do ar.' }, 500)))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -173,20 +170,22 @@ describe('busca no menu lateral', () => {
     expect(alert.classes()).toContain('text-diff-del-fg')
   })
 
-  it('Ctrl+K e Cmd+K focam o campo', async () => {
-    await router.push('/inicio')
-    const w = mountSidebar()
-    const input = w.find('[data-test="search-input"]').element as HTMLInputElement
-    const toggle = w.get('[data-test="search-toggle"]')
-    expect(toggle.attributes('aria-expanded')).toBe('false')
+  it('Ctrl+K e Cmd+K abrem a busca e focam o campo; Esc fecha e devolve o foco', async () => {
+    const w = mount(SearchPalette, { attachTo: document.body, global: { plugins: [pinia, router] } })
+    expect(w.find('[data-test="search-panel"]').exists()).toBe(false)
+    const before = document.createElement('button')
+    document.body.append(before)
+    before.focus()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
     await flushPromises()
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(document.activeElement).toBe(input)
-    input.blur()
+    expect(document.activeElement).toBe(w.get('[data-test="search-input"]').element)
+    await w.get('[data-test="search-input"]').trigger('keydown', { key: 'Escape' })
+    expect(w.find('[data-test="search-panel"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(before)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }))
     await flushPromises()
-    expect(document.activeElement).toBe(input)
+    expect(w.find('[data-test="search-panel"]').exists()).toBe(true)
+    before.remove()
   })
 
   it('Enter abre o primeiro resultado e clique abre o escolhido', async () => {
@@ -195,7 +194,7 @@ describe('busca no menu lateral', () => {
       makeSession({ session_id: 'b', title: 'Segunda' }),
     ])))
     const push = vi.spyOn(router, 'push')
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -203,6 +202,9 @@ describe('busca no menu lateral', () => {
     await w.find('[data-test="search-input"]').trigger('keydown', { key: 'Enter' })
     expect(push).toHaveBeenLastCalledWith({ name: 'session', params: { id: 'a' } })
 
+    await flushPromises()
+    useSearchStore(pinia).open()
+    await flushPromises()
     await type(w, 'x2')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -224,7 +226,7 @@ describe('busca no menu lateral', () => {
 
   it('mostra o trecho achado na conversa, com o termo em <mark> e sem interpretar HTML', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([withMatch()])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'tarefa')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -240,7 +242,7 @@ describe('busca no menu lateral', () => {
 
   it('resultado só por título não tem trecho', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([makeSession({ session_id: 'a', title: 'Cupom expirado' })])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'cupom')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -251,7 +253,7 @@ describe('busca no menu lateral', () => {
   it('clicar ou apertar Enter num resultado com trecho leva o termo buscado para a conversa', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([withMatch(), makeSession({ session_id: 'b', title: 'Outra' })])))
     const push = vi.spyOn(router, 'push')
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, '  tarefa auto ')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -259,16 +261,22 @@ describe('busca no menu lateral', () => {
     await w.find('[data-test="search-input"]').trigger('keydown', { key: 'Enter' })
     expect(push).toHaveBeenLastCalledWith({ name: 'session', params: { id: 'a' }, query: { find: 'tarefa auto' } })
 
+    await flushPromises()
+    useSearchStore(pinia).open()
+    await flushPromises()
     await w.findAll('[data-test="search-result"]')[0]!.trigger('click')
     expect(push).toHaveBeenLastCalledWith({ name: 'session', params: { id: 'a' }, query: { find: 'tarefa auto' } })
 
+    await flushPromises()
+    useSearchStore(pinia).open()
+    await flushPromises()
     await w.findAll('[data-test="search-result"]')[1]!.trigger('click')
     expect(push).toHaveBeenLastCalledWith({ name: 'session', params: { id: 'b' } })
   })
 
   it('Esc limpa o campo e os resultados', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([makeSession({ title: 'Achada' })])))
-    const w = mountSidebar()
+    const w = mountSearch()
     await type(w, 'x')
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
@@ -277,5 +285,43 @@ describe('busca no menu lateral', () => {
     await w.find('[data-test="search-input"]').trigger('keydown', { key: 'Escape' })
     expect((w.find('[data-test="search-input"]').element as HTMLInputElement).value).toBe('')
     expect(w.text()).not.toContain('Achada')
+  })
+})
+
+describe('busca geral: telas, projetos e criação', () => {
+  it('sem nada escrito, oferece a conversa que espera você, as telas e o que dá para criar', async () => {
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'w', title: 'Revisar frete', display_state: 'waiting', unread: true })])
+    const w = mountSearch()
+    await flushPromises()
+    expect(w.get('[data-test="search-next"]').text()).toContain('Revisar frete')
+    expect(w.findAll('[role="group"]').map((g) => g.attributes('aria-label'))).toEqual(['Espera você', 'Ir para', 'Criar'])
+    expect(w.find('[data-test="search-screen-dashboard"]').exists()).toBe(true)
+    expect(w.find('[data-test="search-create-conversation"]').exists()).toBe(true)
+  })
+
+  it('acha a tela e o projeto sem acento e sem esperar o servidor, e as setas escolhem', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([])))
+    const push = vi.spyOn(router, 'push')
+    const w = mountSearch()
+    await type(w, 'automacoes')
+    expect(w.find('[data-test="search-screen-automations"]').exists()).toBe(true)
+    await type(w, 'loja')
+    const option = w.get('[data-test="search-project-option"]')
+    expect(option.attributes('aria-selected')).toBe('true')
+    await w.get('[data-test="search-input"]').trigger('keydown', { key: 'Enter' })
+    expect(push).toHaveBeenLastCalledWith({ name: 'project', params: { id: 1 } })
+  })
+
+  it('a seta para baixo passa à opção seguinte e a volta é circular', async () => {
+    const w = mountSearch()
+    await flushPromises()
+    const chosen = () => w.get('[aria-selected="true"]').attributes('data-test')
+    expect(chosen()).toBe('search-screen-start')
+    const input = w.get('[data-test="search-input"]')
+    await input.trigger('keydown', { key: 'ArrowDown' })
+    expect(chosen()).toBe('search-screen-inbox')
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    await input.trigger('keydown', { key: 'ArrowUp' })
+    expect(chosen()).toBe('search-create-project')
   })
 })

@@ -163,8 +163,8 @@ describe('seção Bots: linhas', () => {
       const found = wrapper.get(`[data-bot-id="${id}"]`).find('[data-test="bot-badge"]')
       return found.exists() ? found.attributes('data-shape') : undefined
     }
-    expect(badge('ana')).toBe('triangle')
-    expect(badge('caio')).toBe('spinner')
+    expect(badge('ana')).toBe('fermata')
+    expect(badge('caio')).toBe('pendulum')
     expect(badge('nina')).toBe('dot')
     expect(badge('dora')).toBeUndefined()
     const paused = await mountBots({ bots: [nina] })

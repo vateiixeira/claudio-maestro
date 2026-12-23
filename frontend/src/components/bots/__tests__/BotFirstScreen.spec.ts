@@ -42,7 +42,7 @@ describe('BotFirstScreen', () => {
     expect(steps.map((step) => step.text())).toEqual(['Criar o bot', 'Iniciar o Claude', 'Primeira mensagem'])
     expect(steps.map((step) => step.attributes('data-state'))).toEqual(['done', 'doing', 'todo'])
     // Shape and position say it too: a check, a turning ring and an empty circle, and the current step is marked for readers.
-    expect(steps.map((step) => step.get('svg').attributes('data-shape'))).toEqual(['check', 'spinner', 'circle'])
+    expect(steps.map((step) => step.get('svg').attributes('data-shape'))).toEqual(['check', 'pendulum', 'circle'])
     expect(steps.map((step) => step.attributes('aria-current'))).toEqual([undefined, 'step', undefined])
   })
 

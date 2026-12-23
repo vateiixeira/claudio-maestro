@@ -164,13 +164,13 @@ function onDocumentKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @mousedown.self.prevent>
+  <div class="dialog-overlay" @mousedown.self.prevent>
     <section
       ref="panel"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      class="flex w-full max-w-[340px] flex-col gap-3.5 rounded-2xl border border-line-strong bg-panel p-5 shadow-2xl"
+      class="dialog-panel flex w-full max-w-[340px] flex-col gap-3.5 p-5"
     >
       <h2 :id="titleId" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em]">{{ SNOOZE_PICK_TITLE }}</h2>
       <form class="flex flex-col gap-3" @submit.prevent="submit">

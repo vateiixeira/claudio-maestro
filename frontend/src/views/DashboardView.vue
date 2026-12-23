@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectMark from '../components/ui/ProjectMark.vue'
 import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import NowRow from '../components/dashboard/NowRow.vue'
@@ -189,7 +190,7 @@ const TIME = 'w-[3.875rem] shrink-0 text-right text-[0.71875rem] text-fg-subtle 
             :to="{ name: 'project', params: { id: project.id }, query: { visao: 'git' } }"
             :class="[ROW, 'min-h-[2.125rem]']"
           >
-            <span class="size-2 shrink-0 rounded-[2px]" :style="{ backgroundColor: project.color }" />
+            <ProjectMark :project-id="project.id" />
             <span class="shrink-0 font-medium">{{ project.name }}</span>
             <span class="min-w-0 grow truncate font-mono text-[0.71875rem] text-fg-subtle">{{ git.reposFor(project.id)[0] ? repoLabel(git.reposFor(project.id)[0]!) : '' }}</span>
             <span class="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-elevated" aria-hidden="true"><span data-test="changes-bar" class="block h-full rounded-full bg-fg-muted" :style="{ width: `${Math.round((files / biggest) * 100)}%` }" /></span>

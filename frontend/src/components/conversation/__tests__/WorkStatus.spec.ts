@@ -29,7 +29,8 @@ describe('WorkStatus', () => {
   it('rodando: giro verde, tempo e "rodando…" só para leitor de tela', () => {
     const w = mountStatus({ status: 'running', elapsed: '12 s' })
     const spinner = w.find('svg')
-    expect(spinner.classes()).toEqual(expect.arrayContaining(['animate-spin', 'motion-reduce:animate-none', 'text-ok-soft']))
+    expect(spinner.classes()).toEqual(expect.arrayContaining(['text-ok-soft']))
+    expect(spinner.find('.pendulum').exists()).toBe(true)
     expect(spinner.classes()).not.toContain('text-ok')
     expect(w.find('[data-test="work-elapsed"]').text()).toBe('12 s')
     expect(w.find('[data-test="work-elapsed"]').classes()).toContain('text-ok-soft')
@@ -46,10 +47,10 @@ describe('WorkStatus', () => {
   it('esperando: triângulo secundário com "!" e o texto "esperando você"', () => {
     const w = mountStatus({ status: 'waiting', elapsed: '12 s' })
     expect(w.attributes('data-status')).toBe('waiting')
-    const triangle = w.find('svg[data-shape="triangle"]')
+    const triangle = w.find('svg[data-shape="fermata"]')
     expect(triangle.exists()).toBe(true)
     expect(triangle.classes()).toContain('text-secondary')
-    expect(triangle.classes()).not.toContain('animate-spin')
+    expect(triangle.find('.pendulum').exists()).toBe(false)
     const word = w.find('[data-test="work-word"]')
     expect(word.text()).toBe('esperando você')
     expect(word.classes()).toContain('text-secondary-soft')

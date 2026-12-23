@@ -1,91 +1,57 @@
-import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 
+type Props = InstanceType<typeof DisplayStateIcon>['$props']
+const icon = (props: Props) => mount(DisplayStateIcon, { props }).get('[data-shape]')
+
 describe('DisplayStateIcon', () => {
-  it('renders running as a spinning arc that respects reduced motion', () => {
-    const wrapper = mount(DisplayStateIcon, { props: { display: 'running' } })
-    expect(wrapper.attributes('data-shape')).toBe('spinner')
-    expect(wrapper.attributes('aria-hidden')).toBe('true')
-    const svg = wrapper.find('svg')
-    expect(svg.exists()).toBe(true)
-    expect(svg.classes()).toContain('motion-safe:animate-spin')
-    expect(svg.classes()).not.toContain('animate-spin')
-    expect(wrapper.find('.rounded-full').exists()).toBe(false)
+  it('rodando: o pêndulo se move, em verde', () => {
+    const running = icon({ display: 'running' })
+    expect(running.attributes('data-shape')).toBe('pendulum')
+    expect(running.classes()).toContain('text-ok')
+    expect(running.find('.pendulum').exists()).toBe(true)
   })
 
-  it('draws the running arc in the primary color', () => {
-    const wrapper = mount(DisplayStateIcon, { props: { display: 'running' } })
-    expect(wrapper.html()).toContain('stroke-ok')
+  it('acompanha o tamanho pedido', () => {
+    const svg = icon({ display: 'running', size: 20 }).get('svg')
+    expect([svg.attributes('width'), svg.attributes('height')]).toEqual(['20', '20'])
   })
 
-  it('scales the spinner with the size prop', () => {
-    const wrapper = mount(DisplayStateIcon, { props: { display: 'running', size: 20 } })
-    const svg = wrapper.find('svg')
-    expect(svg.attributes('width')).toBe('20')
-    expect(svg.attributes('height')).toBe('20')
+  it('espera você: a fermata, com o ponto, no âmbar que só ela usa', () => {
+    const waiting = icon({ display: 'waiting' })
+    expect(waiting.attributes('data-shape')).toBe('fermata')
+    expect(waiting.classes()).toContain('text-secondary')
+    expect(waiting.find('circle').exists()).toBe(true)
+    expect(waiting.find('.pendulum').exists()).toBe(false)
   })
 
-  it.each([
-    ['waiting', 'triangle'],
-    ['finished', 'check'],
-  ] as const)('renders %s as %s without spinning', (display, shape) => {
-    const wrapper = mount(DisplayStateIcon, { props: { display } })
-    expect(wrapper.attributes('data-shape')).toBe(shape)
-    expect(wrapper.find('svg').exists()).toBe(true)
-    expect(wrapper.html()).not.toContain('animate-spin')
+  it('espera sem novidade: só o arco, sem o ponto e sem o âmbar', () => {
+    const quiet = icon({ display: 'waiting', quiet: true })
+    expect(quiet.attributes('data-shape')).toBe('fermata-quiet')
+    expect(quiet.classes()).toContain('text-fg-subtle')
+    expect(quiet.classes()).not.toContain('text-secondary')
+    expect(quiet.find('circle').exists()).toBe(false)
   })
 
-  it('draws the waiting triangle in the secondary color by default', () => {
-    const svg = mount(DisplayStateIcon, { props: { display: 'waiting' } }).find('svg')
-    expect(svg.classes()).toContain('stroke-secondary')
-    expect(svg.classes()).not.toContain('stroke-fg-subtle')
-  })
-
-  it('draws the waiting triangle in the subtle color when quiet', () => {
-    const svg = mount(DisplayStateIcon, { props: { display: 'waiting', quiet: true } }).find('svg')
-    expect(svg.classes()).toContain('stroke-fg-subtle')
-    expect(svg.classes()).not.toContain('stroke-secondary')
-  })
-
-  it('draws the quiet wait as an outline triangle without the exclamation mark', () => {
-    const quiet = mount(DisplayStateIcon, { props: { display: 'waiting', quiet: true } })
-    expect(quiet.attributes('data-shape')).toBe('triangle-quiet')
-    expect(quiet.findAll('path')).toHaveLength(1)
-    expect(quiet.findAll('line')).toHaveLength(0)
-  })
-
-  it('keeps the exclamation mark when the wait needs you', () => {
-    const loud = mount(DisplayStateIcon, { props: { display: 'waiting' } })
-    expect(loud.attributes('data-shape')).toBe('triangle')
-    expect(loud.findAll('line')).toHaveLength(2)
-  })
-
-  it('stops the running arc and greys it out when quiet (a count of zero)', () => {
-    const loud = mount(DisplayStateIcon, { props: { display: 'running' } }).find('svg')
-    expect(loud.classes()).toContain('stroke-ok')
-    expect(loud.classes()).toContain('motion-safe:animate-spin')
-    const quiet = mount(DisplayStateIcon, { props: { display: 'running', quiet: true } })
-    expect(quiet.attributes('data-shape')).toBe('spinner')
+  it('contagem zero de rodando: o pêndulo para e perde a cor', () => {
+    const quiet = icon({ display: 'running', quiet: true })
+    expect(quiet.attributes('data-shape')).toBe('pendulum')
     expect(quiet.attributes('data-quiet')).toBe('true')
-    const svg = quiet.find('svg')
-    expect(svg.classes()).toContain('stroke-fg-subtle')
-    expect(svg.classes()).not.toContain('stroke-ok')
-    expect(svg.classes()).not.toContain('motion-safe:animate-spin')
+    expect(quiet.classes()).toContain('text-fg-subtle')
+    expect(quiet.find('.pendulum').exists()).toBe(false)
   })
 
-  it('ignores quiet for finished', () => {
-    const finished = mount(DisplayStateIcon, { props: { display: 'finished', quiet: true } }).find('svg')
-    expect(finished.classes()).toContain('stroke-fg-muted')
+  it('terminada: o visto, neutro, mesmo com quiet', () => {
+    const finished = icon({ display: 'finished', quiet: true })
+    expect(finished.attributes('data-shape')).toBe('check')
+    expect(finished.classes()).toContain('text-fg-muted')
   })
-})
 
-describe('DisplayStateIcon em segundo plano', () => {
-  it('tem forma própria, parada, e nunca usa o laranja de "precisa de você"', () => {
-    const wrapper = mount(DisplayStateIcon, { props: { display: 'background' } })
-    expect(wrapper.attributes('data-shape')).toBe('background')
-    expect(wrapper.html()).not.toContain('animate-spin')
-    expect(wrapper.html()).not.toContain('stroke-secondary')
-    expect(wrapper.html()).toContain('stroke-ok')
+  it('segundo plano: forma própria, parada, sem o âmbar', () => {
+    const background = icon({ display: 'background' })
+    expect(background.attributes('data-shape')).toBe('background')
+    expect(background.classes()).toContain('text-ok')
+    expect(background.find('.pendulum').exists()).toBe(false)
   })
 })

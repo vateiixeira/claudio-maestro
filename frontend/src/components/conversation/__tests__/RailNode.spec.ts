@@ -82,17 +82,17 @@ describe('RailNode: estados vencem o tipo', () => {
   it('rodando: giro com borda verde, que respeita motion-reduce', () => {
     const { ring, svg } = mountKind('running')
     expect(ring.classes()).toEqual(expect.arrayContaining(['size-[22px]', 'rounded-full', 'border-ok', 'bg-surface']))
-    expect(svg.classes()).toEqual(expect.arrayContaining(['text-ok', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(svg.classes()).toEqual(expect.arrayContaining(['text-ok']))
+    expect(svg.find('.pendulum').exists()).toBe(true)
     expect(ring.classes().join(' ')).not.toContain('type-')
   })
 
   it('esperando você: triângulo com "!" em secondary, como o ícone de estado do app', () => {
     const { ring, svg } = mountKind('waiting')
     expect(ring.classes()).toEqual(expect.arrayContaining(['size-[22px]', 'text-secondary', mix('secondary')]))
-    expect(svg.classes()).not.toContain('animate-spin')
-    expect(svg.attributes('data-shape')).toBe('triangle')
-    expect(svg.html()).toContain('M12 3 2 20h20L12 3z')
-    expect(svg.html()).toContain('M12 10v4')
+    expect(svg.find('.pendulum').exists()).toBe(false)
+    expect(svg.attributes('data-shape')).toBe('fermata')
+    expect(svg.find('circle').exists()).toBe(true)
   })
 
   it('erro: círculo com "×" em diff-del-fg, do tamanho do anel', () => {

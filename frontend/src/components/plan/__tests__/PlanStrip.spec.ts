@@ -175,14 +175,14 @@ describe('faixa do plano', () => {
     await flushPromises()
     const current = running.find('[data-test="plan-task"][data-status="current"]')
     expect(current.text()).toContain('Agora')
-    const spinner = current.find('svg.animate-spin')
+    const spinner = current.find('svg:has(.pendulum)')
     expect(spinner.exists()).toBe(true)
-    expect(spinner.classes()).toContain('motion-reduce:animate-none')
+    expect(spinner.classes()).toContain('text-ok')
 
     const stopped = mount(PlanStrip, { props: { session: session({ display_state: 'waiting', cli_running: false }), variant: 'panel' } })
     await flushPromises()
     expect(stopped.find('[data-test="plan-task"][data-status="current"]').text()).toContain('Agora')
-    expect(stopped.find('svg.animate-spin').exists()).toBe(false)
+    expect(stopped.find('svg:has(.pendulum)').exists()).toBe(false)
   })
 
   it('no painel, mostra o título, a barra, as concluídas dobradas, a atual em destaque, 2 próximas e "+N depois"', async () => {

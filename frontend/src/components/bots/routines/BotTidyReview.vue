@@ -120,14 +120,14 @@ const groupTitle = 'm-0 text-xs text-fg-subtle'
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @mousedown.self.prevent>
+    <div class="dialog-overlay" @mousedown.self.prevent>
       <section
         ref="panel"
         role="dialog"
         aria-modal="true"
         data-test="tidy-review"
         :aria-labelledby="titleId"
-        class="flex max-h-full w-full max-w-[520px] flex-col gap-3.5 overflow-y-auto rounded-2xl border border-line-strong bg-panel p-5 shadow-2xl"
+        class="dialog-panel flex max-h-full w-full max-w-[520px] flex-col gap-3.5 overflow-y-auto p-5"
       >
         <div class="flex flex-col gap-0.5">
           <h2 :id="titleId" data-test="review-title" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
@@ -150,7 +150,7 @@ const groupTitle = 'm-0 text-xs text-fg-subtle'
 
         <p data-test="review-note" class="m-0 text-xs text-fg-muted">{{ undone ? REVIEW_UNDONE : REVIEW_UNDO_NOTE }}</p>
 
-        <div class="flex flex-wrap justify-end gap-2">
+        <div class="dialog-actions flex flex-wrap justify-end gap-2">
           <button type="button" data-test="review-undo" :disabled="!canUndo" :class="[button, 'border-diff-del-fg/45 bg-transparent text-diff-del-fg hover:bg-diff-del-bg']" @click="undo">{{ REVIEW_UNDO }}</button>
           <button v-if="fromChat" type="button" data-test="review-open-history" :class="[button, 'border-line-strong bg-transparent text-fg hover:bg-card']" @click="openHistory">{{ REVIEW_OPEN_HISTORY }}</button>
           <button ref="doneButton" type="button" data-test="review-done" :class="[button, 'border-0 bg-primary font-semibold text-primary-fg hover:bg-primary-soft']" @click="emit('close')">{{ REVIEW_DONE }}</button>

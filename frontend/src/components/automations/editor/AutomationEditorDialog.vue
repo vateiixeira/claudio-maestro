@@ -420,14 +420,14 @@ const GROUP = 'flex flex-col gap-1'
 </script>
 
 <template>
-  <div data-test="automation-editor-backdrop" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @mousedown="onBackdropDown" @click="onBackdropClick">
+  <div data-test="automation-editor-backdrop" class="dialog-overlay" @mousedown="onBackdropDown" @click="onBackdropClick">
     <section
       ref="panel"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
       data-test="automation-editor"
-      class="flex max-h-full w-full max-w-[52rem] flex-col rounded-2xl border border-line-strong bg-panel shadow-2xl"
+      class="dialog-panel flex max-h-full w-full max-w-[52rem] flex-col"
       @keydown="onPanelKey"
     >
       <h2 :id="titleId" data-test="editor-title" class="m-0 px-5 pt-4 pb-2 text-lg font-semibold tracking-[-0.015em]">{{ editing ? EDITOR_EDIT : EDITOR_CREATE }}</h2>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectMark from '../components/ui/ProjectMark.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageFrame from '../components/ui/PageFrame.vue'
@@ -209,7 +210,7 @@ async function retry() {
           <div v-for="group in groups" :key="group.key" role="rowgroup" data-test="project-group" :data-group="group.key" class="mt-2.5 first:mt-1">
             <div v-if="group.key !== 'all'" role="row"><div role="cell"><GroupHeader :title="group.title" :count="group.projects.length" /></div></div>
             <div v-for="project in group.projects" :key="project.id" role="row" data-test="project-row" :data-project-id="project.id" :class="[ROW, 'min-h-11 border-b border-line py-1 text-[0.8125rem] text-fg-muted hover:bg-panel']">
-              <span aria-hidden="true" class="size-2 shrink-0 rounded-sm" :style="{ backgroundColor: project.color }" />
+              <ProjectMark :project-id="project.id" :size="26" />
               <div role="cell" class="min-w-0">
                 <div class="flex min-w-0 items-baseline gap-2.5">
                   <RouterLink :to="{ name: 'project', params: { id: project.id } }" class="max-w-full shrink-0 truncate text-[0.90625rem] font-semibold text-fg no-underline hover:underline focus-visible:outline-2 focus-visible:outline-primary">{{ project.name }}</RouterLink>

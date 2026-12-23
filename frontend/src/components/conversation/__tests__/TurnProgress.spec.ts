@@ -89,13 +89,14 @@ describe('lista de tarefas no pé do turno em andamento', () => {
 
     expect(doing!.attributes('data-status')).toBe('in_progress')
     const spinner = doing!.find('[data-test="turn-task-mark"]')
-    expect(spinner.classes()).toEqual(expect.arrayContaining(['text-ok', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(spinner.classes()).toEqual(expect.arrayContaining(['text-ok']))
+    expect(spinner.find('.pendulum').exists()).toBe(true)
     expect(doing!.find('[data-test="turn-task-label"]').classes()).toEqual(expect.arrayContaining(['text-fg', 'font-medium']))
 
     expect(pending!.attributes('data-status')).toBe('pending')
     const mark = pending!.find('[data-test="turn-task-mark"]')
     expect(mark.classes()).toContain('text-fg-subtle')
-    expect(mark.classes()).not.toContain('animate-spin')
+    expect(mark.find('.pendulum').exists()).toBe(false)
     expect(mark.find('circle').attributes('stroke-dasharray')).toBeTruthy()
   })
 
@@ -154,7 +155,7 @@ describe('turno terminado', () => {
     const card = cards(w)[0]!
     expect(card.attributes('data-muted')).toBe('true')
     expect(card.classes()).toContain('opacity-70')
-    expect(card.find('.animate-spin').exists()).toBe(false)
+    expect(card.find('.pendulum').exists()).toBe(false)
     expect(card.findAll('[data-test="turn-task"]')).toHaveLength(2)
     const end = w.find('[data-test="turn-end"]')
     expect(card.element.compareDocumentPosition(end.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -188,7 +189,7 @@ describe('turno terminado', () => {
     await send(makeEvent('session.state', { state: 'idle', error: null }, 2))
     expect(live(w).exists()).toBe(false)
     expect(cards(w)[0]!.attributes('data-muted')).toBe('true')
-    expect(cards(w)[0]!.find('.animate-spin').exists()).toBe(false)
+    expect(cards(w)[0]!.find('.pendulum').exists()).toBe(false)
   })
 
   it('as ferramentas de tarefa não aparecem no trilho: o cartão do pé é o registro', async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectMark from '../ui/ProjectMark.vue'
 import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import ContextBreakdown from '../context/ContextBreakdown.vue'
@@ -371,7 +372,7 @@ function resetWidth() {
               <dt class="text-fg-muted">Projeto</dt>
               <dd data-test="prop-project" class="m-0 min-w-0">
                 <RouterLink v-if="project" :to="{ name: 'project', params: { id: project.id } }" class="flex items-center gap-1.5 text-fg no-underline hover:text-fg hover:underline">
-                  <span class="size-2 shrink-0 rounded-[3px]" :style="{ backgroundColor: project.color }" />
+                  <ProjectMark :project-id="project.id" />
                   <span class="truncate">{{ project.name }}</span>
                 </RouterLink>
               </dd>

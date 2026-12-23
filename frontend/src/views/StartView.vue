@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import MobileNavigationButton from '../components/ui/MobileNavigationButton.vue'
-import { deliveryTitle, formatTime, localDay } from '../deliveries'
+import IconFermata from '../components/icons/IconFermata.vue'
+import DayScore from '../components/start/DayScore.vue'
+import ProjectMark from '../components/ui/ProjectMark.vue'
+import { deliveryTitle, formatDayLong, formatTime, localDay } from '../deliveries'
 import { useDeliveriesStore } from '../stores/deliveries'
-import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import { isRestingWorker, needsYou } from '../conversation/needsYou'
 import { isDiscarded, markLane } from '../conversation/marks'
@@ -17,7 +18,6 @@ import { isWorking } from '../sessionState'
 const COLUMN_ROWS = 8
 const DELIVERED_ROWS = 4
 
-const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const deliveries = useDeliveriesStore()
 
@@ -44,29 +44,53 @@ const deliveredText = computed(() => {
   const n = delivered.value?.length ?? 0
   return n ? `${n} em ${deliveredProjects.value} ${deliveredProjects.value === 1 ? 'projeto' : 'projetos'}` : ''
 })
+const allDelivered = computed(() => delivered.value ?? [])
+const seconds = computed(() => Math.floor(clock.value / 1000))
+
+// The headline answers first: how many conversations ask for you. The rest of the day is one line under it.
+const asking = computed(() => waiting.value.filter(needsYou).length)
+const headline = computed(() => {
+  if (!sessions.loaded) return 'Início'
+  if (asking.value) return `${asking.value} ${asking.value === 1 ? 'conversa espera' : 'conversas esperam'} você`
+  const n = running.value.length
+  return n ? `${n} ${n === 1 ? 'conversa' : 'conversas'} em andamento` : 'Nada espera você agora'
+})
+const dayLine = computed(() => {
+  const parts = [formatDayLong(today.value)]
+  if (asking.value && running.value.length) parts.push(`${running.value.length} em andamento`)
+  if (delivered.value?.length) parts.push(`${delivered.value.length} ${delivered.value.length === 1 ? 'entrega' : 'entregas'}`)
+  return parts.join(', ')
+})
+
 const reloadDeliveries = () => deliveries.load(today.value)
 void reloadDeliveries()
 watch(today, () => { void reloadDeliveries() })
 onBeforeUnmount(() => deliveries.release())
 
 const SECTION = 'flex min-w-0 flex-col'
-const SECTION_HEAD = 'flex h-[34px] items-center gap-2 border-b border-line-strong'
-const SECTION_TITLE = 'm-0 text-[0.9375rem] font-semibold tracking-tight'
-const SECTION_COUNT = ' text-[0.71875rem] text-fg-subtle tabular-nums'
-const LINK = 'text-[0.8125rem] whitespace-nowrap text-info-soft no-underline hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
-const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed text-fg-muted'
+const SECTION_HEAD = 'flex min-h-9 items-end gap-2 border-b border-line-strong pb-1.5'
+const SECTION_TITLE = 'm-0 text-base font-semibold'
+const SECTION_COUNT = ' text-[0.8125rem] text-fg-subtle tabular-nums'
+const LINK = 'text-[0.8125rem] whitespace-nowrap text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+const EMPTY = 'm-0 py-5 text-sm leading-relaxed text-fg-muted'
 </script>
 
 <template>
   <div class="h-full min-w-0 overflow-y-auto bg-surface">
-    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 lg:px-10 lg:py-9">
-      <header class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <MobileNavigationButton data-test="start-mobile-menu" />
-        <h1 class="m-0 min-w-0 grow text-2xl font-semibold tracking-tight">Início</h1>
+    <div class="mx-auto flex w-full max-w-[1360px] flex-col gap-9 px-4 py-6 lg:px-10 lg:py-8">
+      <header class="flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div class="min-w-0">
+          <h1 data-test="start-headline" class="m-0 flex items-center gap-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.025em] text-balance [font-stretch:88%] lg:text-[2.25rem]">
+            <IconFermata v-if="asking" :size="34" class="text-secondary" />{{ headline }}
+          </h1>
+          <p data-test="start-day" class="m-0 mt-1.5 text-[0.9375rem] text-fg-muted">{{ dayLine }}</p>
+        </div>
         <ClaudeAuthStatus />
       </header>
 
-      <div class="grid min-w-0 items-start gap-x-9 gap-y-8 lg:grid-cols-3">
+      <DayScore :sessions="sessions.withBots" :deliveries="allDelivered" :now="seconds" />
+
+      <div class="grid min-w-0 items-start gap-x-10 gap-y-9 lg:grid-cols-3">
         <section data-test="start-with-you" aria-labelledby="with-you-title" :class="SECTION">
           <div :class="SECTION_HEAD">
             <h2 id="with-you-title" :class="SECTION_TITLE">Com você</h2>
@@ -118,7 +142,7 @@ const EMPTY = 'm-0 border-b border-line py-6 text-[0.8125rem] leading-relaxed te
               <span class="flex min-w-0 grow flex-col gap-1">
                 <span class="line-clamp-2 text-[0.84375rem] leading-5 [overflow-wrap:anywhere]">{{ deliveryTitle(d) }}</span>
                 <span class="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
-                  <span class="size-2 shrink-0 rounded-[2px]" :style="{ backgroundColor: (d.project_id === null ? undefined : projects.byId(d.project_id))?.color ?? 'var(--color-fg-subtle)' }" />
+                  <ProjectMark :project-id="d.project_id" :size="16" />
                   <span class="truncate">{{ d.project_name }}</span>
                 </span>
               </span>

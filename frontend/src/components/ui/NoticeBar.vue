@@ -19,13 +19,20 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
 </script>
 
 <template>
-  <div role="status" class="pointer-events-none fixed inset-x-0 top-3 z-[70] flex justify-center px-4">
+  <div role="status" class="pointer-events-none notice-region fixed inset-x-0 bottom-6 z-[70] flex justify-center px-4">
     <div
       v-if="notice.message"
       data-test="notice-bar"
-      class="pointer-events-auto flex max-w-[520px] items-center gap-3 rounded-lg border border-line-strong bg-card py-2 pr-2 pl-3.5 text-sm text-fg shadow-lg"
+      class="animate-enter pointer-events-auto flex max-w-[520px] items-center gap-3 rounded-lg border border-line-strong bg-elevated py-2 pr-2 pl-3.5 text-sm text-fg shadow-lg"
     >
       <span data-test="notice-text" class="min-w-0">{{ notice.message }}</span>
+      <button
+        v-if="notice.action"
+        type="button"
+        data-test="notice-action"
+        class="h-8 shrink-0 cursor-pointer rounded-md border-0 bg-transparent px-2.5 text-sm font-semibold text-primary underline decoration-line-strong underline-offset-4 hover:bg-card hover:decoration-primary focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11"
+        @click="notice.runAction()"
+      >{{ notice.action.label }}</button>
       <button
         type="button"
         data-test="notice-dismiss"
@@ -39,3 +46,8 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
     </div>
   </div>
 </template>
+
+<style scoped>
+/* Above the bar of the phone, and above what the person is typing. */
+@media (max-width: 1023px) { .notice-region { bottom: calc(5rem + env(safe-area-inset-bottom)); } }
+</style>

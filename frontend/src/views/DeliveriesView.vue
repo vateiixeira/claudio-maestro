@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectMark from '../components/ui/ProjectMark.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DayRuler from '../components/deliveries/DayRuler.vue'
@@ -197,7 +198,7 @@ onBeforeUnmount(() => {
       <FilterChip data-test="delivery-filter" data-project="" label="Todos" :count="shown.deliveries.length" :pressed="project === null" @toggle="pick(null)" />
       <FilterChip v-for="c in counts" :key="c.project" data-test="delivery-filter" :data-project="c.project" :label="c.project" :count="c.count" :pressed="project === c.project" @toggle="pick(c.project)">
         <template #icon>
-          <span class="size-2 shrink-0 rounded-[2px]" :class="colorOf(c.projectId) ? '' : 'bg-fg-subtle'" :style="colorOf(c.projectId) ? { backgroundColor: colorOf(c.projectId) } : undefined" />
+          <ProjectMark :project-id="c.projectId" />
         </template>
       </FilterChip>
     </div>
@@ -277,7 +278,7 @@ onBeforeUnmount(() => {
             v-for="s in shown.in_progress" :key="s.session_id" :to="`/sessions/${s.session_id}`" :title="s.short ?? undefined"
             class="flex min-h-8 min-w-0 items-center gap-2 rounded-md text-[0.8125rem] text-fg-muted no-underline hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <span class="size-2 shrink-0 rounded-[2px]" :class="colorOf(s.project_id) ? '' : 'bg-fg-subtle'" :style="colorOf(s.project_id) ? { backgroundColor: colorOf(s.project_id) } : undefined" />
+            <ProjectMark :project-id="s.project_id" />
             <span class="min-w-0 truncate">{{ s.title }}</span>
           </RouterLink>
         </div>

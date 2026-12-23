@@ -51,7 +51,7 @@ describe('InboxItemRow', () => {
   })
 
   it('o estado "precisa de você" tem forma própria no mascote, não só cor', () => {
-    expect(mountRow().get('[data-test="bot-badge"]').attributes('data-shape')).toBe('triangle')
+    expect(mountRow().get('[data-test="bot-badge"]').attributes('data-shape')).toBe('fermata')
   })
 
   it('o clique pede para abrir o painel', async () => {

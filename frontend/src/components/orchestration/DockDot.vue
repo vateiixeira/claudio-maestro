@@ -15,7 +15,7 @@ defineProps<{ tone: DockTone }>()
       'bg-warning-soft': tone === 'yellow',
       'bg-ok': tone === 'green',
       'bg-fg-subtle': tone === 'gray',
-      'border-2 border-dotted border-ok motion-safe:animate-spin': tone === 'working',
+      'border-2 border-ok motion-safe:animate-pulse': tone === 'working',
     }"
   />
 </template>

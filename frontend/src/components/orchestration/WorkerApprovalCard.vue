@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import type { DockApproval } from '../../types/api'
 
@@ -27,7 +28,7 @@ watch(() => props.approval.detail, async () => { await nextTick(); measure() })
 <template>
   <div data-test="worker-approval-card" class="flex flex-col gap-2.5 rounded-xl border border-secondary/50 bg-panel p-3">
     <div class="flex items-start gap-2">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 shrink-0 text-secondary" aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /><line x1="12" y1="10" x2="12" y2="14" /><line x1="12" y1="17" x2="12" y2="17.01" /></svg>
+      <IconFermata :size="16" class="mt-0.5 shrink-0 text-secondary" />
       <div class="flex min-w-0 grow flex-col">
         <span class="font-semibold text-secondary-soft">{{ approval.title || 'Um worker pede permissão' }}</span>
         <span v-if="approval.taskTitle" data-test="worker-approval-task" class="truncate text-xs text-fg-muted">{{ approval.taskTitle }}</span>

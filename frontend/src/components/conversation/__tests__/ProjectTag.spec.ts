@@ -23,7 +23,7 @@ describe('ProjectTag', () => {
     expect(root.text()).toContain('loja-online')
     const swatch = root.find('[style*="background-color"]')
     expect(swatch.exists()).toBe(true)
-    expect((swatch.element as HTMLElement).style.backgroundColor).toBe('rgb(178, 140, 255)')
+    expect((swatch.element as HTMLElement).style.backgroundColor).toContain('rgb(178, 140, 255)')
     expect(wrapper.find('[data-test="project-tag-branch"]').exists()).toBe(false)
   })
 

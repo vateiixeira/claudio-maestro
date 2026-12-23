@@ -5,6 +5,7 @@ import AutomationCalendarIcon from '../automations/AutomationCalendarIcon.vue'
 import ClosureBadge from '../ClosureBadge.vue'
 import CronBadge from '../CronBadge.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
+import ProjectMark from '../ui/ProjectMark.vue'
 import MarkIcon from '../MarkIcon.vue'
 import MarkPopover from '../marks/MarkPopover.vue'
 import { contextPoint } from '../marks/menuPoint'
@@ -22,6 +23,7 @@ import { useProjectsStore } from '../../stores/projects'
 import { worktreeLabel } from '../../worktree'
 import { CHAT_KIND_AUTOMATION } from '../../automations/textsLinks'
 import { botRoute } from '../../bots/routes'
+import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
 
 const WORKER_LABEL = 'Worker de orquestração'
@@ -100,7 +102,7 @@ const titleClass = computed(() => [
   >
     <span class="flex h-5 shrink-0 items-center"><DisplayStateIcon :display="session.display_state" :size="nested ? 10 : 11" :quiet="isQuietSession(session)" /></span>
     <span data-test="row-line" class="flex min-h-5 min-w-0 flex-1 items-center gap-1" :class="{ 'collapsible-details': compactDetails }">
-      <span data-test="row-title" :title="session.title" :class="titleClass">{{ session.title }}</span>
+      <span data-test="row-title" :title="sessionTitle(session)" :class="titleClass">{{ sessionTitle(session) }}</span>
       <span v-if="automationRun" data-test="row-automation-run" role="img" :title="CHAT_KIND_AUTOMATION" :aria-label="CHAT_KIND_AUTOMATION" class="row-detail shrink-0 text-fg-muted">
         <AutomationCalendarIcon />
       </span>
@@ -114,13 +116,7 @@ const titleClass = computed(() => [
       <span v-if="session.priority" data-test="row-priority" role="img" title="Prioridade" aria-label="Prioridade" class="row-detail shrink-0 text-fg-muted"><MarkIcon mark="priority" /></span>
       <ClosureBadge :session="session" class="row-detail" compact />
       <CronBadge :session="session" class="row-detail" compact />
-      <span
-        v-if="project && !hideProject"
-        data-test="row-project"
-        :title="project.name"
-        class="row-detail size-2 shrink-0 rounded-[2px]"
-        :style="{ backgroundColor: project.color }"
-      ><span class="sr-only">{{ project.name }}</span></span>
+      <span v-if="project && !hideProject" data-test="row-project" :title="project.name" class="row-detail inline-flex shrink-0"><ProjectMark :project-id="project.id" :size="16" /><span class="sr-only">{{ project.name }}</span></span>
       <span v-if="worktree" data-test="row-worktree" :title="worktree" :aria-label="worktree" class="row-detail shrink-0 text-fg-muted">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><path d="M6.5 10v4a3 3 0 0 0 3 3H14" />

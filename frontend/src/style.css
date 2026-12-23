@@ -48,6 +48,22 @@
   animation: maestro-enter var(--motion-enter) var(--ease-maestro) both, maestro-glow 700ms var(--ease-maestro) var(--motion-enter) 1;
 }
 
+/* The arm of the metronome (IconPendulum): hangs from the top and swings while something runs. */
+@keyframes maestro-pendulum {
+  from { transform: rotate(-26deg); }
+  to { transform: rotate(26deg); }
+}
+.pendulum, .pendulum-still { transform-origin: 12px 2px; transform: rotate(-20deg); }
+.pendulum-still { transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .pendulum { animation: maestro-pendulum 720ms cubic-bezier(.45, 0, .55, 1) infinite alternate; }
+}
+/* What leaves the bottom edge of a phone: the "Mais" sheet and every dialog (see .dialog-panel). */
+@keyframes maestro-sheet {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+
 @theme {
   --color-bg: #160d12;
   --color-surface: #1d1318;
@@ -120,6 +136,24 @@ body {
 
 /* Thin, discreet scrollbar for panes that scroll on their own (the lanes of "Entregas"). */
 .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+
+/* Emoji of a category (identity.ts): the color font of the system, never the text one. */
+.emoji { font-family: 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif; line-height: 1; font-weight: 400; }
+.emoji[data-emoji]::before { content: attr(data-emoji); }
+
+/* Dialogs: a panel in the middle of the screen, and on a phone a sheet that rises from the bottom edge, with the actions
+   within reach of the thumb. */
+.dialog-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 1rem; background: color-mix(in srgb, var(--color-bg) 72%, transparent); }
+.dialog-panel { background: var(--color-panel); border: 1px solid var(--color-line-strong); border-radius: 14px; box-shadow: 0 24px 60px -12px color-mix(in srgb, var(--color-bg) 90%, transparent); animation: maestro-enter var(--motion-enter) var(--ease-maestro) both; }
+@media (max-width: 639px) {
+  .dialog-overlay { align-items: flex-end; padding: 0; }
+  .dialog-panel { width: 100%; max-width: none; max-height: 92dvh; overflow-y: auto; border-width: 1px 0 0; border-radius: 16px 16px 0 0; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); animation-name: maestro-sheet; animation-duration: 240ms; }
+  .menu-scrim { position: fixed; inset: 0; z-index: 59; background: color-mix(in srgb, var(--color-bg) 60%, transparent); }
+  .menu-panel { border-width: 1px 0 0; border-radius: 16px 16px 0 0; padding: 10px 8px max(12px, env(safe-area-inset-bottom)); animation: maestro-sheet 240ms var(--ease-maestro) both; }
+  .menu-panel :is([role^='menuitem'], [role='option']) { min-height: 44px; }
+  .dialog-actions { display: grid !important; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .dialog-actions button { min-height: 44px; }
+}
 
 /* Markdown from the model (see conversation/markdown.ts). */
 .markdown {

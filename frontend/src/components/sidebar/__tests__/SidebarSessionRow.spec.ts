@@ -88,26 +88,26 @@ describe('linha de conversa do menu', () => {
 
   it('mostra o triângulo discreto quando a conversa aguarda sem novidade', async () => {
     const wrapper = await mountRow({ display_state: 'waiting', unread: false })
-    expect(wrapper.find('svg').classes()).toContain('stroke-fg-subtle')
-    expect(wrapper.find('svg').classes()).not.toContain('stroke-secondary')
+    expect(wrapper.find('[data-shape]').classes()).toContain('text-fg-subtle')
+    expect(wrapper.find('[data-shape]').classes()).not.toContain('text-secondary')
   })
 
   it('mostra o triângulo laranja quando a conversa aguarda com novidade', async () => {
     const wrapper = await mountRow({ display_state: 'waiting', unread: true })
-    expect(wrapper.find('svg').classes()).toContain('stroke-secondary')
-    expect(wrapper.find('svg').classes()).not.toContain('stroke-fg-subtle')
+    expect(wrapper.find('[data-shape]').classes()).toContain('text-secondary')
+    expect(wrapper.find('[data-shape]').classes()).not.toContain('text-fg-subtle')
   })
 
   it('mantém o triângulo laranja quando há pergunta, permissão ou plano esperando, mesmo vista', async () => {
     for (const kind of ['tool', 'question', 'plan'] as const) {
       const wrapper = await mountRow({ display_state: 'waiting', unread: false, pending_kind: kind })
-      expect(wrapper.find('svg').classes()).toContain('stroke-secondary')
+      expect(wrapper.find('[data-shape]').classes()).toContain('text-secondary')
     }
   })
 
   it('mantém o triângulo laranja quando a conversa está com erro, mesmo vista', async () => {
     const wrapper = await mountRow({ display_state: 'waiting', unread: false, state: 'error' })
-    expect(wrapper.find('svg').classes()).toContain('stroke-secondary')
+    expect(wrapper.find('[data-shape]').classes()).toContain('text-secondary')
   })
 
   it('usa fundo card na linha atual e fg-muted nas demais', async () => {
@@ -124,7 +124,7 @@ describe('linha de conversa do menu', () => {
     const wrapper = await mountRow({ project_id: 1 })
     const project = wrapper.find('[data-test="row-project"]')
     expect(project.attributes('title')).toBe('loja-online')
-    expect(project.attributes('style')).toContain('background-color')
+    expect(project.get('[data-emoji]').attributes('style')).toContain('background-color')
     expect(project.find('.sr-only').text()).toBe('loja-online')
     const html = wrapper.html()
     expect(html.indexOf('row-title')).toBeLessThan(html.indexOf('row-project'))

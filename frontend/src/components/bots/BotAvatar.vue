@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 import { computed } from 'vue'
 import { mascotUrl } from '../../bots/mascots'
 import { COLLAPSED_NEEDS_YOU, ROW_PAUSED, ROW_REPLYING, ROW_UNREAD } from '../../bots/texts'
@@ -8,8 +10,8 @@ export type BotBadge = 'replying' | 'needs_you' | 'paused' | 'unread'
 
 // The face of a bot: its mascot on a rounded tile in the bot's color. The color is the bot's identity and never says a state;
 // the badge in the corner does, and has a shape of its own for each state, so nothing rests on color alone:
-// a ring that turns (replying), an orange triangle (needs you), two bars (paused) and a dot (unread).
-// The ring stops turning under `prefers-reduced-motion`.
+// a pendulum (replying), a fermata (needs you), two bars (paused) and a dot (unread).
+// The pendulum stops under `prefers-reduced-motion`.
 const props = defineProps<{
   bot: Pick<Bot, 'mascot' | 'color' | 'name'>
   size: 16 | 20 | 24 | 32 | 48 | 96
@@ -19,8 +21,8 @@ const props = defineProps<{
 }>()
 
 const BADGES: Record<BotBadge, { shape: string; label: string }> = {
-  replying: { shape: 'spinner', label: ROW_REPLYING },
-  needs_you: { shape: 'triangle', label: COLLAPSED_NEEDS_YOU },
+  replying: { shape: 'pendulum', label: ROW_REPLYING },
+  needs_you: { shape: 'fermata', label: COLLAPSED_NEEDS_YOU },
   paused: { shape: 'bars', label: ROW_PAUSED },
   unread: { shape: 'dot', label: ROW_UNREAD },
 }
@@ -53,23 +55,8 @@ const badgeSize = computed(() => Math.max(9, Math.round(props.size * 0.42)))
       class="absolute -bottom-[2px] -right-[2px] flex items-center justify-center rounded-full bg-surface"
       :style="{ width: `${badgeSize}px`, height: `${badgeSize}px` }"
     >
-      <svg
-        v-if="badge === 'replying'"
-        viewBox="0 0 24 24"
-        fill="none"
-        class="h-full w-full stroke-ok motion-safe:animate-spin"
-        stroke-width="3.2"
-        stroke-linecap="round"
-        aria-hidden="true"
-      ><path d="M12 3a9 9 0 1 1-9 9" /></svg>
-      <svg
-        v-else-if="badge === 'needs_you'"
-        viewBox="0 0 24 24"
-        class="h-full w-full fill-secondary stroke-secondary"
-        stroke-width="2.4"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      ><path d="M12 3 2 20h20L12 3z" /></svg>
+      <IconPendulum v-if="badge === 'replying'" :size="12" class="h-full w-full text-ok" />
+      <IconFermata v-else-if="badge === 'needs_you'" :size="12" class="h-full w-full text-secondary" />
       <svg
         v-else-if="badge === 'paused'"
         viewBox="0 0 24 24"

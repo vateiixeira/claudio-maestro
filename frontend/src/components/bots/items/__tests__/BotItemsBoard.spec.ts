@@ -697,7 +697,7 @@ describe('quadro: filtro', () => {
     setGroups({ working: [item(1, 'in_progress', { chat: chatA }), item(2, 'in_progress', { chat: chatB }), item(3, 'in_progress', { chat: chatC }), item(4, 'in_progress', { chat: chatB })] })
     const { wrapper } = await mountBoard()
     await wrapper.get('[data-test="filter-toggle"]').trigger('click')
-    expect(wrapper.findAll('[data-test="filter-chat"]').map((entry) => entry.text())).toEqual(['Home Chat', 'Conversa da loja', 'Chat'])
+    expect(wrapper.findAll('[data-test="filter-chat"]').map((entry) => entry.text())).toEqual(['Conversa principal', 'Conversa da loja', 'Chat'])
   })
 
   it('o filtro por chat deixa só as linhas daquele chat, com chip e contagem do que sobrou', async () => {

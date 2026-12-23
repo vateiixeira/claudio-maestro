@@ -203,7 +203,7 @@ describe('Entregas', () => {
       })),
     })
     const lane = wrapper.get('[data-test="in-progress"]')
-    expect(lane.find('[data-shape="spinner"]').exists()).toBe(true)
+    expect(lane.find('[data-shape="pendulum"]').exists()).toBe(true)
     expect(lane.get('[data-test="lane-count"]').text()).toBe('2')
     const items = lane.findAll('a')
     expect(items.map((a) => a.attributes('href'))).toEqual(['/sessions/x', '/sessions/y'])
@@ -290,7 +290,7 @@ describe('Entregas', () => {
       })),
     })
     const items = wrapper.findAll('[data-test="delivery"]')
-    expect(items[0]!.find('[data-shape="spinner"]').exists()).toBe(true)
+    expect(items[0]!.find('[data-shape="pendulum"]').exists()).toBe(true)
     expect(items[1]!.find('[data-test="error-icon"]').exists()).toBe(true)
     expect(items[2]!.text()).toContain('só título')
     expect(items[0]!.text()).not.toContain('só título')

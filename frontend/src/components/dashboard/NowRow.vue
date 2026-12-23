@@ -6,6 +6,7 @@ import SessionActivity from '../conversation/SessionActivity.vue'
 import { needsYou } from '../../conversation/needsYou'
 import { usePendingDecision } from '../../conversation/pendingDecision'
 import { formatActivity } from '../../format'
+import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
 
 // One line of "Agora": state, title, project, what it is doing and when; Allow/Deny when a tool permission is pending.
@@ -25,7 +26,7 @@ const decision = usePendingDecision(() => props.session)
         data-test="now-row-link"
         :to="{ name: 'session', params: { id: session.session_id } }"
         class="min-w-0 truncate text-sm font-medium text-fg no-underline after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
-      >{{ session.title }}</RouterLink>
+      >{{ sessionTitle(session) }}</RouterLink>
       <span data-test="now-row-project" class="flex min-w-0 max-md:col-span-2 max-md:col-start-2 max-md:row-start-2"><ProjectTag :project-id="session.project_id" /></span>
       <span data-test="now-row-activity" class="flex min-w-0 max-md:col-span-2 max-md:col-start-2 max-md:row-start-3 max-md:empty:hidden"><SessionActivity :session="session" /></span>
       <span data-test="now-row-time" class="whitespace-nowrap text-right text-[0.71875rem] text-fg-subtle tabular-nums max-md:col-start-3 max-md:row-start-1">{{ formatActivity(session.last_activity_at) }}</span>

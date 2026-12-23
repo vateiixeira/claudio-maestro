@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 import { computed } from 'vue'
 import type { NodeKind } from '../../conversation/turns'
 import type { RailAlign } from '../../conversation/railAlign'
@@ -64,19 +66,7 @@ const tone = computed(() => {
     >
       <IconThink v-if="kind === 'thinking'" :size="10" />
       <IconWorkKind v-else-if="workKind" :kind="workKind" :size="12" />
-      <svg
-        v-else-if="kind === 'running'"
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.6"
-        stroke-linecap="round"
-        class="shrink-0 animate-spin text-ok motion-reduce:animate-none"
-      >
-        <path d="M12 3a9 9 0 1 1-9 9" />
-      </svg>
+      <IconPendulum v-else-if="kind === 'running'" :size="12" class="shrink-0 text-ok" />
       <!-- Failed is a circle with an "×" and waiting for the user a triangle with a "!": the difference is the shape, not only the color. -->
       <svg
         v-else-if="kind === 'error'"
@@ -95,23 +85,7 @@ const tone = computed(() => {
         <path d="m9 9 6 6" />
         <path d="m15 9-6 6" />
       </svg>
-      <svg
-        v-else
-        data-shape="triangle"
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        class="shrink-0"
-      >
-        <path d="M12 3 2 20h20L12 3z" />
-        <path d="M12 10v4" />
-        <path d="M12 17h.01" />
-      </svg>
+      <IconFermata v-else data-shape="fermata" :size="12" class="shrink-0" />
     </span>
   </div>
 </template>

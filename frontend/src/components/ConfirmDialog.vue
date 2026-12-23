@@ -56,18 +56,18 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @mousedown.self.prevent>
+  <div class="dialog-overlay" @mousedown.self.prevent>
     <section
       ref="panel"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      class="flex w-full max-w-[480px] flex-col gap-3.5 rounded-2xl border bg-panel p-5 shadow-2xl"
+      class="dialog-panel flex w-full max-w-[480px] flex-col gap-3.5 p-5"
       :class="tone === 'warn' ? 'border-diff-del-fg/50' : 'border-line-strong'"
     >
       <h2 :id="titleId" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em] break-words">{{ title }}</h2>
       <slot />
-      <div class="flex justify-end gap-2">
+      <div class="dialog-actions flex justify-end gap-2">
         <button ref="cancelButton" type="button" data-test="confirm-cancel" class="h-9 rounded-lg border border-line-strong px-3.5 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary" @click="emit('cancel')">Cancelar</button>
         <button type="button" data-test="confirm-ok" :disabled="confirmDisabled" class="h-9 rounded-lg px-3.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50" :class="confirmClass" @click="emit('confirm')">{{ confirmLabel }}</button>
       </div>

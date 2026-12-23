@@ -50,7 +50,7 @@ describe('WorkBlock: ferramenta esperando você', () => {
     const w = mountBlock({ items: items(), waitingIds: new Set(['tu-b']) })
     expect(statusOf(w, 1).attributes('data-status')).toBe('waiting')
     expect(statusOf(w, 1).text()).toContain('esperando você')
-    expect(statusOf(w, 1).find('.animate-spin').exists()).toBe(false)
+    expect(statusOf(w, 1).find('.pendulum').exists()).toBe(false)
     expect(w.find('[data-test="work-summary"]').text()).toBe('Esperando você')
   })
 

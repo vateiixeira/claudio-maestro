@@ -12,6 +12,7 @@ vi.mock('../../api/socket', () => ({
 import StartView from '../../views/StartView.vue'
 import InboxView from '../../views/InboxView.vue'
 import AppSidebar from '../../components/sidebar/AppSidebar.vue'
+import AppHeader from '../../components/shell/AppHeader.vue'
 import SidebarLane from '../../components/sidebar/SidebarLane.vue'
 import { createAppRouter } from '../../router'
 import { localDay } from '../../deliveries'
@@ -158,7 +159,7 @@ describe('sessões de bot nas telas', () => {
     await flushPromises()
     const rows = wrapper.findAll('[data-test="start-waiting"]')
     expect(rows).toHaveLength(2)
-    const row = rows.find((r) => r.text().includes('Home Chat'))!
+    const row = rows.find((r) => r.text().includes('Conversa principal'))!
     expect(row.text()).toContain('Ana')
     expect(row.attributes('href')).toBe('/bots/b1?chat=bs1')
     expect(row.find('img[alt="Ana"]').exists()).toBe(true)
@@ -171,17 +172,17 @@ describe('sessões de bot nas telas', () => {
     await flushPromises()
     const rows = wrapper.findAll('[data-test="conversation-row"]')
     expect(rows).toHaveLength(2)
-    const row = rows.find((r) => r.text().includes('Home Chat'))!
+    const row = rows.find((r) => r.text().includes('Conversa principal'))!
     expect(row.get('[data-test="row-project"]').text()).toContain('Ana')
     expect(row.get('[data-test="row-link"]').attributes('href')).toBe('/bots/b1?chat=bs1')
     expect(row.find('img[alt="Ana"]').exists()).toBe(true)
     expect(rows.find((r) => r.text().includes('Conversa comum'))!.find('img').exists()).toBe(false)
   })
 
-  it('o contador da Inbox no trilho soma as sessões dos bots', async () => {
+  it('o contador da Caixa no cabeçalho soma as sessões dos bots', async () => {
     const router = createAppRouter(createMemoryHistory())
     await router.push('/inicio')
-    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
+    const wrapper = mount(AppHeader, { global: { plugins: [pinia, router] } })
     await flushPromises()
     expect(wrapper.get('[data-test="inbox-count"]').text()).toBe('2')
   })
@@ -228,10 +229,10 @@ describe('sessões de bot nas telas', () => {
       expect(wrapper.text()).not.toContain('Home Chat')
     })
 
-    it('o contador da Inbox no trilho não soma as sessões dos bots', async () => {
+    it('o contador da Caixa no cabeçalho não soma as sessões dos bots', async () => {
       const router = createAppRouter(createMemoryHistory())
       await router.push('/inicio')
-      const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
+      const wrapper = mount(AppHeader, { global: { plugins: [pinia, router] } })
       await flushPromises()
       expect(wrapper.get('[data-test="inbox-count"]').text()).toBe('1')
     })

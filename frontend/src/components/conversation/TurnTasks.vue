@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconPendulum from '../icons/IconPendulum.vue'
 import { computed } from 'vue'
 import IconCheck from '../icons/IconCheck.vue'
 import { TASK_STATUS_LABEL, type TaskEntry } from '../../conversation/tasks'
@@ -34,12 +35,11 @@ const done = computed(() => props.tasks.filter((task) => task.status === 'comple
           class="flex shrink-0"
           :class="{
             'text-ok': task.status !== 'pending',
-            'animate-spin motion-reduce:animate-none': task.status === 'in_progress' && !muted,
             'text-fg-subtle': task.status === 'pending',
           }"
         >
           <IconCheck v-if="task.status === 'completed'" :size="14" />
-          <svg v-else-if="task.status === 'in_progress'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" opacity="0.25" /><path d="M12 4a8 8 0 0 1 8 8" /></svg>
+          <IconPendulum v-else-if="task.status === 'in_progress'" :size="14" :still="muted" />
           <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3.2" /></svg>
         </span>
         <span

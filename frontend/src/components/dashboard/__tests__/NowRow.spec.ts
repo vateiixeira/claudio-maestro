@@ -41,7 +41,7 @@ describe('linha de Agora', () => {
 
   it('em execução, o ícone é o arco girando e a atividade é a última ação', () => {
     const wrapper = mountRow({ last_action: 'Edit main.py' })
-    expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('spinner')
+    expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('pendulum')
     expect(wrapper.get('[data-test="session-activity"]').text()).toBe('Edit main.py')
   })
 
@@ -53,7 +53,7 @@ describe('linha de Agora', () => {
 
   it('espera que precisa de você mostra o motivo em laranja', () => {
     const wrapper = mountRow({ display_state: 'waiting', state: 'awaiting_decision', awaiting_decision: true, pending_kind: 'question' })
-    expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('triangle')
+    expect(wrapper.get('[data-shape]').attributes('data-shape')).toBe('fermata')
     expect(wrapper.get('[data-test="session-activity"]').classes()).toContain('text-secondary-soft')
   })
 

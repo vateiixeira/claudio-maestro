@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import BrandMark from '../BrandMark.vue'
 import ConnectionIndicator from '../ConnectionIndicator.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import SidebarBotSessions from '../bots/SidebarBotSessions.vue'
 import SidebarBots from '../bots/SidebarBots.vue'
-import SessionSearch from './SessionSearch.vue'
 import SidebarGroups from './SidebarGroups.vue'
 import SidebarLane from './SidebarLane.vue'
 import SidebarSessionRow from './SidebarSessionRow.vue'
@@ -16,10 +14,7 @@ import ClaudeUpdateNotice from '../updates/ClaudeUpdateNotice.vue'
 import UpdatedNotice from '../updates/UpdatedNotice.vue'
 import { looseOpenSessions, openSessions } from './openList'
 import { sidebarItemClass } from './itemClass'
-import { AUTOMATION_RUN_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATIONS_ROUTE, automationsRoute } from '../../automations/routes'
-import { NAV_AUTOMATIONS } from '../../automations/textsPage'
 import { withoutBotStarted } from '../../bots/startedByBot'
-import { SECTION_TITLE as NAV_BOTS } from '../../bots/textsSidebar'
 import { isActive } from '../../groupList'
 import { isDiscarded } from '../../conversation/marks'
 import { needsYou } from '../../conversation/needsYou'
@@ -34,29 +29,25 @@ import { useBotsStore } from '../../stores/bots'
 import { repoLabel, useGitStore } from '../../stores/git'
 import { useGroupsStore } from '../../stores/groups'
 import { useLayoutStore } from '../../stores/layout'
-import { useNewBotStore } from '../../stores/newBot'
-import { useNewConversationStore } from '../../stores/newConversation'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
 import { useUpdatesStore } from '../../stores/updates'
 import type { GitRepo, Project, Session, SessionGroup } from '../../types/api'
 import { isWorking } from '../../sessionState'
 import IconArrowDown from '../icons/IconArrowDown.vue'
-import IconChat from '../icons/IconChat.vue'
 import IconChevron from '../icons/IconChevron.vue'
-import IconDashboard from '../icons/IconDashboard.vue'
-import IconDeliveries from '../icons/IconDeliveries.vue'
-import IconBots from '../icons/IconBots.vue'
-import IconInbox from '../icons/IconInbox.vue'
+import ProjectMark from '../ui/ProjectMark.vue'
 import IconPlus from '../icons/IconPlus.vue'
-import IconSettings from '../icons/IconSettings.vue'
+
+// The column beside every screen: the bots, the open conversations by project, the limits and the version. `sheet`: the same
+// content inside the "Mais" sheet of a phone, as wide as the sheet and without the handle.
+withDefaults(defineProps<{ sheet?: boolean }>(), { sheet: false })
 
 const projects = useProjectsStore()
 const layout = useLayoutStore()
 const sessions = useSessionsStore()
 const git = useGitStore()
 const groups = useGroupsStore()
-const newConversation = useNewConversationStore()
 const updates = useUpdatesStore()
 const route = useRoute()
 const socket = useEventSocket()
@@ -92,10 +83,7 @@ function resetResize() {
 
 // Only the waits that need you count; an ordinary wait with nothing new is not a reason to look.
 const isWaitingOnYou = (s: Session) => s.display_state === 'waiting' && needsYou(s) && !isDiscarded(s)
-// The Inbox lists the bots' conversations and the items that wait for you too, so its count does. With the bots off there are no items.
 const bots = useBotsStore()
-const botItemsWaiting = computed(() => (bots.settings.enabled ? Object.values(bots.overview).reduce((sum, entry) => sum + entry.needsYou, 0) : 0))
-const waitingCount = computed(() => sessions.withBots.filter(isWaitingOnYou).length + botItemsWaiting.value)
 // What a bot started on its own stays in the "Bots" section: "Conversas abertas", its counts and its filters leave it out.
 const listed = computed(() => withoutBotStarted(sessions.all, bots.settings.enabled))
 const listedWithBots = computed(() => withoutBotStarted(sessions.withBots, bots.settings.enabled))
@@ -184,51 +172,13 @@ const activeProjectId = computed<number | null>(() => {
   if (route.name === 'session') return sessions.find(String(route.params.id))?.project_id ?? null
   return null
 })
-const currentProjectId = computed(() => activeProjectId.value)
-// The group of the open conversation, so a new one starts next to it.
-// `null` = the conversation has no group; `undefined` = no conversation open, so no preference.
-const currentGroupId = computed<number | null | undefined>(() => {
-  if (route.name !== 'session') return undefined
-  const session = sessions.find(String(route.params.id))
-  return session ? (session.group_id ?? null) : undefined
-})
 const itemClass = sidebarItemClass
-/** The three pages of the automations (list, history of one, one run) light the entry up. */
-const newBot = useNewBotStore()
-// Bots in the rail: the first bot (the sidebar's own list has the rest); with none yet, the "Novo bot" dialog.
-const botsShown = computed(() => bots.loaded && bots.settings.enabled)
-const firstBot = computed(() => bots.bots[0] ?? null)
-const inAutomations = computed(() => [AUTOMATIONS_ROUTE, AUTOMATION_RUNS_ROUTE, AUTOMATION_RUN_ROUTE].includes(String(route.name)))
-
-const tools = ref<HTMLDetailsElement | null>(null)
-const toolsToggle = ref<HTMLElement | null>(null)
-const railItem = (active: boolean) => [
-  'relative grid size-8 shrink-0 place-items-center rounded-md no-underline hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary',
-  active ? 'bg-card text-fg' : 'text-fg-muted',
-]
-
-function closeTools() {
-  if (tools.value) tools.value.open = false
-}
-function onToolsEscape(event: KeyboardEvent) {
-  if (!tools.value?.open) return
-  event.stopPropagation()
-  event.preventDefault()
-  closeTools()
-  toolsToggle.value?.focus()
-}
-function closeToolsOutside(event: PointerEvent | FocusEvent) {
-  const next = event instanceof FocusEvent ? event.relatedTarget : event.target
-  if (next instanceof Node && !tools.value?.contains(next)) closeTools()
-}
-watch(() => route.fullPath, closeTools)
-onMounted(() => document.addEventListener('pointerdown', closeToolsOutside))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOutside))
 </script>
 
 <template>
-  <nav aria-label="Navegação" :style="{ width: `${sidebarWidth}px` }" class="relative flex h-full shrink-0 border-r border-line-strong bg-bg text-[0.84375rem]">
+  <aside aria-label="Bots e conversas" :style="sheet ? undefined : { width: `${sidebarWidth}px` }" class="relative flex text-[0.84375rem]" :class="sheet ? 'w-full overflow-hidden' : 'h-full shrink-0 border-r border-line bg-bg'">
     <div
+      v-if="!sheet"
       data-test="sidebar-resize"
       role="separator"
       aria-orientation="vertical"
@@ -246,84 +196,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
       @dblclick="resetResize"
       @keydown="onResizeKey"
     />
-    <div data-test="navigation-rail" class="flex w-10 shrink-0 flex-col items-center gap-1 border-r border-line bg-panel px-1 pt-1.5 pb-1">
-      <RouterLink to="/inicio" aria-label="Cláudio Maestro" title="Cláudio Maestro" :class="railItem(false)">
-        <BrandMark />
-      </RouterLink>
-      <RouterLink to="/inicio" data-test="nav-start" aria-label="Início" title="Início" :class="railItem(route.name === 'start')" :aria-current="route.name === 'start' ? 'page' : undefined"><IconInbox /></RouterLink>
-      <RouterLink to="/projects" data-test="nav-projects" aria-label="Projetos" title="Projetos" :class="railItem(route.name === 'projects' || route.name === 'project' || route.name === 'project-new')" :aria-current="route.name === 'projects' ? 'page' : undefined">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-      </RouterLink>
-      <template v-if="botsShown">
-        <RouterLink v-if="firstBot" :to="{ name: 'bot', params: { id: firstBot.id } }" data-test="nav-bots" :aria-label="NAV_BOTS" :title="NAV_BOTS" :class="railItem(route.name === 'bot')" :aria-current="route.name === 'bot' ? 'page' : undefined">
-          <IconBots /><span class="sr-only">{{ NAV_BOTS }}</span>
-        </RouterLink>
-        <button v-else type="button" data-test="nav-bots" :aria-label="NAV_BOTS" :title="NAV_BOTS" :class="[railItem(false), 'cursor-pointer']" @click="newBot.open($event.currentTarget as HTMLElement)">
-          <IconBots /><span class="sr-only">{{ NAV_BOTS }}</span>
-        </button>
-      </template>
-      <RouterLink :to="automationsRoute()" data-test="nav-automations" :aria-label="NAV_AUTOMATIONS" :title="NAV_AUTOMATIONS" :class="railItem(inAutomations)" :aria-current="inAutomations ? 'page' : undefined">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5" /><path d="M9 2h6" /></svg><span class="sr-only">{{ NAV_AUTOMATIONS }}</span>
-      </RouterLink>
-      <details ref="tools" class="relative" @keydown.esc="onToolsEscape" @focusout="closeToolsOutside">
-        <summary
-          ref="toolsToggle"
-          data-test="nav-tools-toggle"
-          title="Mais ferramentas"
-          :class="[railItem(false), 'cursor-pointer list-none [&::-webkit-details-marker]:hidden']"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-          </svg>
-          <span class="sr-only">Mais ferramentas</span>
-        </summary>
-        <div class="absolute top-0 left-full z-30 ml-1 w-44 rounded-lg border border-line-strong bg-panel p-1 shadow-lg">
-          <RouterLink :to="waitingCount ? '/inbox?aba=pede-voce' : '/inbox'" data-test="nav-inbox" :class="itemClass(route.name === 'inbox')" :aria-current="route.name === 'inbox' ? 'page' : undefined" @click="closeTools()">
-            <IconInbox />
-            <span class="grow">Inbox</span>
-            <span v-if="waitingCount" class="flex shrink-0 items-center gap-1 text-xs font-semibold text-secondary">
-              <DisplayStateIcon display="waiting" :size="11" /><span data-test="inbox-count">{{ waitingCount }}</span><span class="sr-only"> aguardando você</span>
-            </span>
-          </RouterLink>
-          <RouterLink to="/dashboard" data-test="nav-dashboard" :class="itemClass(route.name === 'dashboard')" :aria-current="route.name === 'dashboard' ? 'page' : undefined" @click="closeTools()">
-            <IconDashboard /><span class="grow">Painel</span>
-          </RouterLink>
-          <RouterLink to="/sessions" data-test="nav-conversations" :class="itemClass(route.name === 'sessions')" :aria-current="route.name === 'sessions' ? 'page' : undefined" @click="closeTools()">
-            <IconChat /><span class="grow">Conversas</span>
-          </RouterLink>
-          <RouterLink to="/entregas" data-test="nav-deliveries" :class="itemClass(route.name === 'deliveries')" :aria-current="route.name === 'deliveries' ? 'page' : undefined" @click="closeTools()">
-            <IconDeliveries /><span class="grow">Entregas</span>
-          </RouterLink>
-        </div>
-      </details>
-      <RouterLink to="/preferencias" data-test="preferences" title="Preferências" aria-label="Preferências" :class="[railItem(route.name === 'preferences'), 'mt-auto']" :aria-current="route.name === 'preferences' ? 'page' : undefined">
-        <IconSettings />
-      </RouterLink>
-    </div>
-
     <div class="flex min-w-0 flex-1 flex-col">
-      <div class="relative z-20 flex h-10 shrink-0 items-center gap-1 border-b border-line px-1.5">
-        <span title="Cláudio Maestro" class="min-w-0 flex-1 truncate pl-1 font-semibold tracking-tight text-fg">Cláudio Maestro</span>
-        <SessionSearch />
-        <button
-          type="button"
-          data-test="nav-new"
-          aria-label="Nova conversa"
-          title="Nova conversa (C)"
-          class="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-line-strong bg-surface px-1.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary"
-          @click="newConversation.open(currentProjectId, currentGroupId)"
-        >
-          <span class="text-ok"><IconPlus :size="13" /></span>
-          Nova
-        </button>
-      </div>
-
-      <div data-test="sidebar-sections" class="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1.5 pt-1 pb-2">
+      <div data-test="sidebar-sections" class="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pt-3 pb-3">
         <SidebarBots />
 
         <section aria-labelledby="sidebar-active-title" class="flex flex-col gap-px">
           <div class="flex min-h-8 items-center gap-0.5 px-0.5">
-            <h2 id="sidebar-active-title" data-test="section-title" title="Conversas abertas" class="min-w-0 grow truncate text-xs font-medium text-fg">Conversas abertas</h2>
+            <h2 id="sidebar-active-title" data-test="section-title" title="Conversas abertas" class="min-w-0 grow truncate text-[0.8125rem] font-semibold text-fg">Conversas abertas</h2>
             <div v-if="shownFilters.length" data-test="sidebar-filters" role="group" aria-label="Filtrar conversas abertas" class="flex shrink-0 items-center gap-px">
               <button
                 v-for="f in shownFilters"
@@ -356,7 +235,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
                 :class="[itemClass(activeProjectId === project.id), 'min-w-0 grow py-1']"
                 :aria-current="route.name === 'project' && activeProjectId === project.id ? 'page' : undefined"
               >
-                <span data-test="project-color" class="size-[9px] shrink-0 rounded-[3px]" :class="{ 'opacity-40': !project.available }" :style="{ backgroundColor: project.color }" />
+                <ProjectMark data-test="project-color" :project-id="project.id" :size="20" :class="{ 'opacity-40': !project.available }" />
                 <span class="flex min-w-0 grow flex-col">
                   <span class="flex min-w-0 items-baseline gap-2">
                     <span data-test="project-name" :title="project.name" class="min-w-0 shrink-[0.2] truncate font-medium" :class="project.available ? 'text-fg' : 'text-fg-subtle'">{{ project.name }}</span>
@@ -406,7 +285,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
 
         <section v-if="split.others.length" aria-labelledby="sidebar-others-title" class="flex flex-col gap-px">
           <div class="flex h-[30px] items-center pl-2.5">
-            <h2 id="sidebar-others-title" data-test="section-title" class=" text-xs font-normal text-fg-subtle">Outros projetos</h2>
+            <h2 id="sidebar-others-title" data-test="section-title" class="m-0 text-[0.8125rem] font-semibold text-fg-muted">Outros projetos</h2>
           </div>
           <button
             type="button"
@@ -428,7 +307,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
               :class="[itemClass(activeProjectId === project.id), 'min-h-8 py-1']"
               :aria-current="route.name === 'project' && activeProjectId === project.id ? 'page' : undefined"
             >
-              <span data-test="project-color" class="size-[9px] shrink-0 rounded-[3px]" :class="{ 'opacity-40': !project.available }" :style="{ backgroundColor: project.color }" />
+              <ProjectMark data-test="project-color" :project-id="project.id" :size="20" :class="{ 'opacity-40': !project.available }" />
               <span class="flex min-w-0 grow flex-col">
                 <span data-test="other-project-name" :title="project.name" class="min-w-0 truncate" :class="project.available ? 'text-fg-muted' : 'text-fg-subtle'">{{ project.name }}</span>
                 <span v-if="showsBranch(project)" class="flex min-w-0 items-baseline gap-2">
@@ -488,5 +367,5 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeToolsOuts
       <ClaudeUpdateNotice />
       <ConnectionIndicator class="mx-2.5 mb-2.5" :status="socket.status.value" />
     </div>
-  </nav>
+  </aside>
 </template>

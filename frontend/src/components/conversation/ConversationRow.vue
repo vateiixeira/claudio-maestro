@@ -25,6 +25,7 @@ import { planPosition, planStopped, planVisible } from '../plan/planText'
 import { displayStateLabel } from '../../sessionState'
 import { repoLabel, useGitStore } from '../../stores/git'
 import { useSessionsStore } from '../../stores/sessions'
+import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
 import { worktreeLabel } from '../../worktree'
 
@@ -111,7 +112,7 @@ const markRead = () => run(() => markSessionSeen(props.session.session_id))
           :title="linkTitle"
           class="min-w-0 truncate text-sm no-underline after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
           :class="[finished ? 'text-fg-muted' : 'text-fg', session.unread || projectLayout ? 'font-medium' : 'font-normal']"
-        >{{ session.title }}</RouterLink>
+        >{{ sessionTitle(session) }}</RouterLink>
       </div>
       <div data-test="row-details" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden">
         <span

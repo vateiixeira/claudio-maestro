@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 import { computed } from 'vue'
 import IconChevron from '../icons/IconChevron.vue'
 import ModelChip from './ModelChip.vue'
@@ -88,8 +90,8 @@ const rowClass = computed(() => [
   <component :is="as" :type="clickable ? 'button' : undefined" data-test="work-header" :data-kind="kind" :class="rowClass">
     <span v-if="grouped" data-test="work-slot" :data-status="status" class="flex w-3.5 shrink-0 justify-center" :class="SLOT_TONE[status]">
       <svg v-if="status === 'error'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-      <svg v-else-if="status === 'running'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" class="animate-spin motion-reduce:animate-none" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" stroke-linecap="round" /></svg>
-      <svg v-else-if="status === 'waiting'" data-shape="triangle" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /><path d="M12 10v4" /><path d="M12 17h.01" /></svg>
+      <IconPendulum v-else-if="status === 'running'" :size="13" />
+      <IconFermata v-else-if="status === 'waiting'" data-shape="fermata" :size="13" />
       <span v-else data-test="work-pip" class="size-1 rounded-full bg-line-strong" aria-hidden="true" />
     </span>
     <template v-else>

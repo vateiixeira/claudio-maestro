@@ -227,12 +227,12 @@ describe('WorkHeader: linha agrupada', () => {
 
   it('rodando gira e respeita movimento reduzido', () => {
     const svg = mountHeader({ grouped: true, status: 'running' }).find('[data-test="work-slot"] svg')
-    expect(svg.classes()).toEqual(expect.arrayContaining(['animate-spin', 'motion-reduce:animate-none']))
+    expect(svg.find('.pendulum').exists()).toBe(true)
   })
 
   it('esperando mostra o triângulo', () => {
     const slot = mountHeader({ grouped: true, status: 'waiting' }).find('[data-test="work-slot"]')
-    expect(slot.find('svg[data-shape="triangle"]').exists()).toBe(true)
+    expect(slot.find('svg[data-shape="fermata"]').exists()).toBe(true)
   })
 
   it('o slot tem largura fixa e o estado fica sem ícone próprio', () => {

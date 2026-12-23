@@ -43,7 +43,8 @@ describe('Bash compacto: cabeçalho', () => {
     const w = mountBash(bash('sleep 5', null), true)
     const state = w.find('[data-test="bash-header"] [data-test="work-status"]')
     expect(state.attributes('data-status')).toBe('running')
-    expect(state.find('svg').classes()).toEqual(expect.arrayContaining(['text-ok-soft', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(state.find('svg').classes()).toEqual(expect.arrayContaining(['text-ok-soft']))
+    expect(state.find('svg').find('.pendulum').exists()).toBe(true)
     expect(state.find('.sr-only').text()).toBe('rodando…')
   })
 
@@ -57,7 +58,7 @@ describe('Bash compacto: cabeçalho', () => {
     expect(good.find('[data-test="work-status"]').attributes('data-status')).toBe('ok')
     expect(good.find('[data-test="work-status"] svg').classes()).toContain('text-ok')
     expect(good.find('[data-test="work-icon"]').classes()).toContain('text-type-command')
-    expect(good.find('[data-test="work-status"] .animate-spin').exists()).toBe(false)
+    expect(good.find('[data-test="work-status"] .pendulum').exists()).toBe(false)
   })
 
   it('sem resultado e resultado ausente do histórico viram texto discreto', () => {

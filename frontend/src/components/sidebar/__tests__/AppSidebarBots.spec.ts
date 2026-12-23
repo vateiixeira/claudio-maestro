@@ -79,7 +79,7 @@ describe('menu lateral: bots', () => {
     expect(head.text()).toContain('Ana')
     expect(head.get('[data-test="bot-avatar"]').attributes('style')).toContain('width: 16px')
     expect(head.get('img').attributes('src')).toMatch(/A1\.svg/)
-    expect(groups[0]!.findAll('[data-test="project-session"]').map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Home Chat', 'Chat lateral'])
+    expect(groups[0]!.findAll('[data-test="project-session"]').map((r) => r.get('[data-test="row-title"]').text())).toEqual(['Conversa principal', 'Chat lateral'])
   })
 
   it('nenhuma linha de projeto do bot, e o parágrafo "Nenhuma conversa aberta" não aparece', async () => {
@@ -172,7 +172,7 @@ describe('menu lateral: o que os bots iniciaram fica só na seção Bots', () =>
       botSession({ session_id: 'h1', title: 'Home Chat', bot: ana }),
       botSession({ session_id: 'r1', title: 'Ronda', bot: { ...ana, home: false }, automation_run: run }),
     ])
-    expect(open(wrapper)).toEqual(['Home Chat'])
+    expect(open(wrapper)).toEqual(['Conversa principal'])
   })
 
   it('só com a ronda aberta, nem o grupo do bot aparece', async () => {

@@ -48,6 +48,11 @@ function place() {
   if (!button || !panel) return
   const rect = button.getBoundingClientRect()
   const viewportWidth = window.innerWidth
+  // On a phone the menu is a sheet at the bottom edge, near the thumb.
+  if (viewportWidth < 640) {
+    Object.assign(panel.style, { left: '0', right: '0', top: '', bottom: '0', maxHeight: '80dvh', visibility: '' })
+    return
+  }
   const viewportHeight = window.innerHeight
   const above = rect.top - GAP - MARGIN
   const below = viewportHeight - rect.bottom - GAP - MARGIN
@@ -217,7 +222,7 @@ function choose(value: string) {
       tabindex="-1"
       :aria-label="name"
       style="position: fixed; visibility: hidden"
-      class="z-[60] flex min-w-48 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-lg border border-line-strong bg-card p-1 shadow-lg"
+      class="menu-panel z-[60] flex min-w-48 max-w-[calc(100vw-1rem)] max-sm:max-w-none flex-col overflow-y-auto rounded-lg border border-line-strong bg-card p-1 shadow-lg"
       @keydown="onMenuKey"
     >
       <button

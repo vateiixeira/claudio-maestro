@@ -316,7 +316,7 @@ describe('BotMemoryPanel, "Histórico"', () => {
     useBotsStore(pinia).bots = [makeBot({ id: 'b1', chat_session_id: 'home1' })]
     await openHistory(wrapper)
     expect(wrapper.findAll('[data-test="history-author"]').map((author) => author.text())).toEqual([
-      'Chat “Home Chat”', 'Chat “Home Chat”', 'Esquecer, de Chat “Home Chat”',
+      'Chat “Conversa principal”', 'Chat “Conversa principal”', 'Esquecer, de Chat “Conversa principal”',
     ])
   })
 

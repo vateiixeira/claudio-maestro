@@ -63,23 +63,17 @@ describe('menu lateral com estados', () => {
     expect(items[0]!.find('[data-test="repo-limit"]').text()).toBe('Só os 50 primeiros repositórios')
     expect(items[1]!.find('[data-test="repo-limit"]').exists()).toBe(false)
   })
-
-  it('não mostra contagem na Inbox quando nada aguarda', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ display_state: 'running' })])
-    expect(mountSidebar().find('[data-test="inbox-count"]').exists()).toBe(false)
-  })
 })
 
 describe('menu com eventos de sessão', () => {
-  it('fim de turno atualiza a contagem da Inbox e do projeto', async () => {
+  it('fim de turno atualiza a contagem do projeto', async () => {
     const projects = useProjectsStore(pinia)
     projects.projects = [makeProject({ id: 1 })]
     projects.loaded = true
     const sessions = useSessionsStore(pinia)
     sessions.setForProject(1, [makeSession({ session_id: 's', title: 'Tarefa', display_state: 'running', state: 'running' })])
     const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="inbox-count"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="project-waiting"]').exists()).toBe(false)
 
     sessions.applyEvent({
       session_id: 's', seq: 5, type: 'session.updated',
@@ -87,7 +81,6 @@ describe('menu com eventos de sessão', () => {
     })
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('1')
     expect(wrapper.find('[data-test="project-waiting"]').text()).toContain('1')
   })
 })

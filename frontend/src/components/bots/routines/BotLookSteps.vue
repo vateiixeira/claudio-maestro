@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconPendulum from '../../icons/IconPendulum.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { getSession } from '../../../api/http'
 import { useEventSocket } from '../../../api/socket'
@@ -59,11 +60,7 @@ onBeforeUnmount(() => stopFollowing())
       :data-state="step.state"
       class="flex h-6 items-center gap-1.5 text-xs text-fg-muted"
     >
-      <svg
-        v-if="step.state === 'running'"
-        width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"
-        class="shrink-0 text-ok motion-safe:animate-spin" aria-hidden="true"
-      ><path d="M12 3a9 9 0 1 1-9 9" /></svg>
+      <IconPendulum v-if="step.state === 'running'" :size="12" class="shrink-0 text-ok" />
       <svg
         v-else-if="step.state === 'done'"
         width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"

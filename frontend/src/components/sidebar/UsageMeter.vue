@@ -80,7 +80,7 @@ function ariaLabel(limit: UsageLimit): string {
         <span data-test="usage-fill" class="block h-full rounded-full" :class="severityClass(limit.severity)" :style="{ width: `${limit.percent}%` }" />
       </span>
       <span class="w-9 shrink-0 text-right tabular-nums text-fg-muted">{{ limit.percent }}%</span>
-      <span class="shrink-0 font-mono text-fg-subtle">{{ reset(limit) }}</span>
+      <span class="shrink-0 text-fg-subtle tabular-nums">{{ reset(limit) }}</span>
     </div>
   </div>
 </template>

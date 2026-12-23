@@ -33,8 +33,8 @@ describe('BotAvatar', () => {
   })
 
   const cases = [
-    { badge: 'replying', shape: 'spinner', label: 'Respondendo' },
-    { badge: 'needs_you', shape: 'triangle', label: 'Precisa de você' },
+    { badge: 'replying', shape: 'pendulum', label: 'Respondendo' },
+    { badge: 'needs_you', shape: 'fermata', label: 'Precisa de você' },
     { badge: 'paused', shape: 'bars', label: 'Pausado' },
     { badge: 'unread', shape: 'dot', label: 'Não lido' },
   ] as const
@@ -54,7 +54,7 @@ describe('BotAvatar', () => {
 
   it('o selo que gira respeita prefers-reduced-motion e o triângulo é laranja', () => {
     const spinner = avatar({ badge: 'replying' }).get('[data-test="bot-badge"] svg')
-    expect(spinner.classes()).toContain('motion-safe:animate-spin')
+    expect(spinner.find('.pendulum').exists()).toBe(true)
     const triangle = avatar({ badge: 'needs_you' }).get('[data-test="bot-badge"] svg')
     expect(triangle.html()).toMatch(/secondary/)
   })

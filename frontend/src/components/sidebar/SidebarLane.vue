@@ -23,12 +23,12 @@ function toggle() {
       type="button"
       :data-test="`lane-${lane}-toggle`"
       :aria-expanded="!collapsed"
-      class="flex h-[30px] w-full items-center gap-1.5 rounded-md border-none bg-transparent px-2.5 text-left text-xs text-fg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+      class="flex h-[30px] w-full items-center gap-1.5 rounded-md border-none bg-transparent px-1 text-left text-[0.8125rem] font-semibold text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
       @click="toggle"
     >
       <IconChevron :open="!collapsed" :size="12" />
       <span :id="`sidebar-lane-${lane}`" class="grow">{{ title }}</span>
-      <span :data-test="`lane-${lane}-count`" class="tracking-normal">{{ list.length }}</span>
+      <span :data-test="`lane-${lane}-count`" class="font-normal text-fg-subtle tabular-nums">{{ list.length }}</span>
     </button>
     <template v-if="!collapsed">
       <SidebarSessionRow v-for="session in list" :key="session.session_id" :data-test="`lane-${lane}-row`" :session="session" />

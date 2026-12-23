@@ -8,6 +8,8 @@ export interface MoreMenuItem {
   title?: string
   danger?: boolean
   disabled?: boolean
+  /** `data-test` of the item, for a menu whose entries are reached by name. */
+  test?: string
 }
 
 defineOptions({ inheritAttrs: false })
@@ -16,6 +18,8 @@ defineProps<{
   /** Accessible name of the button, e.g. "Mais ações". */
   label: string
   items: MoreMenuItem[]
+  /** Look of the button when it is not the three dots (used with the `trigger` slot). */
+  buttonClass?: string
 }>()
 const emit = defineEmits<{ select: [id: string] }>()
 
@@ -48,6 +52,11 @@ function place() {
   if (!button || !panel) return
   const rect = button.getBoundingClientRect()
   const viewportWidth = window.innerWidth
+  // On a phone the menu is a sheet at the bottom edge, near the thumb (the classes `max-sm:` give the rest).
+  if (viewportWidth < 640) {
+    Object.assign(panel.style, { left: '0', right: '0', top: '', bottom: '0', maxHeight: '80dvh', visibility: '' })
+    return
+  }
   const viewportHeight = window.innerHeight
   const above = rect.top - GAP - MARGIN
   const below = viewportHeight - rect.bottom - GAP - MARGIN
@@ -174,15 +183,18 @@ function choose(item: MoreMenuItem) {
       :title="label"
       aria-haspopup="menu"
       :aria-expanded="open"
-      class="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-expanded:bg-card aria-expanded:text-fg"
+      :class="buttonClass ?? 'inline-flex size-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-fg-subtle hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary aria-expanded:bg-card aria-expanded:text-fg pointer-coarse:size-11'"
       @click="toggle"
       @keydown="onTriggerKey"
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-      </svg>
+      <slot name="trigger">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+        </svg>
+      </slot>
     </button>
     <Teleport to="body">
+      <div v-if="open" class="menu-scrim" aria-hidden="true" />
       <div
         v-if="open"
         ref="menu"
@@ -190,7 +202,7 @@ function choose(item: MoreMenuItem) {
         tabindex="-1"
         :aria-label="label"
         style="position: fixed; visibility: hidden"
-        class="z-[60] flex min-w-44 outline-none flex-col overflow-y-auto rounded-lg border border-line-strong bg-card p-1 shadow-lg"
+        class="menu-panel z-[60] flex min-w-44 outline-none flex-col overflow-y-auto rounded-lg border border-line-strong bg-card p-1 shadow-lg"
         @keydown="onMenuKey"
       >
         <button
@@ -198,7 +210,7 @@ function choose(item: MoreMenuItem) {
           :key="item.id"
           type="button"
           role="menuitem"
-          data-test="more-menu-item"
+          :data-test="item.test ?? 'more-menu-item'"
           :data-id="item.id"
           :title="item.title"
           :aria-disabled="item.disabled ? 'true' : undefined"
@@ -206,7 +218,7 @@ function choose(item: MoreMenuItem) {
           class="cursor-pointer rounded-md px-2.5 py-1.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fg-muted aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
           :class="item.danger ? 'text-diff-del-fg hover:bg-diff-del-bg focus:bg-diff-del-bg' : 'text-fg hover:bg-elevated focus:bg-elevated'"
           @click="choose(item)"
-        >{{ item.label }}</button>
+        ><slot name="item" :item="item">{{ item.label }}</slot></button>
       </div>
     </Teleport>
   </div>

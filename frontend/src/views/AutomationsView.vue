@@ -50,6 +50,13 @@ function backToList(): void {
 // (`upsert` makes a reading already under way be read again, so it cannot undo this) and its detail opens.
 const editor = ref<{ mode: 'create' } | { mode: 'edit'; automation: Automation } | null>(null)
 
+// `?nova=1` (the "Criar" menu and the search) opens the empty editor; the address goes back to the list at once.
+watch(() => route.query.nova, (value) => {
+  if (!first(value)) return
+  editor.value = { mode: 'create' }
+  void router.replace(automationsRoute({ bot: botFilter.value }))
+}, { immediate: true })
+
 function edit(): void {
   if (selected.value) editor.value = { mode: 'edit', automation: selected.value }
 }

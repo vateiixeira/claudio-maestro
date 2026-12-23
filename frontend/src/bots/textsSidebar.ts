@@ -76,7 +76,7 @@ export const COLLAPSED_WORKING = 'Trabalhando'
 
 // 4. Chats of a bot (the same texts the page of the bot uses for the title of a chat)
 export const CHATS_UNTITLED = 'Novo chat'
-export const CHATS_HOME = 'Home Chat'
+export const CHATS_HOME = 'Conversa principal'
 
 // Not in the appendix (decision of Claude): the "Mais ações" button of a bot row, the text that lists a bot's chats group
 // to a screen reader and the "+N" of the folded strip.

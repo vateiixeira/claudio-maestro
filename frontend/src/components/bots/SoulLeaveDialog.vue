@@ -49,18 +49,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @mousedown.self.prevent>
+  <div class="dialog-overlay" @mousedown.self.prevent>
     <section
       ref="panel"
       data-test="soul-leave-dialog"
       role="alertdialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      class="flex w-full max-w-[480px] flex-col gap-3.5 rounded-2xl border border-line-strong bg-panel p-5 shadow-2xl"
+      class="dialog-panel flex w-full max-w-[480px] flex-col gap-3.5 p-5"
     >
       <h2 :id="titleId" class="m-0 text-[1.0625rem] font-semibold tracking-[-0.015em] break-words">{{ fill(SOUL_FILE_CHANGED_ON_DISK, { file }) }}</h2>
       <p class="m-0 text-sm text-fg-muted">{{ SOUL_LEAVE_DESCRIPTION }}</p>
-      <div class="flex flex-wrap justify-end gap-2">
+      <div class="dialog-actions flex flex-wrap justify-end gap-2">
         <button
           ref="theirsButton"
           type="button"

@@ -145,7 +145,7 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @keydown.esc.prevent="closeFromEscape" @keydown="onKeydown" @mousedown.self.prevent>
+  <div class="dialog-overlay" @keydown.esc.prevent="closeFromEscape" @keydown="onKeydown" @mousedown.self.prevent>
     <div
       v-if="latest"
       ref="dialogEl"
@@ -153,7 +153,7 @@ function onKeydown(event: KeyboardEvent): void {
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-heading"
-      class="flex max-h-[85vh] w-full max-w-xl flex-col rounded-xl border border-line-strong bg-panel shadow-2xl"
+      class="dialog-panel flex max-h-[85vh] w-full max-w-xl flex-col"
     >
       <header class="flex items-start gap-3 border-b border-line px-6 py-4">
         <div class="flex min-w-0 grow flex-col gap-0.5">
@@ -234,7 +234,7 @@ function onKeydown(event: KeyboardEvent): void {
 
       <p v-if="updates.applyError" data-test="update-apply-error" role="alert" class="m-0 border-t border-line px-6 py-2 text-xs text-diff-del-fg">{{ updates.applyError }}</p>
 
-      <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-3">
+      <footer class="dialog-actions flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-3">
         <button type="button" data-test="update-dismiss" :disabled="running" class="h-9 cursor-pointer rounded-lg border-none bg-transparent px-3.5 text-sm text-fg-muted hover:bg-card hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted" @click="updates.dismiss()">Dispensar</button>
         <template v-if="canApply">
           <template v-if="confirming">

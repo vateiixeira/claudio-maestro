@@ -41,7 +41,7 @@ describe('BotAutomationRow', () => {
   it('rodando diz "Rodando" e tem o spinner no lugar do ícone de tipo', async () => {
     const wrapper = await mountRow(makeAutomation({ lastRun: makeAutomationRun({ status: 'pending' }) }))
     expect(wrapper.attributes('title')).toContain('Rodando')
-    expect(wrapper.find('[data-shape="spinner"]').exists()).toBe(true)
+    expect(wrapper.find('[data-shape="pendulum"]').exists()).toBe(true)
   })
 
   it('apagando troca o horário por "Apagando…" e desliga os botões', async () => {

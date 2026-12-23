@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import IconAlert from '../icons/IconAlert.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 import { computed, ref } from 'vue'
 import { errorMessage, stopSubagents } from '../../api/http'
 import { BACKGROUND_LABEL } from '../../conversation/background'
@@ -79,7 +81,7 @@ async function stopAll() {
     :aria-label="regionLabel"
   >
     <div data-test="subagent-bar" class="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-1 pr-2 pl-3.5">
-      <svg v-if="running" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" class="shrink-0 animate-spin text-ok" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" stroke-linecap="round" /></svg>
+      <IconPendulum v-if="running" :size="13" class="shrink-0 text-ok" />
       <span class="cap shrink-0 text-fg-subtle">{{ regionLabel }}</span>
       <span data-test="subagent-counts" class="shrink-0 text-[0.8125rem] text-fg">{{ summary }}</span>
       <span v-if="current" data-test="subagent-current" class="ml-auto flex min-w-0 items-center gap-2">
@@ -122,9 +124,9 @@ async function stopAll() {
         >
           <span class="flex min-w-0 items-center gap-2">
             <span :data-status="entry.status" :aria-label="stateLabel(entry)" :title="stateLabel(entry)" role="img" class="flex shrink-0">
-              <svg v-if="entry.status === 'running'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" class="animate-spin text-ok" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" stroke-linecap="round" /></svg>
+              <IconPendulum v-if="entry.status === 'running'" :size="13" class="text-ok" />
               <svg v-else-if="entry.status === 'completed'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="text-ok" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-              <svg v-else-if="entry.status === 'failed'" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="text-diff-del-fg" aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /><line x1="12" y1="10" x2="12" y2="14" /></svg>
+              <IconAlert v-else-if="entry.status === 'failed'" :size="13" class="text-diff-del-fg" />
               <svg v-else width="13" height="13" viewBox="0 0 24 24" class="text-fg-subtle" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" /></svg>
             </span>
             <span v-if="entry.kind" data-test="subagent-kind" :title="entry.kind" class="min-w-0 max-w-[10rem] truncate rounded-full bg-elevated px-2 py-px font-mono text-[0.6875rem] text-fg-muted">{{ entry.kind }}</span>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
 import type { DiffLine } from '../../conversation/diff'
 import { renderMarkdown } from '../../conversation/markdown'
 import type { ThemeId } from '../../theme'
@@ -47,7 +48,7 @@ const DIFF: DiffLine[] = [
         Corrigir o redirecionamento do login
       </h3>
       <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-secondary/50 bg-secondary-tint px-2.5 py-0.5 text-xs font-medium text-secondary-soft">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /></svg>
+        <IconFermata :size="12" />
         Esperando você
       </span>
     </div>
@@ -71,7 +72,7 @@ const DIFF: DiffLine[] = [
 
     <div class="flex flex-col gap-3 rounded-xl border border-secondary/50 bg-panel p-3.5">
       <div class="flex items-center gap-2">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-secondary" aria-hidden="true"><path d="M12 3 2 20h20L12 3z" /><line x1="12" y1="10" x2="12" y2="14" /><line x1="12" y1="17" x2="12" y2="17.01" /></svg>
+        <IconFermata :size="16" class="shrink-0 text-secondary" />
         <span class="font-semibold text-secondary-soft">Permissão para rodar</span>
         <span class="ml-auto font-mono text-xs text-secondary-soft">Bash</span>
       </div>

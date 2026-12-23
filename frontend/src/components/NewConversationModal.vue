@@ -504,14 +504,14 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @keydown.esc.prevent="close" @keydown="onKeydown" @mousedown.self.prevent @dragover="onDragOver" @drop="onDrop">
+  <div class="dialog-overlay" @keydown.esc.prevent="close" @keydown="onKeydown" @mousedown.self.prevent @dragover="onDragOver" @drop="onDrop">
     <div
       ref="dialogEl"
       data-test="new-conversation-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="nc-heading"
-      class="flex max-h-full w-full flex-col rounded-2xl border border-line-strong bg-panel shadow-2xl"
+      class="dialog-panel flex max-h-full w-full flex-col"
       :class="fullscreen ? 'h-full max-w-none' : 'max-w-2xl'"
     >
       <header class="flex items-center gap-2 px-5 pt-4 pb-2">

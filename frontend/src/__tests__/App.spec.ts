@@ -15,8 +15,7 @@ import { useBotsStore } from '../stores/bots'
 import { useNewBotStore } from '../stores/newBot'
 import { useNewConversationStore } from '../stores/newConversation'
 import { useSessionsStore } from '../stores/sessions'
-import { useProjectsStore } from '../stores/projects'
-import { jsonResponse, makeAutomation, makeBot, makeBotItem, makeProject, makeSession, routeFetch } from '../test/factories'
+import { jsonResponse, makeAutomation, makeBot, makeBotItem, makeSession, routeFetch } from '../test/factories'
 import { loadEverything } from '../stores/realtime'
 
 enableAutoUnmount(afterEach)
@@ -48,7 +47,7 @@ describe('estrutura do app', () => {
     await flushPromises()
 
     // Em janelas baixas o menu lateral passa da altura; a raiz recorta em vez de esticar a página.
-    expect(wrapper.find('main').element.parentElement!.classList).toContain('overflow-hidden')
+    expect(wrapper.element.classList).toContain('overflow-hidden')
   })
 
   it('o link de um item no texto abre o item na página do bot, sem recarregar', async () => {
@@ -256,50 +255,33 @@ describe('página de leitura', () => {
   })
 })
 
-it('nas telas compactas o menu devolve o foco ao fechar com Escape', async () => {
+it('nas telas compactas a folha Mais devolve o foco ao fechar com Escape', async () => {
   const width = window.innerWidth
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
-  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([])))
-  const router = createAppRouter(createMemoryHistory()); await router.push('/inicio')
-  const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
-  await flushPromises()
-  const toggle = wrapper.get('[aria-label="Abrir navegação"]')
-  await toggle.trigger('click'); await flushPromises()
-  expect(wrapper.get('.mobile-sidebar').attributes('role')).toBe('dialog')
-  expect(wrapper.get('main').attributes('inert')).toBeDefined()
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-  await flushPromises()
-  expect(wrapper.get('.mobile-sidebar').classes()).not.toContain('is-open')
-  expect(document.activeElement).toBe(toggle.element)
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
-})
-
-
-it('no projeto a 360 px mantém navegação recolhida e abre/fecha pelo menu e backdrop', async () => {
-  const width = window.innerWidth
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 })
   try {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => jsonResponse(url === '/api/projects' ? [makeProject({ id: 1 })] : [])))
-    const router = createAppRouter(createMemoryHistory())
-    await router.push('/projects/1')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([])))
+    const router = createAppRouter(createMemoryHistory()); await router.push('/inicio')
     const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body })
     await flushPromises()
-    expect(wrapper.get('.mobile-sidebar').classes()).not.toContain('is-open')
-    const toggle = wrapper.get('[aria-label="Abrir navegação"]')
+    expect(wrapper.findComponent(AppSidebar).exists()).toBe(false)
+    const toggle = wrapper.get('[data-test="nav-more"]')
     expect(toggle.attributes('aria-expanded')).toBe('false')
-    await toggle.trigger('click')
-    expect(wrapper.get('main').attributes('inert')).toBeDefined()
-    await wrapper.get('.mobile-nav-backdrop').trigger('click')
+    await toggle.trigger('click'); await flushPromises()
+    expect(wrapper.get('[data-test="more-sheet"]').attributes('role')).toBe('dialog')
+    expect(wrapper.get('main').element.closest('[inert]')).not.toBeNull()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await flushPromises()
-    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-test="more-sheet"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('[data-test="nav-more"]').element)
+    await toggle.trigger('click')
+    await wrapper.get('button[aria-label="Fechar navegação"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="more-sheet"]').exists()).toBe(false)
     expect(document.activeElement).toBe(toggle.element)
-    expect(wrapper.get('[data-test="project-pane"]').classes()).toEqual(expect.arrayContaining(['px-4', 'sm:px-8']))
   } finally {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
   }
 })
-
 
 it.each([
   '/bots/b1',
@@ -329,26 +311,25 @@ it.each([
     })
     await flushPromises()
 
-    const sidebar = wrapper.getComponent(AppSidebar)
-    expect(sidebar.classes()).toContain('mobile-sidebar')
-    expect(sidebar.classes()).not.toContain('is-open')
-    const toggle = wrapper.get('[aria-label="Abrir navegação"]')
+    expect(wrapper.findComponent(AppSidebar).exists()).toBe(false)
+    const toggle = wrapper.get(path.startsWith('/bots') ? '[aria-label="Abrir navegação"]' : '[data-test="nav-more"]')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     await toggle.trigger('click')
     await flushPromises()
-    expect(sidebar.attributes('role')).toBe('dialog')
-    expect(wrapper.get('main').attributes('inert')).toBeDefined()
+    expect(wrapper.getComponent(AppSidebar).element.closest('[role="dialog"]')).not.toBeNull()
+    expect(wrapper.get('main').element.closest('[inert]')).not.toBeNull()
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
     await flushPromises()
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(toggle.element)
-    expect(wrapper.get('main').attributes('inert')).toBeUndefined()
+    expect(wrapper.get('main').element.closest('[inert]')).toBeNull()
 
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
     window.dispatchEvent(new Event('resize'))
     await flushPromises()
-    expect(sidebar.classes()).not.toContain('mobile-sidebar')
+    expect(wrapper.getComponent(AppSidebar).element.closest('[role="dialog"]')).toBeNull()
+    expect(wrapper.find('[data-test="bottom-bar"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="Abrir navegação"]').exists()).toBe(false)
   } finally {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
@@ -378,7 +359,7 @@ it('abre a navegação durante a leitura inicial do bot e preserva o retorno do 
     const toggle = wrapper.get('[aria-label="Abrir navegação"]')
     await toggle.trigger('click')
     await flushPromises()
-    expect(wrapper.get('.mobile-sidebar').attributes('role')).toBe('dialog')
+    expect(wrapper.get('[data-test="more-sheet"]').attributes('role')).toBe('dialog')
 
     resolveBots(jsonResponse([makeBot({ id: 'b1', chat_session_id: 's1' })]))
     await flushPromises()

@@ -66,15 +66,15 @@ describe('aba Conversas', () => {
     const { wrapper } = await mountTab()
     expect(names(wrapper)).toEqual(['Home Chat', 'Pedidos da loja', 'Novo chat'])
     const kinds = wrapper.findAll('[data-test="chat-kind"]').map((el) => el.text())
-    expect(kinds).toEqual(['Home Chat', 'Chat lateral', 'Chat lateral'])
+    expect(kinds).toEqual(['Conversa principal', 'Chat lateral', 'Chat lateral'])
   })
 
   it('mostra a prévia de uma linha e o estado de cada chat', async () => {
     const { wrapper } = await mountTab()
     const rows = wrapper.findAll('[data-test="chat-row"]')
     expect(rows[0]!.get('[data-test="chat-preview"]').text()).toBe('Bom dia!')
-    expect(rows[0]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('triangle')
-    expect(rows[1]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('spinner')
+    expect(rows[0]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('fermata')
+    expect(rows[1]!.get('[data-test="chat-state"]').attributes('data-shape')).toBe('pendulum')
   })
 
   it('abre o chat na página do bot', async () => {
@@ -199,7 +199,7 @@ describe('aba Conversas: runs de automação', () => {
     ]
     const { wrapper } = await mountTab()
     const rows = wrapper.findAll('[data-test="chat-row"]')
-    expect(rows.map((row) => row.get('[data-test="chat-kind"]').text())).toEqual(['Home Chat', 'Run de automação', 'Chat lateral'])
+    expect(rows.map((row) => row.get('[data-test="chat-kind"]').text())).toEqual(['Conversa principal', 'Run de automação', 'Chat lateral'])
     expect(rows.map((row) => row.find('[data-test="chat-run-icon"]').exists())).toEqual([false, true, false])
   })
 

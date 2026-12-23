@@ -34,7 +34,7 @@ function onKey(event: KeyboardEvent) {
 <template>
   <div
     data-test="bypass-overlay"
-    class="fixed inset-0 z-40 flex items-center justify-center bg-bg/70 p-4"
+    class="dialog-overlay"
     @mousedown.self.prevent
     @keydown="onKey"
   >
@@ -43,14 +43,14 @@ function onKey(event: KeyboardEvent) {
       aria-modal="true"
       aria-labelledby="bypass-title"
       aria-describedby="bypass-text"
-      class="flex max-w-md flex-col gap-3 rounded-lg border border-diff-del-fg/50 bg-elevated p-5"
+      class="dialog-panel flex max-w-md flex-col gap-3 border-diff-del-fg/50 p-5"
     >
       <h3 id="bypass-title" class="m-0 text-base font-semibold text-diff-del-fg">Ativar "Sem perguntas"?</h3>
       <p id="bypass-text" class="m-0 text-sm text-fg">
         O {{ providerName }} vai editar arquivos e rodar comandos nesta máquina sem pedir sua permissão.
         Um erro dele pode apagar dados ou alterar coisas fora do projeto. Use só quando confiar na tarefa.
       </p>
-      <div class="flex justify-end gap-2">
+      <div class="dialog-actions flex justify-end gap-2">
         <button
           type="button"
           ref="cancelButton"

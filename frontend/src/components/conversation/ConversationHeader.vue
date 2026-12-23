@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectMark from '../ui/ProjectMark.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import BranchLabel from '../git/BranchLabel.vue'
@@ -208,7 +209,7 @@ async function openProject() {
           <template v-if="project">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><polyline points="9 6 15 12 9 18" /></svg>
             <RouterLink :to="{ name: 'project', params: { id: project.id } }" class="inline-flex min-h-8 min-w-0 items-center gap-1.5 no-underline text-fg-muted hover:text-fg">
-              <span class="size-2 shrink-0 rounded-[3px]" :style="{ backgroundColor: project.color }" /><span class="truncate">{{ project.name }}</span>
+              <ProjectMark :project-id="project.id" /><span class="truncate">{{ project.name }}</span>
             </RouterLink>
           </template>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><polyline points="9 6 15 12 9 18" /></svg>
@@ -319,7 +320,7 @@ async function openProject() {
     >
       <!-- With the breadcrumb (from 640px up) the project is already in the strip; below that the breadcrumb is hidden. -->
       <span v-if="project" data-test="header-project" class="flex items-center gap-1.5" :class="{ 'sm:hidden': showPath }">
-        <span class="size-2 rounded-[3px]" :style="{ backgroundColor: project.color }" />{{ project.name }}
+        <ProjectMark :project-id="project.id" />{{ project.name }}
       </span>
       <span v-if="group" data-test="header-group" class="flex items-center gap-1.5">
         <IconGroup :size="12" class="shrink-0 text-fg-subtle" />{{ group.name }}

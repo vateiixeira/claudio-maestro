@@ -49,8 +49,8 @@ describe('conversa esperando', () => {
   })
 
   it('o ícone avisa quando pede você e fica quieto quando só espera', () => {
-    expect(row({ unread: true }).get('[data-shape]').attributes('data-shape')).toBe('triangle')
-    expect(row({ unread: false }).get('[data-shape]').attributes('data-shape')).toBe('triangle-quiet')
+    expect(row({ unread: true }).get('[data-shape]').attributes('data-shape')).toBe('fermata')
+    expect(row({ unread: false }).get('[data-shape]').attributes('data-shape')).toBe('fermata-quiet')
   })
 
   it('sem resumo nem projeto conhecido não quebra', () => {
@@ -65,7 +65,7 @@ describe('conversa em execução', () => {
     const w = row({ display_state: 'running', state: 'running', last_action: 'Bash: npm test' })
     expect(w.get('[data-test="session-activity"]').text()).toContain('npm test')
     expect(w.find('[data-test="start-row-time"]').exists()).toBe(false)
-    expect(w.get('[data-shape]').attributes('data-shape')).toBe('spinner')
+    expect(w.get('[data-shape]').attributes('data-shape')).toBe('pendulum')
   })
 
   it('sem título usa um texto no lugar', () => {

@@ -9,6 +9,7 @@ import SessionActivity from '../conversation/SessionActivity.vue'
 import { botRoute } from '../../bots/routes'
 import { needsYou } from '../../conversation/needsYou'
 import { formatActivity } from '../../format'
+import { sessionTitle } from '../../sessionTitle'
 import type { Session } from '../../types/api'
 import { isWorking } from '../../sessionState'
 
@@ -26,17 +27,17 @@ const target = computed(() => (props.session.bot ? botRoute(props.session.bot.id
 <template>
   <RouterLink
     :to="target"
-    class="flex min-w-0 items-start gap-2.5 border-b border-line px-1 py-2.5 text-fg no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    class="flex min-w-0 items-start gap-3 border-b border-line px-1 py-3 text-fg no-underline hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
   >
-    <DisplayStateIcon class="mt-1.5" :display="session.display_state" :quiet="!wantsYou" :size="13" />
+    <DisplayStateIcon class="mt-[3px]" :display="session.display_state" :quiet="!wantsYou" :size="16" />
     <span class="flex min-w-0 grow flex-col gap-0.5">
-      <span class="truncate text-sm" :class="session.unread ? 'font-medium' : 'font-normal'">{{ session.title || 'Conversa sem título' }}</span>
+      <span class="line-clamp-2 text-[0.9375rem] leading-snug" :class="session.unread ? 'font-semibold' : 'font-normal'">{{ sessionTitle(session) }}</span>
       <span class="flex min-w-0 items-center gap-2 text-xs text-fg-muted">
         <ClosureBadge :session="session" />
         <span
           v-if="session.plan_done"
           data-test="row-plan-done"
-          class="shrink-0 rounded-full border border-ok/40 px-1.5 font-mono text-[0.6875rem] text-ok-soft"
+          class="shrink-0 rounded-full border border-ok/40 px-1.5 text-[0.6875rem] text-ok-soft"
         >Plano concluído</span>
         <BotTag v-if="session.bot" class="shrink-0" :bot="session.bot" />
         <ProjectTag v-else class="shrink-0" :project-id="session.project_id" />
@@ -44,7 +45,7 @@ const target = computed(() => (props.session.bot ? botRoute(props.session.bot.id
         <span v-else-if="session.digest_short" data-test="row-digest" class="min-w-0 truncate">{{ session.digest_short }}</span>
         <template v-if="!running">
           <span class="flex-1" />
-          <span data-test="start-row-time" class="shrink-0 text-[0.71875rem] text-fg-subtle tabular-nums">{{ formatActivity(session.last_activity_at) }}</span>
+          <span data-test="start-row-time" class="shrink-0 text-xs text-fg-subtle tabular-nums">{{ formatActivity(session.last_activity_at) }}</span>
         </template>
       </span>
     </span>

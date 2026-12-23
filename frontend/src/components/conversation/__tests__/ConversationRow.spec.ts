@@ -94,7 +94,7 @@ describe('linha de conversa', () => {
   it('marcada e não lida, sem pedido real: triângulo discreto e "Sua vez"', () => {
     const wrapper = mountRow(makeSession({ display_state: 'waiting', state: 'idle', unread: true, mark: 'on_hold' }))
 
-    expect(wrapper.find('svg').classes()).toContain('stroke-fg-subtle')
+    expect(wrapper.find('[data-shape]').classes()).toContain('text-fg-subtle')
     expect(wrapper.find('[data-test="waiting-reason"]').text()).toBe('Sua vez')
   })
 
@@ -119,7 +119,7 @@ describe('linha de conversa', () => {
   it('espera comum, sem novidade: triângulo discreto e motivo neutro', () => {
     const wrapper = mountRow(makeSession({ display_state: 'waiting', state: 'idle', unread: false }))
 
-    expect(wrapper.find('svg').classes()).toContain('stroke-fg-subtle')
+    expect(wrapper.find('[data-shape]').classes()).toContain('text-fg-subtle')
     expect(wrapper.find('[data-test="waiting-reason"]').text()).toBe('Sua vez')
     expect(wrapper.find('[data-test="waiting-reason"]').classes()).toContain('text-fg-muted')
     expect(wrapper.find('[data-test="waiting-reason"]').classes()).not.toContain('text-secondary-soft')
@@ -132,7 +132,7 @@ describe('linha de conversa', () => {
   ])('espera que precisa de você (%s): triângulo e motivo laranja', (_, extra) => {
     const wrapper = mountRow(makeSession({ display_state: 'waiting', state: 'idle', unread: false, ...extra }))
 
-    expect(wrapper.find('svg').classes()).toContain('stroke-secondary')
+    expect(wrapper.find('[data-shape]').classes()).toContain('text-secondary')
     expect(wrapper.find('[data-test="waiting-reason"]').classes()).toContain('text-secondary-soft')
   })
 

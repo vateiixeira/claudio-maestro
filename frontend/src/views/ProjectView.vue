@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import ProjectMark from '../components/ui/ProjectMark.vue'
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import SessionStateIcon from '../components/SessionStateIcon.vue'
+import IconAlert from '../components/icons/IconAlert.vue'
 import ProjectConversations from '../components/project/ProjectConversations.vue'
 import SplitDivider from '../components/SplitDivider.vue'
 import ConversationView from './ConversationView.vue'
@@ -275,7 +276,7 @@ async function remove(): Promise<void> {
           <p v-if="renameError" role="alert" class="w-full text-sm text-diff-del-fg">{{ renameError }}</p>
         </form>
         <div v-else class="flex min-w-0 flex-1 items-center gap-3">
-          <span class="size-[11px] shrink-0 rounded-[3px]" :style="{ backgroundColor: project.color }" />
+          <ProjectMark :project-id="project.id" :size="30" />
           <h1 class="m-0 min-w-0 truncate text-2xl font-semibold tracking-tight">{{ project.name }}</h1>
           <span v-if="!scratch" data-test="project-path" :title="project.path" class="min-w-0 shrink-[2] truncate font-mono text-[0.78125rem] text-fg-subtle">{{ shortPath(project.path) }}</span>
         </div>
@@ -321,7 +322,7 @@ async function remove(): Promise<void> {
         id="new-session-hint"
         class="flex items-start gap-2 rounded-lg border border-warning-soft/40 bg-card px-4 py-3 text-sm text-warning-soft"
       >
-        <SessionStateIcon state="awaiting_decision" :size="14" class="mt-0.5" />
+        <IconAlert :size="14" class="mt-0.5" />
         <span>
           A pasta deste projeto não existe mais, então não é possível abrir sessões.
           Recrie a pasta no mesmo caminho ou remova o projeto.

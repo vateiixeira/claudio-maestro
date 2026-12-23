@@ -98,11 +98,10 @@ describe('agrupadores no menu', () => {
     ])
     const wrapper = await mountGroups()
     const [read, unread] = wrapper.findAll('[data-test="sidebar-session"]')
-    expect(read!.find('svg').classes()).toContain('stroke-fg-subtle')
-    expect(unread!.find('svg').classes()).toContain('stroke-secondary')
+    expect(read!.find('[data-shape]').classes()).toContain('text-fg-subtle')
+    expect(unread!.find('[data-shape]').classes()).toContain('text-secondary')
     // the per-group counter stays orange
     expect(wrapper.find('[data-test="group-waiting"]').classes()).toContain('text-secondary')
-    expect(wrapper.find('[data-test="group-waiting"] svg').classes()).toContain('stroke-secondary')
   })
 
   it('mantém o triângulo laranja quando há decisão pendente, mesmo sem novidade', async () => {
@@ -112,7 +111,7 @@ describe('agrupadores no menu', () => {
     ])
     const wrapper = await mountGroups()
     for (const row of wrapper.findAll('[data-test="sidebar-session"]')) {
-      expect(row.find('svg').classes()).toContain('stroke-secondary')
+      expect(row.find('[data-shape]').classes()).toContain('text-secondary')
     }
   })
 

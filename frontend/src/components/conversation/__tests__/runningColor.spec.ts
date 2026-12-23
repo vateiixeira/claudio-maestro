@@ -22,14 +22,15 @@ describe('indicadores de rodando em verde', () => {
     const w = mount(RailNode, { props: { kind: 'running' } })
     expect(w.find('[data-test="rail-ring"]').classes()).toContain('border-ok')
     const cls = w.find('svg').classes()
-    expect(cls).toEqual(expect.arrayContaining(['text-ok', 'animate-spin', 'motion-reduce:animate-none']))
+    expect(cls).toContain('text-ok')
     expect(cls).not.toContain('text-secondary')
   })
 
   it('Bash: o estado rodando é verde e gira; concluído segue verde', () => {
     const running = runningBlock(tool('Bash', { command: 'ls' })).find('[data-test="work-status"]')
     expect(running.attributes('data-status')).toBe('running')
-    expect(running.find('svg').classes()).toEqual(expect.arrayContaining(['text-ok-soft', 'animate-spin']))
+    expect(running.find('svg').classes()).toEqual(expect.arrayContaining(['text-ok-soft']))
+    expect(running.find('svg').find('.pendulum').exists()).toBe(true)
     expect(running.find('svg').classes()).not.toContain('text-ok')
     const done = mount(ConversationBlock, {
       props: { item: tool('Bash', { command: 'ls' }, { result: { content: 'ok', is_error: false, details: null } }), sessionActive: false },
@@ -58,7 +59,8 @@ describe('indicadores de rodando em verde', () => {
     })
     const running = runningBlock(tool('Agent', { description: 'd', prompt: 'p' }, { subagent: sub('running') }))
     const icon = running.find('[data-test="work-status"] svg')
-    expect(icon.classes()).toEqual(expect.arrayContaining(['animate-spin', 'text-ok-soft']))
+    expect(icon.classes()).toEqual(expect.arrayContaining(['text-ok-soft']))
+    expect(icon.find('.pendulum').exists()).toBe(true)
     expect(icon.classes()).not.toContain('text-ok')
     expect(running.find('p.font-mono').classes()).toContain('text-ok-soft')
     const done = mount(ConversationBlock, {
@@ -74,7 +76,7 @@ describe('indicadores de rodando em verde', () => {
     expect(state.attributes('data-status')).toBe('running')
     // The spinner is in the row's slot (the status itself is iconless there).
     const slot = open.find('[data-test="work-row"] [data-test="work-slot"]')
-    expect(slot.find('svg').classes()).toContain('animate-spin')
+    expect(slot.find('svg').find('.pendulum').exists()).toBe(true)
     expect(slot.classes()).toContain('text-ok-soft')
     expect(slot.classes()).not.toContain('text-ok')
     const closed = mount(WorkBlock, { props: { items, open: false, sessionActive: true } })

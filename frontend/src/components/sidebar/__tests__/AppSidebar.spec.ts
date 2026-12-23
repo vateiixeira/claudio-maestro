@@ -12,11 +12,8 @@ vi.mock('../../../api/socket', () => ({
 
 import AppSidebar from '../AppSidebar.vue'
 import { createAppRouter } from '../../../router'
-import { useBotsStore } from '../../../stores/bots'
 import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
-import { useNewBotStore } from '../../../stores/newBot'
-import { useNewConversationStore } from '../../../stores/newConversation'
 import { useProjectsStore } from '../../../stores/projects'
 import { useSessionsStore } from '../../../stores/sessions'
 import { useClaudeCliStore } from '../../../stores/claudeCli'
@@ -25,7 +22,7 @@ import { useUsageStore } from '../../../stores/usage'
 import { setCollapsed, setSectionCollapsed, setSectionOpened } from '../../../sidebarCollapse'
 import { sidebarFilter } from '../../../sidebarFilter'
 import { sidebarWidth } from '../../../sidebarWidthPref'
-import { makeBot, makeBotOverview, makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
+import { makeGitRepo, makeGroup, makeProject, makeSession } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
 let pinia: Pinia
@@ -53,183 +50,30 @@ function mountSidebar() {
 }
 
 describe('menu lateral', () => {
-  it('separa o menu da conversa com a borda forte à direita', () => {
-    const classes = mountSidebar().get('nav[aria-label="Navegação"]').classes()
-    expect(classes).toContain('border-r')
-    expect(classes).toContain('border-line-strong')
-    expect(classes).not.toContain('border-line')
-  })
-
-  it('tem as entradas fixas', () => {
-    const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="nav-projects"]').attributes('href')).toBe('/projects')
-    expect(wrapper.find('[data-test="nav-projects"]').element.closest('details')).toBeNull()
-    expect(wrapper.find('[data-test="nav-dashboard"]').attributes('href')).toBe('/dashboard')
-    expect(wrapper.find('[data-test="nav-dashboard"]').text()).toBe('Painel')
-    expect(wrapper.find('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox')
-    expect(wrapper.find('[data-test="nav-conversations"]').attributes('href')).toBe('/sessions')
-    expect(wrapper.find('[data-test="nav-deliveries"]').attributes('href')).toBe('/entregas')
-    expect(wrapper.find('[data-test="nav-automations"]').attributes('href')).toBe('/automacoes')
-    expect(wrapper.find('[data-test="nav-automations"]').text()).toBe('Automações')
-    expect(wrapper.find('[data-test="preferences"]').attributes('href')).toBe('/preferencias')
-    expect(wrapper.find('[data-test="new-project"]').attributes('href')).toBe('/projects/new')
-  })
-
-  it('a entrada Automações leva a /automacoes e acende nas páginas das automações', async () => {
-    const router = createAppRouter(createMemoryHistory())
-    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
-    const entry = () => wrapper.get('[data-test="nav-automations"]')
-    expect(entry().attributes('aria-current')).toBeUndefined()
-    await entry().trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/automacoes')
-    expect(entry().attributes('aria-current')).toBe('page')
-    await router.push('/automacoes/a1/runs')
-    expect(entry().attributes('aria-current')).toBe('page')
-    await router.push('/entregas')
-    expect(entry().attributes('aria-current')).toBeUndefined()
-  })
-
-  it('leva as páginas fixas para o trilho, ao lado da lista', () => {
-    const wrapper = mountSidebar()
-    const rail = wrapper.get('[data-test="navigation-rail"]')
-    for (const id of ['nav-start', 'nav-projects', 'preferences']) {
-      expect(rail.get(`[data-test="${id}"]`).attributes('title')).toBeTruthy()
-    }
-    expect(rail.find('[data-test="project-session"]').exists()).toBe(false)
-  })
-
-  it('Automações fica no trilho, fora de Mais ferramentas, com o nome na dica', () => {
-    const wrapper = mountSidebar()
-    const entry = wrapper.get('[data-test="navigation-rail"]').get('[data-test="nav-automations"]')
-    expect(entry.element.closest('details')).toBeNull()
-    expect(entry.attributes('title')).toBe('Automações')
-    expect(entry.attributes('aria-label')).toBe('Automações')
-  })
-
-  it('Bots no trilho abre o primeiro bot e acende na página de um bot', async () => {
-    const bots = useBotsStore(pinia)
-    bots.loaded = true
-    bots.settings = { ...bots.settings, enabled: true }
-    bots.bots = [makeBot({ id: 'b1', name: 'Ada' }), makeBot({ id: 'b2', name: 'Bia' })]
-    const router = createAppRouter(createMemoryHistory())
-    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
-    await flushPromises()
-    const entry = () => wrapper.get('[data-test="navigation-rail"]').get('[data-test="nav-bots"]')
-    expect(entry().attributes('title')).toBe('Bots')
-    expect(entry().attributes('href')).toBe('/bots/b1')
-    expect(entry().attributes('aria-current')).toBeUndefined()
-    await router.push('/bots/b2')
-    expect(entry().attributes('aria-current')).toBe('page')
-  })
-
-  it('Bots no trilho, sem nenhum bot, abre o diálogo Novo bot', async () => {
-    const bots = useBotsStore(pinia)
-    bots.loaded = true
-    bots.settings = { ...bots.settings, enabled: true }
-    bots.bots = []
-    const wrapper = mountSidebar()
-    await flushPromises()
-    await wrapper.get('[data-test="navigation-rail"]').get('[data-test="nav-bots"]').trigger('click')
-    expect(useNewBotStore(pinia).isOpen).toBe(true)
-  })
-
-  it('com os bots desligados, o trilho não mostra Bots', async () => {
-    const bots = useBotsStore(pinia)
-    bots.loaded = true
-    bots.settings = { ...bots.settings, enabled: false }
-    bots.bots = [makeBot({ id: 'b1' })]
-    const wrapper = mountSidebar()
-    await flushPromises()
-    expect(wrapper.find('[data-test="nav-bots"]').exists()).toBe(false)
-  })
-
-  it('o menu não tem links para Agentes nem para Tarefas', () => {
-    const wrapper = mountSidebar()
-    const links = wrapper.findAll('[data-test^="nav-"]').map((l) => l.attributes('data-test'))
-    expect(links.slice(links.indexOf('nav-start'), links.indexOf('nav-start') + 2)).toEqual(['nav-start', 'nav-projects'])
-    for (const id of ['nav-agents', 'nav-tasks', 'nav-cto']) expect(wrapper.find(`[data-test="${id}"]`).exists(), id).toBe(false)
-    expect(wrapper.find('[href="/agentes"]').exists()).toBe(false)
-    expect(wrapper.find('[href="/tarefas"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="agents-count"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="sidebar-agents-toggle"]').exists()).toBe(false)
-    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries']) {
-      expect(wrapper.get(`[data-test="${id}"]`).element.closest('details'), id).not.toBeNull()
-    }
-    expect(wrapper.get('[data-test="nav-automations"]').element.closest('details')).toBeNull()
+  it('é uma coluna com nome próprio, separada da tela por uma linha', () => {
+    const column = mountSidebar().get('aside')
+    expect(column.attributes('aria-label')).toBe('Bots e conversas')
+    expect(column.classes()).toContain('border-r')
   })
 
 
-  it('conta na Inbox as conversas que aguardam você', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [
-      makeSession({ session_id: 'a', display_state: 'waiting', unread: true }),
-      makeSession({ session_id: 'b', display_state: 'waiting', pending_kind: 'question' }),
-      makeSession({ session_id: 'c', display_state: 'running' }),
-      makeSession({ session_id: 'd', display_state: 'waiting', unread: false }),
-    ])
-    const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('2')
-    expect(wrapper.find('[data-test="nav-inbox"] .sr-only').text()).toContain('aguardando você')
-  })
-
-  it('soma na Inbox os itens Needs you de todos os bots às conversas que aguardam você', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', display_state: 'waiting', unread: true })])
-    useBotsStore(pinia).overview = {
-      b1: makeBotOverview({ botId: 'b1', needsYou: 2 }),
-      b2: makeBotOverview({ botId: 'b2', needsYou: 3 }),
-      b3: makeBotOverview({ botId: 'b3', needsYou: 0 }),
-    }
-    const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('6')
-    expect(wrapper.get('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox?aba=pede-voce')
-  })
-
-  it('só itens Needs you também acendem o selo da Inbox', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useBotsStore(pinia).overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 1 }) }
-    expect(mountSidebar().find('[data-test="inbox-count"]').text()).toBe('1')
-  })
-
-  it('com os bots desligados os itens não contam', () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    const bots = useBotsStore(pinia)
-    bots.overview = { b1: makeBotOverview({ botId: 'b1', needsYou: 4 }) }
-    bots.settings = { ...bots.settings, enabled: false }
-    expect(mountSidebar().find('[data-test="inbox-count"]').exists()).toBe(false)
-  })
-
-  it('com o selo de aguardando você, a Inbox abre direto nessa aba; sem selo, abre sem aba', async () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', display_state: 'running' })])
-    const wrapper = mountSidebar()
-    expect(wrapper.get('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox')
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'b', display_state: 'waiting', pending_kind: 'question' })])
-    await nextTick()
-    expect(wrapper.find('[data-test="inbox-count"]').exists()).toBe(true)
-    expect(wrapper.get('[data-test="nav-inbox"]').attributes('href')).toBe('/inbox?aba=pede-voce')
-  })
-
-  it('não conta na Inbox nem no projeto a espera comum, sem novidade', () => {
+  it('não conta no projeto a espera comum, sem novidade', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'a', display_state: 'waiting', unread: false }),
       makeSession({ session_id: 'b', display_state: 'waiting', unread: false }),
     ])
     const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="inbox-count"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="project-waiting"]').exists()).toBe(false)
   })
 
-  it('não conta na Inbox nem no projeto a conversa marcada, mesmo não lida', () => {
+  it('não conta no projeto a conversa marcada, mesmo não lida', () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 'a', display_state: 'waiting', unread: true, mark: 'on_hold' }),
       makeSession({ session_id: 'b', display_state: 'waiting', unread: true, mark: 'review' }),
     ])
     const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="inbox-count"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="project-waiting"]').exists()).toBe(false)
   })
 
@@ -239,7 +83,6 @@ describe('menu lateral', () => {
       makeSession({ session_id: 'a', display_state: 'waiting', mark: 'blocked', pending_kind: 'question' }),
     ])
     const wrapper = mountSidebar()
-    expect(wrapper.find('[data-test="inbox-count"]').text()).toBe('1')
     expect(wrapper.find('[data-test="project-waiting"]').text()).toContain('1')
   })
 
@@ -302,12 +145,12 @@ describe('menu lateral', () => {
   })
 
   it('a barra lateral começa com 288px', () => {
-    expect(mountSidebar().find('nav').attributes('style')).toContain('width: 288px')
+    expect(mountSidebar().get('aside').attributes('style')).toContain('width: 288px')
   })
 
   it('usa a largura salva', () => {
     sidebarWidth.value = 360
-    expect(mountSidebar().find('nav').attributes('style')).toContain('width: 360px')
+    expect(mountSidebar().get('aside').attributes('style')).toContain('width: 360px')
   })
 
   it('alça na borda direita redimensiona por arrasto e salva ao soltar', async () => {
@@ -317,7 +160,7 @@ describe('menu lateral', () => {
     expect(handle.attributes('aria-label')).toBe('Redimensionar menu lateral')
     await pointer(handle, 'pointerdown', 288)
     await pointer(handle, 'pointermove', 340)
-    expect(w.find('nav').attributes('style')).toContain('width: 340px')
+    expect(w.get('aside').attributes('style')).toContain('width: 340px')
     expect(localStorage.getItem('maestro:sidebar-width')).toBeNull()
     await pointer(handle, 'pointerup', 340)
     expect(localStorage.getItem('maestro:sidebar-width')).toBe('340')
@@ -328,31 +171,24 @@ describe('menu lateral', () => {
     const handle = w.find('[data-test="sidebar-resize"]')
     await pointer(handle, 'pointerdown', 288)
     await pointer(handle, 'pointermove', 2000)
-    expect(w.find('nav').attributes('style')).toContain('width: 480px')
+    expect(w.get('aside').attributes('style')).toContain('width: 480px')
     await pointer(handle, 'pointermove', 0)
-    expect(w.find('nav').attributes('style')).toContain('width: 240px')
+    expect(w.get('aside').attributes('style')).toContain('width: 240px')
   })
 
   it('setas do teclado ajustam de 16 em 16 e salvam; duplo clique volta ao padrão', async () => {
     const w = mountSidebar()
     const handle = w.find('[data-test="sidebar-resize"]')
     await handle.trigger('keydown', { key: 'ArrowRight' })
-    expect(w.find('nav').attributes('style')).toContain('width: 304px')
+    expect(w.get('aside').attributes('style')).toContain('width: 304px')
     expect(localStorage.getItem('maestro:sidebar-width')).toBe('304')
     expect(handle.attributes('aria-valuenow')).toBe('304')
     await handle.trigger('keydown', { key: 'ArrowLeft' })
     await handle.trigger('keydown', { key: 'ArrowLeft' })
-    expect(w.find('nav').attributes('style')).toContain('width: 272px')
+    expect(w.get('aside').attributes('style')).toContain('width: 272px')
     await handle.trigger('dblclick')
-    expect(w.find('nav').attributes('style')).toContain('width: 288px')
+    expect(w.get('aside').attributes('style')).toContain('width: 288px')
     expect(localStorage.getItem('maestro:sidebar-width')).toBe('288')
-  })
-
-  it('Inbox, Dashboard, Conversas, Entregas, Automações e Preferências têm ícone', () => {
-    const w = mountSidebar()
-    for (const id of ['nav-inbox', 'nav-dashboard', 'nav-conversations', 'nav-deliveries', 'nav-automations', 'preferences']) {
-      expect(w.find(`[data-test="${id}"] svg`).exists(), id).toBe(true)
-    }
   })
 
   it('branch fica ao lado do nome do projeto, na mesma linha, e trunca primeiro', () => {
@@ -402,40 +238,6 @@ describe('menu lateral', () => {
     expect(wrapper.find('[data-test="connection-ok"]').exists()).toBe(false)
   })
 
-  it('"Nova conversa" abre o modal', async () => {
-    const wrapper = mountSidebar()
-    await wrapper.find('[data-test="nav-new"]').trigger('click')
-    expect(useNewConversationStore(pinia).isOpen).toBe(true)
-  })
-
-  it('"Nova conversa" numa conversa abre o modal no agrupador dela', async () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', project_id: 1, group_id: 4 })])
-    const router = createAppRouter(createMemoryHistory())
-    await router.push('/sessions/s1')
-    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
-    await wrapper.find('[data-test="nav-new"]').trigger('click')
-    const store = useNewConversationStore(pinia)
-    expect(store.presetProjectId).toBe(1)
-    expect(store.presetGroupId).toBe(4)
-  })
-
-  it('"Nova conversa" numa conversa sem agrupador pede "Nenhum" (null)', async () => {
-    useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
-    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', project_id: 1, group_id: null })])
-    const router = createAppRouter(createMemoryHistory())
-    await router.push('/sessions/s1')
-    const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router] } })
-    await wrapper.find('[data-test="nav-new"]').trigger('click')
-    expect(useNewConversationStore(pinia).presetGroupId).toBeNull()
-  })
-
-  it('"Nova conversa" fora de uma conversa não indica agrupador (undefined)', async () => {
-    const wrapper = mountSidebar()
-    await wrapper.find('[data-test="nav-new"]').trigger('click')
-    expect(useNewConversationStore(pinia).presetGroupId).toBeUndefined()
-  })
-
   it('mostra o consumo sempre visível, sem bloco recolhido, quando há dados', async () => {
     const wrapper = mountSidebar()
     expect(wrapper.find('[data-test="usage-meter"]').exists()).toBe(false)
@@ -451,7 +253,7 @@ describe('menu lateral', () => {
     expect(limits.get('[data-test="usage-meter"]').text()).toContain('14%')
   })
 
-  it('mostra o indicador de conexão no rodapé, abaixo de Preferências, só sem conexão', async () => {
+  it('mostra o indicador de conexão no rodapé só sem conexão', async () => {
     const wrapper = mountSidebar()
     expect(wrapper.find('[data-test="connection-lost"]').exists()).toBe(false)
 
@@ -459,8 +261,6 @@ describe('menu lateral', () => {
     await wrapper.vm.$nextTick()
     const lost = wrapper.find('[data-test="connection-lost"]')
     expect(lost.text()).toContain('Sem conexão com o servidor')
-    const preferences = wrapper.find('[data-test="preferences"]').element
-    expect(preferences.compareDocumentPosition(lost.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(wrapper.element.contains(lost.element)).toBe(true)
   })
 })
@@ -742,10 +542,10 @@ describe('menu lateral: Conversas abertas e Outros projetos', () => {
     expect(after(w.get('[data-test="others-toggle"]').element, w.get('[data-test="lane-review"]').element)).toBe(true)
   })
 
-  it('separa as seções com espaçamento compacto e sem borda', () => {
+  it('separa as seções com espaço e sem borda', () => {
     twoProjects()
     const scroller = mountSidebar().get('[data-test="sidebar-sections"]')
-    expect(scroller.classes()).toContain('gap-3')
+    expect(scroller.classes()).toContain('gap-4')
     expect(scroller.classes().filter((c) => c.startsWith('border'))).toEqual([])
   })
 
@@ -891,11 +691,11 @@ describe('aviso de versão nova do Claude no rodapé', () => {
   })
 })
 
-it('o início é a entrada principal do menu e as conversas aparecem na lista', () => {
+it('as conversas aparecem na lista e as telas ficam no cabeçalho, fora dela', () => {
   useProjectsStore(pinia).projects = [makeProject({ id: 1 })]
   useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'manual-one' })])
   const wrapper = mountSidebar()
-  expect(wrapper.get('[data-test="nav-start"]').attributes('href')).toBe('/inicio')
+  expect(wrapper.find('[data-test^="nav-"]').exists()).toBe(false)
   expect(wrapper.find('[href="/sessions/manual-one"]').exists()).toBe(true)
 })
 

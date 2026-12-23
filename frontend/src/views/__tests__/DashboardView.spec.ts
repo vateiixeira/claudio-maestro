@@ -183,16 +183,16 @@ describe('Painel: números', () => {
   it('o ícone de "Em execução" não gira nem fica verde com zero', async () => {
     useSessionsStore(pinia).setForProject(1, [])
     const { wrapper } = await mountDashboard()
-    const zero = wrapper.get('[data-test="stat-running"] [data-shape="spinner"]')
+    const zero = wrapper.get('[data-test="stat-running"] [data-shape="pendulum"]')
     expect(zero.attributes('data-quiet')).toBe('true')
-    expect(zero.get('svg').classes()).not.toContain('motion-safe:animate-spin')
+    expect(zero.get('svg').find('.pendulum').exists()).toBe(false)
   })
 
   it('o ícone de "Em execução" gira e fica verde com contagem maior que zero', async () => {
     const { wrapper } = await mountDashboard()
-    const icon = wrapper.get('[data-test="stat-running"] [data-shape="spinner"]')
+    const icon = wrapper.get('[data-test="stat-running"] [data-shape="pendulum"]')
     expect(icon.attributes('data-quiet')).toBeUndefined()
-    expect(icon.get('svg').classes()).toContain('stroke-ok')
+    expect(icon.classes()).toContain('text-ok')
   })
 
   it('número maior que zero fica em tom normal', async () => {

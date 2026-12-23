@@ -339,16 +339,16 @@ describe('Conversas: chips de estado', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'f', display_state: 'finished', last_activity_at: now })])
     useSessionsStore(pinia).setForProject(2, [])
     const { wrapper } = await mountList()
-    const icon = chip(wrapper, 'em-execucao').get('[data-shape="spinner"]')
+    const icon = chip(wrapper, 'em-execucao').get('[data-shape="pendulum"]')
     expect(icon.attributes('data-quiet')).toBe('true')
-    expect(icon.get('svg').classes()).not.toContain('motion-safe:animate-spin')
+    expect(icon.get('svg').find('.pendulum').exists()).toBe(false)
   })
 
   it('o chip "Em execução" com sessões rodando gira e fica verde', async () => {
     const { wrapper } = await mountList()
-    const icon = chip(wrapper, 'em-execucao').get('[data-shape="spinner"]')
+    const icon = chip(wrapper, 'em-execucao').get('[data-shape="pendulum"]')
     expect(icon.attributes('data-quiet')).toBeUndefined()
-    expect(icon.get('svg').classes()).toContain('stroke-ok')
+    expect(icon.classes()).toContain('text-ok')
   })
 
   it('clicar num chip guarda o estado na URL e filtra; Todas tira o estado', async () => {

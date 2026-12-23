@@ -60,7 +60,7 @@ describe('Bash em background', () => {
   it('antes do resultado o giro roda e o "rodando…" fica só para leitor de tela', () => {
     const w = mount(BashTool, { props: { item: bash({ result: null, background: null }), sessionActive: true } })
     expect(w.find('[data-test="bash-header"] .sr-only').text()).toBe('rodando…')
-    expect(w.find('[data-test="work-status"] svg').classes()).toContain('animate-spin')
+    expect(w.find('[data-test="work-status"] svg').find('.pendulum').exists()).toBe(true)
   })
 
   it('falha em background deixa o ícone vermelho, sem repetir "falhou" ao lado do selo', () => {

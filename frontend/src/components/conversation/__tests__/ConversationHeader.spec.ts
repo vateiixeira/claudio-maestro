@@ -63,11 +63,11 @@ describe('ícone de estado no cabeçalho', () => {
   it('é discreto numa espera comum e laranja quando precisa de você', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', display_state: 'waiting', unread: false })])
     const calm = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    expect(calm.find('[data-shape]').attributes('data-shape')).toBe('triangle-quiet')
+    expect(calm.find('[data-shape]').attributes('data-shape')).toBe('fermata-quiet')
 
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', display_state: 'waiting', unread: true })])
     const loud = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    expect(loud.find('[data-shape]').attributes('data-shape')).toBe('triangle')
+    expect(loud.find('[data-shape]').attributes('data-shape')).toBe('fermata')
   })
 })
 
