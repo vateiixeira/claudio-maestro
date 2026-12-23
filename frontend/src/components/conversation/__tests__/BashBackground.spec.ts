@@ -23,10 +23,10 @@ describe('Bash em background', () => {
     expect(w.find('[data-test="bash-background"]').exists()).toBe(false)
   })
 
-  it('rodando: selo "Em background" com indicador pulsante', () => {
+  it('rodando: selo "Em segundo plano" com indicador pulsante', () => {
     const el = badge(bash({ background: live('running') }))
     expect(el.attributes('data-status')).toBe('running')
-    expect(el.text()).toContain('Em background')
+    expect(el.text()).toContain('Em segundo plano')
     expect(el.classes()).toContain('text-ok-soft')
     expect(el.classes()).not.toContain('text-secondary-soft')
     expect(el.find('[data-test="bash-background-dot"]').classes()).toContain('bg-ok')
@@ -46,7 +46,7 @@ describe('Bash em background', () => {
   it('sem status ao vivo (histórico) o rótulo é neutro e sem pulso', () => {
     const el = badge(bash())
     expect(el.attributes('data-status')).toBe('unknown')
-    expect(el.text()).toContain('Em background')
+    expect(el.text()).toContain('Em segundo plano')
     expect(el.find('[data-test="bash-background-dot"]').exists()).toBe(false)
   })
 
@@ -78,7 +78,7 @@ describe('Bash em background', () => {
   it('o selo é o único estado no cabeçalho depois do resultado', () => {
     const w = mount(BashTool, { props: { item: bash({ background: live('running') }), sessionActive: true } })
     const header = w.find('[data-test="bash-header"]').text()
-    expect(header).toContain('Em background')
+    expect(header).toContain('Em segundo plano')
     expect(header).not.toContain('rodando')
     expect(header).not.toContain('sem resultado')
   })

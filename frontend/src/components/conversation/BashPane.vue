@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-// One line of the compact Bash box ("IN" or "OUT"): a few lines of text cut on the
+// One line of the compact Bash box (the command or what it printed): a few lines of text cut on the
 // right, a fade where there is more, a click (or Enter/Space) to open everything and
 // a copy icon in the corner that only shows on hover or keyboard focus.
 const props = withDefaults(
-  defineProps<{ label: string; name: string; copyLabel: string; text: string; preview: number; limit?: number; error?: boolean }>(),
-  { limit: 200, error: false },
+  defineProps<{ name: string; /** The word shown at the left; without it, `name`. */ label?: string; copyLabel: string; text: string; preview: number; limit?: number; error?: boolean }>(),
+  { limit: 200, error: false, label: undefined },
 )
 
 const expanded = ref(false)
@@ -79,8 +79,8 @@ const statusText = computed(() => ({ idle: '', done: 'Copiado', failed: 'Não fo
 </script>
 
 <template>
-  <div class="group relative grid grid-cols-[2.25rem_minmax(0,1fr)]" role="group" :aria-label="name">
-    <span class="select-none pt-1.5 pl-2.5 font-mono text-[10px] leading-4 font-semibold text-fg-subtle" aria-hidden="true">{{ label }}</span>
+  <div class="group relative grid grid-cols-[4.5rem_minmax(0,1fr)]" role="group" :aria-label="name">
+    <span class="select-none pt-1.5 pl-3 text-xs leading-5 text-fg-subtle" aria-hidden="true">{{ label ?? name }}</span>
     <div class="relative min-w-0">
       <div
         ref="content"
@@ -89,7 +89,7 @@ const statusText = computed(() => ({ idle: '', done: 'Copiado', failed: 'Não fo
         :tabindex="canExpand ? 0 : undefined"
         :aria-expanded="canExpand ? expanded : undefined"
         :aria-label="canExpand ? `${expanded ? 'Recolher' : 'Expandir'} ${name.toLowerCase()}` : undefined"
-        class="rounded-sm py-1 pr-7 pl-0 font-mono text-[11px] leading-4 outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+        class="rounded-sm py-1.5 pr-8 pl-0 font-mono text-xs leading-5 outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
         :class="[
           expanded ? 'whitespace-pre-wrap break-all' : 'overflow-hidden whitespace-pre',
           canExpand ? 'cursor-pointer' : '',
@@ -111,18 +111,18 @@ const statusText = computed(() => ({ idle: '', done: 'Copiado', failed: 'Não fo
         aria-hidden="true"
         class="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-b from-transparent to-panel"
       />
-      <button v-if="limited" type="button" data-test="show-all" class="mb-1.5 cursor-pointer border-none bg-transparent p-0 text-[11px] text-fg-muted underline hover:text-fg" @click="showAll = true">
+      <button v-if="limited" type="button" data-test="show-all" class="mb-1.5 cursor-pointer border-none bg-transparent p-0 text-xs text-fg-muted underline hover:text-fg" @click="showAll = true">
         Ver tudo ({{ lines.length }} linhas)
       </button>
     </div>
     <div class="absolute top-1 right-1 flex items-center gap-1">
-      <span v-if="copyState !== 'idle'" data-test="copy-feedback" aria-hidden="true" class="rounded bg-panel px-1 text-[10px]" :class="copyState === 'failed' ? 'text-diff-del-fg' : 'text-fg-muted'">{{ statusText }}</span>
+      <span v-if="copyState !== 'idle'" data-test="copy-feedback" aria-hidden="true" class="rounded bg-panel px-1 text-xs" :class="copyState === 'failed' ? 'text-diff-del-fg' : 'text-fg-muted'">{{ statusText }}</span>
       <button
         type="button"
         data-test="copy"
         :aria-label="copyLabel"
         :title="copyLabel"
-        class="flex h-5 w-5 cursor-pointer items-center justify-center rounded border-none bg-panel p-0 text-fg-subtle hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+        class="flex size-6 cursor-pointer pointer-coarse:size-9 items-center justify-center rounded border-none bg-panel p-0 text-fg-subtle hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
         :class="copyState === 'idle' ? 'opacity-0' : 'opacity-100'"
         @click="copy"
       >

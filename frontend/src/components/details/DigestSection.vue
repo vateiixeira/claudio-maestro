@@ -66,7 +66,7 @@ const bodyId = useId()
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="collapsed ? 'm9 6 6 6-6 6' : 'm6 9 6 6 6-6'" /></svg>
           Resumo
         </button>
-        <span v-if="digest?.plan_done" data-test="digest-plan-done" class="rounded-full border border-ok/40 px-2 font-sans text-[0.6875rem] font-normal tracking-normal normal-case text-ok-soft">Plano concluído</span>
+        <span v-if="digest?.plan_done" data-test="digest-plan-done" class="rounded-full border border-ok/40 px-2 font-sans text-xs font-normal tracking-normal normal-case text-ok-soft">Plano concluído</span>
       </h3>
       <span v-if="loaded && digest?.read_at" data-test="digest-read-at" class="ml-auto text-xs text-fg-muted">{{ digestUpdatedText(digest.read_at, new Date(clock)) }}</span>
     </div>
@@ -118,9 +118,9 @@ const bodyId = useId()
                 <span data-test="digest-phase-status" class="sr-only">{{ phase.status === 'open' ? 'Aberta' : 'Concluída' }}</span>
               </div>
               <p class="m-0 text-sm leading-snug font-medium" :class="phase.status === 'done' ? 'text-fg-muted' : 'text-fg'">{{ phase.title }}</p>
-              <p v-if="phase.ref" class="m-0 truncate font-mono text-[0.71875rem] text-fg-subtle" :title="phase.ref">{{ fileName(phase.ref) }}</p>
+              <p v-if="phase.ref" class="m-0 truncate font-mono text-xs text-fg-subtle" :title="phase.ref">{{ fileName(phase.ref) }}</p>
               <div v-if="phase.pending.length" class="mt-0.5 flex flex-col gap-1">
-                <p class="m-0 text-[0.71875rem] font-semibold text-fg">Falta</p>
+                <p class="m-0 text-xs font-semibold text-fg">Falta</p>
                 <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[0.8125rem] leading-normal font-medium text-fg">
                   <li v-for="(item, j) in phase.pending" :key="j" class="flex items-start gap-2">
                     <span data-test="digest-pending-marker" class="mt-[5px] size-2.5 shrink-0 rounded-full border border-fg-muted" aria-hidden="true" />

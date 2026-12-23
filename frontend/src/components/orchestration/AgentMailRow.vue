@@ -85,7 +85,7 @@ const panelId = computed(() => `agent-mail-${props.item.id}`)
     <span class="sr-only">Correio de agente:</span>
     <div v-for="(message, index) in shown" :key="message.id" data-test="agent-mail-message" class="flex min-h-6 items-center gap-2">
       <span data-test="agent-mail-sender" class="max-w-[14rem] shrink-0 truncate font-medium text-fg">{{ sender(message) }}</span>
-      <span data-test="agent-mail-type" class="shrink-0 rounded border border-line-strong px-1.5 text-[0.6875rem] leading-4 text-fg-muted">{{ typeWord(message.type) }}</span>
+      <span data-test="agent-mail-type" class="shrink-0 rounded border border-line-strong px-1.5 text-xs leading-4 text-fg-muted">{{ typeWord(message.type) }}</span>
       <span class="min-w-0 grow truncate text-fg-muted">
         <span data-test="agent-mail-subject" class="text-fg">{{ message.subject }}</span>
         <template v-if="message.first_line">{{ ', ' }}<span data-test="agent-mail-first-line">{{ message.first_line }}</span></template>

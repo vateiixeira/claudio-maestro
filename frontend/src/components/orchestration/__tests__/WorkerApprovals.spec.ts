@@ -65,7 +65,7 @@ describe('cartão de aprovação', () => {
     expect(card.text()).not.toContain('null')
     expect(card.text()).not.toContain('Motivo')
     expect(card.find('[data-test="worker-approval-detail"]').exists()).toBe(false)
-    expect(card.text()).toContain('Um worker pede permissão')
+    expect(card.text()).toContain('Um ajudante pede permissão')
   })
 
   it('detalhe longo vem dobrado em 6 linhas com "Mostrar mais"', async () => {

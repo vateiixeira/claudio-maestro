@@ -4,13 +4,17 @@ import { SESSION_ID_KEY, useChangesPanelStore } from '../../stores/changesPanel'
 import { ApiError, errorMessage, markSessionSeen } from '../../api/http'
 import { useEventSocket } from '../../api/socket'
 import MessageComposer from './MessageComposer.vue'
+import IconAlert from '../icons/IconAlert.vue'
+import IconPendulum from '../icons/IconPendulum.vue'
 import PromptCards from './PromptCards.vue'
 import TurnEntries from './TurnEntries.vue'
 import SubagentStrip from './SubagentStrip.vue'
 import StalledNotice from './StalledNotice.vue'
 import WorkerApprovals from '../orchestration/WorkerApprovals.vue'
 import WorkerDock from '../orchestration/WorkerDock.vue'
-import TurnLiveLine from './TurnLiveLine.vue'
+import ConversationStart from './ConversationStart.vue'
+import TurnScore from './TurnScore.vue'
+import WorkingBar from './WorkingBar.vue'
 import TurnTasks from './TurnTasks.vue'
 import UserMessage from './UserMessage.vue'
 import { CLOSED_COMPOSER, PAUSED_COMPOSER } from '../../bots/textsChat'
@@ -29,12 +33,21 @@ import { buildItemTree, deriveSubagents, stripSubagents, SUBAGENT_FOCUS_KEY, wai
 import { buildTurns, summaryText, turnSummary, type Turn } from '../../conversation/turns'
 import { waitingIdsOf } from '../../conversation/waiting'
 import { hasUnrecoveredFailure } from '../../conversation/work'
+import { clockTime, dayLabel, isAnotherDay } from '../../conversation/days'
+import { scoreOf, type Score } from '../../conversation/score'
+import { pushDraft } from '../../conversation/composerDrafts'
+import { agentIdentity } from '../../identity'
+import { useMinuteClock } from '../../minuteClock'
+import { useSecondClock } from '../../secondClock'
+import KindMark from '../ui/KindMark.vue'
+import IconChevron from '../icons/IconChevron.vue'
 import { liveActivity, liveDetail, showTurnTasks, turnTaskStates } from '../../conversation/liveTurn'
 import { COLLAPSE_OPENING_KEY } from '../../conversation/collapseActivity'
 import { isNearEnd, turnKeys } from '../../conversation/liveItems'
 import SessionControls from '../session/SessionControls.vue'
 import { useConversationStore } from '../../stores/conversation'
 import { useProjectsStore } from '../../stores/projects'
+import { formatRunningTime } from '../../format'
 import type { ToolItem } from '../../types/conversation'
 import { isBareShortcut } from '../../keyboardShortcutGuard'
 
@@ -164,11 +177,41 @@ const backgroundRunning = computed(() =>
   deriveSubagents(conv.value?.items ?? [], sessionActive.value).filter((entry) => entry.status === 'running'),
 )
 const waitingLabel = computed(() => waitingText(backgroundRunning.value))
-// The numbers at the right of a turn's separator: what the turn did, or "em andamento" while it runs.
-function turnStats(turn: Turn, done: boolean): string {
+// What the turn did, in numbers, beside the name of who did it.
+function turnStats(turn: Turn): string {
   const summary = turnSummary(turn, tree.value.childrenOf)
-  if (done) return summary.actions ? summaryText(summary) : ''
-  return summary.actions ? `em andamento, ${summaryText(summary)}` : 'em andamento'
+  return summary.actions ? summaryText(summary) : ''
+}
+// The score of the turns that are over is worked out once: a conversation of a thousand steps rebuilds its turns at every
+// word that arrives, and only the last one changes.
+const scoreCache = new Map<string, { sign: string; score: Score | null }>()
+watch(() => props.id, () => scoreCache.clear())
+const turnKey = (turn: Turn) => turn.user?.id ?? 'before-first-message'
+function finishedScore(turn: Turn, endedAt: number | null): Score | null {
+  const steps = turn.entries.reduce((sum, entry) => sum + (entry.kind === 'group' ? entry.items.length : 1), 0)
+  const sign = `${steps}:${endedAt}:${waitingIds.value.size}`
+  const cached = scoreCache.get(turnKey(turn))
+  if (cached?.sign === sign) return cached.score
+  const score = scoreOf(turn, { sessionActive: false, waiting: waitingIds.value, endedAt })
+  scoreCache.set(turnKey(turn), { sign, score })
+  return score
+}
+/** The entry of the answer: the last text of the turn. What comes before it is how the agent got there. */
+function answerIndex(turn: Turn): number {
+  for (let i = turn.entries.length - 1; i >= 0; i--) {
+    const entry = turn.entries[i]!
+    if (entry.kind === 'item' && entry.item.type === 'text' && entry.item.text.trim()) return i
+  }
+  return -1
+}
+// Turns the person opened again after they folded (a turn folds when it is no longer the last).
+const unfolded = reactive(new Set<string>())
+watch(() => props.id, () => unfolded.clear())
+/** When a turn began (Unix seconds); null when the history does not say. */
+function momentOf(turn: Turn): number | null {
+  if (turn.user?.at != null) return turn.user.at
+  const first = turn.entries[0]
+  return (first?.kind === 'group' ? first.items[0]?.at : first?.item.at) ?? null
 }
 // The lines the orchestration left in the conversation of a coordinator (a worker started, a request answered); only it
 // has them. The dock of the conversation keeps the store reading.
@@ -186,12 +229,22 @@ const turns = computed(() => {
     const done = !last || !running
     // Over for the main turn, but not for the background work it started.
     const waiting = done && last && backgroundRunning.value.length > 0
-    const stats = turnStats(turn, done)
+    const stats = turnStats(turn)
     // Duration and cost belong to the last turn only: the result is the session's last one.
     const summary = done && !waiting && last && resultParts.value.length ? resultParts.value.join(', ') : ''
     const tasks = taskStates[index]!
+    const result = conv.value?.lastResult
+    const endedAt = done && last && result?.duration_ms != null && turn.user?.at != null ? turn.user.at + result.duration_ms / 1000 : null
+    const score = done ? finishedScore(turn, endedAt) : null
+    const answer = answerIndex(turn)
+    const answerItem = answer >= 0 ? turn.entries[answer]! : null
+    const seconds = score ? score.end - score.start : 0
     return {
-      turn, done, last, waiting, summary, stats, failed: done && !waiting && last && resultFailed.value,
+      key: turnKey(turn), score, foldable: done && !last && answer > 0, answer,
+      answerText: done && answerItem?.kind === 'item' && answerItem.item.type === 'text' ? answerItem.item.text : '',
+      took: seconds >= 1 ? formatRunningTime(seconds) : '', endedAt: score?.end ?? null,
+      day: isAnotherDay(index > 0 ? momentOf(list[index - 1]!) : null, momentOf(turn)) ? momentOf(turn) : null,
+      turn, done, last, waiting, summary, stats, failed: done && !waiting && last && (resultFailed.value || conv.value?.state === 'error'),
       tasks: tasks.tasks, showTasks: showTurnTasks(tasks, done), marks: marksFor(marks, index),
     }
   })
@@ -249,6 +302,45 @@ const liveText = computed(() => {
   if (!last || last.done) return ''
   return liveActivity(last.turn, sessionActive.value, waitingIds.value, (conv.value?.prompts.length ?? 0) > 0)
 })
+// The score of the turn that runs: it grows with the clock.
+const second = useSecondClock(computed(() => turns.value.length > 0 && !turns.value.at(-1)!.done))
+const liveScore = computed(() => {
+  const last = turns.value.at(-1)
+  if (!last || last.done) return null
+  return scoreOf(last.turn, { sessionActive: sessionActive.value, waiting: waitingIds.value, now: Math.floor(second.value / 1000) })
+})
+/** Who answers here: the bot of the chat, or the agent of the conversation. */
+const agent = computed(() => {
+  const identity = agentIdentity(listedSession.value?.provider)
+  return chatBot.value ? { ...identity, name: chatBot.value.name } : identity
+})
+const minute = useMinuteClock()
+const asking = computed(() => conv.value?.state === 'awaiting_decision' || (conv.value?.prompts.length ?? 0) > 0)
+function goToRequest() {
+  const card = scroller.value?.querySelector<HTMLElement>(PROMPT_CARD)
+  if (!card) return jumpToEnd()
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
+  card.focus({ preventScroll: true })
+}
+/** A sent text goes back to the field, to be sent again or changed. */
+const reuse = (text: string) => pushDraft(composerSession.value, text)
+/** The words of the message the session failed on. */
+const failedText = computed(() => (conv.value?.state === 'error' ? turns.value.at(-1)?.turn.user?.text ?? '' : ''))
+const copied = ref<string | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(copiedTimer))
+async function copyText(key: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = key
+  } catch {
+    copied.value = `failed:${key}`
+  }
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => { copied.value = null }, 1800)
+}
+const copyLabel = (key: string, idle: string) => (copied.value === key ? 'Copiado' : copied.value === `failed:${key}` ? 'Não foi possível copiar' : idle)
 // The command under the live line, when the action that runs has a description.
 const liveCommand = computed(() => {
   const last = turns.value[turns.value.length - 1]
@@ -266,6 +358,10 @@ watch(
   },
   { immediate: true, flush: 'pre' },
 )
+// A step is live when it is not in what the conversation had when it opened.
+const historyItems = shallowRef<ReadonlySet<string> | null>(null)
+watch(() => (conv.value ? props.id : null), (id) => { historyItems.value = id ? new Set(conv.value!.items.map((i) => i.id)) : null }, { immediate: true, flush: 'pre' })
+const isLiveStep = (id: string) => historyItems.value !== null && !historyItems.value.has(id)
 const isLive = (key: string) => historyKeys.value !== null && !historyKeys.value.has(key)
 
 // Last finished reply of the assistant, for the polite live region.
@@ -296,6 +392,12 @@ const subagentFocus = ref<SubagentFocus | null>(null)
 provide(SUBAGENT_FOCUS_KEY, subagentFocus)
 let focusTimer: ReturnType<typeof setTimeout> | null = null
 onBeforeUnmount(() => { if (focusTimer) clearTimeout(focusTimer) })
+/** Opens the folded part of the turn that holds an item, so what is asked for can be seen. */
+function unfoldFor(ids: string[]) {
+  for (const { key, foldable, turn } of turns.value) {
+    if (foldable && turn.entries.some((e) => (e.kind === 'group' ? e.items.some((i) => ids.includes(i.id)) : ids.includes(e.item.id)))) unfolded.add(key)
+  }
+}
 async function goToSubagent(id: string) {
   const items = conv.value?.items ?? []
   // The subagent cards it sits inside must open too.
@@ -310,6 +412,7 @@ async function goToSubagent(id: string) {
   if (focusTimer) clearTimeout(focusTimer)
   const run = ++focusRun
   subagentFocus.value = null
+  unfoldFor(path)
   await nextTick()
   // Blocks and rows open by growing (see Collapse): know whether this shortcut started any opening.
   const before = collapseOpenings
@@ -321,7 +424,10 @@ async function goToSubagent(id: string) {
     await new Promise<void>((resolve) => setTimeout(resolve, OPEN_WAIT_MS))
     if (unmounted || run !== focusRun) return
   }
-  const card = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-subagent-id]') ?? []).find((el) => el.dataset.subagentId === id)
+  // A subagent has a card; any other step is a row of its work block, or an entry of the turn (a thought).
+  const card = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-subagent-id], [data-row-id], [data-entry-id]') ?? [])
+    .filter((el) => [el.dataset.subagentId, el.dataset.rowId, el.dataset.entryId].includes(id))
+    .sort((a, b) => Number(!!b.dataset.subagentId) - Number(!!a.dataset.subagentId) || Number(!!b.dataset.rowId) - Number(!!a.dataset.rowId))[0]
   if (card) {
     card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
     card.focus({ preventScroll: true })
@@ -354,6 +460,7 @@ async function applyFind() {
   const id = findLastMessage(conv.value?.items ?? [], term)
   emit('find-done')
   if (id === null) { findMissed.value = true; return }
+  unfoldFor([id])
   await nextTick()
   if (unmounted) return
   const target = Array.from(scroller.value?.querySelectorAll<HTMLElement>('[data-item-id]') ?? []).find((el) => el.dataset.itemId === id)
@@ -404,7 +511,8 @@ const atBottom = ref(true)
 const OWN_SEND_WINDOW_MS = 5000
 let ownSendAt = 0
 const PROMPT_CARD = '[data-prompt-card]'
-const jumpLabel = computed(() => (unseen.value === 'prompt' && (requestCount.value ?? 0) > 0 ? 'Pedido abaixo' : 'Novidades abaixo'))
+// Always on the way back: what is new says so, and without news the button only leads to the end.
+const jumpLabel = computed(() => (unseen.value === 'prompt' && (requestCount.value ?? 0) > 0 ? 'Pedido abaixo' : unseen.value ? 'Novidades abaixo' : 'Voltar ao fim'))
 // A smooth scroll to the end takes a while and passes through positions far from it: until it
 // ends, moving down is the scroll following the end, not the user leaving it.
 const SMOOTH_WINDOW_MS = 600
@@ -427,6 +535,7 @@ function jumpToEnd() {
   if (!el) return
   const toPrompt = jumpLabel.value === 'Pedido abaixo'
   unseen.value = null
+  atBottom.value = true
   scrollToEnd(el, true)
   // Whoever jumped for a request is sent to it: keyboard and screen reader users land on the card.
   if (toPrompt) el.querySelector<HTMLElement>(PROMPT_CARD)?.focus({ preventScroll: true })
@@ -486,7 +595,7 @@ const dispatchTitleMap = computed(() => dispatchTitles(orchestration.docks[props
 const currentTurnText = computed(() => {
   const user = turns.value[currentTurn.value]?.turn.user
   const mail = user?.origin?.kind === 'orchestration' ? mailTurnLabel(user.origin.messages, (id) => dispatchTitleMap.value.get(id)) : null
-  return mail || user?.text || 'Início da sessão'
+  return mail || user?.text || 'Início da conversa'
 })
 function goToTurn(index: number) {
   const anchor = turnAnchors()[index]
@@ -573,17 +682,17 @@ function resolvePrompt(promptId: string) {
         <div
           v-if="turns.length >= 2"
           data-test="turn-bar"
-          class="sticky top-0 z-10 border-b border-line bg-panel"
+          class="sticky top-0 z-10 border-b border-line bg-surface"
         >
-          <div data-test="chat-bar-column" class="mx-auto flex h-9 w-full max-w-(--chat-width) items-center gap-2.5 px-4">
-            <span class="cap shrink-0 text-fg-subtle">Turno {{ currentTurn + 1 }} de {{ turns.length }}</span>
+          <div data-test="chat-bar-column" class="mx-auto flex min-h-9 w-full max-w-(--chat-width) items-center gap-2.5 px-4 sm:px-6">
+            <span class="shrink-0 text-[0.8125rem] text-fg-subtle tabular-nums">Pedido {{ currentTurn + 1 }} de {{ turns.length }}</span>
             <span class="min-w-0 grow truncate text-[0.8125rem] text-fg">{{ currentTurnText }}</span>
             <button
               type="button"
-              aria-label="Turno anterior"
-              title="Turno anterior ([)"
+              aria-label="Pedido anterior"
+              title="Pedido anterior ([)"
               aria-keyshortcuts="["
-              class="flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+              class="flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] pointer-coarse:size-11 bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
               :disabled="currentTurn === 0"
               @click="goToTurn(currentTurn - 1)"
             >
@@ -591,10 +700,10 @@ function resolvePrompt(promptId: string) {
             </button>
             <button
               type="button"
-              aria-label="Próximo turno"
-              title="Próximo turno (])"
+              aria-label="Próximo pedido"
+              title="Próximo pedido (])"
               aria-keyshortcuts="]"
-              class="flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+              class="flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[7px] pointer-coarse:size-11 bg-transparent text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
               :disabled="currentTurn >= turns.length - 1"
               @click="goToTurn(currentTurn + 1)"
             >
@@ -602,78 +711,91 @@ function resolvePrompt(promptId: string) {
             </button>
           </div>
         </div>
-        <div data-test="chat-body-column" class="mx-auto flex w-full max-w-(--chat-width) flex-col gap-[18px] px-4 pt-5 pb-6">
+        <div data-test="chat-body-column" class="mx-auto flex w-full max-w-(--chat-width) flex-col gap-6 px-4 pt-4 pb-8 sm:px-6">
           <p
             v-if="conv.historyTruncated"
             data-test="history-truncated"
-            class="m-0 rounded-md border border-line bg-card px-3 py-1.5 text-center text-xs text-fg-muted"
-          >Mostrando as mensagens mais recentes.</p>
+            class="m-0 text-center text-[0.8125rem] text-fg-subtle"
+          >Mostrando só as mensagens mais recentes.</p>
           <BotFirstScreen v-if="chatBot && showFirstScreen" :bot="chatBot" :started="kickoffSent" :failed="conv.state === 'error'" />
           <BotChatEmpty v-else-if="chatBot && rows.length === 0" :bot="chatBot" :description="chatBot.description" />
-          <p v-else-if="rows.length === 0" class="m-0 py-8 text-center text-sm text-fg-muted">
-            Nenhuma mensagem ainda. Escreva abaixo para começar.
-          </p>
-          <template v-for="({ turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks }) in turns" :key="turn.user?.id ?? 'before-first-message'">
-            <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="mt-1.5 flex scroll-mt-9 items-center gap-3 focus-visible:outline-2 focus-visible:outline-primary">
-              <span data-test="turn-number" class="cap text-fg-subtle">Turno {{ turn.number }}</span>
-              <span aria-hidden="true" class="h-px grow bg-line" />
-              <span v-if="stats" data-test="turn-stats" class="shrink-0 tabular-nums text-xs text-fg-subtle">{{ stats }}</span>
+          <ConversationStart v-else-if="rows.length === 0" :project-id="conv.projectId ?? null" :agent="agent" @use="reuse" />
+          <template v-for="({ key, turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks, score, foldable, answer, answerText, took, endedAt, day }) in turns" :key="key">
+            <div v-if="day != null" data-test="day-separator" class="flex items-center gap-3 text-[0.8125rem] font-medium text-fg-muted">
+              <span aria-hidden="true" class="h-px grow bg-line" /><time :datetime="new Date(day * 1000).toISOString()">{{ dayLabel(day, new Date(minute)) }}</time><span aria-hidden="true" class="h-px grow bg-line" />
             </div>
-            <div
-              data-test="turn"
-              :data-turn-anchor="turn.user ? undefined : ''"
-              :tabindex="turn.user ? undefined : -1"
-              class="flex scroll-mt-9 flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <UserMessage
-                v-if="turn.user"
-                :item="turn.user"
-                :kickoff-again="kickoffAgain.has(turn.user.id)"
-                :bot-name="chatBot?.name"
-                :class="{ 'animate-enter': isLive(turn.user.id) }"
-              />
-              <TurnEntries
-                v-if="turn.entries.length || hasMarks(marks)"
-                :entries="turn.entries"
-                :session-active="sessionActive"
-                :waiting-ids="waitingIds"
-                :children-of="tree.childrenOf"
-                :origin-of="tree.originOf"
-                :task-list="taskList"
-                :is-live="isLive"
-                :is-open="blockOpen"
-                :marks="marks"
-                @toggle="toggleBlock"
-                @reveal="onReveal"
-              />
-              <div v-if="!done" data-test="turn-progress" class="flex flex-col gap-2.5">
-                <TurnTasks v-if="showTasks" :tasks="tasks" />
-                <TurnLiveLine :activity="liveText" :started-at="conv.runningSince" :tokens="conv.turnTokens" :detail="liveCommand" />
+            <section :aria-label="turn.user ? `Pedido ${turn.number}` : 'Início da conversa'" class="flex min-w-0 flex-col gap-4">
+              <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="flex min-w-0 scroll-mt-12 flex-col gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+                <span data-test="turn-number" class="sr-only">Pedido {{ turn.number }}</span>
+                <UserMessage
+                  :item="turn.user"
+                  :kickoff-again="kickoffAgain.has(turn.user.id)"
+                  :bot-name="chatBot?.name"
+                  :class="{ 'animate-sent': isLive(turn.user.id) }"
+                  @reuse="reuse"
+                />
               </div>
-              <TurnTasks v-else-if="showTasks" :tasks="tasks" muted />
-              <div v-if="done" data-test="turn-end" class="flex flex-wrap items-center gap-y-0.5 text-xs text-fg-subtle">
-                <button
-                  v-if="waiting"
-                  type="button"
-                  data-test="turn-waiting"
-                  class="flex min-h-6 cursor-pointer items-center gap-2 rounded border-none bg-transparent p-0 text-left text-xs text-fg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                  title="Ir ao cartão"
-                  @click="goToSubagent(backgroundRunning[0]!.id)"
-                >
-                  <span data-test="turn-waiting-dot" class="size-2 shrink-0 animate-pulse rounded-full bg-secondary motion-reduce:animate-none" aria-hidden="true" />
-                  {{ waitingLabel }}
-                </button>
-                <template v-else>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="mr-1.5 shrink-0" :class="last ? 'text-ok' : 'text-fg-subtle'" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-                  <span data-test="turn-end-label" class="font-medium" :class="last ? 'text-ok-soft' : 'text-fg-subtle'">Concluído</span>
-                  <span v-if="summary" data-test="turn-end-summary" class="text-fg-subtle">{{ `, ${summary}` }}</span>
-                  <template v-if="failed">
-                    <span class="text-fg-subtle">{{ ', ' }}</span>
-                    <span data-test="turn-end-error" class="text-diff-del-fg">terminou com erro</span>
+              <div
+                data-test="turn"
+                :data-turn-anchor="turn.user ? undefined : ''"
+                :tabindex="turn.user ? undefined : -1"
+                class="flex min-w-0 scroll-mt-12 flex-col gap-4 focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <!-- Who did it, how much and for how long. Folded, one line of the score stands for the steps. -->
+                <div v-if="score || stats || !done" data-test="turn-head" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.8125rem] text-fg-muted">
+                  <span class="flex items-center gap-2"><KindMark :identity="agent" :size="18" /><span class="font-semibold text-fg">{{ agent.name }}</span></span>
+                  <span v-if="took && !last" data-test="turn-took" class="tabular-nums">{{ took }}</span>
+                  <span v-if="stats" data-test="turn-stats" class="tabular-nums">{{ stats }}</span>
+                  <template v-if="foldable">
+                    <TurnScore v-if="score && !unfolded.has(key)" compact :score="score" class="min-w-24 grow basis-40 max-sm:order-last max-sm:basis-full" />
+                    <span class="grow" :class="score && !unfolded.has(key) ? 'sm:hidden' : ''" />
+                    <button type="button" data-test="turn-fold" :aria-expanded="unfolded.has(key)" class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 text-[0.8125rem] font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11" @click="unfolded.has(key) ? unfolded.delete(key) : unfolded.add(key)">
+                      {{ unfolded.has(key) ? 'Esconder os passos' : 'Ver os passos' }}<IconChevron :open="unfolded.has(key)" :size="13" />
+                    </button>
                   </template>
-                </template>
+                </div>
+                <TurnScore v-if="!done && liveScore" :score="liveScore" :is-live="isLiveStep" @open="goToSubagent" />
+                <TurnScore v-else-if="score && score.notes.length > 1 && (!foldable || unfolded.has(key))" :score="score" @open="goToSubagent" />
+                <TurnEntries
+                  v-if="turn.entries.length || hasMarks(marks)"
+                  :entries="turn.entries"
+                  :session-active="sessionActive"
+                  :waiting-ids="waitingIds"
+                  :children-of="tree.childrenOf"
+                  :origin-of="tree.originOf"
+                  :task-list="taskList"
+                  :is-live="isLive"
+                  :is-open="blockOpen"
+                  :marks="marks"
+                  :fold-until="foldable && !unfolded.has(key) ? answer : 0"
+                  :fold-text="done && !last"
+                  @toggle="toggleBlock"
+                  @reveal="onReveal"
+                  @unfold="unfolded.add(key)"
+                />
+                <div v-if="!done && showTasks" data-test="turn-progress"><TurnTasks :tasks="tasks" /></div>
+                <TurnTasks v-else-if="showTasks" :tasks="tasks" muted />
+                <div v-if="done" data-test="turn-end" class="flex flex-wrap items-center gap-x-1 gap-y-1 text-[0.8125rem] text-fg-subtle">
+                  <button
+                    v-if="waiting"
+                    type="button"
+                    data-test="turn-waiting"
+                    class="flex min-h-8 cursor-pointer items-center gap-2 rounded border-none bg-transparent p-0 text-left text-[0.8125rem] text-fg-muted hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    title="Ir ao cartão"
+                    @click="goToSubagent(backgroundRunning[0]!.id)"
+                  >
+                    <IconPendulum data-test="turn-waiting-dot" :size="14" class="text-ok" />
+                    {{ waitingLabel }}
+                  </button>
+                  <template v-else>
+                    <IconAlert v-if="failed" :size="14" class="mr-1 shrink-0 text-diff-del-fg" />
+                    <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="mr-1 shrink-0" :class="last ? 'text-ok' : 'text-fg-subtle'" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                    <span><span data-test="turn-end-label" class="font-medium" :class="failed ? 'text-diff-del-fg' : last ? 'text-ok-soft' : 'text-fg-subtle'">{{ failed ? 'Parou com erro' : 'Concluído' }}</span><span v-if="endedAt" data-test="turn-end-time" class="tabular-nums">{{ ` às ${clockTime(endedAt)}` }}</span><span v-if="summary" data-test="turn-end-summary" class="tabular-nums">{{ `, ${summary}` }}</span></span>
+                    <button v-if="answerText" type="button" data-test="copy-answer" class="ml-2 h-8 cursor-pointer rounded-md border-0 bg-transparent px-2 text-[0.8125rem] font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11" @click="copyText(key, answerText)">{{ copyLabel(key, 'Copiar resposta') }}</button>
+                  </template>
+                </div>
               </div>
-            </div>
+            </section>
           </template>
           <BotChatQuestion v-for="item in itemQuestions" :key="item.uid" :item="item" :bot-name="chatBot?.name ?? ''" :paused="chatBot?.paused ?? false" />
           <PromptCards :session-id="conv.sessionId" :prompts="conv.prompts" :is-live="isLive" @resolved="resolvePrompt" />
@@ -681,10 +803,10 @@ function resolvePrompt(promptId: string) {
       </div>
       <Transition enter-active-class="transition-opacity duration-150" enter-from-class="opacity-0" leave-active-class="transition-opacity duration-150" leave-to-class="opacity-0">
         <button
-          v-if="unseen"
+          v-if="unseen || !atBottom"
           type="button"
           data-test="jump-to-end"
-          class="absolute bottom-3 left-1/2 z-20 flex min-h-8 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[0.8125rem] font-medium shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="absolute bottom-3 left-1/2 z-20 flex min-h-9 pointer-coarse:min-h-11 -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[0.8125rem] font-medium shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           :class="jumpLabel === 'Pedido abaixo' ? 'border-secondary bg-secondary text-secondary-fg hover:bg-secondary-soft' : 'border-line-strong bg-card text-fg hover:bg-elevated'"
           @click="jumpToEnd"
         >
@@ -694,15 +816,16 @@ function resolvePrompt(promptId: string) {
       </Transition>
       </div>
 
-      <div class="border-t border-line">
-        <div data-test="chat-composer-column" class="mx-auto flex w-full max-w-(--chat-width) flex-col gap-2.5 px-4 pt-3 pb-3.5">
+      <div class="shrink-0">
+        <div data-test="chat-composer-column" class="mx-auto flex w-full max-w-(--chat-width) flex-col gap-2.5 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pt-3">
           <p
             v-if="conv.state === 'error'"
             data-test="session-error"
             role="alert"
             class="m-0 rounded-md border border-diff-del-fg/40 bg-diff-del-bg px-3 py-2 text-sm text-diff-del-fg"
           >
-            {{ conv.error || 'A sessão parou com erro.' }} Você pode enviar de novo.
+            {{ conv.error || 'A conversa parou com erro.' }} Você pode enviar de novo.
+            <button v-if="failedText" type="button" data-test="reuse-failed" class="ml-1 min-h-8 cursor-pointer border-0 bg-transparent p-0 font-semibold text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg focus-visible:outline-2 focus-visible:outline-primary" @click="reuse(failedText)">Usar o texto de novo</button>
           </p>
           <!-- Outside the scroller: the thread is at its end by then, a notice at the top would go unseen. -->
           <p
@@ -720,7 +843,7 @@ function resolvePrompt(promptId: string) {
             v-if="chatBot?.paused"
             data-test="composer-paused"
             role="status"
-            class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-card/60 px-3.5 text-sm text-fg-muted"
+            class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-panel px-3.5 text-sm text-fg-muted"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" class="shrink-0 fill-current" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1" /><rect x="13.8" y="5" width="4.2" height="14" rx="1" /></svg>
             {{ PAUSED_COMPOSER }}
@@ -729,9 +852,10 @@ function resolvePrompt(promptId: string) {
             v-else-if="chatClosed"
             data-test="composer-closed"
             role="status"
-            class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-card/60 px-3.5 text-sm text-fg-muted"
+            class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-panel px-3.5 text-sm text-fg-muted"
           >{{ CLOSED_COMPOSER }}</p>
           <MessageComposer v-else ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
+            <template #working><WorkingBar :agent="agent" :activity="liveText || (asking ? 'esperando você' : 'Começando')" :started-at="conv.runningSince" :tokens="conv.turnTokens" :detail="liveCommand" :waiting="asking" @request="goToRequest" /></template>
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>
             <template #controls><SessionControls :session-id="composerSession" /></template>
           </MessageComposer>

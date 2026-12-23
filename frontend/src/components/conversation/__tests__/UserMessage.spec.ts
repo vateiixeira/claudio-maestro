@@ -11,7 +11,7 @@ describe('UserMessage', () => {
   it('mensagem do Remote Control leva a marca "via Remote Control"', () => {
     const w = mount(UserMessage, { props: { item: item({ remote: true }) } })
     const mark = w.find('[data-test="remote-mark"]')
-    expect(mark.text()).toBe('via Remote Control')
+    expect(mark.text()).toBe('pelo app do celular')
     expect(mark.attributes('title')).toBe('Enviada pelo Remote Control')
   })
 
@@ -76,7 +76,7 @@ describe('UserMessage', () => {
     expect(snippets[0]!.text()).toContain('a')
     expect(card.find('[data-test="user-message"]').text()).toBe('por quê?')
     const html = card.html()
-    expect(html.indexOf('terminal-snippet')).toBeLessThan(html.indexOf('data-test="user-message"'))
+    expect(html.indexOf('data-test="user-message"')).toBeLessThan(html.indexOf('terminal-snippet'))
   })
 
   it('só o trecho, sem texto, não deixa o texto vazio no balão', () => {

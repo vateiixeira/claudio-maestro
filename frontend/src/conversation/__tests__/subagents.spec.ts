@@ -209,15 +209,15 @@ describe('comandos Bash em background na lista', () => {
 describe('waitingText', () => {
   const run = (type: 'agent' | 'command') => ({ id: 'x', type, kind: '', description: '', status: 'running' as const, lastAction: '', startedAt: null, lastActivityAt: null })
   it('só comandos: singular e plural', () => {
-    expect(waitingText([run('command')])).toBe('Aguardando 1 comando em background')
-    expect(waitingText([run('command'), run('command')])).toBe('Aguardando 2 comandos em background')
+    expect(waitingText([run('command')])).toBe('Aguardando 1 comando em segundo plano')
+    expect(waitingText([run('command'), run('command')])).toBe('Aguardando 2 comandos em segundo plano')
   })
   it('só subagentes: singular e plural', () => {
-    expect(waitingText([run('agent')])).toBe('Aguardando 1 subagente em background')
-    expect(waitingText([run('agent'), run('agent'), run('agent')])).toBe('Aguardando 3 subagentes em background')
+    expect(waitingText([run('agent')])).toBe('Aguardando 1 ajudante em segundo plano')
+    expect(waitingText([run('agent'), run('agent'), run('agent')])).toBe('Aguardando 3 ajudantes em segundo plano')
   })
   it('misturados viram "tarefas"', () => {
-    expect(waitingText([run('agent'), run('command')])).toBe('Aguardando 2 tarefas em background')
+    expect(waitingText([run('agent'), run('command')])).toBe('Aguardando 2 tarefas em segundo plano')
   })
 })
 

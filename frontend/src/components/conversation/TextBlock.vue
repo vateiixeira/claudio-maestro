@@ -102,7 +102,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     :data-item-id="item.id"
     tabindex="-1"
     :data-highlighted="highlighted ? 'true' : undefined"
-    class="group/text rounded-lg outline-none"
+    class="group/text relative rounded-lg outline-none"
     :class="highlighted ? 'ring-2 ring-primary' : ''"
   >
     <div class="markdown max-w-[72ch] text-[0.9375rem] leading-[1.65]">
@@ -114,12 +114,13 @@ onBeforeUnmount(() => clearTimeout(timer))
         aria-label="Escrevendo"
       />
     </div>
-    <div v-if="!item.streaming" class="mt-1 flex items-center gap-2 text-[0.6875rem]">
+    <!-- With a pointer it floats over the corner, so the steps stay close to one another; on touch it has its own line. -->
+    <div v-if="!item.streaming" class="mt-1 flex items-center gap-2 text-xs [@media(hover:hover)]:absolute [@media(hover:hover)]:-top-1.5 [@media(hover:hover)]:right-0 [@media(hover:hover)]:mt-0 [@media(hover:hover)]:flex-row-reverse">
       <button
         type="button"
         data-test="copy"
         aria-label="Copiar resposta"
-        class="inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[7px] px-2 text-xs text-fg-muted opacity-0 pointer-events-none transition-opacity hover:bg-card hover:text-fg focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-2 focus-visible:outline-primary group-hover/text:opacity-100 group-hover/text:pointer-events-auto group-focus-within/text:opacity-100 group-focus-within/text:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
+        class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-card px-2.5 text-xs text-fg-muted [@media(hover:none)]:h-11 [@media(hover:none)]:bg-transparent [@media(hover:none)]:px-0 opacity-0 pointer-events-none transition-opacity hover:bg-elevated hover:text-fg focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:outline-2 focus-visible:outline-primary group-hover/text:opacity-100 group-hover/text:pointer-events-auto group-focus-within/text:opacity-100 group-focus-within/text:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
         @click="copy"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

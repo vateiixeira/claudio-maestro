@@ -94,7 +94,7 @@ describe('faixa de subagentes na conversa', () => {
     await flushPromises()
     expect(w.find('[data-test="interrupt"]').exists()).toBe(false)
     const stop = w.find('[data-test="subagent-stop"]')
-    expect(stop.text()).toBe('Parar subagente')
+    expect(stop.text()).toBe('Parar ajudante')
     await stop.trigger('click')
     await flushPromises()
     expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/subagents/stop', expect.objectContaining({ method: 'POST' }))

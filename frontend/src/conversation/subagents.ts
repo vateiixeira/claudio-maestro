@@ -206,14 +206,14 @@ export function summarizeSubagents(entries: SubagentEntry[]): string {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-/** "Aguardando 2 comandos em background": what keeps the session from being really done. */
+/** "Aguardando 2 comandos em segundo plano": what keeps the session from being really done. */
 export function waitingText(running: SubagentEntry[]): string {
   const commands = running.filter((e) => e.type === 'command').length
   const agents = running.length - commands
   const what = agents === 0
     ? plural(commands, 'comando', 'comandos')
     : commands === 0
-      ? plural(agents, 'subagente', 'subagentes')
+      ? plural(agents, 'ajudante', 'ajudantes')
       : plural(running.length, 'tarefa', 'tarefas')
-  return `Aguardando ${what} em background`
+  return `Aguardando ${what} em segundo plano`
 }

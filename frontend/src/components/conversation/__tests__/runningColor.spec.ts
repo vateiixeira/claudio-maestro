@@ -81,7 +81,7 @@ describe('indicadores de rodando em verde', () => {
     expect(slot.classes()).not.toContain('text-ok')
     const closed = mount(WorkBlock, { props: { items, open: false, sessionActive: true } })
     const line = closed.find('[data-test="work-summary"]')
-    expect(line.text()).toBe('Leitura, /a')
+    expect(line.text()).toBe('Lendo /a')
     expect(line.classes()).toContain('text-ok-soft')
     expect(line.classes()).not.toContain('text-secondary-soft')
   })

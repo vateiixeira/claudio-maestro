@@ -157,7 +157,7 @@ describe('botão Copiar da resposta', () => {
     expect(button.text()).toBe('Copiar')
     expect(button.find('svg[aria-hidden="true"]').exists()).toBe(true)
     expect(button.classes()).not.toContain('border')
-    expect(button.classes()).toEqual(expect.arrayContaining(['h-[26px]', 'rounded-[7px]', 'text-xs']))
+    expect(button.classes()).toEqual(expect.arrayContaining(['h-8', 'rounded-lg', 'text-xs']))
   })
 
   it('só aparece no hover ou no foco, e sempre em tela sem hover', () => {

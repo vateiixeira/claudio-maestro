@@ -37,7 +37,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ toggle: [] }>()
 
-const count = computed(() => (props.items.length === 1 ? '1 ação' : `${props.items.length} ações`))
+const count = computed(() => (props.items.length === 1 ? '1 passo' : `${props.items.length} passos`))
 const summary = computed(() => workCaption(props.items, props.sessionActive, props.waitingIds))
 // The caption enters when its text changes, not when the group first appears.
 const summaryChanged = ref(false)

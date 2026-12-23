@@ -47,7 +47,7 @@ const layers = computed(() => {
 </script>
 
 <template>
-  <span data-test="work-status" :data-status="status" class="flex shrink-0 items-center gap-1.5 font-mono text-[0.6875rem] leading-none">
+  <span data-test="work-status" :data-status="status" class="flex shrink-0 items-center gap-1.5 font-mono text-xs leading-none">
     <span v-if="layers.length" class="relative flex items-center">
       <span
         v-for="layer in layers"

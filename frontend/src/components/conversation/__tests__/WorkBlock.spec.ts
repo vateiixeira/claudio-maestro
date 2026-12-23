@@ -24,7 +24,7 @@ const rows = (w: ReturnType<typeof mountBlock>) => w.findAll('[data-test="work-r
 describe('WorkBlock: cabeçalho', () => {
   it('conta as ações e resume por tipo', () => {
     const w = mountBlock({ items: [tool('e', 'Edit', { file_path: '/a' }), tool('b', 'Bash', { command: 'ls' }), tool('x', 'Read', {}, { result: failed })] })
-    expect(w.find('[data-test="work-count"]').text()).toBe('3 ações')
+    expect(w.find('[data-test="work-count"]').text()).toBe('3 passos')
     expect(w.find('[data-test="work-count"]').classes()).toContain('sr-only')
     expect(w.classes()).not.toContain('border')
     expect(w.find('[data-test="work-summary"]').text()).toBe('Executou 1 comando, fez 1 leitura, editou a')
@@ -33,7 +33,7 @@ describe('WorkBlock: cabeçalho', () => {
   })
 
   it('uma ação só é "1 ação"', () => {
-    expect(mountBlock({ items: [tool('r', 'Read')] }).find('[data-test="work-count"]').text()).toBe('1 ação')
+    expect(mountBlock({ items: [tool('r', 'Read')] }).find('[data-test="work-count"]').text()).toBe('1 passo')
   })
 
   it('o botão do cabeçalho pede para abrir ou fechar e mostra o estado', async () => {
@@ -189,7 +189,7 @@ describe('WorkBlock: pedido para chegar a uma ação', () => {
   })
 })
 
-describe('WorkBlock: animações', () => {
+describe('WorkBlock: animpassos', () => {
   it('o resumo só anima quando o texto muda, não ao montar', async () => {
     const w = mountBlock({ items: [tool('b', 'Bash', { command: 'ls' }, { result: null })], sessionActive: true })
     expect(w.find('[data-test="work-summary"]').classes()).not.toContain('animate-enter')
@@ -310,7 +310,7 @@ describe('WorkBlock: falha e nova tentativa', () => {
 
   it('o botão do cabeçalho fechado diz a falha', () => {
     const w = mountBlock({ items: [sqlFail(), sqlOk()], open: false })
-    expect(w.find('[data-test="work-block-toggle"]').attributes('aria-label')).toBe('Ver 2 ações: Usou 2 ferramentas, 1 falhou, refeita em seguida')
+    expect(w.find('[data-test="work-block-toggle"]').attributes('aria-label')).toBe('Ver 2 passos: Usou 2 ferramentas, 1 falhou, refeita em seguida')
   })
 })
 

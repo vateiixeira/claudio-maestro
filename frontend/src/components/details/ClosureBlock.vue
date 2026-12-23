@@ -45,12 +45,12 @@ async function finish() {
   <section v-if="visible" data-test="details-closure" aria-labelledby="closure-title" class="flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3">
     <div class="flex items-center gap-2">
       <h4 id="closure-title" class="m-0 text-xs font-semibold text-fg-subtle">Fechamento</h4>
-      <span v-if="verdict" data-test="closure-badge" class="rounded-full border px-2 text-[0.6875rem]" :class="CLOSURE_BADGE_CLASS[verdict]">{{ CLOSURE_LABELS[verdict] }}</span>
+      <span v-if="verdict" data-test="closure-badge" class="rounded-full border px-2 text-xs" :class="CLOSURE_BADGE_CLASS[verdict]">{{ CLOSURE_LABELS[verdict] }}</span>
     </div>
 
     <template v-if="verdict && closure">
       <div v-if="closure.user_actions.length" class="flex flex-col gap-1">
-        <p class="m-0 text-[0.71875rem] font-semibold text-fg">Falta você fazer</p>
+        <p class="m-0 text-xs font-semibold text-fg">Falta você fazer</p>
         <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[0.8125rem] leading-normal font-medium text-fg">
           <li v-for="(item, i) in closure.user_actions" :key="`${i}-${item}`" data-test="closure-action" class="flex items-start gap-2">
             <span class="mt-[5px] size-2.5 shrink-0 rounded-full border border-fg-muted" aria-hidden="true" />
@@ -67,7 +67,7 @@ async function finish() {
         </ul>
       </div>
       <div v-if="closure.missing.length" class="flex flex-col gap-1">
-        <p class="m-0 text-[0.71875rem] font-semibold text-fg">Falta implementar</p>
+        <p class="m-0 text-xs font-semibold text-fg">Falta implementar</p>
         <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[0.8125rem] leading-normal text-fg">
           <li v-for="(item, i) in closure.missing" :key="`${i}-${item}`" data-test="closure-missing" class="flex items-start gap-2">
             <span class="mt-[5px] size-2.5 shrink-0 rounded-full border border-fg-muted" aria-hidden="true" />

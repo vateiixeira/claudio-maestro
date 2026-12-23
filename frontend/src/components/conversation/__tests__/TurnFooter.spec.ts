@@ -65,7 +65,7 @@ describe('rodapé do turno', () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), tool('e1', 'Edit'), tool('r1', 'Read')] })
     const end = ends(w)[0]!
     expect(end.text().replace(/\s+/g, ' ')).toBe('Concluído')
-    expect(w.find('[data-test="turn-stats"]').text()).toBe('2 ações, 1 arquivo alterado')
+    expect(w.find('[data-test="turn-stats"]').text()).toBe('2 passos, 1 arquivo alterado')
     expect(end.find('svg').exists()).toBe(true)
     expect(end.classes()).not.toEqual(expect.arrayContaining(['bg-panel']))
     expect(end.classes().some((c) => c.startsWith('border') || c === 'rounded-lg')).toBe(false)
@@ -91,15 +91,15 @@ describe('rodapé do turno', () => {
     expect(old!.find('.text-fg-subtle').exists()).toBe(true)
     expect(last!.find('svg').classes()).toContain('text-ok')
     expect(last!.find('[data-test="turn-end-label"]').classes()).toContain('text-ok-soft')
-    expect(last!.find('[data-test="turn-end-summary"]').classes()).toContain('text-fg-subtle')
+    expect(last!.find('[data-test="turn-end-summary"]').classes()).toContain('tabular-nums')
   })
 
-  it('"terminou com erro" continua em vermelho', async () => {
+  it('um pedido que falhou diz "Parou com erro", em vermelho', async () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), tool('r1', 'Read')] })
     fake.session.get('s1')!(makeEvent('turn.result', { subtype: 'error', is_error: true, duration_ms: 1000, total_cost_usd: null }, 2))
     await flushPromises()
-    const error = ends(w)[0]!.find('[data-test="turn-end-error"]')
-    expect(error.text()).toBe('terminou com erro')
+    const error = ends(w)[0]!.find('[data-test="turn-end-label"]')
+    expect(error.text()).toBe('Parou com erro')
     expect(error.classes()).toContain('text-diff-del-fg')
   })
 
@@ -115,35 +115,33 @@ describe('rodapé aguardando background', () => {
   it('turno terminado com comando rodando: bolinha pulsante e "Aguardando 1 comando em background"', async () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), bg('b', 'running')] })
     const end = ends(w)[0]!
-    expect(end.text()).toContain('Aguardando 1 comando em background')
+    expect(end.text()).toContain('Aguardando 1 comando em segundo plano')
     expect(end.text()).not.toContain('Concluído')
     const dot = end.find('[data-test="turn-waiting-dot"]')
-    expect(dot.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'animate-pulse', 'motion-reduce:animate-none']))
-    expect(dot.classes()).not.toContain('bg-ok')
+    expect(dot.classes()).toEqual(expect.arrayContaining(['text-ok']))
+    expect(dot.classes()).not.toContain('text-secondary')
     expect(dot.attributes('aria-hidden')).toBe('true')
-    // Espera é aviso discreto: o texto fica neutro e nada nele é verde.
+    // O texto fica neutro; só o pêndulo diz que algo ainda roda.
     expect(end.find('[data-test="turn-waiting"]').classes()).toContain('text-fg-muted')
-    expect(end.find('.text-ok, .text-ok-soft, .bg-ok').exists()).toBe(false)
-    expect(end.find('svg').exists()).toBe(false)
   })
 
   it('conta comandos e subagentes juntos', async () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), agent('a', 'running'), bg('b', 'running'), bg('c', 'completed')] })
-    expect(ends(w)[0]!.text()).toContain('Aguardando 2 tarefas em background')
+    expect(ends(w)[0]!.text()).toContain('Aguardando 2 tarefas em segundo plano')
   })
 
   it('só o rodapé do último turno muda; os anteriores continuam "Concluído"', async () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), tool('r1', 'Read'), user('u2'), bg('b', 'running')] })
     const [first, last] = ends(w)
     expect(first!.text()).toContain('Concluído')
-    expect(last!.text()).toContain('Aguardando 1 comando em background')
+    expect(last!.text()).toContain('Aguardando 1 comando em segundo plano')
   })
 
   it('comando de um turno anterior ainda rodando também faz o último turno aguardar', async () => {
     const w = await mountWith({ state: 'idle', items: [user('u1'), bg('b', 'running'), user('u2'), tool('r2', 'Read')] })
     const [first, last] = ends(w)
     expect(first!.text()).toContain('Concluído')
-    expect(last!.text()).toContain('Aguardando 1 comando em background')
+    expect(last!.text()).toContain('Aguardando 1 comando em segundo plano')
   })
 
   it('comando sem status ao vivo (histórico) não conta: o turno aparece concluído', async () => {

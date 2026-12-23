@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import KindMark from '../ui/KindMark.vue'
 import ProjectMark from '../ui/ProjectMark.vue'
+import { agentIdentity } from '../../identity'
 import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import ContextBreakdown from '../context/ContextBreakdown.vue'
@@ -257,8 +259,8 @@ function resetWidth() {
           :aria-selected="shown === item.id"
           aria-controls="details-tabpanel"
           :tabindex="shown === item.id ? 0 : -1"
-          class="h-8 rounded-md px-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary"
-          :class="shown === item.id ? 'text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
+          class="h-9 rounded-md px-2.5 text-sm pointer-coarse:h-11 focus-visible:outline-2 focus-visible:outline-primary"
+          :class="shown === item.id ? 'bg-card font-semibold text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
           @click="selectTab(item.id)"
           @keydown="onTabKey($event, index)"
         >{{ item.label }}</button>
@@ -313,7 +315,7 @@ function resetWidth() {
       data-test="details-body"
       role="tabpanel"
       aria-labelledby="details-tab-details"
-      class="relative flex min-h-0 grow flex-col gap-5 overflow-y-auto p-4"
+      class="relative flex min-h-0 grow flex-col gap-7 overflow-y-auto p-4"
     >
       <template v-if="showingDiff">
         <section v-if="editOpen && panel.edit" data-test="details-diff" class="overflow-hidden rounded-lg border border-line bg-panel">
@@ -327,7 +329,7 @@ function resetWidth() {
       <template v-else>
         <section v-if="session && projectId != null && !scratch" data-test="details-plan" aria-labelledby="plan-title" class="flex flex-col gap-2">
           <div class="flex items-center gap-2">
-            <h3 id="plan-title" class="m-0 text-xs font-semibold text-fg-subtle">Plano</h3>
+            <h3 id="plan-title" class="m-0 text-[0.9375rem] font-semibold text-fg">Plano</h3>
             <span v-if="session.plan && planVisible(session)" data-test="plan-position" class="ml-auto tabular-nums text-xs text-fg-muted">{{ planCount(session.plan) }}<template v-if="planStopped(session)">, parado</template></span>
           </div>
           <PlanStrip v-if="planVisible(session)" :key="sessionId" :session="session" variant="panel">
@@ -337,15 +339,15 @@ function resetWidth() {
         </section>
         <DigestSection :session-id="sessionId" />
         <section data-test="details-properties" aria-labelledby="props-title" class="flex flex-col gap-2.5">
-          <h3 id="props-title" class="m-0 text-xs font-semibold text-fg-subtle">Propriedades</h3>
-          <div class="overflow-hidden rounded-lg border border-line bg-panel">
-            <dl data-test="props-session" class="m-0 grid grid-cols-[7.2rem_1fr] gap-x-3 gap-y-2 px-3 py-2.5 text-[0.8125rem]">
+          <h3 id="props-title" class="m-0 text-[0.9375rem] font-semibold text-fg">Sobre a conversa</h3>
+          <div class="border-y border-line">
+            <dl data-test="props-session" class="m-0 grid grid-cols-[7.2rem_1fr] gap-x-3 gap-y-2.5 py-3 text-sm">
               <dt class="text-fg-muted">Estado</dt>
               <dd data-test="prop-state" class="m-0 flex items-center gap-1.5" :class="session?.display_state === 'waiting' ? (needsYou(session) ? 'font-medium text-secondary-soft' : 'text-fg-muted') : ''">
                 <DisplayStateIcon v-if="session" :display="session.display_state" :quiet="!needsYou(session)" />{{ stateText }}
               </dd>
-              <dt class="text-fg-muted">Provedor</dt>
-              <dd data-test="prop-provider" class="m-0">{{ providerName }}</dd>
+              <dt class="text-fg-muted">Agente</dt>
+              <dd data-test="prop-provider" class="m-0 flex items-center gap-1.5"><KindMark :identity="agentIdentity(session?.provider)" :size="18" />{{ providerName }}</dd>
               <template v-if="resumeCommand">
                 <dt class="col-span-2 text-fg-muted">Retomar no terminal</dt>
                 <dd data-test="codex-resume-command" class="col-span-2 m-0 flex min-w-0 flex-wrap items-center gap-2">
@@ -361,14 +363,14 @@ function resetWidth() {
                   <span v-if="resumeFeedback" data-test="codex-resume-feedback" role="status" class="w-full text-xs text-fg-muted">{{ resumeFeedback }}</span>
                 </dd>
               </template>
-              <dt class="text-fg-muted">Turnos</dt>
+              <dt class="text-fg-muted">Pedidos</dt>
               <dd data-test="prop-turns" class="m-0">{{ turns }}</dd>
               <dt class="text-fg-muted">Início</dt>
               <dd data-test="prop-created" class="m-0">{{ session ? formatActivity(session.created_at) : '' }}</dd>
               <dt class="text-fg-muted">Última atividade</dt>
               <dd data-test="prop-activity" class="m-0">{{ session ? formatActivity(session.last_activity_at) : '' }}</dd>
             </dl>
-            <dl data-test="props-environment" class="m-0 grid grid-cols-[7.2rem_1fr] gap-x-3 gap-y-2 border-t border-line px-3 py-2.5 text-[0.8125rem]">
+            <dl data-test="props-environment" class="m-0 grid grid-cols-[7.2rem_1fr] gap-x-3 gap-y-2.5 border-t border-line py-3 text-sm">
               <dt class="text-fg-muted">Projeto</dt>
               <dd data-test="prop-project" class="m-0 min-w-0">
                 <RouterLink v-if="project" :to="{ name: 'project', params: { id: project.id } }" class="flex items-center gap-1.5 text-fg no-underline hover:text-fg hover:underline">
@@ -405,9 +407,9 @@ function resetWidth() {
           </div>
         </section>
         <section data-test="details-changes" aria-labelledby="changes-title" class="flex flex-col gap-2">
-          <h3 id="changes-title" class="m-0 flex items-center gap-2 text-xs font-semibold text-fg-subtle">
+          <h3 id="changes-title" class="m-0 flex items-center gap-2 text-[0.9375rem] font-semibold text-fg">
             Alterações
-            <span class="ml-auto text-[0.71875rem] font-normal normal-case tracking-normal"><span class="text-diff-add-fg">+{{ changes.total.value.added }}</span> <span class="text-diff-del-fg">−{{ changes.total.value.removed }}</span></span>
+            <span class="ml-auto text-xs font-normal normal-case tracking-normal"><span class="text-diff-add-fg">+{{ changes.total.value.added }}</span> <span class="text-diff-del-fg">−{{ changes.total.value.removed }}</span></span>
           </h3>
           <ChangesList
             :groups="changes.groups.value"

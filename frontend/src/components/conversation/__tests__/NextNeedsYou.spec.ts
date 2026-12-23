@@ -55,18 +55,18 @@ describe('botão "Próxima"', () => {
     expect(button.find('svg[aria-hidden="true"]').exists()).toBe(true)
   })
 
-  it('tem fundo laranja claro, sem borda, e o número numa bolinha', async () => {
+  it('é só a fermata, o nome e o número, em âmbar', async () => {
     seed(
       makeSession({ session_id: 's1', display_state: 'waiting', unread: true }),
       makeSession({ session_id: 's2', display_state: 'waiting', unread: true }),
     )
     const { wrapper } = await mountButton()
     const button = wrapper.get('[data-test="next-needs-you"]')
-    expect(button.classes()).toContain('bg-secondary-tint')
+    expect(button.classes().join(' ')).not.toMatch(/(^| )(bg-|border)/)
     expect(button.classes()).toContain('text-secondary-soft')
     expect(button.classes()).not.toContain('border')
     const count = button.get('[data-test="next-count"]')
-    expect(count.classes()).toEqual(expect.arrayContaining(['bg-secondary', 'text-secondary-fg', 'tabular-nums']))
+    expect(count.classes()).toEqual(expect.arrayContaining(['tabular-nums']))
   })
 
   it('o clique abre a primeira da fila, na ordem da Inbox', async () => {

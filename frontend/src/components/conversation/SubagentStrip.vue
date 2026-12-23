@@ -37,7 +37,7 @@ const stateLabel = (entry: SubagentEntry) => {
 }
 
 const hasCommands = computed(() => props.entries.some((e) => e.type === 'command'))
-const regionLabel = computed(() => (hasCommands.value ? 'Tarefas em background' : 'Subagentes'))
+const regionLabel = computed(() => (hasCommands.value ? 'Em segundo plano' : 'Ajudantes'))
 const collapsible = computed(() => props.entries.length > LIST_LIMIT)
 const expanded = ref(false)
 const showList = computed(() => !collapsible.value || expanded.value)
@@ -51,7 +51,7 @@ const stopLabel = computed(() => {
   const live = props.entries.filter((e) => e.status === 'running')
   const commands = live.filter((e) => e.type === 'command').length
   const one = live.length === 1
-  if (commands === 0) return one ? 'Parar subagente' : 'Parar subagentes'
+  if (commands === 0) return one ? 'Parar ajudante' : 'Parar ajudantes'
   if (commands === live.length) return one ? 'Parar comando' : 'Parar comandos'
   return 'Parar tarefas'
 })
@@ -80,20 +80,21 @@ async function stopAll() {
     role="region"
     :aria-label="regionLabel"
   >
-    <div data-test="subagent-bar" class="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-1 pr-2 pl-3.5">
+    <div data-test="subagent-bar" class="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 py-1 pr-2 pl-3.5" :class="{ 'border-b border-line': !showList }">
       <IconPendulum v-if="running" :size="13" class="shrink-0 text-ok" />
-      <span class="cap shrink-0 text-fg-subtle">{{ regionLabel }}</span>
-      <span data-test="subagent-counts" class="shrink-0 text-[0.8125rem] text-fg">{{ summary }}</span>
-      <span v-if="current" data-test="subagent-current" class="ml-auto flex min-w-0 items-center gap-2">
+      <span class="shrink-0 text-sm font-semibold text-fg">{{ regionLabel }}</span>
+      <span data-test="subagent-counts" class="shrink-0 text-[0.8125rem] text-fg-muted">{{ summary }}</span>
+      <!-- The list below already names each one. -->
+      <span v-if="current && !showList" data-test="subagent-current" class="ml-auto flex min-w-0 items-center gap-2">
         <span class="min-w-0 truncate text-xs text-fg-muted">{{ current.description }}</span>
-        <span v-if="currentClock" class="shrink-0 text-[0.6875rem] tabular-nums" :class="currentClock.stale ? 'text-warning-soft' : 'text-fg-subtle'">{{ currentClock.text }}</span>
+        <span v-if="currentClock" class="shrink-0 text-xs tabular-nums" :class="currentClock.stale ? 'text-warning-soft' : 'text-fg-subtle'">{{ currentClock.text }}</span>
       </span>
       <span v-else class="grow" />
       <button
         v-if="running"
         type="button"
         data-test="subagent-stop"
-        class="flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-2.5 text-xs font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
+        class="flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-transparent px-2.5 text-[0.8125rem] pointer-coarse:min-h-11 font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
         :disabled="stopping"
         @click="stopAll"
       >
@@ -105,7 +106,7 @@ async function stopAll() {
         type="button"
         data-test="subagent-summary"
         class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-none bg-transparent text-fg-muted hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        :aria-label="expanded ? 'Recolher a lista de subagentes' : 'Ver todos os subagentes'"
+        :aria-label="expanded ? 'Recolher a lista de ajudantes' : 'Ver todos os ajudantes'"
         :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
@@ -119,7 +120,7 @@ async function stopAll() {
           type="button"
           data-test="subagent-row"
           class="flex min-h-9 w-full cursor-pointer flex-col justify-center gap-0.5 border-none bg-transparent px-3 py-1.5 text-left text-fg hover:bg-card focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-          :title="entry.type === 'command' ? 'Ir ao cartão do comando' : 'Ir ao cartão do subagente'"
+          :title="entry.type === 'command' ? 'Ir ao cartão do comando' : 'Ir ao cartão do ajudante'"
           @click="emit('select', entry.id)"
         >
           <span class="flex min-w-0 items-center gap-2">
@@ -129,19 +130,19 @@ async function stopAll() {
               <IconAlert v-else-if="entry.status === 'failed'" :size="13" class="text-diff-del-fg" />
               <svg v-else width="13" height="13" viewBox="0 0 24 24" class="text-fg-subtle" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" /></svg>
             </span>
-            <span v-if="entry.kind" data-test="subagent-kind" :title="entry.kind" class="min-w-0 max-w-[10rem] truncate rounded-full bg-elevated px-2 py-px font-mono text-[0.6875rem] text-fg-muted">{{ entry.kind }}</span>
+            <span v-if="entry.kind" data-test="subagent-kind" :title="entry.kind" class="min-w-0 max-w-[10rem] truncate rounded-full bg-elevated px-2 py-px font-mono text-xs text-fg-muted">{{ entry.kind }}</span>
             <ModelChip v-if="entry.type === 'agent'" :model="entry.model" />
-            <span data-test="subagent-desc" class="min-w-0 grow basis-0 truncate text-xs">{{ entry.description }}</span>
+            <span data-test="subagent-desc" class="min-w-0 grow basis-0 truncate text-[0.8125rem]">{{ entry.description }}</span>
             <span
               v-if="clockOf(entry)"
               data-test="subagent-time"
-              class="shrink-0 text-[0.6875rem] tabular-nums"
+              class="shrink-0 text-xs tabular-nums"
               :class="clockOf(entry)!.stale ? 'text-warning-soft' : 'text-fg-subtle'"
               :title="clockOf(entry)!.stale ? 'Sem atividade há algum tempo' : undefined"
             >{{ clockOf(entry)!.text }}</span>
-            <span data-test="subagent-state" class="shrink-0 text-[0.6875rem]" :class="entry.status === 'failed' ? 'text-diff-del-fg' : entry.status === 'running' ? 'text-secondary-soft' : 'text-fg-subtle'">{{ stateLabel(entry) }}</span>
+            <span data-test="subagent-state" class="shrink-0 text-xs" :class="entry.status === 'failed' ? 'text-diff-del-fg' : entry.status === 'running' ? 'text-ok-soft' : 'text-fg-subtle'">{{ stateLabel(entry) }}</span>
           </span>
-          <span v-if="entry.lastAction" data-test="subagent-last-action" class="block truncate pl-[21px] font-mono text-[0.6875rem] text-fg-subtle">{{ entry.lastAction }}</span>
+          <span v-if="entry.lastAction" data-test="subagent-last-action" class="block truncate pl-[21px] font-mono text-xs text-fg-subtle">{{ entry.lastAction }}</span>
         </button>
       </li>
     </ul>

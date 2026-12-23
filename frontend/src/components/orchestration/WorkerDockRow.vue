@@ -47,7 +47,7 @@ const detail = computed(() => {
         :aria-label="provider.name"
         :title="provider.name"
         role="img"
-        class="inline-flex size-5 shrink-0 items-center justify-center rounded border border-line-strong text-[0.6875rem] font-semibold text-fg-muted"
+        class="inline-flex size-5 shrink-0 items-center justify-center rounded border border-line-strong text-xs font-semibold text-fg-muted"
       >{{ provider.mark }}</span>
       <DockDot :tone="tone" />
       <RouterLink

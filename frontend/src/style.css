@@ -48,6 +48,13 @@
   animation: maestro-enter var(--motion-enter) var(--ease-maestro) both, maestro-glow 700ms var(--ease-maestro) var(--motion-enter) 1;
 }
 
+/* A message that leaves the field: it rises from where it was written to its place in the conversation. */
+@keyframes maestro-sent {
+  from { opacity: 0; transform: translateY(72px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-sent { animation: maestro-sent 320ms var(--ease-maestro) both; }
+
 /* The arm of the metronome (IconPendulum): hangs from the top and swings while something runs. */
 @keyframes maestro-pendulum {
   from { transform: rotate(-26deg); }

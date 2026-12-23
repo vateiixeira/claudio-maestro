@@ -90,23 +90,23 @@ describe('faixa de subagentes', () => {
     const summary = w.find('[data-test="subagent-summary"]')
     expect(w.get('[data-test="subagent-counts"]').text()).toBe('3 rodando, 1 concluído')
     expect(summary.element.tagName).toBe('BUTTON')
-    expect(summary.attributes('aria-label')).toBe('Ver todos os subagentes')
+    expect(summary.attributes('aria-label')).toBe('Ver todos os ajudantes')
     expect(summary.attributes('aria-expanded')).toBe('false')
     expect(rows(w)).toHaveLength(0)
     await summary.trigger('click')
     expect(summary.attributes('aria-expanded')).toBe('true')
-    expect(summary.attributes('aria-label')).toBe('Recolher a lista de subagentes')
+    expect(summary.attributes('aria-label')).toBe('Recolher a lista de ajudantes')
     expect(rows(w)).toHaveLength(4)
     await summary.trigger('click')
     expect(rows(w)).toHaveLength(0)
   })
 
   it('a barra tem rótulo, contagens e a descrição do último item rodando, sem borda própria', () => {
-    const entries = [entry('a', 'running', { description: 'primeiro' }), entry('b', 'running', { description: 'segundo' }), entry('c', 'completed', { description: 'terceiro' })]
+    const entries = [entry('a', 'running', { description: 'primeiro' }), entry('b', 'running', { description: 'segundo' }), entry('c', 'completed', { description: 'terceiro' }), entry('d', 'completed')]
     const w = mount(SubagentStrip, { props: { sessionId: 's1', entries } })
     const bar = w.get('[data-test="subagent-bar"]')
-    expect(bar.text()).toContain('Subagentes')
-    expect(w.get('[data-test="subagent-counts"]').text()).toBe('2 rodando, 1 concluído')
+    expect(bar.text()).toContain('Ajudantes')
+    expect(w.get('[data-test="subagent-counts"]').text()).toBe('2 rodando, 2 concluídos')
     expect(w.get('[data-test="subagent-current"]').text()).toContain('segundo')
     const strip = w.get('[data-test="subagent-strip"]')
     expect(strip.classes()).not.toContain('border')
@@ -115,7 +115,7 @@ describe('faixa de subagentes', () => {
   })
 
   it('o relógio do último item rodando aparece junto da descrição', () => {
-    const entries = [entry('a', 'running', { description: 'um', startedAt: 1000, lastActivityAt: 1000 }), entry('b', 'running', { description: 'dois', startedAt: 1000, lastActivityAt: 1000 })]
+    const entries = [entry('x', 'completed'), entry('y', 'completed'), entry('a', 'running', { description: 'um', startedAt: 1000, lastActivityAt: 1000 }), entry('b', 'running', { description: 'dois', startedAt: 1000, lastActivityAt: 1000 })]
     const w = mount(SubagentStrip, { props: { sessionId: 's1', entries } })
     const [desc, clock] = w.get('[data-test="subagent-current"]').findAll('span')
     expect(desc!.text()).toBe('dois')
@@ -152,7 +152,7 @@ describe('faixa de subagentes', () => {
     const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running')] } })
     const region = w.find('[data-test="subagent-strip"]')
     expect(region.attributes('role')).toBe('region')
-    expect(region.attributes('aria-label')).toBe('Subagentes')
+    expect(region.attributes('aria-label')).toBe('Ajudantes')
   })
 
   it('sem última ação não deixa linha vazia', () => {
@@ -169,8 +169,8 @@ describe('faixa de subagentes', () => {
       const first = rows(w)[0]!
       expect(first.text()).toContain('Comando')
       expect(first.text()).toContain('desc a')
-      expect(first.text()).toContain('Em background')
-      expect(first.find('[data-status="running"]').attributes('aria-label')).toBe('Em background')
+      expect(first.text()).toContain('Em segundo plano')
+      expect(first.find('[data-status="running"]').attributes('aria-label')).toBe('Em segundo plano')
       expect(rows(w)[1]!.text()).toContain('Concluído')
       expect(rows(w)[2]!.text()).toContain('Falhou')
       expect(rows(w)[3]!.text()).toContain('Parado')
@@ -182,7 +182,7 @@ describe('faixa de subagentes', () => {
       for (const row of [rows(w)[0]!, rows(w)[1]!]) {
         expect(row.find('[data-status="running"] svg').classes()).toContain('text-ok')
         expect(row.find('[data-status="running"] svg').classes()).not.toContain('text-secondary')
-        expect(row.find('.text-secondary-soft').exists()).toBe(true)
+        expect(row.find('.text-ok-soft').exists()).toBe(true)
       }
       expect(rows(w)[2]!.find('[data-status="completed"] svg').classes()).toContain('text-ok')
     })
@@ -205,15 +205,15 @@ describe('faixa de subagentes', () => {
       expect(stop([command('a', 'running'), command('b', 'running')])).toBe('Parar comandos')
       expect(stop([command('a', 'running'), entry('b', 'running')])).toBe('Parar tarefas')
       expect(stop([command('a', 'running'), entry('b', 'completed')])).toBe('Parar comando')
-      expect(stop([command('a', 'completed'), entry('b', 'running')])).toBe('Parar subagente')
+      expect(stop([command('a', 'completed'), entry('b', 'running')])).toBe('Parar ajudante')
     })
 
     it('a região e o resumo recolhido falam em tarefas em background quando há comandos', () => {
       const only = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running')] } })
-      expect(only.find('[data-test="subagent-strip"]').attributes('aria-label')).toBe('Subagentes')
+      expect(only.find('[data-test="subagent-strip"]').attributes('aria-label')).toBe('Ajudantes')
       const mixed = mount(SubagentStrip, { props: { sessionId: 's1', entries: [command('a', 'running'), entry('b', 'running'), entry('c', 'running'), entry('d', 'completed')] } })
-      expect(mixed.find('[data-test="subagent-strip"]').attributes('aria-label')).toBe('Tarefas em background')
-      expect(mixed.find('[data-test="subagent-bar"]').text()).toContain('Tarefas em background')
+      expect(mixed.find('[data-test="subagent-strip"]').attributes('aria-label')).toBe('Em segundo plano')
+      expect(mixed.find('[data-test="subagent-bar"]').text()).toContain('Em segundo plano')
       expect(mixed.find('[data-test="subagent-counts"]').text()).toBe('3 rodando, 1 concluído')
     })
   })
@@ -228,19 +228,19 @@ describe('faixa de subagentes', () => {
       expect(button.exists()).toBe(true)
       expect(button.element.tagName).toBe('BUTTON')
       expect(button.attributes('type')).toBe('button')
-      expect(button.text()).toBe('Parar subagentes')
+      expect(button.text()).toBe('Parar ajudantes')
     })
 
     it('com um só subagente rodando o rótulo fica no singular', () => {
       const w = mount(SubagentStrip, { props: { sessionId: 's1', entries: [entry('a', 'running'), entry('b', 'failed')] } })
-      expect(stop(w).text()).toBe('Parar subagente')
+      expect(stop(w).text()).toBe('Parar ajudante')
     })
 
     it('também aparece com a lista recolhida', () => {
       const entries = [entry('a', 'running'), entry('b', 'running'), entry('c', 'running'), entry('d', 'completed')]
       const w = mount(SubagentStrip, { props: { sessionId: 's1', entries } })
       expect(rows(w)).toHaveLength(0)
-      expect(stop(w).text()).toBe('Parar subagentes')
+      expect(stop(w).text()).toBe('Parar ajudantes')
     })
 
     it('some quando nenhum roda', async () => {

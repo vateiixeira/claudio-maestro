@@ -232,12 +232,14 @@ describe('moldura única do compositor', () => {
     expect(w.get('textarea').classes()).not.toContain('border')
   })
 
-  it('Enviar, Interromper e Ditar ficam na barra, depois das opções', () => {
+  it('Enviar e Ditar ficam na barra, depois das opções; Parar fica na faixa de quem trabalha, acima do texto', () => {
     const w = mount(MessageComposer, { props: { sessionId: 's1', state: 'running' }, slots: { controls: '<button>Modelo</button>' }, attachTo: document.body })
     const toolbar = w.get('[data-test="composer-toolbar"]').element
     const options = w.get('[data-test="composer-options"]').element
     expect(inside(toolbar, options)).toBe(true)
-    const buttons = ['send', 'interrupt'].map((name) => w.get(`[data-test="${name}"]`).element)
+    expect(inside(w.get('[data-test="composer-working"]').element, w.get('[data-test="interrupt"]').element)).toBe(true)
+    expect(before(w.get('[data-test="interrupt"]').element, toolbar)).toBe(true)
+    const buttons = ['send'].map((name) => w.get(`[data-test="${name}"]`).element)
     for (const button of buttons) {
       expect(inside(toolbar, button)).toBe(true)
       expect(inside(options, button)).toBe(false)
@@ -251,7 +253,7 @@ describe('moldura única do compositor', () => {
     w.unmount()
   })
 
-  it('Ditar, Interromper e Enviar ficam num contêiner próprio que não encolhe, depois das opções, que são quem encolhe e quebra', () => {
+  it('Ditar e Enviar ficam num contêiner próprio que não encolhe, depois das opções, que são quem encolhe e quebra', () => {
     const w = mount(MessageComposer, { props: { sessionId: 's1', state: 'running' }, slots: { controls: '<button>Modelo</button>' }, attachTo: document.body })
     const actions = w.get('[data-test="composer-actions"]')
     const options = w.get('[data-test="composer-options"]')
@@ -259,7 +261,7 @@ describe('moldura única do compositor', () => {
     expect(actions.element.parentElement).toBe(w.get('[data-test="composer-toolbar"]').element)
     expect(before(options.element, actions.element)).toBe(true)
     expect(inside(actions.element, options.element)).toBe(false)
-    for (const name of ['send', 'interrupt']) expect(inside(actions.element, w.get(`[data-test="${name}"]`).element)).toBe(true)
+    for (const name of ['send']) expect(inside(actions.element, w.get(`[data-test="${name}"]`).element)).toBe(true)
     if (w.find('[data-test="dictate"]').exists()) expect(inside(actions.element, w.get('[data-test="dictate"]').element)).toBe(true)
     // A base mínima (12rem) faz a coluna estreita descer os botões juntos, em vez de passar os controles por baixo deles.
     expect(options.classes()).toEqual(expect.arrayContaining(['min-w-0', 'flex-wrap', 'grow', 'basis-48']))

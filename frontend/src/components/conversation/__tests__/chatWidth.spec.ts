@@ -50,11 +50,11 @@ describe('largura da coluna do chat', () => {
       expect(column.exists(), test).toBe(true)
       expect(column.classes(), test).toContain('max-w-(--chat-width)')
       expect(column.classes().some((c) => c.startsWith('max-w-[') && c.includes('px')), test).toBe(false)
-      expect(column.classes(), test).toEqual(expect.arrayContaining(['mx-auto', 'w-full', 'px-4']))
+      expect(column.classes(), test).toEqual(expect.arrayContaining(['mx-auto', 'w-full', 'sm:px-6']))
     }
   })
 
-  it('a barra do turno tem 36 px e setas de ícone, sem borda', async () => {
+  it('a barra do pedido tem setas de ícone, sem borda', async () => {
     vi.stubGlobal('fetch', routeFetch({
       'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({
         state: 'idle',
@@ -66,12 +66,12 @@ describe('largura da coluna do chat', () => {
     await router.push('/sessions/s1')
     const w = mount(ConversationThread, { props: { id: 's1', visible: true }, global: { plugins: [pinia, router] } })
     await flushPromises()
-    expect(w.find('[data-test="chat-bar-column"]').classes()).toContain('h-9')
+    expect(w.find('[data-test="chat-bar-column"]').classes()).toContain('min-h-9')
     // A jump to a turn stops its separator right under the bar, so the offset follows the bar height.
-    for (const separator of w.findAll('[data-test="turn-separator"]')) expect(separator.classes()).toContain('scroll-mt-9')
-    for (const label of ['Turno anterior', 'Próximo turno']) {
+    for (const separator of w.findAll('[data-test="turn-separator"]')) expect(separator.classes().join(' ')).toContain('scroll-mt-')
+    for (const label of ['Pedido anterior', 'Próximo pedido']) {
       const arrow = w.find(`[aria-label="${label}"]`)
-      expect(arrow.classes(), label).toEqual(expect.arrayContaining(['size-[26px]', 'rounded-[7px]']))
+      expect(arrow.classes(), label).toEqual(expect.arrayContaining(['size-[30px]', 'pointer-coarse:size-11']))
       expect(arrow.classes(), label).not.toContain('border')
       expect(arrow.classes(), label).not.toContain('border-line-strong')
     }
@@ -81,6 +81,6 @@ describe('largura da coluna do chat', () => {
     const text = mount(ConversationBlock, { props: { item: { type: 'text', id: 'x', text: 'oi', streaming: false, parent_tool_use_id: null } } })
     expect(text.find('.markdown').classes()).toContain('max-w-[72ch]')
     const userMsg = mount(ConversationBlock, { props: { item: { type: 'user', id: 'u', text: 'oi', images: [] } } })
-    expect(userMsg.find('[data-test="user-message-card"]').classes()).toContain('max-w-[72ch]')
+    expect(userMsg.find('[data-test="user-message"]').classes().join(' ')).toMatch(/max-w-\[\d+ch\]/)
   })
 })

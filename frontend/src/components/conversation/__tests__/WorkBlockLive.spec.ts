@@ -57,7 +57,7 @@ describe('WorkBlock: ferramenta esperando você', () => {
   it('sem o pedido pendente continua rodando', () => {
     const w = mountBlock({ items: items() })
     expect(statusOf(w, 1).attributes('data-status')).toBe('running')
-    expect(w.find('[data-test="work-summary"]').text()).toBe('Comando, rm -rf x')
+    expect(w.find('[data-test="work-summary"]').text()).toBe('Rodando rm -rf x')
   })
 
   it('o pedido respondido volta a linha ao estado seguinte', async () => {

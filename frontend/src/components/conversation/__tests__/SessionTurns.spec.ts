@@ -58,7 +58,7 @@ describe('chat em turnos', () => {
     expect(w.findAll('[data-test="user-message-card"]')[0]!.text()).toContain('Você')
     const seps = w.findAll('[data-test="turn-separator"]')
     expect(seps).toHaveLength(2)
-    expect(seps.map((s) => s.find('[data-test="turn-number"]').text())).toEqual(['Turno 1', 'Turno 2'])
+    expect(seps.map((s) => s.find('[data-test="turn-number"]').text())).toEqual(['Pedido 1', 'Pedido 2'])
     expect(seps.every((s) => s.attributes('data-turn-anchor') !== undefined)).toBe(true)
     // The separator is the anchor, so the turn itself is not one.
     expect(turns.every((t) => t.attributes('data-turn-anchor') === undefined)).toBe(true)
@@ -66,8 +66,8 @@ describe('chat em turnos', () => {
     const ends = w.findAll('[data-test="turn-end"]')
     expect(ends).toHaveLength(1)
     expect(ends[0]!.text()).toContain('Concluído')
-    expect(ends[0]!.text()).not.toContain('ações')
-    expect(seps[0]!.find('[data-test="turn-stats"]').text()).toBe('2 ações, 1 arquivo alterado')
+    expect(ends[0]!.text()).not.toContain('passos')
+    expect(w.findAll('[data-test="turn"]')[0]!.find('[data-test="turn-stats"]').text()).toBe('2 passos, 1 arquivo alterado')
   })
 
   it('turno sem mensagem não tem separador, e o próprio turno é a âncora', async () => {
@@ -85,12 +85,12 @@ describe('chat em turnos', () => {
     for (let i = 0; i < 15; i++) items.push(tool(`r${i}`, 'Read'))
     items.push(tool('e1', 'Edit'), tool('b1', 'Bash', { result: null }))
     const w = await mountWith({ state: 'running', items })
-    expect(w.find('[data-test="turn-stats"]').text()).toBe('em andamento, 17 ações, 1 arquivo alterado')
+    expect(w.find('[data-test="turn-stats"]').text()).toBe('17 passos, 1 arquivo alterado')
   })
 
-  it('turno em andamento sem ações diz só "em andamento"', async () => {
+  it('pedido em andamento sem passos não mostra contagem', async () => {
     const w = await mountWith({ state: 'running', items: [user('u1')] })
-    expect(w.find('[data-test="turn-stats"]').text()).toBe('em andamento')
+    expect(w.find('[data-test="turn-stats"]').exists()).toBe(false)
   })
 
   it('turno concluído com ações e arquivos; sem ações, sem números', async () => {
@@ -98,8 +98,8 @@ describe('chat em turnos', () => {
       state: 'idle',
       items: [user('u1'), tool('r1', 'Read'), tool('r2', 'Read'), tool('e1', 'Edit'), tool('e2', 'Write'), user('u2'), text('a')],
     })
-    const seps = w.findAll('[data-test="turn-separator"]')
-    expect(seps[0]!.find('[data-test="turn-stats"]').text()).toBe('4 ações, 2 arquivos alterados')
+    const seps = w.findAll('[data-test="turn"]')
+    expect(seps[0]!.find('[data-test="turn-stats"]').text()).toBe('4 passos, 2 arquivos alterados')
     expect(seps[1]!.find('[data-test="turn-stats"]').exists()).toBe(false)
   })
 
@@ -108,8 +108,8 @@ describe('chat em turnos', () => {
     fake.session.get('s1')!(makeEvent('turn.result', { subtype: 'success', is_error: false, duration_ms: 1500, total_cost_usd: null }, 2))
     await flushPromises()
     const end = w.find('[data-test="turn-end"]')
-    expect(w.find('[data-test="turn-stats"]').text()).toBe('1 ação')
-    expect(end.text()).not.toContain('ação')
+    expect(w.find('[data-test="turn-stats"]').text()).toBe('1 passo')
+    expect(end.text()).not.toContain('passo')
     expect(end.find('[data-test="turn-end-summary"]').text()).toBe(', 1,5 s')
     expect(w.find('[data-test="turn-footer"]').exists()).toBe(false)
   })
@@ -162,7 +162,7 @@ describe('chat em turnos', () => {
     })
     const kinds = w.findAll('[data-test="rail-node"]').map((n) => n.attributes('data-kind'))
     expect(kinds).toEqual(['warning', 'agent'])
-    expect(w.find('[data-test="turn-stats"]').text()).toBe('3 ações, 1 arquivo alterado')
+    expect(w.find('[data-test="turn-stats"]').text()).toBe('3 passos, 1 arquivo alterado')
   })
 
   it('turno sem mensagem mostra os itens sem cartão do usuário', async () => {
@@ -186,8 +186,8 @@ describe('bloco de trabalho', () => {
       items: [user('u1'), tool('r1', 'Read'), tool('r2', 'Read'), tool('b1', 'Bash', { input: { command: 'ls' }, result: null })],
     })
     expect(w.findAll('[data-test="work-block"]')).toHaveLength(1)
-    expect(w.find('[data-test="work-count"]').text()).toBe('3 ações')
-    expect(w.find('[data-test="work-summary"]').text()).toBe('Comando, ls')
+    expect(w.find('[data-test="work-count"]').text()).toBe('3 passos')
+    expect(w.find('[data-test="work-summary"]').text()).toBe('Rodando ls')
     expect(header(w).attributes('aria-expanded')).toBe('false')
     expect(header(w).attributes('aria-label')).toContain('Ver')
     expect(header(w).find('svg[data-open="false"]').exists()).toBe(true)
@@ -244,8 +244,8 @@ describe('bloco de trabalho', () => {
     })
     const blocks = w.findAll('[data-test="work-block"]')
     expect(blocks).toHaveLength(2)
-    expect(blocks[0]!.find('[data-test="work-count"]').text()).toBe('3 ações')
-    expect(blocks[1]!.find('[data-test="work-count"]').text()).toBe('1 ação')
+    expect(blocks[0]!.find('[data-test="work-count"]').text()).toBe('3 passos')
+    expect(blocks[1]!.find('[data-test="work-count"]').text()).toBe('1 passo')
   })
 
   it('recolhido depois que o turno termina', async () => {
@@ -361,7 +361,7 @@ describe('bloco de trabalho', () => {
       items: [user('u1'), tool('r1', 'Read'), tool('b1', 'Bash', { input: { command: 'pytest -q' }, result: null })],
     })
     const line = w.find('[data-test="work-summary"]')
-    expect(line.text()).toBe('Comando, pytest -q')
+    expect(line.text()).toBe('Rodando pytest -q')
     expect(line.classes()).toContain('text-ok-soft')
     await header(w).trigger('click')
     expect(w.find('[data-test="work-activity"]').exists()).toBe(false)
@@ -408,8 +408,8 @@ describe('barra fixa do turno', () => {
     Object.defineProperty(el, 'clientHeight', { configurable: true, value: 400 })
     el.scrollTop = 600
     await w.find('[data-test="conversation-scroller"]').trigger('scroll')
-    expect(w.find('[data-test="turn-bar"]').text()).toContain('Turno 3 de 3')
-    expect(w.find('[aria-label="Próximo turno"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="turn-bar"]').text()).toContain('Pedido 3 de 3')
+    expect(w.find('[aria-label="Próximo pedido"]').attributes('disabled')).toBeDefined()
   })
 
   it('calcula no máximo uma vez por frame', async () => {
@@ -428,10 +428,10 @@ describe('barra fixa do turno', () => {
     await scroller.trigger('scroll')
     await scroller.trigger('scroll')
     expect(frames).toHaveLength(1)
-    expect(w.find('[data-test="turn-bar"]').text()).toContain('Turno 1 de 2')
+    expect(w.find('[data-test="turn-bar"]').text()).toContain('Pedido 1 de 2')
     frames[0]!(0)
     await flushPromises()
-    expect(w.find('[data-test="turn-bar"]').text()).toContain('Turno 2 de 2')
+    expect(w.find('[data-test="turn-bar"]').text()).toContain('Pedido 2 de 2')
   })
 
   it('mostra número, texto e navega entre turnos', async () => {
@@ -443,16 +443,16 @@ describe('barra fixa do turno', () => {
     const scroller = w.find('[data-test="conversation-scroller"]')
     scroller.element.scrollTop = 0
     await scroller.trigger('scroll')
-    expect(bar.text()).toContain('Turno 1 de 3')
-    expect(bar.text()).toContain('Início da sessão')
-    const prev = w.find('[aria-label="Turno anterior"]')
-    const next = w.find('[aria-label="Próximo turno"]')
+    expect(bar.text()).toContain('Pedido 1 de 3')
+    expect(bar.text()).toContain('Início da conversa')
+    const prev = w.find('[aria-label="Pedido anterior"]')
+    const next = w.find('[aria-label="Próximo pedido"]')
     expect(prev.attributes('disabled')).toBeDefined()
     expect(next.attributes('disabled')).toBeUndefined()
 
     scroller.element.scrollTop = 520
     await scroller.trigger('scroll')
-    expect(bar.text()).toContain('Turno 2 de 3')
+    expect(bar.text()).toContain('Pedido 2 de 3')
     expect(bar.text()).toContain('segundo pedido')
 
     const scroll = vi.fn()
@@ -465,9 +465,55 @@ describe('barra fixa do turno', () => {
 
     scroller.element.scrollTop = 1200
     await scroller.trigger('scroll')
-    expect(bar.text()).toContain('Turno 3 de 3')
+    expect(bar.text()).toContain('Pedido 3 de 3')
     expect(next.attributes('disabled')).toBeDefined()
     await prev.trigger('click')
     expect(scroll.mock.contexts[1]).toBe(anchors[1]!.element)
+  })
+})
+
+describe('pedidos anteriores', () => {
+  const at = Math.floor(new Date(2026, 5, 10, 9, 0).getTime() / 1000)
+  const items = [
+    { ...user('u1', 'primeiro'), at },
+    { ...tool('r1', 'Read'), at: at + 5 }, { ...text('p1'), at: at + 9 }, { ...tool('b1', 'Bash'), at: at + 20 }, { ...text('a1'), at: at + 40 },
+    { ...user('u2', 'segundo'), at: at + 86_400 }, { ...text('a2'), at: at + 86_410 },
+  ]
+
+  it('dobram: ficam a resposta e a pauta numa linha, e "Ver os passos" abre', async () => {
+    const w = await mountWith({ state: 'idle', items })
+    const first = w.findAll('[data-test="turn"]')[0]!
+    expect(first.get('[data-test="turn-folded"]').attributes('hidden')).toBeDefined()
+    expect(first.find('[data-test="turn-score-compact"]').exists()).toBe(true)
+    expect(first.text()).toContain('texto a1')
+    await first.get('[data-test="turn-fold"]').trigger('click')
+    expect(first.find('[data-test="turn-folded"]').exists()).toBe(false)
+    expect(first.find('[data-test="turn-score"]').exists()).toBe(true)
+    expect(first.get('[data-test="turn-fold"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('cada dia ganha uma data', async () => {
+    const w = await mountWith({ state: 'idle', items })
+    expect(w.findAll('time[datetime]')).toHaveLength(2)
+  })
+
+  it('"Copiar resposta" leva a última resposta do pedido', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const w = await mountWith({ state: 'idle', items })
+    await w.findAll('[data-test="copy-answer"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('texto a1')
+  })
+
+  it('"Usar de novo" e, depois de um erro, "Usar o texto de novo" devolvem o texto ao campo', async () => {
+    const w = await mountWith({ state: 'error', error: 'caiu', items })
+    await w.findAll('[data-test="reuse-message"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(w.get<HTMLTextAreaElement>('textarea').element.value).toBe('primeiro')
+    await w.get('[data-test="reuse-failed"]').trigger('click')
+    await flushPromises()
+    expect(w.get<HTMLTextAreaElement>('textarea').element.value).toContain('segundo')
+    expect(w.findAll('[data-test="turn-end-label"]').at(-1)!.text()).toBe('Parou com erro')
   })
 })

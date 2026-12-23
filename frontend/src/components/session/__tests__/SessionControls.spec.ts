@@ -227,13 +227,14 @@ describe('seletores da sessão', () => {
     setup({ permission_mode: 'bypassPermissions' })
     const w = await mountControls()
     expect(button(w, 'Permissões').text()).toBe('Sem perguntas')
-    expect(button(w, 'Permissões').classes()).toContain('text-secondary-soft')
-    expect(button(w, 'Permissões').classes()).toContain('bg-secondary-tint')
+    expect(button(w, 'Permissões').classes()).toContain('text-warning-soft')
+    // On a phone it is the first of the line: it never hides past the edge.
+    expect(button(w, 'Permissões').element.parentElement!.className).toContain('max-sm:order-first')
   })
 
   it('aplica session.options e mostra o pendente', async () => {
     const w = await mountControls()
-    expect(w.text()).not.toContain('vale a partir do próximo turno')
+    expect(w.text()).not.toContain('vale a partir do próximo pedido')
     useConversationStore(pinia).receive(makeEvent('session.options', {
       model: 'default', model_resolved: null, effort: 'high', permission_mode: 'plan', effort_pending: true,
     }, 2))
@@ -241,7 +242,7 @@ describe('seletores da sessão', () => {
     expect(button(w, 'Modelo').text()).toBe('Padrão')
     expect(button(w, 'Raciocínio').text()).toBe('Raciocínio alto')
     expect(button(w, 'Permissões').text()).toBe('Planejamento')
-    expect(w.text()).toContain('vale a partir do próximo turno')
+    expect(w.text()).toContain('vale a partir do próximo pedido')
   })
 
   it('erro do PATCH aparece', async () => {
@@ -359,8 +360,8 @@ describe('seletor de modo', () => {
     setup({ permission_mode: 'bypassPermissions' })
     const w = await mountControls()
     const trigger = button(w, 'Permissões')
-    expect(trigger.classes()).toContain('text-secondary-soft')
-    expect(trigger.classes()).toContain('bg-secondary-tint')
+    expect(trigger.classes()).toContain('text-warning-soft')
+    expect(trigger.element.parentElement!.className).toContain('max-sm:order-first')
   })
 })
 

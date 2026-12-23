@@ -25,7 +25,7 @@ describe('cabeçalho único das ações', () => {
     ['Write', 'edit', 'Escrita', 'text-type-file', { file_path: '/p/a.py', content: 'a' }],
     ['Grep', 'search', 'Busca', 'text-type-file', { pattern: 'x' }],
     ['NotebookEdit', 'tool', 'Ferramenta', 'text-type-command', { notebook_path: '/p/a.ipynb' }],
-    ['Agent', 'agent', 'Subagente', 'text-type-agent', { description: 'x' }],
+    ['Agent', 'agent', 'Ajudante', 'text-type-agent', { description: 'x' }],
   ])('%s: tipo %s, rótulo "%s" e cor %s', (name, kind, label, tone, input) => {
     const w = show(tool(name, input))
     expect(w.findAll(HEADERS)).toHaveLength(1)
@@ -135,7 +135,7 @@ describe('Edição', () => {
   })
 })
 
-describe('Subagente', () => {
+describe('Ajudante', () => {
   const sub = (status: 'running' | 'completed') => ({
     task_id: 'k', subagent_type: 'Explore', description: 'Mapear rotas', status, last_activity: null, usage: null, summary: null,
   })

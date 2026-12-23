@@ -32,7 +32,7 @@ describe('subagente', () => {
     const w = mount(ConversationBlock, { props: { item: tool('Agent', { description: 'x' }, { subagent: sub() }) } })
     const header = w.find('[data-test="subagent-card"] [data-test="work-header"]')
     expect(header.attributes('data-kind')).toBe('agent')
-    expect(header.find('.cap').text()).toBe('Subagente')
+    expect(header.find('.cap').text()).toBe('Ajudante')
     expect(header.find('.cap').classes()).toContain('text-type-agent')
     expect(header.find('[data-test="work-tag"]').text()).toBe('Explore')
     expect(header.find('[data-test="work-desc"]').text()).toBe('Mapear rotas')

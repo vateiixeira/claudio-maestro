@@ -90,22 +90,17 @@ describe('página da conversa', () => {
   it('mostra trilha, título e o painel Detalhes aberto por padrão', async () => {
     const { wrapper } = await mountAt('/sessions/s1')
 
-    expect(wrapper.find('[data-test="breadcrumb"]').text()).toContain('Conversas')
-    expect(wrapper.find('[data-test="breadcrumb"]').text()).toContain('loja-online')
-    // Every crumb shares the sans style: no mono / uppercase on the root.
-    const root = wrapper.find('[data-test="breadcrumb"] a')
-    expect(root.text()).toBe('Conversas')
-    expect(root.classes()).not.toContain('font-mono')
-    expect(root.classes()).not.toContain('uppercase')
+    const project = wrapper.find('[data-test="header-project"]')
+    expect(project.text()).toBe('loja-online')
+    expect(project.classes()).not.toContain('font-mono')
     expect(wrapper.find('[data-test="conversation-title"]').text()).toBe('Corrigir login')
     expect(wrapper.find('[data-test="details-panel"]').exists()).toBe(true)
   })
 
   it('caminho e título ficam numa só faixa, com as ações à direita', async () => {
     const { wrapper } = await mountAt('/sessions/s1')
-    expect(wrapper.findAll('[data-test="breadcrumb"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-test="header-project"]')).toHaveLength(1)
     const strip = wrapper.get('[data-test="header-strip"]')
-    expect(strip.find('[data-test="breadcrumb"]').exists()).toBe(true)
     expect(strip.find('[data-test="conversation-title"]').exists()).toBe(true)
     expect(strip.find('[data-test="toggle-finished"]').exists()).toBe(true)
     expect(strip.find('[data-test="header-menu"]').exists()).toBe(true)
@@ -120,7 +115,7 @@ describe('página da conversa', () => {
   it('as ações do cabeçalho quebram linha em vez de vazar da coluna estreita', async () => {
     const { wrapper } = await mountAt('/sessions/s1')
     const actions = wrapper.get('[data-test="header-actions"]')
-    expect(actions.classes()).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'min-w-0', 'justify-end']))
+    expect(actions.classes()).toEqual(expect.arrayContaining(['flex', 'shrink-0', 'justify-end']))
     expect(actions.find('[data-test="mark-button"]').exists()).toBe(true)
     expect(actions.find('[data-test="toggle-finished"]').exists()).toBe(true)
     expect(actions.find('[data-test="header-menu"]').exists()).toBe(true)
@@ -130,8 +125,8 @@ describe('página da conversa', () => {
   it('trilha e título podem mudar de linha sem sobrepor as ações', async () => {
     const { wrapper } = await mountAt('/sessions/s1')
     const title = wrapper.get('[data-test="header-title"]')
-    expect(title.classes()).toEqual(expect.arrayContaining(['min-w-0', 'grow', 'basis-64']))
-    expect(title.find('[data-test="breadcrumb"]').exists()).toBe(true)
+    expect(title.classes()).toEqual(expect.arrayContaining(['min-w-0', 'grow']))
+    expect(title.find('[data-test="conversation-title"]').classes()).toContain('truncate')
     expect(title.find('[data-test="conversation-title"]').exists()).toBe(true)
   })
 
@@ -148,7 +143,7 @@ describe('página da conversa', () => {
     let toggle = wrapper.get('[data-test="toggle-details"]')
     expect(toggle.attributes('aria-pressed')).toBe('true')
     expect(toggle.classes()).toEqual(expect.arrayContaining(['bg-card', 'text-fg']))
-    expect(toggle.classes()).toEqual(expect.arrayContaining(['size-[30px]', 'rounded-lg']))
+    expect(toggle.classes()).toEqual(expect.arrayContaining(['size-9', 'pointer-coarse:size-11', 'rounded-lg']))
 
     await toggle.trigger('click')
     toggle = wrapper.get('[data-test="toggle-details"]')
@@ -162,7 +157,7 @@ describe('página da conversa', () => {
     useGroupsStore(pinia).groups = [makeGroup({ id: 2, name: 'Checkout' })]
     const { wrapper } = await mountAt('/sessions/s1')
     expect(wrapper.find('[data-test="details-panel"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="header-meta"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="header-group"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="toggle-details"]').trigger('click')
     expect(wrapper.find('[data-test="details-panel"]').exists()).toBe(false)
@@ -242,8 +237,8 @@ describe('página da conversa', () => {
     const { wrapper } = await mountAt('/sessions/s1')
 
     await wrapper.find('[data-test="header-menu"]').trigger('click')
-    expect(wrapper.find('[data-test="menu-rename"]').exists()).toBe(false)
-    expect(wrapper.findAll('[role="menuitem"]').map((b) => b.text())).toEqual(['Abrir projeto no editor', 'Copiar ID da sessão'])
+    // Below 640px the menu also holds what the strip has no room for.
+    expect(wrapper.findAll('[role="menuitem"]:not(.sm\\:hidden)').map((b) => b.text())).toEqual(['Abrir o projeto no editor', 'Copiar o ID da conversa'])
     await wrapper.find('[data-test="conversation-title"]').trigger('click')
     expect(wrapper.find('[data-test="title-input"]').exists()).toBe(true)
   })
@@ -370,7 +365,7 @@ describe('página da conversa', () => {
 
     it('avisa atividade externa vinda do retrato', async () => {
       const { wrapper } = await mountAt('/sessions/s1', { 'GET /api/sessions/s1': () => jsonResponse(external(true)) })
-      expect(wrapper.find('[data-test="external-activity"]').text()).toContain('Esta sessão foi modificada fora do app no último minuto.')
+      expect(wrapper.find('[data-test="external-activity"]').text()).toContain('Esta conversa mudou fora do app no último minuto.')
     })
 
     it('avisa atividade externa vinda do envio', async () => {
@@ -591,7 +586,7 @@ describe('página da conversa', () => {
     it('troca a trilha por uma barra compacta com título, Detalhes, Tela cheia e Fechar', async () => {
       const wrapper = await mountEmbedded()
 
-      expect(wrapper.find('[data-test="breadcrumb"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="header-project"]').exists()).toBe(false)
       expect(wrapper.get('[data-test="embedded-bar"] [data-test="embedded-title"]').text()).toBe('Corrigir login')
       expect(wrapper.find('[data-test="embedded-bar"] [data-test="toggle-details"]').exists()).toBe(true)
       const full = wrapper.get('[data-test="embedded-fullscreen"]')
@@ -654,7 +649,7 @@ describe('página da conversa', () => {
       const { wrapper } = await mountAt('/sessions/s1')
 
       expect(wrapper.find('[data-test="embedded-bar"]').exists()).toBe(false)
-      expect(wrapper.find('[data-test="breadcrumb"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="header-project"]').exists()).toBe(true)
     })
   })
 })
@@ -702,7 +697,7 @@ describe('resumo ao voltar', () => {
     stubSession()
     const { wrapper } = await mountAway()
     expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
-    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno, 2 ações, 1 arquivo alterado')
+    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 pedido, 2 passos, 1 arquivo alterado')
     // Above the thread, not inside its scroller.
     expect(wrapper.find('[data-test="conversation-scroller"] [data-test="away-summary"]').exists()).toBe(false)
   })
@@ -719,7 +714,7 @@ describe('resumo ao voltar', () => {
       useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', last_seen_at: NOW, last_activity_at: NOW - 60 })])
       await flushPromises()
       expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
-      expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno, 2 ações, 1 arquivo alterado')
+      expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 pedido, 2 passos, 1 arquivo alterado')
     } finally {
       vi.useRealTimers()
     }
@@ -733,7 +728,7 @@ describe('resumo ao voltar', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', title: 'Corrigir login', last_seen_at: NOW, last_activity_at: NOW - 60 })])
     await flushPromises()
     expect(wrapper.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
-    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 turno, 2 ações, 1 arquivo alterado')
+    expect(wrapper.find('[data-test="away-counts"]').text()).toBe('1 pedido, 2 passos, 1 arquivo alterado')
   })
 
   it('não aparece com menos de 15 minutos', async () => {

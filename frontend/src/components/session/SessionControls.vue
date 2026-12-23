@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// On a phone the options are one line, scrolled with the finger: three lines would take the place of the conversation.
 import { computed, ref, watch } from 'vue'
 import { errorMessage, updateSession } from '../../api/http'
 import { useConversationStore } from '../../stores/conversation'
@@ -160,7 +161,7 @@ function confirmBypass() {
 </script>
 
 <template>
-  <div v-if="options" class="flex min-w-0 grow flex-wrap items-center gap-0.5">
+  <div v-if="options" class="flex min-w-0 grow flex-wrap items-center gap-0.5 max-sm:shrink-0 max-sm:flex-nowrap max-sm:[&_button]:whitespace-nowrap">
     <RemoteControlChip
       v-if="provider === 'claude'"
       :state="remoteState"
@@ -198,11 +199,12 @@ function confirmBypass() {
       :options="modeOptions"
       :selected="mode"
       :highlight="mode === 'bypassPermissions'"
+      :class="{ 'max-sm:order-first': mode === 'bypassPermissions' }"
       :disabled="saving"
       @select="selectMode"
     />
     <ContextIndicator v-if="context" :session-id="sessionId" :context="context" :codex="provider === 'codex'" class="ml-auto" />
-    <span v-if="options.effort_pending" data-test="effort-pending" class="text-xs text-fg-subtle">vale a partir do próximo turno</span>
+    <span v-if="options.effort_pending" data-test="effort-pending" class="text-xs text-fg-subtle">vale a partir do próximo pedido</span>
     <p v-if="error" role="alert" class="m-0 w-full text-sm text-diff-del-fg">{{ error }}</p>
 
     <BypassConfirmDialog v-if="confirming" :provider-name="provider === 'codex' ? 'Codex' : undefined" @cancel="confirming = false" @confirm="confirmBypass" />

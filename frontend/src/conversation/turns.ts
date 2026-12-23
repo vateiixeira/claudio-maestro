@@ -185,9 +185,9 @@ export function nodeKind(item: ConversationItem, sessionActive: boolean, waiting
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-/** "3 ações · 1 arquivo alterado" (files omitted when zero). */
+/** "3 passos, 1 arquivo alterado" (files omitted when zero). */
 export function summaryText(summary: TurnSummary): string {
-  const parts = [plural(summary.actions, 'ação', 'ações')]
+  const parts = [plural(summary.actions, 'passo', 'passos')]
   if (summary.files) parts.push(plural(summary.files, 'arquivo alterado', 'arquivos alterados'))
   return parts.join(', ')
 }

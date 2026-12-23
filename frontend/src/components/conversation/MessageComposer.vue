@@ -13,6 +13,7 @@ import { useNewConversationStore } from '../../stores/newConversation'
 import { useSessionsStore } from '../../stores/sessions'
 import { useTerminalStore } from '../../stores/terminal'
 import type { SessionState } from '../../types/api'
+import IconPendulum from '../icons/IconPendulum.vue'
 import MentionMirror from './MentionMirror.vue'
 import SuggestionMenu from './SuggestionMenu.vue'
 
@@ -304,28 +305,42 @@ async function interrupt() {
       data-test="composer-frame"
       class="rounded-2xl border border-line-strong bg-panel focus-within:border-fg-muted"
     >
+      <div v-if="busy" data-test="composer-working" class="flex min-h-14 items-center gap-3 border-b border-line py-2 pr-2 pl-3.5">
+        <slot name="working"><IconPendulum :size="16" class="text-ok" /><span class="grow text-sm text-fg-muted">Trabalhando</span></slot>
+        <button
+          type="button"
+          data-test="interrupt"
+          class="flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-transparent px-3.5 text-sm font-semibold text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 pointer-coarse:h-11"
+          :disabled="interrupting"
+          @click="interrupt"
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
+          {{ interrupting ? 'Parando…' : 'Parar' }}
+        </button>
+      </div>
       <slot name="top" />
-      <label :for="`msg-${sessionId}`" class="sr-only">Mensagem para a sessão</label>
+      <label :for="`msg-${sessionId}`" class="sr-only">Mensagem</label>
       <div class="relative min-w-0">
         <MentionMirror
           :text="text"
           :mentions="suggestions.mentions.value"
           :hint="suggestions.argumentHint.value"
           :scroll-top="scrollTop"
-          class="px-3.5 py-[14px] font-sans text-sm leading-normal"
+          class="px-3.5 py-[14px] font-sans text-[0.9375rem] leading-normal"
         />
         <textarea
           :id="`msg-${sessionId}`"
           ref="textarea"
           v-model="text"
           rows="1"
-          placeholder="Mensagem (Ctrl+V cola imagens)"
+          :placeholder="busy ? 'Escreva o próximo pedido' : 'Escreva o que você precisa'"
+          title="Ctrl+V cola imagens, Shift+Enter quebra a linha"
           role="combobox"
           aria-autocomplete="list"
           :aria-expanded="suggestions.isOpen.value"
           :aria-controls="suggestions.menuId"
           :aria-activedescendant="suggestions.isOpen.value && suggestions.items.value.length ? suggestions.optionId(suggestions.active.value) : undefined"
-          class="relative block min-h-[49px] w-full resize-none overflow-hidden border-none bg-transparent px-3.5 py-[14px] font-sans text-sm leading-normal text-fg outline-none"
+          class="relative block min-h-[49px] w-full resize-none overflow-hidden border-none bg-transparent px-3.5 py-[14px] font-sans text-[0.9375rem] leading-normal text-fg outline-none"
           @input="onInput"
           @scroll="onScroll"
           @keydown="onKeydown"
@@ -351,10 +366,10 @@ async function interrupt() {
       </div>
       <div
         data-test="composer-toolbar"
-        class="flex flex-wrap items-center gap-1 px-2 pt-1.5 pb-2 [&_[aria-haspopup=menu]]:h-8 [&_[aria-haspopup=menu]:not(.bg-secondary-tint)]:border-transparent [&_[aria-haspopup=menu]:not(.bg-secondary-tint):hover]:bg-card"
+        class="flex flex-wrap items-center gap-1 px-2 pt-1.5 pb-2 max-sm:flex-nowrap [&_[aria-haspopup=menu]]:h-8 [&_[aria-haspopup=menu]:not(.text-warning-soft)]:border-transparent [&_[aria-haspopup=menu]:hover]:bg-card pointer-coarse:[&_[aria-haspopup=menu]]:h-11"
       >
         <button v-if="compactOnMobile" type="button" data-test="composer-options-toggle" class="composer-options-toggle" :aria-expanded="mobileOptionsOpen" :aria-controls="`composer-options-${sessionId}`" @click="mobileOptionsOpen = !mobileOptionsOpen">{{ mobileOptionsOpen ? 'Fechar opções da conversa' : 'Opções da conversa' }}</button>
-        <div ref="controls" :id="`composer-options-${sessionId}`" data-test="composer-options" class="composer-options flex min-w-0 grow basis-48 flex-wrap items-center gap-0.5" :class="{ 'mobile-expanded': mobileOptionsOpen }">
+        <div ref="controls" :id="`composer-options-${sessionId}`" data-test="composer-options" class="composer-options flex min-w-0 grow basis-48 flex-wrap items-center gap-0.5 max-sm:basis-0 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]" :class="{ 'mobile-expanded': mobileOptionsOpen }">
           <slot name="controls" />
         </div>
         <!-- Dictate, interrupt and send never wrap: the group of controls beside them is what shrinks. -->
@@ -366,27 +381,16 @@ async function interrupt() {
             :aria-label="dictation.recording.value ? 'Parar ditado' : 'Ditar mensagem'"
             :aria-pressed="dictation.recording.value"
             :title="dictation.recording.value ? 'Parar ditado' : 'Ditar mensagem'"
-            class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-[0.625rem] border-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none pointer-coarse:size-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             :class="dictation.recording.value ? 'bg-diff-del-bg text-diff-del-fg' : 'bg-transparent text-fg-muted hover:bg-elevated hover:text-fg'"
             @click="dictation.toggle"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </button>
           <button
-            v-if="busy"
-            type="button"
-            data-test="interrupt"
-            class="flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-[0.625rem] border border-line-strong bg-transparent px-3.5 text-sm font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
-            :disabled="interrupting"
-            @click="interrupt"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
-            Interromper
-          </button>
-          <button
             type="button"
             data-test="send"
-            class="h-9 shrink-0 cursor-pointer rounded-[0.625rem] border-none bg-primary px-4 text-sm font-semibold text-primary-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:bg-elevated disabled:text-fg-subtle"
+            class="h-9 shrink-0 cursor-pointer rounded-lg border-none bg-primary px-4 pointer-coarse:h-11 text-sm font-semibold text-primary-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:bg-elevated disabled:text-fg-subtle"
             :disabled="!canSend"
             :title="blockedReason || undefined"
             :aria-describedby="blockedReason ? `blocked-${sessionId}` : undefined"
@@ -398,7 +402,7 @@ async function interrupt() {
       </div>
     </div>
     <span v-if="dictation.recording.value" data-test="recording" role="status" class="flex items-center gap-1.5 text-xs text-diff-del-fg">
-      <span class="size-2 animate-pulse rounded-full bg-secondary" aria-hidden="true" />Gravando… clique no microfone para parar
+      <span class="size-2 animate-pulse rounded-full bg-diff-del-fg" aria-hidden="true" />Gravando. Clique no microfone para parar
     </span>
   </div>
 </template>

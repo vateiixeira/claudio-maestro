@@ -78,8 +78,8 @@ describe('entrada só para o que chega ao vivo', () => {
     emit('item.upsert', tool('t1'), 3)
     await flushPromises()
     const rows = w.findAll('[data-test="user-message-row"]')
-    expect(rows[0]!.classes()).not.toContain('animate-enter')
-    expect(rows[1]!.classes()).toContain('animate-enter')
+    expect(rows[0]!.classes()).not.toContain('animate-sent')
+    expect(rows[1]!.classes()).toContain('animate-sent')
     const last = entries(w).at(-1)!
     expect(last.find('[data-test="work-block"]').exists() || last.find('[data-test="rail-ring"]').exists()).toBe(true)
     expect(last.classes()).toContain('animate-enter')

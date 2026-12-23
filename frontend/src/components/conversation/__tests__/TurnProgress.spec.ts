@@ -228,18 +228,18 @@ describe('turno terminado', () => {
 describe('linha viva', () => {
   const base = [user('u1')]
 
-  it('nó girando no trilho, o que acontece em destaque, e o tempo e os tokens à direita', async () => {
+  it('junto do campo: quem trabalha, no que, há quanto tempo e com quantos tokens', async () => {
     const w = await mountWith({ state: 'running', items: base, turn_output_tokens: 1600, ...started })
     const line = live(w)
     expect(line.find('[data-test="turn-live-activity"]').text()).toBe('Pensando')
-    const node = line.find('[data-test="turn-live-node"]').find('[data-test="rail-node"]')
-    expect(node.attributes('data-kind')).toBe('running')
-    expect(line.find('[data-test="turn-live-dot"]').exists()).toBe(false)
+    expect(line.find('svg.text-ok').exists()).toBe(true)
+    // It lives at the field, beside "Parar".
+    expect(w.get('[data-test="composer-working"]').element.contains(line.element)).toBe(true)
     const activity = line.find('[data-test="turn-live-activity"]')
-    expect(activity.classes()).toEqual(expect.arrayContaining(['font-medium', 'text-ok-soft']))
+    expect(activity.classes()).toEqual(expect.arrayContaining(['text-ok-soft']))
     const meta = line.find('[data-test="turn-live-meta"]')
     expect(meta.text()).toBe('17 s, 1,6 mil tokens')
-    expect(meta.classes()).toEqual(expect.arrayContaining(['tabular-nums', 'text-fg-subtle']))
+    expect(meta.classes()).toEqual(expect.arrayContaining(['tabular-nums']))
     expect(line.find('[data-test="turn-live-detail"]').exists()).toBe(false)
   })
 
@@ -279,7 +279,7 @@ describe('linha viva', () => {
   it('a ação em execução, como no bloco recolhido', async () => {
     const running = tool('b', 'Bash', { input: { command: 'pnpm test', description: 'Rodar os testes' }, result: null })
     const w = await mountWith({ state: 'running', items: [...base, running] })
-    expect(live(w).find('[data-test="turn-live-activity"]').text()).toBe('Comando, Rodar os testes')
+    expect(live(w).find('[data-test="turn-live-activity"]').text()).toBe('Rodar os testes')
   })
 
   it('"esperando você" com pedido pendente', async () => {
@@ -311,7 +311,7 @@ describe('linha viva', () => {
   it('só o último turno tem linha viva', async () => {
     const w = await mountWith({ state: 'running', items: [user('u1'), text('a'), user('u2')] })
     expect(w.findAll('[data-test="turn-live"]')).toHaveLength(1)
-    expect(w.findAll('[data-test="turn"]')[1]!.find('[data-test="turn-live"]').exists()).toBe(true)
+    expect(w.get('[data-test="composer-working"]').find('[data-test="turn-live"]').exists()).toBe(true)
   })
 
   it('sessão ociosa não tem linha viva', async () => {

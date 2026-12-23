@@ -12,7 +12,12 @@ export type WorkKind = 'bash' | 'tool' | 'read' | 'search' | 'edit' | 'agent'
 export type WorkStatus = 'ok' | 'running' | 'waiting' | 'error' | 'stopped' | 'idle'
 
 export const WORK_LABEL: Record<WorkKind, string> = {
-  bash: 'Comando', tool: 'Ferramenta', read: 'Leitura', search: 'Busca', edit: 'Edição', agent: 'Subagente',
+  bash: 'Comando', tool: 'Ferramenta', read: 'Leitura', search: 'Busca', edit: 'Edição', agent: 'Ajudante',
+}
+
+/** What is happening right now, said as the person would. */
+const DOING: Record<WorkKind, string> = {
+  bash: 'Rodando', tool: 'Usando', read: 'Lendo', search: 'Procurando', edit: 'Editando', agent: 'Ajudante:',
 }
 
 export function workKind(item: ToolItem): WorkKind {
@@ -136,7 +141,7 @@ export function workRow(item: ToolItem, sessionActive: boolean, waiting?: Readon
     row.desc = file ? `${file}${others.length ? ` +${plural(others.length, 'arquivo', 'arquivos')}` : ''}` : 'Alterações em arquivos'
   } else if (item.name === 'Codex: colaboração' || item.name === 'Codex: subagente') {
     const action = str(input.tool)
-    row.desc = action === 'wait' ? 'Aguardar subagentes' : action || 'Colaboração do Codex'
+    row.desc = action === 'wait' ? 'Esperar os ajudantes' : action || 'Colaboração do Codex'
     row.mono = false
   } else {
     row.desc = mainInput(input).split('\n', 1)[0]!.trim() || toolLabel(item.name)
@@ -153,7 +158,7 @@ const SUMMARY_WORDS: Record<WorkKind, [string, string]> = {
   edit: ['edição', 'edições'],
   bash: ['comando', 'comandos'],
   tool: ['ferramenta', 'ferramentas'],
-  agent: ['subagente', 'subagentes'],
+  agent: ['ajudante', 'ajudantes'],
 }
 
 /** What the block is doing now (its last running or waiting action), for the line shown while it is closed; empty when nothing runs. */
@@ -164,7 +169,9 @@ export function workActivity(items: ToolItem[], sessionActive: boolean, waiting?
     if (status !== 'running' && status !== 'waiting') continue
     const row = workRow(item, sessionActive, waiting)
     const what = row.kind === 'agent' ? item.subagent?.last_activity || row.desc : row.desc
-    return [row.label === 'Escrita' ? WORK_LABEL.edit : WORK_LABEL[row.kind], what].filter(Boolean).join(', ')
+    if (!what) return WORK_LABEL[row.kind]
+    // A command that came with its own description says it better than "Rodando" would.
+    return row.kind === 'bash' && str(item.input?.description) ? what : `${DOING[row.kind]} ${what}`
   }
   return ''
 }
@@ -301,8 +308,8 @@ export function workCaption(items: ToolItem[], sessionActive: boolean, waiting?:
   }
   const missing = states.filter(({ status }) => status === 'idle').length
   const stopped = states.filter(({ status }) => status === 'stopped').length
-  if (missing) parts.push(`${plural(missing, 'ação', 'ações')} sem resultado`)
-  if (stopped) parts.push(plural(stopped, 'ação interrompida', 'ações interrompidas'))
+  if (missing) parts.push(`${plural(missing, 'passo', 'passos')} sem resultado`)
+  if (stopped) parts.push(plural(stopped, 'passo interrompido', 'passos interrompidos'))
   const sentence = parts.join(', ')
   return sentence.charAt(0).toUpperCase() + sentence.slice(1)
 }

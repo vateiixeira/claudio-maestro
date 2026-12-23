@@ -23,7 +23,7 @@ function clockTime(epoch: number): string {
 const KIND_WORDS: Record<BackgroundItem['kind'], [string, string]> = {
   command: ['comando', 'comandos'],
   monitor: ['monitor', 'monitores'],
-  subagent: ['subagente', 'subagentes'],
+  subagent: ['ajudante', 'ajudantes'],
 }
 
 /** "2 comandos · 1 subagente · desde 14:02": what still runs after the turn, and since when. */

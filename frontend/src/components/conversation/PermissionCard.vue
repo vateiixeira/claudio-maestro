@@ -60,11 +60,11 @@ async function decide(decision: PromptDecision) {
 </script>
 
 <template>
-  <div data-test="permission-card" class="flex flex-col gap-3 rounded-xl border border-secondary/50 bg-panel p-3.5" :class="{ 'animate-decision': live }">
+  <div data-test="permission-card" class="flex flex-col gap-3 rounded-xl border border-secondary/60 bg-panel p-4" :class="{ 'animate-decision': live }">
     <div class="flex items-center gap-2">
-      <IconFermata :size="16" class="shrink-0 text-secondary" />
+      <IconFermata :size="18" class="shrink-0 text-secondary" />
       <span class="font-semibold text-secondary-soft">{{ heading }}</span>
-      <span class="ml-auto font-mono text-xs text-secondary-soft">{{ toolLabel }}</span>
+      <span class="ml-auto font-mono text-xs text-fg-muted">{{ toolLabel }}</span>
     </div>
     <div v-if="diffLines.length" data-test="permission-diff" class="overflow-hidden rounded-[8px] border border-line bg-bg">
       <div class="flex items-center gap-2 border-b border-line px-3 py-2">
@@ -83,14 +83,14 @@ async function decide(decision: PromptDecision) {
       </button>
     </div>
     <pre v-else class="m-0 max-h-60 overflow-auto rounded-md border border-line bg-bg px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-fg">{{ subject }}</pre>
-    <p v-if="prompt.description" class="m-0 text-xs text-secondary-soft">{{ prompt.description }}</p>
+    <p v-if="prompt.description" class="m-0 text-sm text-fg-muted">{{ prompt.description }}</p>
     <p v-if="error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
     <div class="flex flex-col gap-2">
       <div class="flex gap-2">
         <button
           type="button"
           data-test="allow-once"
-          class="h-11 grow cursor-pointer rounded-lg border-none bg-secondary text-sm font-semibold text-secondary-fg disabled:cursor-default disabled:opacity-60"
+          class="h-11 grow cursor-pointer rounded-lg border-none bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-soft disabled:cursor-default disabled:opacity-60"
           :disabled="sending !== null"
           @click="decide('allow_once')"
         >
@@ -99,7 +99,7 @@ async function decide(decision: PromptDecision) {
         <button
           type="button"
           data-test="deny"
-          class="h-11 grow cursor-pointer rounded-lg border border-secondary/50 bg-transparent text-sm font-medium text-secondary-soft disabled:cursor-default disabled:opacity-60"
+          class="h-11 grow cursor-pointer rounded-lg border border-line-strong bg-transparent text-sm font-medium text-fg hover:bg-card disabled:cursor-default disabled:opacity-60"
           :disabled="sending !== null"
           @click="decide('deny')"
         >

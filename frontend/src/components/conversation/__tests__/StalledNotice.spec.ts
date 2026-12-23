@@ -15,7 +15,7 @@ describe('aviso de sessão que parece parada', () => {
     const w = mount(StalledNotice, { props: { session: makeSession({ session_id: 's1', stalled_since: Math.floor(Date.now() / 1000) - 6 * 60 }) } })
     const notice = w.get('[data-test="stalled-notice"]')
     expect(notice.attributes('role')).toBe('status')
-    expect(notice.text()).toContain('Parece parada: o Claude não respondeu depois do último resultado, há 6 min')
+    expect(notice.text()).toContain('Parece parada: o agente não respondeu depois do último resultado, há 6 min')
     await w.get('[data-test="stalled-interrupt"]').trigger('click')
     await flushPromises()
     expect(calls).toEqual(['interrupt'])

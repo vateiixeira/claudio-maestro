@@ -172,8 +172,8 @@ describe('cartão de plano com passos', () => {
     expect(w.find('[data-test="step-note"]').exists()).toBe(false)
     const note = w.find('[data-test="step-note-text"]')
     expect(note.text()).toBe('Usar PATCH')
-    expect(w.findAll('[data-test="plan-step"]')[1]!.find('[data-test="step-number"]').classes()).toContain('text-secondary-soft')
-    expect(w.findAll('[data-test="plan-step"]')[0]!.find('[data-test="step-number"]').classes()).not.toContain('text-secondary-soft')
+    expect(w.findAll('[data-test="plan-step"]')[1]!.find('[data-test="step-number"]').classes()).toContain('text-primary')
+    expect(w.findAll('[data-test="plan-step"]')[0]!.find('[data-test="step-number"]').classes()).not.toContain('text-primary')
   })
 
   it('clicar num passo leva o foco ao campo que abre', async () => {
@@ -217,8 +217,8 @@ describe('cartão de plano com passos', () => {
     await w.findAll('[data-test="plan-step"]')[0]!.trigger('click')
     expect(w.find('[data-test="step-note"]').element).toHaveProperty('value', '')
     expect(w.findAll('[data-test="step-note-text"]')).toHaveLength(1)
-    expect(w.findAll('[data-test="plan-step"]')[1]!.find('[data-test="step-number"]').classes()).toContain('text-secondary-soft')
-    expect(w.findAll('[data-test="plan-step"]')[0]!.find('[data-test="step-number"]').classes()).not.toContain('text-secondary-soft')
+    expect(w.findAll('[data-test="plan-step"]')[1]!.find('[data-test="step-number"]').classes()).toContain('text-primary')
+    expect(w.findAll('[data-test="plan-step"]')[0]!.find('[data-test="step-number"]').classes()).not.toContain('text-primary')
     await w.find('[data-test="send-reject"]').trigger('click')
     await flushPromises()
     expect(body(fetchMock)).toEqual({ decision: 'reject', message: 'Passo 1: Só a rota' })

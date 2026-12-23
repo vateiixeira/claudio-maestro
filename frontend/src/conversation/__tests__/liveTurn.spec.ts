@@ -88,12 +88,12 @@ describe('liveActivity', () => {
 
   it('a ação em execução, no texto do bloco recolhido', () => {
     const turn = lastTurn(running('b', 'Bash', { command: 'pnpm test', description: 'Rodar os testes' }))
-    expect(liveActivity(turn, true, none, false)).toBe('Comando, Rodar os testes')
+    expect(liveActivity(turn, true, none, false)).toBe('Rodar os testes')
   })
 
   it('a ação em execução vence o texto em streaming', () => {
     const turn = lastTurn(running('r', 'Read', { file_path: '/p/a.py' }), text('a', true))
-    expect(liveActivity(turn, true, none, false)).toBe('Leitura, /p/a.py')
+    expect(liveActivity(turn, true, none, false)).toBe('Lendo /p/a.py')
   })
 
   it('ação já concluída não conta', () => {

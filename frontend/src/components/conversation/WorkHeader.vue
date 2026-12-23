@@ -42,7 +42,7 @@ const props = withDefaults(
 )
 
 const FAMILY: Record<Kind, Family> = { bash: 'command', tool: 'command', read: 'file', search: 'file', edit: 'file', agent: 'agent' }
-const LABEL: Record<Kind, string> = { bash: 'Comando', tool: 'Ferramenta', read: 'Leitura', search: 'Busca', edit: 'Edição', agent: 'Subagente' }
+const LABEL: Record<Kind, string> = { bash: 'Comando', tool: 'Ferramenta', read: 'Leitura', search: 'Busca', edit: 'Edição', agent: 'Ajudante' }
 // Whole class names, so Tailwind finds them.
 const TONE: Record<Family, { text: string; fill: string; hover: string }> = {
   command: {
@@ -98,7 +98,7 @@ const rowClass = computed(() => [
       <IconWorkKind data-test="work-icon" :kind="kind" :size="13" :class="iconTone" />
       <span class="cap w-[5.5rem] shrink-0" :class="tone.text">{{ label ?? LABEL[kind] }}</span>
     </template>
-    <span v-if="tag" data-test="work-tag" :title="tag" class="min-w-0 max-w-[10rem] truncate rounded-full bg-elevated px-2 py-0.5 font-mono text-[0.6875rem] text-fg-muted">{{ tag }}</span>
+    <span v-if="tag" data-test="work-tag" :title="tag" class="min-w-0 max-w-[10rem] truncate rounded-full bg-elevated px-2 py-0.5 font-mono text-xs text-fg-muted">{{ tag }}</span>
     <ModelChip :model="model" />
     <span
       data-test="work-desc"

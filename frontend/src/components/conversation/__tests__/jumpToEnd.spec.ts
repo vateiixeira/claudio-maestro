@@ -66,7 +66,7 @@ describe('Ir para o fim', () => {
   it('aparece neutro, como botão, com "Novidades abaixo" quando chega item novo rolado para cima', async () => {
     const { w, scroller } = await mountScrolled()
     await scrollTo(scroller, 0)
-    expect(jump(w).exists()).toBe(false)
+    expect(jump(w).text()).toBe('Voltar ao fim')
     emit('item.upsert', text('b'), 2)
     await flushPromises()
     const button = jump(w)
@@ -76,7 +76,7 @@ describe('Ir para o fim', () => {
     expect(button.classes()).toContain('bg-card')
     expect(button.classes()).toContain('border-line-strong')
     expect(button.classes()).toContain('text-fg')
-    expect(button.classes()).toContain('min-h-8')
+    expect(button.classes()).toContain('min-h-9')
     expect(button.classes().join(' ')).toContain('focus-visible:outline')
     expect(button.classes()).not.toContain('bg-secondary')
   })
@@ -158,7 +158,7 @@ describe('Ir para o fim', () => {
     await flushPromises()
     await scrollTo(scroller, 1580)
     await scrollTo(scroller, 0)
-    expect(jump(w).exists()).toBe(false)
+    expect(jump(w).text()).toBe('Voltar ao fim')
     emit('item.upsert', text('c'), 3)
     await flushPromises()
     expect(jump(w).text()).toContain('Novidades abaixo')
@@ -312,7 +312,7 @@ describe('acompanhar o texto que vai sendo revelado', () => {
     expect(jump(w).exists()).toBe(false)
   })
 
-  it('quem subiu para ler não é puxado, e o botão não aparece só por isso', async () => {
+  it('quem subiu para ler não é puxado, e o botão só oferece voltar', async () => {
     const { w, scroller } = await mountScrolled()
     const spy = spyScroll(scroller)
     await scrollTo(scroller, nearEnd(120))
@@ -320,7 +320,7 @@ describe('acompanhar o texto que vai sendo revelado', () => {
     await flushPromises()
     expect(spy).not.toHaveBeenCalled()
     expect((scroller.element as HTMLElement).scrollTop).toBe(nearEnd(120))
-    expect(jump(w).exists()).toBe(false)
+    expect(jump(w).text()).toBe('Voltar ao fim')
   })
 
   it('depois de um item novo, o texto revelado se une à rolagem suave em curso', async () => {

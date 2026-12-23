@@ -45,11 +45,11 @@ describe('camadas visuais do chat (opção A)', () => {
     const box = w.find('[data-test="bash-box"]')
     expect(box.classes()).toEqual(expect.arrayContaining(['bg-panel', 'border', 'border-line']))
     const cmd = box.find('[data-test="bash-command"]')
-    expect(cmd.text()).toContain('IN')
+    expect(cmd.text()).toContain('Comando')
     expect(cmd.text()).toContain('ls -la')
     const out = box.find('[data-test="bash-output"]')
     expect(out.classes()).toEqual(expect.arrayContaining(['border-t', 'border-line']))
-    expect(out.text()).toContain('OUT')
+    expect(out.text()).toContain('Saída')
     expect(out.text()).toContain('saida')
   })
 
@@ -67,23 +67,22 @@ describe('camadas visuais do chat (opção A)', () => {
     expect(w.find('.markdown').classes()).not.toContain('max-w-[90ch]')
   })
 
-  it('mensagem do usuário é um balão à direita', () => {
+  it('a mensagem da pessoa abre o pedido como título, sem balão', () => {
     const w = mount(ConversationBlock, { props: { item: { type: 'user', id: 'u', text: 'oi', images: [] } } })
-    expect(w.find('[data-test="user-message-row"]').classes()).toContain('justify-end')
+    expect(w.find('[data-test="user-message-row"]').classes()).toContain('border-t-2')
     const card = w.find('[data-test="user-message-card"]')
-    expect(card.classes()).toEqual(expect.arrayContaining(['bg-primary-tint', 'border-primary/25', 'rounded-br-md']))
+    expect(card.classes().join(' ')).not.toMatch(/bg-primary|justify-end/)
     expect(card.classes()).not.toContain('bg-elevated')
     expect(w.find('[data-test="user-message"]').classes()).toContain('text-fg')
-    // A posição diz quem falou; o leitor de tela ouve o nome.
-    expect(card.find('.sr-only').text()).toBe('Você:')
+    expect(w.text()).toContain('Você')
   })
 
-  it('anexos da mensagem do usuário acompanham o tom verde', () => {
+  it('anexos da mensagem da pessoa são neutros', () => {
     const item = { type: 'user', id: 'u', text: 'oi', images: [{ type: 'image', media_type: 'image/png', size: 2048 }] }
     const w = mount(ConversationBlock, { props: { item: item as never } })
     const chip = w.find('[data-test="attachment"]')
     expect(chip.text()).toContain('Imagem')
-    expect(chip.classes()).toEqual(expect.arrayContaining(['border-primary/25', 'text-fg-muted']))
+    expect(chip.classes()).toEqual(expect.arrayContaining(['border-line-strong', 'text-fg-muted']))
     expect(chip.classes()).not.toContain('bg-panel')
   })
 

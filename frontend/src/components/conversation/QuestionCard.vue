@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconFermata from '../icons/IconFermata.vue'
 import { computed, reactive, ref } from 'vue'
 import { ApiError, answerPrompt, errorMessage } from '../../api/http'
 import type { PermissionPrompt, PromptDecision } from '../../types/conversation'
@@ -53,50 +54,50 @@ async function send(decision: 'answer' | 'deny') {
 </script>
 
 <template>
-  <div data-test="question-card" class="flex flex-col gap-3 rounded-xl border border-secondary/50 bg-panel p-3.5" :class="{ 'animate-decision': live }">
+  <div data-test="question-card" class="flex flex-col gap-3 rounded-xl border border-secondary/60 bg-panel p-4" :class="{ 'animate-decision': live }">
     <div class="flex items-center gap-2">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-secondary" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12" y2="17.01" /></svg>
-      <span class="font-semibold text-secondary-soft">Pergunta do Claude</span>
+      <IconFermata :size="18" class="shrink-0 text-secondary" />
+      <span class="font-semibold text-secondary-soft">Pergunta para você</span>
     </div>
     <fieldset
       v-for="(q, qi) in questions"
       :key="qi"
-      class="m-0 flex flex-col gap-2 rounded-md border border-line bg-bg p-3"
+      class="m-0 flex min-w-0 flex-col gap-2 border-0 border-t border-line p-0 pt-3"
     >
-      <legend class="px-1 text-sm text-fg">
-        <span v-if="q.header" class="mr-2 rounded-full bg-secondary/20 px-1.5 py-0.5 font-mono text-xs text-secondary-soft">{{ q.header }}</span>
+      <legend class="float-left mb-1 w-full p-0 text-[0.9375rem] leading-snug font-medium text-fg">
+        <span v-if="q.header" class="mr-2 rounded-md bg-elevated px-1.5 py-0.5 text-xs font-normal text-fg-muted">{{ q.header }}</span>
         {{ q.question }}
       </legend>
       <label
         v-for="opt in q.options"
         :key="opt.label"
-        class="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 hover:bg-elevated"
+        class="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-line-strong px-3 py-2 hover:bg-card has-[:checked]:border-primary has-[:checked]:bg-card"
       >
         <input
           :type="q.multiSelect ? 'checkbox' : 'radio'"
           :name="`${prompt.prompt_id}-${qi}`"
           :value="opt.label"
           :checked="chosen[qi]?.includes(opt.label)"
-          class="mt-1 accent-secondary"
+          class="mt-1 accent-primary"
           :disabled="sending !== null"
           @change="pick(qi, opt.label, !!q.multiSelect, ($event.target as HTMLInputElement).checked)"
         />
         <span class="flex flex-col">
           <span class="text-sm text-fg">{{ opt.label }}</span>
-          <span v-if="opt.description" class="text-xs text-fg-subtle">{{ opt.description }}</span>
+          <span v-if="opt.description" class="text-[0.8125rem] text-fg-muted">{{ opt.description }}</span>
         </span>
       </label>
-      <label class="flex flex-col gap-1 text-xs text-fg-muted">
+      <label class="flex flex-col gap-1.5 text-sm font-medium text-fg">
         Outra resposta
         <input
           v-model="other[qi]"
           type="text"
           data-test="other-answer"
-          class="h-9 rounded-md border border-line-strong bg-panel px-2.5 text-sm text-fg"
+          class="field h-10 text-sm font-normal"
           :disabled="sending !== null"
           @keydown.enter.prevent="send('answer')"
         />
-        <span v-if="q.multiSelect" data-test="other-hint">Se preenchida, substitui as opções marcadas.</span>
+        <span v-if="q.multiSelect" data-test="other-hint" class="text-[0.8125rem] font-normal text-fg-muted">Se preenchida, substitui as opções marcadas.</span>
       </label>
     </fieldset>
     <p v-if="error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
@@ -104,7 +105,7 @@ async function send(decision: 'answer' | 'deny') {
       <button
         type="button"
         data-test="answer"
-        class="h-11 grow cursor-pointer rounded-lg border-none bg-secondary text-sm font-semibold text-secondary-fg disabled:cursor-default disabled:opacity-60"
+        class="h-11 grow cursor-pointer rounded-lg border-none bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-soft disabled:cursor-default disabled:opacity-60"
         :disabled="sending !== null || !complete"
         @click="send('answer')"
       >
@@ -113,7 +114,7 @@ async function send(decision: 'answer' | 'deny') {
       <button
         type="button"
         data-test="deny"
-        class="h-11 grow cursor-pointer rounded-lg border border-secondary/50 bg-transparent text-sm font-medium text-secondary-soft disabled:cursor-default disabled:opacity-60"
+        class="h-11 grow cursor-pointer rounded-lg border border-line-strong bg-transparent text-sm font-medium text-fg hover:bg-card disabled:cursor-default disabled:opacity-60"
         :disabled="sending !== null"
         @click="send('deny')"
       >

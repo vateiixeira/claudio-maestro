@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import IconFermata from '../icons/IconFermata.vue'
 import { needsYouQueue, nextNeedsYou } from '../../nextNeedsYou'
 import { useSessionsStore } from '../../stores/sessions'
 
@@ -26,13 +27,11 @@ function goNext() {
     :title="`Abrir a próxima conversa que aguarda você, sem contar esta (n). Outras aguardando: ${queue.length}`"
     :aria-label="`Próxima conversa que aguarda você, ${queue.length} ${queue.length === 1 ? 'outra' : 'outras'}`"
     aria-keyshortcuts="n"
-    class="inline-flex h-[30px] shrink-0 items-center gap-[7px] rounded-lg bg-secondary-tint py-0 pr-2 pl-2.5 text-[0.78125rem] font-medium whitespace-nowrap text-secondary-soft hover:brightness-110 focus-visible:outline-2 focus-visible:outline-primary"
+    class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium whitespace-nowrap text-secondary-soft hover:bg-card focus-visible:outline-2 focus-visible:outline-primary pointer-coarse:h-11"
     @click="goNext"
   >
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M5 12h14M13 6l6 6-6 6" />
-    </svg>
-    <span>Próxima</span>
-    <span data-test="next-count" class="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-secondary px-[5px] tabular-nums text-[0.65625rem] font-semibold text-secondary-fg">{{ queue.length }}</span>
+    <IconFermata :size="16" />
+    <span class="max-md:sr-only">Próxima</span>
+    <span data-test="next-count" class="tabular-nums">{{ queue.length }}</span>
   </button>
 </template>

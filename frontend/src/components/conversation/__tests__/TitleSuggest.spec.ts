@@ -71,8 +71,7 @@ describe('botão Sugerir título', () => {
     expect(b.attributes('aria-label')).toBe('Sugerir título')
     expect(b.get('svg').attributes('aria-hidden')).toBe('true')
     const order = w.get('[data-test="header-title"]').html()
-    expect(order.indexOf('breadcrumb')).toBeLessThan(order.indexOf('suggest-title'))
-    expect(order.indexOf('suggest-title')).toBeLessThan(order.indexOf('conversation-title'))
+    expect(order.indexOf('conversation-title')).toBeLessThan(order.indexOf('suggest-title'))
   })
 
   it('clicar no título continua abrindo a edição manual', async () => {

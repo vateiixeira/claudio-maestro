@@ -94,7 +94,7 @@ describe('abrir a conversa na mensagem buscada', () => {
   it('não mostra "Novidades abaixo" depois do salto', async () => {
     const w = await mountThread(items, { find: 'jornada' })
 
-    expect(w.find('[data-test="jump-to-end"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Novidades abaixo')
   })
 
   it('sem a mensagem na conversa, abre no fim, avisa e não rola', async () => {
@@ -191,6 +191,6 @@ describe('corrida entre o salto e o acompanhamento do fim', () => {
     await flushPromises()
 
     expect(el.scrollTop).toBe(2000)
-    expect(w.find('[data-test="jump-to-end"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Novidades abaixo')
   })
 })

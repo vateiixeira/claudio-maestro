@@ -9,6 +9,7 @@ import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
 import { useLabelsStore } from '../../../stores/labels'
 import { useProjectsStore } from '../../../stores/projects'
+import { useNoticeStore } from '../../../stores/notice'
 import { useSessionsStore } from '../../../stores/sessions'
 import { useTerminalStore } from '../../../stores/terminal'
 import { jsonResponse, makeGitRepo, makeGroup, makeLabel, makeProject, makeSession, routeFetch } from '../../../test/factories'
@@ -72,37 +73,39 @@ describe('ícone de estado no cabeçalho', () => {
 })
 
 describe('faixa compacta', () => {
-  it('junta caminho curto e título numa só faixa', () => {
+  it('título e ações numa faixa; o projeto vem embaixo e leva à página dele', () => {
     const wrapper = mountHeader(null)
     const strip = wrapper.get('[data-test="header-strip"]')
-    expect(strip.get('[data-test="breadcrumb"]').text()).toContain('Conversas')
-    expect(strip.get('[data-test="breadcrumb"]').text()).toContain('loja-online')
     expect(strip.find('[data-test="conversation-title"]').exists()).toBe(true)
     expect(strip.get('[data-test="toggle-finished"]').text()).toBe('Finalizar')
     expect(strip.find('[data-test="header-menu"]').exists()).toBe(true)
+    const project = wrapper.get('[data-test="header-meta"] [data-test="header-project"]')
+    expect(project.text()).toBe('loja-online')
+    expect(project.attributes('href')).toBe('/projects/1')
   })
 
-  it('os links da trilha têm alvo de pelo menos 32px de altura', () => {
-    const links = mountHeader(null).get('[data-test="breadcrumb"]').findAll('a')
-    expect(links).toHaveLength(2)
-    for (const link of links) {
-      expect(link.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-8', 'items-center']))
-    }
+  it('no celular as ações da conversa ficam no menu', async () => {
+    const wrapper = mountHeader(null)
+    expect(wrapper.get('[data-test="header-actions-group"]').classes()).toContain('max-sm:hidden')
+    await wrapper.get('[data-test="header-menu"]').trigger('click')
+    for (const name of ['menu-rename', 'menu-mark', 'menu-finish', 'menu-discard', 'menu-terminal']) expect(wrapper.get(`[data-test="${name}"]`).classes(), name).toContain('sm:hidden')
+    await wrapper.get('[data-test="menu-rename"]').trigger('click')
+    expect(wrapper.find('[data-test="title-input"]').exists()).toBe(true)
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
   })
 
   it('sem o caminho (embutida) mostra só o título', () => {
     const wrapper = mountHeader(null, { showPath: false })
-    expect(wrapper.find('[data-test="breadcrumb"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="header-project"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="conversation-title"]').exists()).toBe(true)
   })
 
-  it('o menu e o separador do caminho são SVG, não caracteres', () => {
+  it('o menu é SVG, não caractere', () => {
     const wrapper = mountHeader(null)
     const menu = wrapper.get('[data-test="header-menu"]')
     expect(menu.find('svg[aria-hidden="true"]').exists()).toBe(true)
     expect(menu.text()).toBe('')
     expect(menu.attributes('aria-label')).toBe('Mais ações')
-    expect(wrapper.get('[data-test="breadcrumb"]').text()).not.toContain('›')
     expect(wrapper.text()).not.toMatch(/[⋯›▤]/)
   })
 
@@ -134,32 +137,22 @@ describe('linha de projeto, agrupador, branch e worktree', () => {
     expect(meta.text()).toContain('main')
   })
 
-  it('some com o painel Detalhes aberto, que já mostra isso', () => {
+  it('com o painel Detalhes aberto, que já mostra isso, fica só o projeto', () => {
     const wrapper = mountWithGit({ detailsOpen: true })
-    expect(wrapper.find('[data-test="header-meta"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="header-group"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="header-meta"]').text()).toBe('loja-online')
   })
 
-  it('com a trilha escondida (largura estreita) o projeto aparece na linha de metadados', () => {
-    const wrapper = mountWithGit({ detailsOpen: false })
-    const project = wrapper.get('[data-test="header-meta"] [data-test="header-project"]')
-    expect(project.text()).toContain('loja-online')
-    // Visible only where the breadcrumb is hidden (max-sm).
-    expect(project.classes()).toContain('sm:hidden')
-  })
-
-  it('só com o projeto, a linha existe apenas onde a trilha está escondida', () => {
-    useGitStore(pinia).set(1, [])
+  it('nomeia dois repositórios e conta os outros', () => {
+    useGitStore(pinia).set(1, ['a', 'b', 'c', 'd'].map((branch) => makeGitRepo({ branch, path: `/r/${branch}` })))
     const wrapper = mountHeader(null)
-    const meta = wrapper.get('[data-test="header-meta"]')
-    expect(meta.classes()).toContain('sm:hidden')
-    useGitStore(pinia).set(1, [repo])
-    expect(mountHeader(null).get('[data-test="header-meta"]').classes()).not.toContain('sm:hidden')
+    expect(wrapper.get('[data-test="header-more-repos"]').text()).toBe('mais 2')
   })
 
-  it('no modo embutido mostra também o projeto, que o caminho não mostra', () => {
+  it('no modo embutido não repete o projeto, que é a página em volta', () => {
     const wrapper = mountWithGit({ detailsOpen: false, showPath: false })
-    expect(wrapper.get('[data-test="header-meta"]').text()).toContain('loja-online')
+    expect(wrapper.find('[data-test="header-project"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="header-meta"]').text()).toContain('main')
   })
 })
 
@@ -252,8 +245,8 @@ describe('etiqueta de commits para baixar', () => {
     const tag = mountHeader(null).get('[data-test="header-meta"] [data-test="header-behind"]')
     expect(tag.text()).toBe('3 para baixar')
     expect(tag.attributes('title')).toBe('3 commits para baixar de origin/main, verificado há 2 min')
-    expect(tag.classes()).toEqual(expect.arrayContaining(['rounded-full', 'border-line-strong', 'text-info-soft', 'tabular-nums']))
-    expect(tag.get('svg').attributes('width')).toBe('11')
+    expect(tag.classes()).toEqual(expect.arrayContaining(['text-info-soft', 'tabular-nums']))
+    expect(tag.get('svg').attributes('width')).toBe('12')
   })
 
   it('sai com o painel Detalhes aberto', () => {
@@ -277,14 +270,12 @@ describe('etiqueta de commits para baixar', () => {
 })
 
 describe('etiquetas no cabeçalho', () => {
-  it('mostra as etiquetas ao lado do título, vindas da sessão da lista', () => {
+  it('mostra as etiquetas embaixo do título, vindas da sessão da lista', () => {
     useLabelsStore(pinia).labels = [makeLabel({ id: 1, slug: 'urgente' }), makeLabel({ id: 2, slug: 'backend' })]
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', label_ids: [1, 2] })])
     const w = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
-    const title = w.get('[data-test="header-title"]')
+    const title = w.get('[data-test="header-meta"]')
     expect(title.findAll('[data-test="label-badge"]').map((b) => b.text())).toEqual(['urgente', 'backend'])
-    const html = title.html()
-    expect(html.indexOf('data-test="conversation-title"')).toBeLessThan(html.indexOf('data-test="label-badges"'))
   })
 
   it('sem etiquetas, ou sem a sessão na lista, não mostra nada', () => {
@@ -314,7 +305,7 @@ describe('terminal no cabeçalho', () => {
     expect(store.takeOpenRequest('s1')).toBe(true)
   })
 
-  it('o botão Terminal vem logo antes do espaço do botão de detalhes', () => {
+  it('o botão Terminal vem antes do menu e do botão de detalhes', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1' })])
     const wrapper = mount(ConversationHeader, {
       props: { id: 's1' },
@@ -323,7 +314,7 @@ describe('terminal no cabeçalho', () => {
     })
     const html = wrapper.get('[data-test="header-actions"]').html()
     expect(html.indexOf('data-test="terminal-button"')).toBeLessThan(html.indexOf('data-test="slot-toggle"'))
-    expect(html.indexOf('data-test="header-menu"')).toBeLessThan(html.indexOf('data-test="terminal-button"'))
+    expect(html.indexOf('data-test="terminal-button"')).toBeLessThan(html.indexOf('data-test="header-menu"'))
   })
 
   it('Finalizar sem comando rodando segue direto', async () => {
@@ -347,7 +338,7 @@ describe('terminal no cabeçalho', () => {
     await flushPromises()
     const dialog = wrapper.get('[role="dialog"]')
     expect(dialog.text()).toContain('Finalizar com o terminal rodando?')
-    expect(dialog.text()).toContain('Há um comando rodando no terminal desta sessão. Finalizar encerra o terminal e o comando.')
+    expect(dialog.text()).toContain('Há um comando rodando no terminal desta conversa. Finalizar encerra o terminal e o comando.')
     expect(dialog.get('[data-test="confirm-ok"]').text()).toBe('Finalizar')
     expect(fetchMock).not.toHaveBeenCalled()
 
@@ -407,13 +398,12 @@ describe('sem a organização de agentes', () => {
 describe('grupo de ações da conversa', () => {
   const names = (group: ReturnType<ReturnType<typeof mountHeader>['get']>) => group.findAll('button').map((b) => b.attributes('data-test'))
 
-  it('reúne Marcar, Finalizar e Descartar, nessa ordem, num grupo segmentado', () => {
+  it('reúne Marcar, Finalizar e Descartar, nessa ordem, num grupo', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1' })])
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     const group = wrapper.get('[data-test="header-actions-group"]')
     expect(group.attributes('role')).toBe('group')
     expect(group.attributes('aria-label')).toBe('Ações da conversa')
-    expect(group.classes()).toEqual(expect.arrayContaining(['h-[30px]', 'rounded-lg', 'border-line-strong']))
     expect(names(group)).toEqual(['mark-button', 'toggle-finished', 'header-discard'])
     for (const button of group.findAll('button')) expect(button.find('svg[aria-hidden="true"]').exists()).toBe(true)
     expect(group.get('[data-test="mark-button"]').text()).toBe('Marcar')
@@ -429,32 +419,47 @@ describe('grupo de ações da conversa', () => {
     expect(group.find('[data-test="header-discard"]').exists()).toBe(false)
   })
 
-  it('numa conversa finalizada o segundo botão é Reabrir, em verde', () => {
+  it('numa conversa finalizada o segundo botão é Reabrir', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1', display_state: 'finished' })])
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     const reopen = wrapper.get('[data-test="header-actions-group"] [data-test="toggle-finished"]')
     expect(reopen.text()).toBe('Reabrir')
-    expect(reopen.classes()).toContain('text-ok-soft')
   })
 
-  it('separa os botões por divisória, sem borda própria', () => {
+  it('botões sem borda própria', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1' })])
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     const group = wrapper.get('[data-test="header-actions-group"]')
-    expect(group.classes()).toContain('[&>button+button]:border-l')
     for (const button of group.findAll('button')) {
       expect(button.classes()).not.toContain('border')
       expect(button.classes()).toContain('text-fg-muted')
     }
   })
 
-  it('"⋯" e terminal são ícones de 30px com raio 8, sem borda', () => {
+  it('"⋯" e terminal são ícones sem borda, com alvo de 44px no toque', () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 's1' })])
     const wrapper = mount(ConversationHeader, { props: { id: 's1' }, global: { plugins: [pinia, router] } })
     for (const test of ['header-menu', 'terminal-button']) {
       const button = wrapper.get(`[data-test="${test}"]`)
-      expect(button.classes()).toEqual(expect.arrayContaining(['size-[30px]', 'rounded-lg']))
+      expect(button.classes()).toEqual(expect.arrayContaining(['size-9', 'pointer-coarse:size-11', 'rounded-lg']))
       expect(button.classes()).not.toContain('border')
     }
+  })
+})
+
+describe('sem confirmação, com "Desfazer"', () => {
+  it('descartar age na hora e o aviso devolve a marcação que havia', async () => {
+    const wrapper = mountHeader(null)
+    const sessions = useSessionsStore(pinia)
+    const setMark = vi.spyOn(sessions, 'setMark').mockResolvedValue()
+    await wrapper.get('[data-test="header-discard"]').trigger('click')
+    await flushPromises()
+    expect(setMark).toHaveBeenLastCalledWith('s1', 'discarded')
+    const notice = useNoticeStore(pinia)
+    expect(notice.message).toBe('Conversa descartada.')
+    expect(notice.action?.label).toBe('Desfazer')
+    notice.runAction()
+    await flushPromises()
+    expect(setMark).toHaveBeenLastCalledWith('s1', null)
   })
 })

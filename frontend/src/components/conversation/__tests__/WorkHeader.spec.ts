@@ -77,7 +77,7 @@ describe('WorkHeader: linha', () => {
 describe('WorkHeader: conteúdo', () => {
   it('rótulo padrão por tipo, com largura fixa', () => {
     const names: Array<[Kind, string]> = [
-      ['bash', 'Comando'], ['tool', 'Ferramenta'], ['read', 'Leitura'], ['search', 'Busca'], ['edit', 'Edição'], ['agent', 'Subagente'],
+      ['bash', 'Comando'], ['tool', 'Ferramenta'], ['read', 'Leitura'], ['search', 'Busca'], ['edit', 'Edição'], ['agent', 'Ajudante'],
     ]
     for (const [kind, name] of names) expect(mountHeader({ kind }).find('.cap').text()).toBe(name)
     const cap = mountHeader().find('.cap')
@@ -106,7 +106,7 @@ describe('WorkHeader: conteúdo', () => {
     expect(mountHeader().find('[data-test="work-tag"]').exists()).toBe(false)
     const tag = mountHeader({ tag: 'Explore' }).find('[data-test="work-tag"]')
     expect(tag.text()).toBe('Explore')
-    expect(tag.classes()).toEqual(expect.arrayContaining(['rounded-full', 'bg-elevated', 'font-mono', 'text-[0.6875rem]']))
+    expect(tag.classes()).toEqual(expect.arrayContaining(['rounded-full', 'bg-elevated', 'font-mono', 'text-xs']))
   })
 
   it('em linha estreita a descrição cede primeiro (base 0), depois o tag; o modelo e o estado não encolhem', () => {

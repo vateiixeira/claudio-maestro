@@ -410,7 +410,7 @@ describe('corpo da conversa', () => {
       'GET /api/sessions/s1': () => jsonResponse(makeSnapshot({ history_truncated: true, items: [text('a', 'x') as never] } as never)),
     }))
     const w = await mountView()
-    expect(w.find('[data-test="history-truncated"]').text()).toBe('Mostrando as mensagens mais recentes.')
+    expect(w.find('[data-test="history-truncated"]').text()).toBe('Mostrando só as mensagens mais recentes.')
   })
 
 })

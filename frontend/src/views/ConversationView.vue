@@ -226,7 +226,7 @@ watch(() => changesPanel.sessionId === props.id && changesPanel.edit != null, (o
               :aria-pressed="detailsOpen"
               aria-label="Mostrar ou esconder detalhes"
               title="Mostrar ou esconder detalhes"
-              class="flex size-[30px] shrink-0 items-center justify-center rounded-lg hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+              class="flex size-9 shrink-0 items-center justify-center rounded-lg hover:bg-card pointer-coarse:size-11 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
               :class="detailsOpen ? 'bg-card text-fg' : 'text-fg-muted'"
               @click="toggleDetails"
             >

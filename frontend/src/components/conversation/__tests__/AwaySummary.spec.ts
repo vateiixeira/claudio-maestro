@@ -61,21 +61,21 @@ describe('card "Enquanto você estava fora"', () => {
     stub(OFF, null)
     const w = await mountCard()
     expect(w.find('[data-test="away-title"]').text()).toBe('Enquanto você estava fora, há 42 min')
-    expect(w.find('[data-test="away-title"]').classes()).toContain('cap')
-    expect(w.find('[data-test="away-counts"]').text()).toBe('2 turnos, 14 ações, 3 arquivos alterados')
+    expect(w.find('[data-test="away-title"]').classes()).toContain('text-base')
+    expect(w.find('[data-test="away-counts"]').text()).toBe('2 pedidos, 14 passos, 3 arquivos alterados')
   })
 
   it('usa o singular e esconde o que é zero', async () => {
     stub(OFF, null)
     const w = await mountCard({ turns: 1, actions: 1, files: 0 })
-    expect(w.find('[data-test="away-counts"]').text()).toBe('1 turno, 1 ação')
+    expect(w.find('[data-test="away-counts"]').text()).toBe('1 pedido, 1 passo')
   })
 
   it('usa a aparência de painel do desenho', async () => {
     stub(OFF, null)
     const w = await mountCard()
     const root = w.find('[data-test="away-summary"]')
-    expect(root.classes()).toEqual(expect.arrayContaining(['bg-panel', 'border-line-strong', 'rounded-xl']))
+    expect(root.classes()).toEqual(expect.arrayContaining(['bg-panel', 'border-line', 'rounded-xl']))
   })
 
   it('o × avisa que foi fechado', async () => {
@@ -110,7 +110,7 @@ describe('card "Enquanto você estava fora"', () => {
       expect(pending.text()).toContain('Ordenar por nome')
       expect(pending.text()).toContain('Testar o filtro')
       expect(pending.classes()).toContain('text-fg')
-      expect(pending.find('[data-test="away-pending-title"]').classes()).toContain('text-secondary-soft')
+      expect(pending.find('[data-test="away-pending-title"]').classes()).toContain('font-semibold')
       expect(w.find('[data-test="away-digest-age"]').text()).toBe('Resumo de há 5 min')
     })
 
@@ -121,7 +121,7 @@ describe('card "Enquanto você estava fora"', () => {
       expect(w.findAll('[data-test="away-done"] li')).toHaveLength(4)
       expect(w.find('[data-test="away-done"]').text()).toContain('Item 7')
       expect(w.find('[data-test="away-done"]').text()).not.toContain('Item 1')
-      expect(w.find('[data-test="away-done-more"]').text()).toBe('+ 3 antes')
+      expect(w.find('[data-test="away-done-more"]').text()).toBe('e mais 3 antes')
     })
 
     it('sem nada pendente a coluna Falta diz isso', async () => {

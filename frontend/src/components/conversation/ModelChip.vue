@@ -13,6 +13,6 @@ const label = computed(() => (props.model ? formatModelName(props.model) : ''))
     v-if="model"
     data-test="model-chip"
     :title="model"
-    class="shrink-0 max-w-[8rem] truncate rounded-full border border-line px-1.5 py-px font-mono text-[0.625rem] text-fg-subtle"
+    class="shrink-0 max-w-[8rem] truncate rounded-full border border-line px-1.5 py-px font-mono text-xs text-fg-subtle"
   >{{ label }}</span>
 </template>

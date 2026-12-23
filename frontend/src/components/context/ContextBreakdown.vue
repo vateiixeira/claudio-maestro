@@ -224,10 +224,10 @@ function separated(index: number): boolean {
       </template>
     </ul>
 
-    <p v-if="codex && total" data-test="codex-context-note" class="m-0 mt-2.5 text-[0.71875rem] text-fg-subtle">
+    <p v-if="codex && total" data-test="codex-context-note" class="m-0 mt-2.5 text-xs text-fg-subtle">
       Última chamada do modelo. Tokens em cache ocupam espaço na janela.
     </p>
-    <p v-if="measuredLabel" data-test="ctx-measured" class="m-0 text-[0.71875rem] text-fg-subtle" :class="layout ? 'mt-2.5' : ''">{{ measuredLabel }}</p>
-    <p v-if="message" data-test="ctx-message" role="status" class="m-0 text-[0.71875rem] text-fg-subtle" :class="layout ? 'mt-2.5' : ''">{{ message }}</p>
+    <p v-if="measuredLabel" data-test="ctx-measured" class="m-0 text-xs text-fg-subtle" :class="layout ? 'mt-2.5' : ''">{{ measuredLabel }}</p>
+    <p v-if="message" data-test="ctx-message" role="status" class="m-0 text-xs text-fg-subtle" :class="layout ? 'mt-2.5' : ''">{{ message }}</p>
   </div>
 </template>

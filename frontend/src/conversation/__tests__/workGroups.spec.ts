@@ -17,7 +17,7 @@ function rowOf(item: ToolItem) {
 describe('GROUP_LABEL', () => {
   it('um rótulo no plural por tipo', () => {
     expect(GROUP_LABEL).toEqual({
-      bash: 'Comandos', read: 'Leituras', search: 'Buscas', edit: 'Edições', tool: 'Ferramenta', agent: 'Subagentes',
+      bash: 'Comandos', read: 'Leituras', search: 'Buscas', edit: 'Edições', tool: 'Ferramenta', agent: 'Ajudantes',
     })
   })
 })

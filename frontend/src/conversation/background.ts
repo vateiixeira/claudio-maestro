@@ -11,9 +11,9 @@ export function backgroundState(item: ToolItem): BackgroundState | null {
 }
 
 export const BACKGROUND_LABEL: Record<BackgroundState, string> = {
-  running: 'Em background',
+  running: 'Em segundo plano',
   completed: 'Concluído',
   failed: 'Falhou',
   stopped: 'Parado',
-  unknown: 'Em background',
+  unknown: 'Em segundo plano',
 }

@@ -372,13 +372,13 @@ describe('chat de um bot', () => {
 
   it('sem descrição usa o subtítulo padrão', async () => {
     const w = await mountThread([], { botRow: { description: null } })
-    expect(w.get('[data-test="bot-chat-empty"]').text()).toContain('Pergunte qualquer coisa a Ana. Ele lembra do que importa entre os chats.')
+    expect(w.get('[data-test="bot-chat-empty"]').text()).toContain('Pergunte qualquer coisa a Ana. Ele lembra do que importa de uma conversa para outra.')
   })
 
   it('conversa que não é de bot mantém a tela vazia de sempre', async () => {
     const w = await mountThread([], { bot: null })
     expect(w.find('[data-test="bot-chat-empty"]').exists()).toBe(false)
-    expect(w.text()).toContain('Nenhuma mensagem ainda. Escreva abaixo para começar.')
+    expect(w.text()).toContain('O que vamos fazer?')
   })
 
   it('o primeiro kickoff é "Bot criado" e os seguintes dizem o nome do bot', async () => {
@@ -408,7 +408,7 @@ describe('chat de um bot', () => {
     expect(w0.find('textarea').exists()).toBe(true)
     useBotsStore(pinia).chats = { b1: [makeBotChat({ id: 'chat:s1', sessionId: 's1', home: false, closed: true })] }
     await flushPromises()
-    expect(w0.get('[data-test="composer-closed"]').text()).toBe('Chat fechado. Ele não recebe mais mensagens.')
+    expect(w0.get('[data-test="composer-closed"]').text()).toBe('Conversa encerrada. Ela não recebe mais mensagens.')
     expect(w0.find('textarea').exists()).toBe(false)
     expect(w0.text()).toContain('Resposta')
   })
@@ -416,7 +416,7 @@ describe('chat de um bot', () => {
   it('o "só leitura" vem de session.bot.closed, sem a lista de chats ter lido os fechados (link frio)', async () => {
     const w = await mountThread([reply()], { bot: botSession({ home: false, closed: true }), botRow: { id: 'b1' } })
     expect(useBotsStore(pinia).chats).toEqual({})
-    expect(w.get('[data-test="composer-closed"]').text()).toBe('Chat fechado. Ele não recebe mais mensagens.')
+    expect(w.get('[data-test="composer-closed"]').text()).toBe('Conversa encerrada. Ela não recebe mais mensagens.')
     expect(w.find('textarea').exists()).toBe(false)
   })
 
@@ -471,7 +471,7 @@ describe('chat de um bot', () => {
     bots.settings = { ...bots.settings, enabled: false }
     await flushPromises()
     expect(w.find('[data-test="bot-chat-empty"]').exists()).toBe(false)
-    expect(w.text()).toContain('Nenhuma mensagem ainda. Escreva abaixo para começar.')
+    expect(w.text()).toContain('O que vamos fazer?')
   })
 
   it('bot ativo mantém o compositor', async () => {

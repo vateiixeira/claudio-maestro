@@ -30,10 +30,10 @@ watch(() => props.approval.detail, async () => { await nextTick(); measure() })
     <div class="flex items-start gap-2">
       <IconFermata :size="16" class="mt-0.5 shrink-0 text-secondary" />
       <div class="flex min-w-0 grow flex-col">
-        <span class="font-semibold text-secondary-soft">{{ approval.title || 'Um worker pede permissão' }}</span>
+        <span class="font-semibold text-secondary-soft">{{ approval.title || 'Um ajudante pede permissão' }}</span>
         <span v-if="approval.taskTitle" data-test="worker-approval-task" class="truncate text-xs text-fg-muted">{{ approval.taskTitle }}</span>
       </div>
-      <span v-if="approval.tool" class="shrink-0 font-mono text-xs text-secondary-soft">{{ approval.tool }}</span>
+      <span v-if="approval.tool" class="shrink-0 font-mono text-xs text-fg-muted">{{ approval.tool }}</span>
     </div>
     <div v-if="approval.detail" class="flex flex-col items-start gap-1">
       <!-- The frame has the padding; the clamp is on the text inside it, or a piece of the seventh line shows in the padding. -->
@@ -57,20 +57,20 @@ watch(() => props.approval.detail, async () => { await nextTick(); measure() })
         @click="expanded = !expanded"
       >{{ expanded ? 'Mostrar menos' : 'Mostrar mais' }}</button>
     </div>
-    <p v-if="approval.reason" data-test="worker-approval-reason" class="m-0 text-xs text-secondary-soft">Motivo: {{ approval.reason }}</p>
+    <p v-if="approval.reason" data-test="worker-approval-reason" class="m-0 text-sm text-fg-muted">Motivo: {{ approval.reason }}</p>
     <p v-if="error" data-test="worker-approval-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
     <div class="flex gap-2">
       <button
         type="button"
         data-test="worker-approval-allow"
-        class="h-11 grow cursor-pointer rounded-lg border-none bg-secondary text-sm font-semibold text-secondary-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
+        class="h-11 grow cursor-pointer rounded-lg border-none bg-primary text-sm font-semibold text-primary-fg hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
         :disabled="busy"
         @click="$emit('answer', 'allow')"
       >Permitir</button>
       <button
         type="button"
         data-test="worker-approval-deny"
-        class="h-11 grow cursor-pointer rounded-lg border border-secondary/50 bg-transparent text-sm font-medium text-secondary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
+        class="h-11 grow cursor-pointer rounded-lg border border-line-strong bg-transparent text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-60"
         :disabled="busy"
         @click="$emit('answer', 'deny')"
       >Negar</button>

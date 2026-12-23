@@ -61,7 +61,7 @@ const meta = computed(() => (!props.item.result && !props.item.result_missing &&
           <span
             data-test="bash-background"
             :data-status="background"
-            class="flex shrink-0 items-center gap-1.5 font-mono text-[0.6875rem]"
+            class="flex shrink-0 items-center gap-1.5 font-mono text-xs"
             :class="background === 'running' ? 'text-ok-soft' : background === 'completed' ? 'text-ok-soft' : background === 'failed' ? 'text-diff-del-fg' : 'text-fg-subtle'"
           >
             <span v-if="background === 'running'" data-test="bash-background-dot" class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-ok motion-reduce:animate-none" aria-hidden="true" />
@@ -69,10 +69,10 @@ const meta = computed(() => (!props.item.result && !props.item.result_missing &&
           </span>
         </template>
       </WorkHeader>
-      <BashPane data-test="bash-command" label="IN" name="Comando" copy-label="Copiar comando" :text="command" :preview="2" class="border-t border-line" />
+      <BashPane data-test="bash-command" name="Comando" copy-label="Copiar comando" :text="command" :preview="2" class="border-t border-line" />
       <div v-if="!running && output" data-test="bash-output" class="border-t border-line">
         <div :data-test="isError ? 'tool-error' : 'tool-output'">
-          <BashPane label="OUT" name="Saída" copy-label="Copiar saída" :text="output" :preview="isError ? 12 : 4" :error="isError" />
+          <BashPane name="Saída" copy-label="Copiar saída" :text="output" :preview="isError ? 12 : 4" :error="isError" />
         </div>
       </div>
     </div>

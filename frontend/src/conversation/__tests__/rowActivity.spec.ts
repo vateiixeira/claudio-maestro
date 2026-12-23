@@ -54,7 +54,7 @@ describe('sessionActivity', () => {
           { kind: 'subagent', label: 'Revisar o diff', since: since(10) },
         ],
       })
-      expect(sessionActivity(session, NOW)).toEqual({ kind: 'background', text: `2 comandos, 1 subagente, desde ${at(since(30))}`, title: 'pnpm dev' })
+      expect(sessionActivity(session, NOW)).toEqual({ kind: 'background', text: `2 comandos, 1 ajudante, desde ${at(since(30))}`, title: 'pnpm dev' })
     })
 
     it('usa o singular e conta monitores', () => {

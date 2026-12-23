@@ -81,7 +81,7 @@ describe('workRow', () => {
 
   it('identifica a colaboração antiga do Codex sem contá-la como subagente', () => {
     expect(workRow(tool('c', 'Codex: subagente', { tool: 'wait', prompt: null }), false))
-      .toMatchObject({ kind: 'tool', desc: 'Aguardar subagentes', mono: false })
+      .toMatchObject({ kind: 'tool', desc: 'Esperar os ajudantes', mono: false })
   })
 
   it('mostra o arquivo e a quantidade de outros arquivos numa edição do Codex', () => {
@@ -126,13 +126,13 @@ describe('workCaption', () => {
       tool('f', 'Read'), tool('g', 'Grep'), tool('h', 'mcp__s__t'),
       tool('i', 'Bash', {}, { result: failed }), tool('j', 'Edit', {}, { result: failed }),
     ]
-    expect(workCaption(items, false)).toBe('Executou 3 comandos, fez 1 leitura, fez 3 edições, fez 1 busca, usou 1 ferramenta, executou 1 subagente')
+    expect(workCaption(items, false)).toBe('Executou 3 comandos, fez 1 leitura, fez 3 edições, fez 1 busca, usou 1 ferramenta, executou 1 ajudante')
   })
 
   it('a atividade substitui o resumo enquanto executa', () => {
     const items = [tool('a', 'Read'), tool('b', 'Bash', {}, { result: null })]
     expect(workCaption(items, true)).toBe('Comando')
-    expect(workCaption(items, false)).toBe('Fez 1 leitura, 1 ação sem resultado')
+    expect(workCaption(items, false)).toBe('Fez 1 leitura, 1 passo sem resultado')
   })
 })
 
@@ -146,13 +146,13 @@ describe('workActivity', () => {
       tool('a', 'Bash', { command: 'sleep 9' }, { result: null }),
       tool('b', 'Read', { file_path: '/p/a.py' }, { result: null }),
     ]
-    expect(workActivity(items, true)).toBe('Leitura, /p/a.py')
+    expect(workActivity(items, true)).toBe('Lendo /p/a.py')
   })
 
   it('de subagente, usa a última atividade dele', () => {
     const item = tool('a', 'Agent', { description: 'd' }, { subagent: sub('running', { last_activity: 'Grep foo' }) })
-    expect(workActivity([item], true)).toBe('Subagente, Grep foo')
-    expect(workActivity([tool('a', 'Agent', {}, { subagent: sub('running') })], true)).toBe('Subagente, achar o bug')
+    expect(workActivity([item], true)).toBe('Ajudante: Grep foo')
+    expect(workActivity([tool('a', 'Agent', {}, { subagent: sub('running') })], true)).toBe('Ajudante: achar o bug')
   })
 })
 
@@ -214,7 +214,7 @@ describe('ferramenta esperando o usuário', () => {
   })
 
   it('a linha de atividade do bloco fechado continua dizendo qual é a ação', () => {
-    expect(workActivity([pending()], true, waiting)).toBe('Comando, rm -rf x')
+    expect(workActivity([pending()], true, waiting)).toBe('Rodando rm -rf x')
   })
 })
 

@@ -9,7 +9,7 @@ import { workKind, workRow, type WorkKind } from './work'
 // how long it took and the files and subagents it produced.
 
 export const GROUP_LABEL: Record<WorkKind, string> = {
-  bash: 'Comandos', read: 'Leituras', search: 'Buscas', edit: 'Edições', tool: 'Ferramenta', agent: 'Subagentes',
+  bash: 'Comandos', read: 'Leituras', search: 'Buscas', edit: 'Edições', tool: 'Ferramenta', agent: 'Ajudantes',
 }
 
 export interface WorkGroup<R> {

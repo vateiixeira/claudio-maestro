@@ -10,7 +10,7 @@ describe('WorkStatus', () => {
     const w = mountStatus({ status: 'ok' })
     expect(w.attributes('data-test')).toBe('work-status')
     expect(w.attributes('data-status')).toBe('ok')
-    expect(w.classes()).toEqual(expect.arrayContaining(['font-mono', 'text-[0.6875rem]']))
+    expect(w.classes()).toEqual(expect.arrayContaining(['font-mono', 'text-xs']))
   })
 
   it('ok: visto verde e o meta em fg-subtle', () => {

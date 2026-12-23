@@ -25,8 +25,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const countsText = computed(() => {
   const { turns, actions, files } = props.counts
   const parts: string[] = []
-  if (turns) parts.push(plural(turns, 'turno', 'turnos'))
-  if (actions) parts.push(plural(actions, 'ação', 'ações'))
+  if (turns) parts.push(plural(turns, 'pedido', 'pedidos'))
+  if (actions) parts.push(plural(actions, 'passo', 'passos'))
   if (files) parts.push(plural(files, 'arquivo alterado', 'arquivos alterados'))
   return parts.join(', ')
 })
@@ -57,9 +57,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <section data-test="away-summary" aria-labelledby="away-title" class="flex flex-col gap-3 rounded-xl border border-line-strong bg-panel p-3.5">
+  <section data-test="away-summary" aria-labelledby="away-title" class="flex flex-col gap-3 rounded-xl border border-line bg-panel p-4">
     <header class="flex items-center gap-2">
-      <h2 id="away-title" data-test="away-title" class="cap m-0 min-w-0 grow truncate text-fg-subtle">{{ title }}</h2>
+      <h2 id="away-title" data-test="away-title" class="m-0 min-w-0 grow truncate text-base font-semibold text-fg">{{ title }}</h2>
       <button
         type="button"
         data-test="away-close"
@@ -76,20 +76,20 @@ onMounted(() => {
 
     <div v-if="showColumns" class="grid gap-3 sm:grid-cols-2">
       <div data-test="away-done" class="flex min-w-0 flex-col gap-1 text-fg-muted">
-        <p class="cap m-0">Feito</p>
-        <ul v-if="doneShown.length" class="m-0 flex list-none flex-col gap-0.5 p-0 text-[0.8125rem] leading-normal">
+        <p class="m-0 text-sm font-semibold text-fg">Feito</p>
+        <ul v-if="doneShown.length" class="m-0 flex list-none flex-col gap-0.5 p-0 text-sm leading-normal">
           <li v-for="(item, i) in doneShown" :key="i" class="min-w-0">{{ item }}</li>
         </ul>
-        <p v-else class="m-0 text-[0.8125rem]">Nada concluído ainda</p>
-        <p v-if="doneHidden > 0" data-test="away-done-more" class="m-0 text-xs text-fg-subtle">+ {{ doneHidden }} antes</p>
+        <p v-else class="m-0 text-sm">Nada concluído ainda</p>
+        <p v-if="doneHidden > 0" data-test="away-done-more" class="m-0 text-xs text-fg-subtle">e mais {{ doneHidden }} antes</p>
       </div>
       <div data-test="away-pending" class="flex min-w-0 flex-col gap-1 text-fg">
-        <p data-test="away-pending-title" class="cap m-0 text-secondary-soft">Falta</p>
-        <ul v-if="pendingShown.length" class="m-0 flex list-none flex-col gap-0.5 p-0 text-[0.8125rem] leading-normal">
+        <p data-test="away-pending-title" class="m-0 text-sm font-semibold text-fg">Falta</p>
+        <ul v-if="pendingShown.length" class="m-0 flex list-none flex-col gap-0.5 p-0 text-sm leading-normal">
           <li v-for="(item, i) in pendingShown" :key="i" class="min-w-0">{{ item }}</li>
         </ul>
-        <p v-else class="m-0 text-[0.8125rem] text-fg-muted">Nada pendente</p>
-        <p v-if="pendingHidden > 0" data-test="away-pending-more" class="m-0 text-xs text-fg-subtle">+ {{ pendingHidden }} depois</p>
+        <p v-else class="m-0 text-sm text-fg-muted">Nada pendente</p>
+        <p v-if="pendingHidden > 0" data-test="away-pending-more" class="m-0 text-xs text-fg-subtle">e mais {{ pendingHidden }} depois</p>
       </div>
     </div>
 
@@ -100,7 +100,7 @@ onMounted(() => {
       <button
         type="button"
         data-test="away-digest-request"
-        class="h-8 cursor-pointer rounded-md border border-line-strong px-2.5 text-xs font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="h-9 cursor-pointer rounded-lg border border-line-strong px-3 text-sm font-medium text-fg hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :disabled="pending"
         @click="store.request(sessionId)"
       >{{ pending ? 'Resumindo…' : 'Resumir agora' }}</button>
@@ -108,13 +108,13 @@ onMounted(() => {
       <button
         type="button"
         data-test="away-view-changes"
-        class="h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+        class="h-9 cursor-pointer rounded-lg px-3 text-sm font-medium text-fg-muted hover:bg-card hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
         @click="$emit('view-changes')"
       >Ver alterações</button>
       <button
         type="button"
         data-test="away-jump"
-        class="h-8 cursor-pointer rounded-md border border-line-strong bg-card px-2.5 text-xs font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+        class="h-9 cursor-pointer rounded-lg border border-line-strong bg-card px-3 text-sm font-medium text-fg hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
         @click="$emit('jump-to-end')"
       >Ir para o fim</button>
     </footer>
