@@ -326,6 +326,37 @@ test.describe('execuções do bot na Conversa principal', () => {
       }
     })
 
+    test(`em ${width} px a rolagem não pula quando chega um resultado com a pessoa lendo uma resposta longa`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height: 844 })
+      const bot = await createBot(page, baseURL, `Bot Leitura ${width}`)
+      try {
+        const long = Array.from({ length: 80 }, (_, i) => `linha ${i + 1}`).join('\n\n')
+        const sent = await page.request.post(`/api/sessions/${bot.chat_session_id}/messages`, { headers: headers(baseURL), data: { text: long } })
+        expect(sent.ok(), await sent.text()).toBeTruthy()
+        await page.goto(`/bots/${bot.id}`)
+        const scroller = page.getByTestId('conversation-scroller')
+        await expect(page.getByText('linha 80').last()).toBeVisible()
+        await expect(page.getByTestId('turn-end').last()).toBeVisible()
+        await scroller.hover()
+        await page.mouse.wheel(0, -700)
+        const top = () => scroller.evaluate((el) => el.scrollTop)
+        await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(300)
+        let before = -1
+        await expect.poll(async () => { const now = await top(); const still = now === before; before = now; return still }, { intervals: [200] }).toBe(true)
+
+        const ends = await page.getByTestId('turn-end').count()
+        await startRun(page, baseURL, bot, 'Resumo longo', 'Faça o resumo do dia')
+        await expect(page.locator('[data-test="automation-row"]').filter({ hasText: 'Resultado de "Resumo longo"' })).toHaveCount(1)
+        await expect(page.getByTestId('turn-end')).toHaveCount(ends + 1)
+        expect(Math.abs(await top() - before)).toBeLessThanOrEqual(2)
+        // De volta ao fim, o resultado está lá.
+        await page.getByTestId('jump-to-end').click()
+        await expect(page.getByTestId('turn-end').last()).toBeInViewport()
+      } finally {
+        await remove(page, baseURL, bot.id)
+      }
+    })
+
     test(`em ${width} px a rolagem não pula quando um cartão entra ou some com a pessoa lendo acima`, async ({ page, context, baseURL }) => {
       test.setTimeout(60_000)
       await page.setViewportSize({ width, height: 844 })

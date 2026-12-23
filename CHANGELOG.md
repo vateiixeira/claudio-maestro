@@ -70,6 +70,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 - Subir na conversa enquanto o agente trabalha não puxa mais de volta ao fim, e a barra de pedidos mantém o pedido que você escolheu.
 - No celular, o nome do modelo e as outras opções da conversa aparecem inteiros ao lado do campo, e os textos de exemplo das buscas cabem na tela.
 - O menu `/` do Codex agora sugere `/goal`, `/plan`, `/review` e `/compact` em conversas novas e abertas. Use `/goal <objetivo>` para definir uma meta, `/goal` para consultar e `/goal pause`, `/goal resume` ou `/goal clear` para pausar, retomar ou remover.
+- A tela não pula mais quando chega um turno novo, como o resultado de uma automação do bot, enquanto você lê uma resposta longa mais acima: ela só se recolhe depois que você volta ao fim e a conversa segue.
 
 ## [0.14.0] - 2026-12-14
 

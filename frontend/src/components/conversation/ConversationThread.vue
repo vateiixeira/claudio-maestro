@@ -213,7 +213,10 @@ const unfolded = reactive(new Set<string>())
 // Turns whose whole score (a line per kind of work) the person opened; closed, one thin line at the top of the answer stands for it.
 const scoreOpen = reactive(new Set<string>())
 const toggleIn = (set: Set<string>, key: string) => { if (!set.delete(key)) set.add(key) }
-watch(() => props.id, () => { unfolded.clear(); scoreOpen.clear() })
+// Turns that stopped being the last while the person read further up: folding one would pull the text from under their eyes,
+// so it stays as it was until a turn arrives with the person at the end.
+const heldOpen = reactive(new Set<string>())
+watch(() => props.id, () => { unfolded.clear(); scoreOpen.clear(); heldOpen.clear() })
 // The lines the orchestration left in the conversation of a coordinator (a worker started, a request answered); only it
 // has them. The dock of the conversation keeps the store reading.
 const orchestration = useOrchestrationStore()
@@ -244,6 +247,7 @@ const turns = computed(() => {
     const endedAt = done && last && result?.duration_ms != null && turn.user?.at != null ? turn.user.at + result.duration_ms / 1000 : null
     const score = done ? finishedScore(turn, endedAt) : null
     const answer = answerIndex(turn)
+    const past = done && !last && !heldOpen.has(turnKey(turn))
     const answerItem = answer >= 0 ? turn.entries[answer]! : null
     const seconds = score ? score.end - score.start : 0
     const first = turn.entries[0]
@@ -258,7 +262,7 @@ const turns = computed(() => {
       queued, replied, startedAt: at != null ? clockTime(at) : '',
       ended: done && !queued && (!silent || waiting || failed || !!summary),
       joined: !!before && isOwnMessage(turn.user) && isOwnMessage(before.user) && nothingIn(index - 1) && days[index]!.before === null,
-      key: turnKey(turn), score, foldable: done && !last && answer > 0, answer,
+      key: turnKey(turn), score, past, foldable: past && answer > 0, answer,
       answerText: done && answerItem?.kind === 'item' && answerItem.item.type === 'text' ? answerItem.item.text : '',
       took: seconds >= 1 ? formatRunningTime(seconds) : '', endedAt: score?.end ?? null,
       turn, done, last, waiting, summary, stats, failed,
@@ -699,12 +703,18 @@ function onTurnKey(event: KeyboardEvent) {
 }
 onMounted(() => document.addEventListener('keydown', onTurnKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onTurnKey))
+const sendingOwn = () => Date.now() - ownSendAt < OWN_SEND_WINDOW_MS
+watch(() => currentWork.value?.key, (_, before) => {
+  noticeMoveUp()
+  if (atBottom.value || sendingOwn()) heldOpen.clear()
+  else if (before !== undefined) heldOpen.add(before)
+})
 watch(
   () => [conv.value?.seq, conv.value?.items.length, requestCount.value],
   async ([, items, prompts], [, itemsBefore, promptsBefore]) => {
     noticeMoveUp()
     const own = (items ?? 0) > (itemsBefore ?? 0)
-      && Date.now() - ownSendAt < OWN_SEND_WINDOW_MS
+      && sendingOwn()
       && conv.value?.items[conv.value.items.length - 1]?.type === 'user'
     if (own) {
       ownSendAt = 0
@@ -802,7 +812,7 @@ function resolvePrompt(promptId: string) {
           <BotFirstScreen v-if="chatBot && showFirstScreen" :bot="chatBot" :started="kickoffSent" :failed="conv.state === 'error'" />
           <BotChatEmpty v-else-if="chatBot && rows.length === 0" :bot="chatBot" :description="chatBot.description" />
           <ConversationStart v-else-if="rows.length === 0" :project-id="conv.projectId ?? null" :agent="agent" @use="reuse" />
-          <template v-for="({ key, turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks, score, foldable, answer, answerText, took, endedAt, days, replied, startedAt, ended, joined }) in turns" :key="key">
+          <template v-for="({ key, turn, done, last, waiting, summary, stats, failed, tasks, showTasks, marks, score, past, foldable, answer, answerText, took, endedAt, days, replied, startedAt, ended, joined }) in turns" :key="key">
             <DayMark v-if="days.before !== null" :at="days.before" />
             <section :aria-label="turn.user ? `Pedido ${turn.number}` : 'Início da conversa'" class="flex min-w-0 flex-col gap-5" :class="{ '-mt-7': joined }">
               <div v-if="turn.user" data-test="turn-separator" data-turn-anchor tabindex="-1" class="flex min-w-0 scroll-mt-12 flex-col gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
@@ -855,7 +865,7 @@ function resolvePrompt(promptId: string) {
                   :started-at="replied ? startedAt : ''"
                   :copied-below="ended && !waiting && answerText ? answer : undefined"
                   :fold-until="foldable && !unfolded.has(key) ? answer : 0"
-                  :fold-text="done && !last"
+                  :fold-text="past"
                   @toggle="toggleBlock"
                   @reveal="onReveal"
                   @unfold="unfolded.add(key)"

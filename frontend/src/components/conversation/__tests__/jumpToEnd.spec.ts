@@ -368,3 +368,42 @@ describe('erro de carga em vermelho', () => {
     expect(alert.classes()).not.toContain('text-secondary-soft')
   })
 })
+
+describe('Resposta que deixa de ser a última', () => {
+  const user = (id: string) => ({ type: 'user', id, text: `pedido ${id}`, parent_tool_use_id: null })
+  const tool = { type: 'tool', id: 't1', tool_use_id: 'tu1', name: 'Read', input: { file_path: '/x' }, status: 'done', result: 'ok', parent_tool_use_id: null }
+  const folded = (w: Awaited<ReturnType<typeof mountScrolled>>['w']) => w.findAll('[data-test="turn-folded"]').length
+  let seq = 1
+  async function mountWithSteps() {
+    const mounted = await mountScrolled()
+    seq = 1
+    for (const item of [user('u1'), tool, text('r1')]) emit('item.upsert', item, ++seq)
+    await flushPromises()
+    return mounted
+  }
+  const next = async (n: number) => {
+    for (const item of [user(`u${n}`), { ...tool, id: `t${n}`, tool_use_id: `tu${n}` }, text(`r${n}`)]) emit('item.upsert', item, ++seq)
+    await flushPromises()
+  }
+
+  it('recolhe quando o usuário está no fim', async () => {
+    const { w, scroller } = await mountWithSteps()
+    await scrollTo(scroller, 1600)
+    await next(2)
+    expect(folded(w)).toBe(1)
+  })
+
+  it('fica como está enquanto o usuário lê mais acima, e recolhe com o turno que chega com ele no fim', async () => {
+    const { w, scroller } = await mountWithSteps()
+    await scrollTo(scroller, 1600)
+    await scrollTo(scroller, 300)
+    await next(2)
+    expect(folded(w)).toBe(0)
+    await next(3)
+    expect(folded(w)).toBe(0)
+    await scrollTo(scroller, 1600)
+    expect(folded(w)).toBe(0)
+    await next(4)
+    expect(folded(w)).toBe(3)
+  })
+})
