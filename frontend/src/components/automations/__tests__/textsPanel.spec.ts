@@ -19,8 +19,8 @@ const LITERALS: Record<string, unknown> = {
   ROW_NEXT: 'Próximo',
   WAIT_CANCEL_NAMED: 'Cancelar a espera por {name}',
   HEADER_RUNNING: 'Rodando {name}',
-  HEADER_IDLE: 'Ocioso',
-  HEADER_IDLE_NEXT: 'Ocioso, próximo {when}, {name}',
+  HEADER_IDLE: 'Disponível',
+  HEADER_IDLE_NEXT: 'Disponível, próximo {when}, {name}',
 }
 
 describe('automations/textsPanel', () => {

@@ -62,7 +62,7 @@ function say(text: string) {
 // --- State line ----------------------------------------------------------------------------------------
 
 // The line of the panel is the state only: with nothing happening it says the bot is available, not its description. A bot with
-// automations says what they are doing instead (RA U 2.12): "Rodando nome", or "Ocioso" with the next one that will start. Its Look
+// automations says what they are doing instead (RA U 2.12): "Rodando nome", or "Disponível" with the next one that will start. Its Look
 // around counts as one more of them. Paused and "needs you" still come first; the rest gives way to something that is running.
 
 // The Suggestions are read once for the header; `bots.changed` keeps them up to date (`bindRealtime`).

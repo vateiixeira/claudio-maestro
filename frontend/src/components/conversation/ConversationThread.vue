@@ -39,6 +39,7 @@ import { pushDraft } from '../../conversation/composerDrafts'
 import { agentIdentity } from '../../identity'
 import { useMinuteClock } from '../../minuteClock'
 import { useSecondClock } from '../../secondClock'
+import BotAvatar from '../bots/BotAvatar.vue'
 import KindMark from '../ui/KindMark.vue'
 import IconChevron from '../icons/IconChevron.vue'
 import { liveActivity, liveDetail, showTurnTasks, turnTaskStates } from '../../conversation/liveTurn'
@@ -743,7 +744,7 @@ function resolvePrompt(promptId: string) {
               >
                 <!-- Who did it, how much and for how long. Folded, one line of the score stands for the steps. -->
                 <div v-if="score || stats || !done" data-test="turn-head" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.8125rem] text-fg-muted">
-                  <span class="flex items-center gap-2"><KindMark :identity="agent" :size="18" /><span class="font-semibold text-fg">{{ agent.name }}</span></span>
+                  <span class="flex items-center gap-2"><BotAvatar v-if="chatBot" :bot="chatBot" :size="20" decorative /><KindMark v-else :identity="agent" :size="18" /><span class="font-semibold text-fg">{{ agent.name }}</span></span>
                   <span v-if="took && !last" data-test="turn-took" class="tabular-nums">{{ took }}</span>
                   <span v-if="stats" data-test="turn-stats" class="tabular-nums">{{ stats }}</span>
                   <template v-if="foldable">
@@ -855,7 +856,7 @@ function resolvePrompt(promptId: string) {
             class="m-0 flex min-h-[49px] items-center gap-2.5 rounded-2xl border border-line bg-panel px-3.5 text-sm text-fg-muted"
           >{{ CLOSED_COMPOSER }}</p>
           <MessageComposer v-else ref="composer" :key="composerSession" :session-id="composerSession" :state="composerState" :blocked-reason="unavailableReason" @sending="ownSendAt = Date.now()">
-            <template #working><WorkingBar :agent="agent" :activity="liveText || (asking ? 'esperando você' : 'Começando')" :started-at="conv.runningSince" :tokens="conv.turnTokens" :detail="liveCommand" :waiting="asking" @request="goToRequest" /></template>
+            <template #working><WorkingBar :agent="agent" :bot="chatBot" :activity="liveText || (asking ? 'esperando você' : 'Começando')" :started-at="conv.runningSince" :tokens="conv.turnTokens" :detail="liveCommand" :waiting="asking" @request="goToRequest" /></template>
             <template #top><SubagentStrip :session-id="conv.sessionId" :entries="subagentEntries" @select="goToSubagent" /></template>
             <template #controls><SessionControls :session-id="composerSession" /></template>
           </MessageComposer>

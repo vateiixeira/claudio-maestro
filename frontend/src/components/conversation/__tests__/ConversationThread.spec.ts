@@ -90,6 +90,8 @@ describe('corpo da conversa', () => {
       makeBotItem({ uid: 'i2', number: 2, status: 'needs_you', question, chat: { id: 'outro', kind: 'chat', title: 'Outro' } }),
     ]
     const w = await mountView()
+    // Who answers in the chat of a bot has the face of the bot.
+    expect(w.findAll('[data-test="turn-head"] img, [data-test="turn-head"] [data-mascot]').length).toBe(w.findAll('[data-test="turn-head"]').length)
     expect(w.findAll('[data-test="chat-question"]')).toHaveLength(1)
     expect(w.get('[data-test="chat-question"]').text()).toContain('#1')
     expect(w.get('[data-test="chat-body-column"]').element.lastElementChild).toBe(w.get('[data-test="chat-question"]').element)

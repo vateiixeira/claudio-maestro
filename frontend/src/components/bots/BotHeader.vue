@@ -13,7 +13,9 @@ import {
   PLUS_NEW_CHAT_WITH, PLUS_NEW_HOME_CHAT, PLUS_NEW_HOME_CHAT_HINT, PLUS_SIDE_CHATS_WITH, ROW_IDLE, TAB_HOME, TAB_HOME_DETAIL, TAB_SIDE_DETAIL,
 } from '../../bots/textsPage'
 import { fill } from '../../bots/texts'
+import { needsYou as sessionNeedsYou } from '../../conversation/needsYou'
 import { useBotsStore } from '../../stores/bots'
+import { useSessionsStore } from '../../stores/sessions'
 import type { Bot, BotChat, BotOverview } from '../../types/api'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
@@ -56,6 +58,13 @@ const toggleLabel = computed(() => {
 
 function stateOf(chat: BotChat) {
   return chat.state && chat.state !== 'finished' ? chat.state : null
+}
+
+const sessions = useSessionsStore()
+/** Whether a chat only rests: the fermata is for the one that asks something or has news. */
+function rests(chat: BotChat): boolean {
+  const session = sessions.find(chat.sessionId)
+  return session ? !sessionNeedsYou(session) : !chat.unread
 }
 
 // --- "+" menu ------------------------------------------------------------------------------------------
@@ -212,7 +221,7 @@ async function resume() {
           class="flex h-8 max-w-[200px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm pointer-coarse:h-11 no-underline focus-visible:outline-2 focus-visible:outline-primary"
           :class="activeChat === chat.sessionId ? 'bg-card font-semibold text-fg' : 'font-medium text-fg-muted hover:bg-card hover:text-fg'"
         >
-          <DisplayStateIcon v-if="stateOf(chat)" :display="stateOf(chat)!" :size="11" data-test="chat-tab-state" />
+          <DisplayStateIcon v-if="stateOf(chat)" :display="stateOf(chat)!" :size="11" :quiet="stateOf(chat) === 'waiting' && rests(chat)" data-test="chat-tab-state" />
           <span class="min-w-0 truncate">{{ chat.title || CHATS_UNTITLED }}</span>
         </RouterLink>
       </nav>
