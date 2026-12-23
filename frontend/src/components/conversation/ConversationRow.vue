@@ -200,7 +200,7 @@ const action = 'h-8 rounded-md px-2 text-xs text-fg-muted hover:bg-elevated hove
           v-if="!projectLayout"
           data-test="row-project"
           class="flex min-w-0 max-w-full"
-        ><BotTag v-if="session.bot" :bot="session.bot" /><ProjectTag v-else class="@max-2xl:flex-row @max-2xl:items-center @max-2xl:gap-2" :project-id="session.project_id" :branch="branchText" /></span>
+        ><BotTag v-if="session.bot" :bot="session.bot" /><ProjectTag v-else class="@max-2xl:flex-row @max-2xl:items-center @max-2xl:gap-2 @max-2xl:[&>:first-child]:max-w-[70%] @max-2xl:[&>:first-child]:shrink-0" :project-id="session.project_id" :branch="branchText" /></span>
       </div>
       <span
         data-test="row-activity"
