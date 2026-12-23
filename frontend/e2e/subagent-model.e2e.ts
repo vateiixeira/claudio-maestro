@@ -10,7 +10,7 @@ test('o chip de modelo de cada subagente vem do transcrito, do apelido ou fica d
 
   // The three subagents are the actions of one work block, which starts closed.
   const block = page.getByTestId('work-block')
-  await expect(block.getByTestId('work-count')).toHaveText('3 ações')
+  await expect(block.getByTestId('work-count')).toHaveText('3 passos')
   await block.getByTestId('work-block-toggle').click()
   const rows = block.getByTestId('work-row')
   await expect(rows).toHaveCount(3)

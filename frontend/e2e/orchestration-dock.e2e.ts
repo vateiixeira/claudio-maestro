@@ -69,7 +69,7 @@ test('a pílula resume os workers, a lista abre, fecha com Esc e o Parar mostra 
     row('d2', 'Migrar o banco', { approvalsOpen: 1 }),
   ])
   await expect(pill(page)).toContainText('1 precisa de você')
-  await expect(pill(page)).toHaveAttribute('data-tone', 'red')
+  await expect(pill(page)).toHaveAttribute('data-tone', 'person')
   await expect(page.getByTestId('worker-dock-row')).toHaveCount(0)
 
   await pill(page).click()
@@ -106,7 +106,7 @@ test('o evento orchestration.changed atualiza o dock e clicar fora fecha a lista
   staged.server.rows = [...staged.server.rows, row('d2', 'Revisar o diff', { questionOpen: true })]
   await staged.changed()
   await expect(page.getByTestId('worker-dock-row')).toHaveCount(2)
-  await expect(page.getByTestId('worker-dock-row').nth(1)).toContainText('Esperando o coordenador')
+  await expect(page.getByTestId('worker-dock-row').nth(1)).toContainText('Esperando quem coordena')
   // Waiting for the coordinator is not "running", but it colors the dot.
   await expect(pill(page)).toContainText('1 rodando')
   await expect(pill(page)).toHaveAttribute('data-tone', 'yellow')
@@ -198,12 +198,12 @@ test('a linha de um worker rodando mostra a nota com a idade e o clique leva à 
 test('a pílula pega o tom pior entre os workers e o ocioso fica verde', async ({ page }) => {
   const [idle, limited] = await otherSessions(page)
   await stageDock(page, [
-    row('d1', 'Ocioso', { sessionId: idle.session_id }),
+    row('d1', 'Parado', { sessionId: idle.session_id }),
     row('d2', 'No limite', { sessionId: limited.session_id }),
     row('d3', 'Sem sessão', { sessionId: 'nao-existe' }),
   ], { patchSessions: (list) => list.map((s) => (s.session_id === limited.session_id ? { ...s, state: 'error', error: 'Limite da assinatura atingido.' } : s)) })
   await expect(pill(page)).toHaveAttribute('data-tone', 'yellow')
-  await expect(pill(page)).toContainText('3 workers')
+  await expect(pill(page)).toContainText('3 ajudantes')
   await pill(page).click()
   const rows = page.getByTestId('worker-dock-row')
   await expect(rows.nth(0)).toHaveAttribute('data-tone', 'green')

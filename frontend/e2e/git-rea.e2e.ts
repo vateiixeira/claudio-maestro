@@ -13,7 +13,7 @@ async function project(request: APIRequestContext, name: string) {
 
 async function openProject(page: Page, name: string) {
   await page.goto('/inbox')
-  const nav = page.getByRole('navigation', { name: 'Navegação' })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   await nav.getByRole('button', { name: /sem conversa aberta/ }).click()
   await nav.getByRole('link', { name: new RegExp(name) }).first().click()
   await page.getByRole('tab', { name: /^Git/ }).click()

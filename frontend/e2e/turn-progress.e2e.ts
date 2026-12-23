@@ -86,7 +86,7 @@ const progress = (page: Page) => page.getByTestId('turn-progress')
 test('ações do Codex acompanham o fim do chat antes da próxima resposta', async ({ page }) => {
   const staged = await stageRunningTurn(page)
   const scroller = page.getByTestId('conversation-scroller')
-  await expect(progress(page)).toBeVisible()
+  await expect(page.getByTestId('turn-live')).toBeVisible()
   const distance = () => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
 
   // Grow the running turn, then let a failed command expand the block without an assistant reply.
@@ -133,7 +133,7 @@ test('a lista de tarefas do turno em andamento se atualiza no lugar e não vira 
 
   // The task tools are neither rail entries nor actions: only the Read is counted.
   await expect(page.getByTestId('work-block')).toHaveCount(1)
-  await expect(page.getByTestId('work-count')).toHaveText('1 ação')
+  await expect(page.getByTestId('work-count')).toHaveText('1 passo')
   await expect(page.getByTestId('work-block').getByText('TodoWrite')).toHaveCount(0)
 })
 
@@ -144,7 +144,7 @@ test('com o turno em andamento, o bloco de várias ações fica recolhido e most
 
   const block = page.getByTestId('work-block')
   const toggle = block.getByTestId('work-block-toggle')
-  await expect(block.getByTestId('work-count')).toHaveText('2 ações')
+  await expect(block.getByTestId('work-count')).toHaveText('2 passos')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(block.getByTestId('work-row')).toHaveCount(0)
   await expect(block.getByTestId('work-summary')).toHaveText('Rodar os testes')
@@ -161,7 +161,7 @@ test('com o turno em andamento, uma ação só fica recolhida e uma falha abre s
   const turn = await stageRunningTurn(page)
   await turn.upsert(tool('r1', 'Read', { file_path: '/tmp/projeto/leia-me.md' }))
   const single = page.getByTestId('work-block')
-  await expect(single.getByTestId('work-count')).toHaveText('1 ação')
+  await expect(single.getByTestId('work-count')).toHaveText('1 passo')
   await expect(single.getByTestId('work-block-toggle')).toHaveAttribute('aria-expanded', 'false')
   await expect(single.getByTestId('work-row')).toHaveCount(0)
 
@@ -170,7 +170,7 @@ test('com o turno em andamento, uma ação só fica recolhida e uma falha abre s
   await turn.upsert(tool('b1', 'Bash', { command: 'pnpm test', description: 'Rodar os testes' }, { result: { content: 'falhou', is_error: true, details: null } }))
   await turn.upsert(running('b2', 'Bash', { command: 'pnpm lint', description: 'Rodar o lint' }))
   const failed = page.getByTestId('work-block').nth(1)
-  await expect(failed.getByTestId('work-count')).toHaveText('2 ações')
+  await expect(failed.getByTestId('work-count')).toHaveText('2 passos')
   await expect(failed.getByTestId('work-block-toggle')).toHaveAttribute('aria-expanded', 'true')
   await expect(failed.getByTestId('work-row')).toHaveCount(2)
 })
@@ -217,7 +217,7 @@ test('a linha viva mostra a ação, o tempo que passa e os tokens quando chegam'
 
   // Only thinking, tokens unknown: no tokens in the line.
   await expect(live.getByTestId('turn-live-activity')).toHaveText('Pensando')
-  await expect(live.getByTestId('turn-live-node')).toHaveCount(1)
+  await expect(live.locator('svg').first()).toBeVisible()
   await expect(live.getByTestId('turn-live-meta')).toHaveText(/^1 min \d+ s$/)
   const first = await live.getByTestId('turn-live-meta').innerText()
   await expect.poll(() => live.getByTestId('turn-live-meta').innerText()).not.toBe(first)
@@ -293,16 +293,16 @@ test('um turno só com TodoWrite não deixa trilho vazio', async ({ page }) => {
 })
 
 const animations = (page: Page) =>
-  page.locator('[data-test="turn-task-mark"], [data-test="turn-live-node"] svg').evaluateAll((els) =>
-    els.map((el) => getComputedStyle(el).animationName),
+  page.locator('[data-test="turn-task-mark"], [data-test="turn-live"] svg').evaluateAll((els) =>
+    els.flatMap((el) => [el, ...el.querySelectorAll('*')]).map((el) => getComputedStyle(el).animationName),
   )
 
-test('os círculos laranja giram; com movimento reduzido nada gira nem pulsa', async ({ page }) => {
+test('o que está rodando se move; com movimento reduzido nada se move', async ({ page }) => {
   const turn = await stageRunningTurn(page)
   await turn.upsert(todos('todo-1', [['Fazer', 'in_progress'], ['Depois', 'pending']]))
   await expect(page.getByTestId('turn-task-mark').first()).toBeVisible()
   const moving = await animations(page)
-  expect(moving.filter((name) => name !== 'none').length).toBeGreaterThanOrEqual(2) // the task's spinner and the live node's
+  expect(moving.filter((name) => name !== 'none').length).toBeGreaterThanOrEqual(2) // the task's mark and the live line's pendulum
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(async () => (await animations(page)).every((name) => name === 'none')).toBe(true)

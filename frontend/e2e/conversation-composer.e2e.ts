@@ -26,7 +26,7 @@ async function stageSubagents(page: Page, items: Item[]) {
 test('o compositor é uma moldura só: campo e barra de controles dentro, sem dica de teclado', async ({ page }) => {
   await openSeededSession(page)
   const frame = page.getByTestId('composer-frame')
-  const box = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+  const box = page.getByRole('combobox', { name: 'Mensagem', exact: true })
   const toolbar = frame.getByTestId('composer-toolbar')
   await expect(frame).toBeVisible()
   await expect(frame.getByRole('combobox')).toHaveCount(1)
@@ -54,7 +54,7 @@ test('a lista de / e de @ abre acima do campo, inteira e sem corte, e o realce a
     json: [{ path: '/tmp/loja-demo/src/app.ts', name: 'src/app.ts', type: 'file' }],
   }))
   await openSeededSession(page)
-  const field = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+  const field = page.getByRole('combobox', { name: 'Mensagem', exact: true })
   const list = page.getByRole('listbox', { name: 'Sugestões' })
 
   async function expectAboveAndWhole() {
@@ -124,7 +124,7 @@ test('a faixa de subagentes fica dentro da moldura, acima do campo, e "Parar sub
   const frame = page.getByTestId('composer-frame')
   const strip = frame.getByTestId('subagent-strip')
   await expect(strip).toBeVisible()
-  await expect(strip).toHaveAccessibleName('Subagentes')
+  await expect(strip).toHaveAccessibleName('Ajudantes')
   await expect(strip.getByTestId('subagent-counts')).toContainText('1 rodando')
   await expect(strip.getByTestId('subagent-counts')).toContainText('1 concluído')
   await expect(strip.getByTestId('subagent-current')).toContainText('Criar o módulo novo')
@@ -182,7 +182,7 @@ test('o teclado percorre a barra de controles e o foco aparece nos botões', asy
   await expect(field).toHaveValue('oi')
 })
 
-test('com o painel Detalhes aberto em 1440 px e um turno rodando, Ditado, Interromper e Enviar ficam juntos na primeira linha da barra', async ({ page }) => {
+test('com o painel Detalhes aberto em 1440 px e um turno rodando, Parar fica acima do campo e Ditado e Enviar juntos na barra', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   // The server plays no agent: the snapshot says the turn runs, and the socket is one the spec owns.
   await page.routeWebSocket(/\/ws$/, () => {})
@@ -198,10 +198,11 @@ test('com o painel Detalhes aberto em 1440 px e um turno rodando, Ditado, Interr
   await expect(page.getByTestId('details-panel')).toBeVisible()
 
   const toolbar = page.getByTestId('composer-toolbar')
-  const interrupt = toolbar.getByTestId('interrupt')
+  const interrupt = page.getByTestId('composer-frame').getByTestId('interrupt')
   await expect(interrupt).toBeVisible()
   const options = (await toolbar.getByTestId('composer-options').boundingBox())!
-  const boxes = [await toolbar.getByTestId('dictate').boundingBox(), (await interrupt.boundingBox()), await toolbar.getByTestId('send').boundingBox()]
+  const boxes = [await toolbar.getByTestId('dictate').boundingBox(), await toolbar.getByTestId('send').boundingBox()]
+  expect((await interrupt.boundingBox())!.y).toBeLessThan(options.y)
   for (const box of boxes) {
     expect(box).not.toBeNull()
     expect(box!.y).toBeCloseTo(boxes[0]!.y, 0)
@@ -215,7 +216,7 @@ test('Claude completa /goal antes de skills com nomes parecidos', async ({ page 
     { name: 'goal', description: 'Definir ou consultar a meta da conversa', argument_hint: '<condição>', provider: 'claude' },
   ] }))
   await openSeededSession(page)
-  const field = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+  const field = page.getByRole('combobox', { name: 'Mensagem', exact: true })
   await field.fill('/goa')
   await expect(page.getByRole('listbox').getByRole('option').first()).toContainText('/goal')
   await field.press('Enter')

@@ -45,7 +45,7 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     await expect(page.getByRole('button', { name: 'Abrir a página de Bot Percurso' })).toBeVisible()
 
     // 3. Mandar mensagem e ver a resposta do fake.
-    const composer = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+    const composer = page.getByRole('combobox', { name: 'Mensagem', exact: true })
     await composer.fill('ola bot do percurso')
     await composer.press('Enter')
     await expect(page.getByRole('paragraph').filter({ hasText: /^ola bot do percurso$/ })).toBeVisible()
@@ -73,10 +73,10 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     await page.getByRole('menuitem', { name: 'Pausar bot' }).click()
     await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toBeVisible()
     await expect(page.getByTestId('composer-paused')).toContainText('Retome o bot para escrever.')
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Retomar', exact: true }).click()
     await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toHaveCount(0)
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toBeVisible()
 
     // 7. Editar a alma e salvar (pelas configurações do menu).
     await page.getByRole('button', { name: 'Ações de Bot Percurso Novo' }).click()

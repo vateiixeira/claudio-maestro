@@ -117,18 +117,18 @@ test('o chip volta ligado depois de recarregar a página e mostra a falha sem az
   await expect(chip(page)).toHaveAttribute('data-state', 'on')
 })
 
-test('a mensagem vinda do celular aparece com a marca "via Remote Control"', async ({ page }) => {
+test('a mensagem vinda do celular aparece com a marca "pelo app do celular"', async ({ page }) => {
   const rc = await stageRemoteControl(page)
   await expect(chip(page)).toBeVisible()
 
   await rc.upsert({ type: 'user', id: 'u-phone', text: 'Mensagem digitada no celular', remote: true, at: Math.floor(Date.now() / 1000) })
   const card = page.locator('[data-item-id="u-phone"]')
   await expect(card).toContainText('Mensagem digitada no celular')
-  await expect(card.getByText('via Remote Control')).toBeVisible()
-  await expect(card.getByText('via Remote Control')).toHaveAttribute('title', 'Enviada pelo Remote Control')
+  await expect(card.getByText('pelo app do celular')).toBeVisible()
+  await expect(card.getByText('pelo app do celular')).toHaveAttribute('title', 'Enviada pelo Remote Control')
 
   // A message typed in the app has no mark.
   await rc.upsert({ type: 'user', id: 'u-app', text: 'Mensagem digitada aqui', at: Math.floor(Date.now() / 1000) })
   await expect(page.locator('[data-item-id="u-app"]')).toContainText('Mensagem digitada aqui')
-  await expect(page.getByText('via Remote Control')).toHaveCount(1)
+  await expect(page.getByText('pelo app do celular')).toHaveCount(1)
 })

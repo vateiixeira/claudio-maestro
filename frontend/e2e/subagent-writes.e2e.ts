@@ -37,7 +37,7 @@ test('a escrita de um subagente aparece na conversa com o nome dele e continua n
 
   // The subagent and its write are the actions of one work block, which starts closed.
   const block = page.getByTestId('work-block')
-  await expect(block.getByTestId('work-count')).toHaveText('2 ações')
+  await expect(block.getByTestId('work-count')).toHaveText('2 passos')
   await block.getByTestId('work-block-toggle').click()
   const rows = block.getByTestId('work-row')
   await expect(rows).toHaveCount(2)
@@ -95,8 +95,8 @@ test('várias escritas de subagentes, aninhado e texto no meio', async ({ page }
 
   const blocks = page.getByTestId('work-block')
   await expect(blocks).toHaveCount(2)
-  await expect(blocks.nth(0).getByTestId('work-count')).toHaveText('3 ações')
-  await expect(blocks.nth(1).getByTestId('work-count')).toHaveText('4 ações')
+  await expect(blocks.nth(0).getByTestId('work-count')).toHaveText('3 passos')
+  await expect(blocks.nth(1).getByTestId('work-count')).toHaveText('4 passos')
 
   // Order of arrival: main edit, the subagent card, its first write; then the main agent's text; then the rest.
   await blocks.nth(0).getByTestId('work-block-toggle').click()

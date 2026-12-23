@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 
 test('histórico de commits: grupos, abrir commit, carregar mais e escolher branch', async ({ page }) => {
   await page.goto('/inbox')
-  const nav = page.getByRole('navigation', { name: 'Navegação' })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   // The project has no conversation, so the sidebar keeps it under "Outros projetos".
   await nav.getByRole('button', { name: /sem conversa aberta/ }).click()
   await nav.getByRole('link', { name: /Histórico Demo/ }).first().click()
@@ -42,7 +42,7 @@ test('histórico de commits: grupos, abrir commit, carregar mais e escolher bran
 test('histórico de commits: copiar hash e mensagem e reutilizar histórico ao reabrir', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto('/inbox')
-  const nav = page.getByRole('navigation', { name: 'Navegação' })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   await nav.getByRole('button', { name: /sem conversa aberta/ }).click()
   await nav.getByRole('link', { name: /Histórico Demo/ }).first().click()
   await page.getByRole('tab', { name: /^Git/ }).click()

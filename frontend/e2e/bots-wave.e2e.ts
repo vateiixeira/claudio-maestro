@@ -52,7 +52,7 @@ test('a conversa principal tem nome próprio nas listas e a antiga vira conversa
     // Link frio para o chat antigo: abre a conversa e o compositor é só leitura.
     await page.goto(`/bots/${bot.id}?chat=${bot.chat_session_id}`)
     await expect(page.getByTestId('composer-closed')).toContainText('Conversa encerrada. Ela não recebe mais mensagens.')
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toHaveCount(0)
   } finally {
     await remove(page, baseURL, bot.id)
   }
@@ -65,7 +65,7 @@ test('o ?chat= de outro bot abre a conversa principal do bot da página', async 
     await page.goto(`/bots/${a.id}?chat=${b.chat_session_id}`)
     await expect(page.getByRole('button', { name: 'Abrir a página de Bot Onda Ana' })).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`/bots/${a.id}(\\?chat=${a.chat_session_id})?$`))
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toBeVisible()
   } finally {
     await remove(page, baseURL, a.id, b.id)
   }

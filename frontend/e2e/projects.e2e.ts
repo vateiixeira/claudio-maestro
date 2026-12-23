@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 
 test('a barra lateral lista os projetos semeados e abre a página do projeto', async ({ page }) => {
   await page.goto('/inbox')
-  const nav = page.getByRole('navigation', { name: 'Navegação' })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
 
   await expect(nav.getByRole('link', { name: /Loja Demo/ }).first()).toBeVisible()
   await expect(nav.getByRole('link', { name: /Painel Demo/ }).first()).toBeVisible()

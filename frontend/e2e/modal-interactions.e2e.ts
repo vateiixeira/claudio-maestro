@@ -1,10 +1,9 @@
-import { expect, test } from './fixtures'
+import { expect, test, openNewConversation as openFromCreate } from './fixtures'
 
 async function openNewConversation(page: import('@playwright/test').Page) {
   await page.route(/\/api\/(?:projects\/\d+|sessions\/[^/]+)\/commands$/, route => route.fulfill({ json: [] }))
   await page.goto('/inbox')
-  await page.getByTestId('create-menu').click()
-  await page.getByTestId('nav-new').click()
+  await openFromCreate(page)
   await expect(page.getByTestId('new-conversation-modal')).toBeVisible()
 }
 
@@ -18,8 +17,7 @@ test('nova conversa preserva o rascunho ao clicar fora e fecha com Esc ou X', as
   await expect(prompt).toHaveValue('Texto que ainda estou preparando')
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)
-  await page.getByTestId('create-menu').click()
-  await page.getByTestId('nav-new').click()
+  await openNewConversation(page)
   await expect(prompt).toHaveValue('Texto que ainda estou preparando')
   await modal.getByTestId('nc-close').click()
   await expect(modal).toHaveCount(0)

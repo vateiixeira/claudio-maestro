@@ -20,7 +20,7 @@ async function patchSessions(page: Page) {
   })
 }
 
-const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Navegação' })
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Bots e conversas' })
 const rows = (page: Page) => sidebar(page).getByTestId('project-session')
 const chip = (page: Page, filter: string) => sidebar(page).locator(`[data-test="sidebar-filter"][data-filter="${filter}"]`)
 

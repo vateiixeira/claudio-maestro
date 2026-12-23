@@ -8,7 +8,7 @@ type Locator = import('@playwright/test').Locator
 
 async function openProject(page: Page) {
   await page.goto('/inbox')
-  const nav = page.getByRole('navigation', { name: 'Navegação' })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   // The project has no conversation, so the sidebar keeps it under "Outros projetos".
   await nav.getByRole('button', { name: /sem conversa aberta/ }).click()
   await nav.getByRole('link', { name: /Sincronia Demo/ }).first().click()

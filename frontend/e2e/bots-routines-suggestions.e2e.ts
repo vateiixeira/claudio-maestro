@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { createBot, headers, remove } from './bots-items-support'
-import { expect, test } from './fixtures'
+import { expect, openMoreSheet, test } from './fixtures'
 
 // As Sugestões do bot e o contador na barra lateral (marco 53, tarefa 3).
 // O banco vale para a execução toda: o bot criado aqui sai no `finally`.
@@ -47,7 +47,7 @@ test.describe('Sugestões do bot', () => {
 
       // Começar põe o texto no campo da conversa principal, sem enviar.
       await pr.getByRole('button', { name: 'Começar “Revisar o PR da loja”' }).click()
-      const composer = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+      const composer = page.getByRole('combobox', { name: 'Mensagem', exact: true })
       await expect(composer).toHaveValue('Revise o PR da loja e me diga o que falta.')
       await expect(page.getByTestId('user-message')).toHaveCount(0)
 
@@ -61,14 +61,15 @@ test.describe('Sugestões do bot', () => {
     }
   })
 
-  test('com a tela estreita (gaveta fechada), o contador abre a gaveta nas Sugestões', async ({ page, baseURL }) => {
+  test('com a tela estreita, o contador na folha "Mais" abre as Sugestões', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Sugestões Estreita')
     try {
       await page.setViewportSize({ width: 900, height: 800 })
       await page.goto('/inbox')
       await seedSuggestions(page, baseURL, bot.id)
 
-      const count = page.getByTestId('bot-row').filter({ hasText: 'Bot Sugestões Estreita' }).getByTestId('suggestions-count')
+      const sheet = await openMoreSheet(page)
+      const count = sheet.getByTestId('bot-row').filter({ hasText: 'Bot Sugestões Estreita' }).getByTestId('suggestions-count')
       await expect(count).toHaveText('2')
       await count.click()
 

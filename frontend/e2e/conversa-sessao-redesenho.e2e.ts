@@ -69,7 +69,7 @@ test('o compositor mostra o Remote Control só com ícone, o modelo curto e as P
   await expect(permissions).toHaveAccessibleName(/^Permissões: .+/)
 })
 
-test('com um turno rodando, Interromper e Enviar continuam na mesma linha das opções', async ({ page }) => {
+test('com um pedido rodando, Parar fica na moldura do campo e as opções numa linha só', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.routeWebSocket(/\/ws$/, () => {})
   await stage(page, [], { state: 'running', turn_started_at: Math.floor(Date.now() / 1000) - 30 })
@@ -78,12 +78,12 @@ test('com um turno rodando, Interromper e Enviar continuam na mesma linha das op
   if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
   await expect(page.getByTestId('details-panel')).toBeVisible()
   const toolbar = page.getByTestId('composer-toolbar')
-  const interrupt = toolbar.getByTestId('interrupt')
+  const interrupt = page.getByTestId('composer-frame').getByTestId('interrupt')
   await expect(interrupt).toBeVisible()
   const send = (await toolbar.getByTestId('send').boundingBox())!
   const stop = (await interrupt.boundingBox())!
   const options = (await toolbar.getByTestId('composer-options').boundingBox())!
-  expect(Math.abs(stop.y - send.y)).toBeLessThan(2)
+  expect(stop.y + stop.height).toBeLessThanOrEqual(send.y)
   expect(options.height).toBeLessThan(45)
 })
 
@@ -142,27 +142,27 @@ test('a barra do turno navega com as setas e com [ e ]', async ({ page }) => {
   await openWithDetails(page)
   const bar = page.getByTestId('turn-bar')
   await expect(bar).toBeVisible()
-  const prev = bar.getByRole('button', { name: 'Turno anterior' })
-  const next = bar.getByRole('button', { name: 'Próximo turno' })
+  const prev = bar.getByRole('button', { name: 'Pedido anterior' })
+  const next = bar.getByRole('button', { name: 'Próximo pedido' })
   // The thread opens at its end, on the last turn.
-  await expect(bar).toContainText('Turno 3 de 3')
+  await expect(bar).toContainText('Pedido 3 de 3')
   await expect(next).toBeDisabled()
   await prev.click()
-  await expect(bar).toContainText('Turno 2 de 3')
+  await expect(bar).toContainText('Pedido 2 de 3')
   await page.keyboard.press('[')
-  await expect(bar).toContainText('Turno 1 de 3')
+  await expect(bar).toContainText('Pedido 1 de 3')
   await expect(prev).toBeDisabled()
 
   await next.click()
-  await expect(bar).toContainText('Turno 2 de 3')
+  await expect(bar).toContainText('Pedido 2 de 3')
   await expect(prev).toBeEnabled()
   await page.keyboard.press(']')
-  await expect(bar).toContainText('Turno 3 de 3')
+  await expect(bar).toContainText('Pedido 3 de 3')
   await expect(next).toBeDisabled()
   await page.keyboard.press('[')
-  await expect(bar).toContainText('Turno 2 de 3')
+  await expect(bar).toContainText('Pedido 2 de 3')
   await prev.click()
-  await expect(bar).toContainText('Turno 1 de 3')
+  await expect(bar).toContainText('Pedido 1 de 3')
 })
 
 test('"Copiar" aparece ao passar o mouse sobre a resposta e copia o texto', async ({ page, context }) => {

@@ -27,5 +27,6 @@ test('a busca acha uma frase dita no meio da conversa e abre na mensagem', async
   // Não ficou no fim: a última resposta de enchimento está fora da tela. O texto também aparece
   // numa região só para leitores de tela, então a busca é feita dentro da conversa.
   await expect(page.getByTestId('turn-entry').getByText('Resposta de enchimento 20.')).not.toBeInViewport()
-  await expect(page.getByTestId('jump-to-end')).toHaveCount(0)
+  // Longe do fim, o caminho de volta fica à vista.
+  await expect(page.getByTestId('jump-to-end')).toContainText('Voltar ao fim')
 })

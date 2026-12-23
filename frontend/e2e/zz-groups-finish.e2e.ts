@@ -16,7 +16,7 @@ test.afterEach(async ({ page, baseURL }) => {
   }
 })
 
-const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Navegação' })
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Bots e conversas' })
 
 test('finalizar a última conversa ativa de um agrupador o tira da barra lateral', async ({ page }) => {
   await page.goto('/inbox')

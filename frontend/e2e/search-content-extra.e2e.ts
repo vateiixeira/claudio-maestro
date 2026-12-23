@@ -40,7 +40,7 @@ test('termos com sintaxe de busca não quebram nem dão erro do servidor', async
   const input = await openSessionSearch(page)
   for (const term of ['"', 'tarefa "auto', '*', 'tar*', 'NEAR', 'a NEAR b', 'foo:bar', '-x', 'AND', '(', '^', "it's", '<b>', '<script>alert(1)</script>', '%', '\\']) {
     await input.fill(term)
-    await expect(page.getByRole('list', { name: 'Resultados da busca' })).toBeVisible()
+    await expect(page.getByRole('listbox', { name: 'Respostas' })).toHaveAttribute('aria-busy', 'false')
     await expect(page.getByRole('alert')).toHaveCount(0)
   }
   expect(statuses.length).toBeGreaterThan(0)
@@ -52,17 +52,17 @@ test('termo curto não procura no conteúdo e termo de espaços não busca', asy
   await searchUntilSnippet(page, TERM)
   const input = await openSessionSearch(page)
   await input.fill('zq')
-  await expect(page.getByText('Nenhuma sessão encontrada')).toBeVisible()
+  await expect(page.getByTestId('search-empty')).toBeVisible()
   await expect(page.getByTestId('search-snippet')).toHaveCount(0)
   await input.fill('   ')
-  await expect(page.getByRole('list', { name: 'Resultados da busca' })).toHaveCount(0)
+  await expect(page.getByTestId('search-result')).toHaveCount(0)
 })
 
-test('o trecho fica dentro do menu lateral', async ({ page }) => {
+test('o trecho fica dentro da lista de respostas', async ({ page }) => {
   await page.goto('/sessions')
   await searchUntilSnippet(page, TERM)
   const snippet = page.getByTestId('search-snippet').first()
-  const list = page.getByRole('list', { name: 'Resultados da busca' })
+  const list = page.getByRole('listbox', { name: 'Respostas' })
   const [s, l] = [await snippet.boundingBox(), await list.boundingBox()]
   expect(s!.x).toBeGreaterThanOrEqual(l!.x)
   expect(s!.x + s!.width).toBeLessThanOrEqual(l!.x + l!.width)
@@ -165,14 +165,13 @@ test('o resultado abre pelo teclado: Enter no campo e Escape limpa', async ({ pa
   await expect(page.getByTestId('search-result')).toHaveCount(0)
 })
 
-test('Tab leva ao resultado e Enter abre no trecho', async ({ page }) => {
+test('as setas escolhem o resultado e Enter abre no trecho', async ({ page }) => {
   await page.goto('/sessions')
   await searchUntilSnippet(page, TERM)
   await page.getByTestId('search-input').focus()
-  await page.keyboard.press('Tab') // limpar? o campo type=search pode ter botão
-  const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-test'))
-  if (focused !== 'search-result') await page.keyboard.press('Tab')
-  await expect(page.getByTestId('search-result').first()).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByTestId('search-result').first()).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-item-id][data-highlighted="true"]')).toContainText(TERM)
 })
@@ -187,7 +186,7 @@ test('a busca por título continua achando e abre a conversa', async ({ page }) 
   await expect(page).toHaveURL(/\/sessions\/[0-9a-f-]+$/)
   await expect(page.getByTestId('turn-entry').first()).toBeVisible()
   await (await openSessionSearch(page)).fill('zzzz sem resultado')
-  await expect(page.getByText('Nenhuma sessão encontrada')).toBeVisible()
+  await expect(page.getByTestId('search-empty')).toBeVisible()
 })
 
 test('abrir o mesmo resultado de novo, já dentro da conversa, salta outra vez', async ({ page }) => {

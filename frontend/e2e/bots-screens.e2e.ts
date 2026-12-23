@@ -64,7 +64,7 @@ test('mandar mensagem ao bot mostra a resposta do fake; chat lateral ganha aba',
     await page.goto('/inicio')
     botId = await createBotByDialog(page, 'Bot Telas Dois')
 
-    const composer = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+    const composer = page.getByRole('combobox', { name: 'Mensagem', exact: true })
     await composer.fill('ola bot de teste')
     await composer.press('Enter')
     await expect(page.getByRole('paragraph').filter({ hasText: /^ola bot de teste$/ })).toBeVisible()
@@ -120,7 +120,7 @@ test('pausar mostra a faixa e desliga o compositor; retomar volta ao normal', as
   try {
     await page.goto('/inicio')
     botId = await createBotByDialog(page, 'Bot Telas Quatro')
-    const composer = page.getByRole('combobox', { name: 'Mensagem para a sessão' })
+    const composer = page.getByRole('combobox', { name: 'Mensagem', exact: true })
     await expect(composer).toBeVisible()
 
     await page.getByRole('button', { name: 'Ações de Bot Telas Quatro' }).click()
@@ -131,7 +131,7 @@ test('pausar mostra a faixa e desliga o compositor; retomar volta ao normal', as
 
     await page.getByRole('button', { name: 'Retomar', exact: true }).click()
     await expect(page.getByText('Pausado. Nada roda por você até você retomar.')).toHaveCount(0)
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toBeVisible()
   } finally {
     await deleteBot(page, baseURL, botId)
   }
@@ -268,7 +268,7 @@ test('no celular o painel ocupa a tela inteira e "Ver a conversa" volta a ela', 
     for (const name of ['Início', 'Conversas', 'Configurações']) await expect(drawer.getByRole('tab', { name })).toBeInViewport({ ratio: 1 })
     await drawer.getByRole('button', { name: 'Ver a conversa' }).click()
     await expect(drawer).toHaveCount(0)
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toBeVisible()
   } finally {
     await page.request.delete(`/api/bots/${bot.id}`, { headers })
   }

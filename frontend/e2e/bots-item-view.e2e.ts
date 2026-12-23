@@ -107,7 +107,7 @@ test.describe('página do item', () => {
       await page.getByTestId('item-finish').click()
       await expect(statusOf(page)).toContainText('Feito')
       await expect(page.getByTestId('item-finish')).toHaveCount(0)
-      await page.getByRole('button', { name: 'Desfazer' }).click()
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).click()
       await expect(statusOf(page)).toContainText('Em andamento')
     } finally {
       await remove(page, baseURL, bot.id)

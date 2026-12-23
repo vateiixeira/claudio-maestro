@@ -65,9 +65,10 @@ test('criar, aplicar, desmarcar, editar e apagar etiquetas', async ({ page }) =>
   // 1. Create "Urgente": the slug is normalized and the label is applied at once.
   await createLabel(row, 'Urgente', PINK)
   await expect(chip(row, 'urgente')).toContainText('urgente')
-  const strip = page.getByTestId('header-strip')
+  const strip = page.getByTestId('header-meta')
   await expect(badge(strip, 'urgente')).toBeVisible()
-  await expect(badge(page.getByRole('complementary', { name: 'Bots e conversas' }), 'urgente').first()).toBeVisible()
+  // The column has room only for a sign, with the names in its hint.
+  await expect(page.getByRole('complementary', { name: 'Bots e conversas' }).locator('[data-test="row-labels"][title*="urgente"]').first()).toBeAttached()
   // The badge carries the label's color in its dot (the fill is only a tint of it).
   await expect(badge(strip, 'urgente').getByTestId('label-dot')).toHaveCSS('background-color', PINK_RGB)
   // The name is taken: typing it again offers no "Criar etiqueta", only the existing option.
@@ -153,8 +154,8 @@ test('criar, aplicar, desmarcar, editar e apagar etiquetas', async ({ page }) =>
   await openConversation(page)
   const row2 = await labelsRow(page)
   await expect(badge(row2, 'critico')).toHaveCount(0)
-  await expect(badge(page.getByTestId('header-strip'), 'critico')).toHaveCount(0)
-  await expect(badge(page.getByTestId('header-strip'), 'backend')).toBeVisible()
+  await expect(badge(page.getByTestId('header-meta'), 'critico')).toHaveCount(0)
+  await expect(badge(page.getByTestId('header-meta'), 'backend')).toBeVisible()
 })
 
 test('as etiquetas aparecem na Caixa de entrada, no Painel e na busca', async ({ page }) => {
@@ -222,9 +223,9 @@ test('slug de 32 caracteres e várias etiquetas não estouram a linha, em tela l
       if (a) expect(a.x + a.width).toBeLessThanOrEqual(r.x + r.width + 1)
     }
 
-    // The conversation header.
+    // The conversation header: the labels sit in the line below the title.
     await openConversationNoReset(page)
-    const strip = page.getByTestId('header-strip')
+    const strip = page.getByTestId('header-meta')
     await expect(strip).toBeVisible()
     await noOverflow()
     await insideItsCard(strip, strip)
@@ -306,7 +307,7 @@ test('teclado e acessibilidade do seletor de etiquetas', async ({ page }) => {
   // Enter with nothing highlighted creates the label and applies it.
   await page.keyboard.press('Enter')
   await expect(chip(row, 'teclado')).toBeVisible()
-  await expect(badge(page.getByTestId('header-strip'), 'teclado')).toBeVisible()
+  await expect(badge(page.getByTestId('header-meta'), 'teclado')).toBeVisible()
   await expect(search).toHaveValue('')
 
   // The arrows highlight a row (aria-activedescendant) and Enter marks or unmarks it.
@@ -317,10 +318,10 @@ test('teclado e acessibilidade do seletor de etiquetas', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(opt).toHaveAttribute('aria-selected', 'false')
   await expect(chip(row, 'teclado')).toHaveCount(0)
-  await expect(badge(page.getByTestId('header-strip'), 'teclado')).toHaveCount(0)
+  await expect(badge(page.getByTestId('header-meta'), 'teclado')).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(opt).toHaveAttribute('aria-selected', 'true')
-  await expect(badge(page.getByTestId('header-strip'), 'teclado')).toBeVisible()
+  await expect(badge(page.getByTestId('header-meta'), 'teclado')).toBeVisible()
 
   // Escape closes the panel and gives the focus back to the button.
   await page.keyboard.press('Escape')
@@ -466,6 +467,6 @@ test('busca: resultado sem tag não deixa linha vazia', async ({ page, baseURL }
   const tagged = page.getByTestId('search-result').filter({ hasText: TITLE })
   await expect(tagged.getByTestId('search-labels').getByTestId('label-badge')).toHaveCount(1)
   const t = (await tagged.getByTestId('search-labels').boundingBox())!
-  const title = (await tagged.locator('span').first().boundingBox())!
+  const title = (await tagged.getByTestId('search-title').boundingBox())!
   expect(t.y).toBeGreaterThanOrEqual(title.y + title.height - 1)
 })

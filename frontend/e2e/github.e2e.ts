@@ -104,7 +104,7 @@ test('a oferta do GitHub no chat pode ser copiada, rechecada e avisar o bot uma 
     await expectInViewport(notified)
 
     const menu = page.getByRole('button', { name: 'Abrir navegação', exact: true })
-    const navigation = page.getByRole('dialog', { name: 'Navegação', exact: true })
+    const navigation = page.getByRole('dialog', { name: 'Mais', exact: true })
     await expectInViewport(menu)
     await menu.click()
     await expect(navigation).toBeVisible()
@@ -112,7 +112,7 @@ test('a oferta do GitHub no chat pode ser copiada, rechecada e avisar o bot uma 
     await page.keyboard.press('Escape')
     await expect(navigation).toHaveCount(0)
     await expect(menu).toBeFocused()
-    await expect(page.getByRole('combobox', { name: 'Mensagem para a sessão' })).toBeInViewport({ ratio: 0.99 })
+    await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toBeInViewport({ ratio: 0.99 })
   } finally {
     await remove(page, baseURL, bot.id)
   }
@@ -130,7 +130,7 @@ test('os ajustes do bot mostram os estados do GitHub e abrem a lista filtrada', 
     const status = settings.getByTestId('github-status')
     await expect(drawer.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible()
     await expect(status).toHaveText('Conectado como @ana-demo')
-    await expect(settings.getByTestId('github-watching')).toHaveText('Em acompanhamento, 0 PRs, 0 issues, 1 run')
+    await expect(settings.getByTestId('github-watching')).toHaveText('Em acompanhamento, 0 PRs, 0 issues, 1 execução')
     await expect(settings.getByText('1 PR ou issue aguarda a primeira leitura.')).toBeVisible()
 
     const recheck = settings.getByRole('button', { name: 'Verificar de novo' })

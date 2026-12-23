@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { expect, test } from './fixtures'
+import { expect, test, openNewConversation } from './fixtures'
 
 const STATUS = {
   installed: true, version: '0.170.0', latest: '0.171.0', can_update: true, update_available: true,
@@ -58,14 +58,14 @@ test('Codex oferece padrões próprios, conta e atualização no menu da nova co
   await page.getByTestId('save').click()
   await expect(page.getByTestId('saved')).toBeVisible()
 
-  await page.getByTestId('nav-new').click()
+  await openNewConversation(page)
   const modal = page.getByTestId('new-conversation-modal')
   await modal.getByTestId('nc-provider').selectOption('codex')
   await expect(modal.getByRole('button', { name: 'Modelo', exact: true })).toHaveText('Codex completo')
   await expect(modal.getByRole('button', { name: 'Raciocínio', exact: true })).toHaveText('Raciocínio muito alto')
   await expect(modal.getByRole('button', { name: 'Modo', exact: true })).toHaveText('Planejamento')
   await modal.getByTestId('nc-close').click()
-  await page.getByTestId('nav-new').click()
+  await openNewConversation(page)
   await expect(modal.getByTestId('nc-provider')).toHaveValue('codex')
 
   await modal.getByRole('button', { name: 'Modelo', exact: true }).click()
@@ -107,7 +107,7 @@ test('uma conversa Codex abre o arquivo citado e mantém histórico e contexto a
     await page.getByTestId('save').click()
     await expect(page.getByTestId('saved')).toBeVisible()
     await expect(page.getByTestId('codex-usage-meter')).toContainText('Plus')
-    await page.getByTestId('nav-new').click()
+    await openNewConversation(page)
     const modal = page.getByTestId('new-conversation-modal')
     await modal.getByTestId('nc-project').selectOption(String(projectId))
     await modal.getByTestId('nc-provider').selectOption('codex')

@@ -78,7 +78,7 @@ test('o correio de agente é uma linha compacta que expande o cartão inteiro', 
   await expect(row.getByTestId('agent-mail-message').nth(0)).toContainText('Migrar o banco')
   await expect(row.getByTestId('agent-mail-message').nth(0)).toContainText('Relato')
   await expect(row.getByTestId('agent-mail-message').nth(0)).toContainText('Migrations prontas')
-  await expect(row.getByTestId('agent-mail-message').nth(1)).toContainText('Coordenador')
+  await expect(row.getByTestId('agent-mail-message').nth(1)).toContainText('Quem coordena')
   await expect(row.getByTestId('agent-mail-text')).toHaveCount(0)
 
   await row.getByTestId('agent-mail-toggle').click()
@@ -87,13 +87,13 @@ test('o correio de agente é uma linha compacta que expande o cartão inteiro', 
   await expect(row.getByTestId('agent-mail-text')).toHaveCount(0)
 })
 
-test('"Worker iniciado" entra no turno certo e o "Abrir" leva à conversa do worker', async ({ page }) => {
+test('"Ajudante começou" entra no turno certo e o "Abrir" leva à conversa do worker', async ({ page }) => {
   const staged = await stage(page, {
     timeline: (workerId) => [{ kind: 'start', at: NOW + 20, dispatchId: 'ctx_1', title: 'Migrar o banco', workerSessionId: workerId, followUp: false }],
   })
   const line = page.getByTestId('orchestration-timeline-row')
   await expect(line).toHaveCount(1)
-  await expect(line).toContainText('Worker iniciado, Migrar o banco')
+  await expect(line).toContainText('Ajudante começou, Migrar o banco')
   // It is in the first turn, after the reply it follows and before the card of the second turn.
   const firstTurn = page.getByTestId('turn').nth(0)
   await expect(firstTurn.getByTestId('orchestration-timeline-row')).toHaveCount(1)
@@ -109,8 +109,8 @@ test('uma aprovação respondida pelo coordenador mostra o motivo, e sem papel d
     ],
   })
   const line = page.getByTestId('orchestration-timeline-row')
-  await expect(line).toContainText('O coordenador permitiu Bash para Limpar a pasta')
-  await expect(line).toContainText('Motivo do coordenador: Só apaga o build')
+  await expect(line).toContainText('Quem coordena permitiu Bash para Limpar a pasta')
+  await expect(line).toContainText('Motivo: Só apaga o build')
   // After the card (at 100), inside the second turn.
   await expect(page.getByTestId('turn').nth(1).getByTestId('orchestration-timeline-row')).toHaveCount(1)
 })
@@ -130,14 +130,14 @@ test('um lote de 7 mensagens mostra 5 linhas, "+2" e "7 mensagens"', async ({ pa
   await stage(page, { origin: mailOf(7) })
   const row = page.getByTestId('agent-mail-row')
   await expect(row.getByTestId('agent-mail-message')).toHaveCount(5)
-  await expect(row.getByTestId('agent-mail-more')).toHaveText('+2, 7 mensagens')
+  await expect(row.getByTestId('agent-mail-more')).toHaveText('Mais 2, 7 mensagens ao todo')
   await expect(row.getByTestId('agent-mail-pointer')).toHaveCount(0)
 })
 
 test('o apontador de mensagem grande aparece, e um remetente sem Task conhecida mostra o id', async ({ page }) => {
   await stage(page, { origin: { ...mailOf(1, 'dispatch:ctx_zzz'), pointer: true } })
   const row = page.getByTestId('agent-mail-row')
-  await expect(row.getByTestId('agent-mail-pointer')).toHaveText('Mensagem grande demais para o chat: o agente lê com check')
+  await expect(row.getByTestId('agent-mail-pointer')).toHaveText('Mensagem grande demais para aparecer aqui: o agente lê inteira')
   await expect(row.getByTestId('agent-mail-sender')).toContainText('ctx_zzz')
   await expect(row.getByTestId('agent-mail-type')).toHaveText('Status')
 })
@@ -154,12 +154,12 @@ test('as frases das aprovações e o Follow-up', async ({ page }) => {
   })
   const lines = page.getByTestId('orchestration-timeline-row')
   await expect(lines).toHaveCount(5)
-  await expect(lines.nth(0)).toContainText('Follow-up, Migrar o banco')
+  await expect(lines.nth(0)).toContainText('Novo pedido ao ajudante, Migrar o banco')
   await expect(lines.nth(1)).toHaveText(/^Você permitiu Bash para Migrar o banco$/)
-  await expect(lines.nth(2)).toContainText('O coordenador negou Edit para Migrar o banco')
-  await expect(lines.nth(2)).toContainText('Motivo do coordenador: Fora do escopo')
-  await expect(lines.nth(3)).toContainText('Write para Migrar o banco respondido no chat do worker')
-  await expect(lines.nth(4)).toContainText('Read para Migrar o banco fechado: o worker terminou')
+  await expect(lines.nth(2)).toContainText('Quem coordena negou Edit para Migrar o banco')
+  await expect(lines.nth(2)).toContainText('Motivo: Fora do escopo')
+  await expect(lines.nth(3)).toContainText('Write para Migrar o banco respondido na conversa do ajudante')
+  await expect(lines.nth(4)).toContainText('Read para Migrar o banco fechado: o ajudante terminou')
   await expect(lines.nth(1)).not.toContainText('Permitir')
 })
 

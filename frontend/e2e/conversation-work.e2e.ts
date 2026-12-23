@@ -41,7 +41,7 @@ const REDONE: Item[] = [
 test('as ações do bloco ficam em grupos por tipo, com a pasta e a duração no cabeçalho', async ({ page }) => {
   await stage(page, REDONE)
   const block = page.getByTestId('work-block').first()
-  await expect(block.getByTestId('work-count')).toHaveText('4 ações')
+  await expect(block.getByTestId('work-count')).toHaveText('4 passos')
   await expect(block.getByTestId('work-span')).toHaveText('19 s')
   await expect(block.getByTestId('work-group')).toHaveCount(0)
 
@@ -82,7 +82,7 @@ test('uma falha sem nova tentativa abre o bloco sozinha, com a faixa de erro e o
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await stage(page, REDONE)
   const block = page.getByTestId('work-block').nth(1)
-  await expect(block.getByTestId('work-count')).toHaveText('2 ações')
+  await expect(block.getByTestId('work-count')).toHaveText('2 passos')
   await expect(block.getByTestId('work-block-toggle')).toHaveAttribute('aria-expanded', 'true')
   await expect(block.getByTestId('work-failed')).toHaveText('1 falhou')
   await expect(block.getByTestId('work-retry')).toHaveCount(0)
@@ -135,7 +135,7 @@ test('com o bloco fechado, os chips mostram o que ele produziu e o clique abre a
 test('o separador de cada turno traz o número e as contagens do turno', async ({ page }) => {
   await stage(page, REDONE)
   const numbers = page.getByTestId('turn-number')
-  await expect(numbers).toHaveText(['Turno 1', 'Turno 2'])
+  await expect(numbers).toHaveText(['Pedido 1', 'Pedido 2'])
   // The first turn has no action; the second has 6 actions and one file edited.
   await expect(page.getByTestId('turn-stats')).toHaveCount(1)
   await expect(page.getByTestId('turn-stats')).toHaveText('6 ações, 1 arquivo alterado')

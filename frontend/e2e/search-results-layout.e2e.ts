@@ -74,10 +74,9 @@ async function expectItemsIntact(page: Page, count: number, { withLabel = true, 
   for (let index = 0; index < count; index++) {
     const item = items.nth(index)
     await item.scrollIntoViewIfNeeded()
-    const rows = item.locator(':scope > span')
-    const title = (await rows.first().boundingBox())!
-    const meta = (await rows.nth(withLabel ? 2 : 1).boundingBox())!
-    expect(await rows.nth(withLabel ? 2 : 1).evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    const title = (await item.getByTestId('search-title').boundingBox())!
+    const meta = (await item.getByTestId('search-meta').boundingBox())!
+    expect(await item.getByTestId('search-meta').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
     expect((await item.getByTestId('search-project').boundingBox())!.width).toBeGreaterThan(16)
     expect(title.height, `título do item ${index + 1} visível`).toBeGreaterThan(8)
     expect(meta.height, `linha de projeto do item ${index + 1} visível`).toBeGreaterThan(8)
@@ -104,7 +103,7 @@ async function expectItemsIntact(page: Page, count: number, { withLabel = true, 
   }
 }
 
-const listOf = (page: Page) => page.getByRole('list', { name: 'Resultados da busca' })
+const listOf = (page: Page) => page.getByRole('listbox', { name: 'Respostas' })
 
 test('com muitos resultados com trecho a lista rola e cada item mantém título, etiquetas e trecho inteiros', async ({ page, baseURL }) => {
   await searchWith(page, baseURL!, { count: 12 })
@@ -159,10 +158,12 @@ test('Enter abre o primeiro resultado', async ({ page, baseURL }) => {
   await expect(await openSessionSearch(page)).toHaveValue('termo')
 })
 
-test('Esc limpa a busca e fecha a lista de resultados', async ({ page, baseURL }) => {
+test('o primeiro Esc limpa a busca e o segundo a fecha', async ({ page, baseURL }) => {
   await searchWith(page, baseURL!, { count: 12 })
   await page.getByTestId('search-input').press('Escape')
   await expect(page.getByTestId('search-input')).toHaveValue('')
+  await expect(page.getByTestId('search-result')).toHaveCount(0)
+  await page.getByTestId('search-input').press('Escape')
   await expect(listOf(page)).toHaveCount(0)
 })
 

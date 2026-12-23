@@ -83,7 +83,7 @@ test('o worker trabalhando mostra o aviso do fim, e o orchestration.changed tira
   const staged = await stageWorker(page, lifetime(), { state: 'running' })
   await expect(banner(page)).toContainText('Fecha 2 min depois de terminar')
   // Without a coordinator (deleted): only "Worker", not a link.
-  await expect(page.getByTestId('worker-lifetime-coordinator')).toHaveText('Worker')
+  await expect(page.getByTestId('worker-lifetime-coordinator')).toHaveText('Ajudante')
   await expect(banner(page).getByRole('link')).toHaveCount(0)
 
   staged.server.lifetime = lifetime({ releaseState: 'released' })
@@ -102,9 +102,9 @@ test('conversa que não é worker (resposta null) fica sem faixa, e a barra late
   await stageWorker(page, null)
   await expect(page.locator('textarea').first()).toBeVisible()
   await expect(banner(page)).toHaveCount(0)
-  const nav = page.getByRole('navigation', { name: 'Navegação', exact: true })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   const row = nav.getByTestId('project-session').filter({ hasText: 'Explique a estrutura do projeto' })
-  await expect(row.getByTestId('row-worker').first()).toHaveAttribute('title', 'Worker de orquestração')
+  await expect(row.getByTestId('row-worker').first()).toHaveAttribute('title', 'Ajudante de outra conversa')
   await expect(row.first()).not.toContainText('Não lida')
 })
 
@@ -129,14 +129,14 @@ test('um prazo que já passou antes de abrir a conversa mostra 0:00, nunca negat
 })
 
 test('o worker ocioso e não lido não entra no contador "aguardando você", ao contrário de uma conversa comum', async ({ page }) => {
-  const nav = page.getByRole('navigation', { name: 'Navegação', exact: true })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   // Control: the same unread, idle conversation, not a worker, asks for the person.
   await stageWorker(page, null, { state: 'idle', unread: true, role: null })
   await expect(page.getByTestId('inbox-count')).toHaveCount(1)
 })
 
 test('o worker ocioso e não lido não pede a pessoa: sem contador na caixa de entrada', async ({ page }) => {
-  const nav = page.getByRole('navigation', { name: 'Navegação', exact: true })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   await stageWorker(page, lifetime(), { state: 'idle', unread: true })
   await expect(banner(page)).toBeVisible()
   await expect(nav.getByTestId('project-session').filter({ hasText: 'Explique a estrutura do projeto' }).first()).toBeVisible()
@@ -145,7 +145,7 @@ test('o worker ocioso e não lido não pede a pessoa: sem contador na caixa de e
 
 test('uma conversa comum não ganha a marca de worker na barra lateral', async ({ page }) => {
   await stageWorker(page, null)
-  const nav = page.getByRole('navigation', { name: 'Navegação', exact: true })
+  const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
   await expect(nav.getByTestId('project-session').filter({ hasText: 'Liste as tarefas' }).first()).toBeVisible()
   await expect(nav.getByTestId('row-worker')).toHaveCount(1)
 })

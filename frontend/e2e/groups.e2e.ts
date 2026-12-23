@@ -19,7 +19,7 @@ test.afterEach(async ({ page, baseURL }) => {
   }
 })
 
-const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Navegação' })
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Bots e conversas' })
 
 async function openProject(page: Page, name: string) {
   await sidebar(page).getByTestId('project').filter({ hasText: name }).click()

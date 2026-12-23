@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, test, openNewConversation } from './fixtures'
 
 // The built-in "Sem projeto" (kind "scratch") exists in every database. The server cannot remove
 // it or its conversations, so the spec creates one conversation and the others only read.
@@ -29,8 +29,7 @@ test('conversa sem projeto: criar, achar na barra lateral, tela reduzida e detal
     route.fulfill({ json: [] }),
   )
 
-  await page.getByTestId('create-menu').click()
-  await page.getByTestId('nav-new').click()
+  await openNewConversation(page)
   const modal = page.getByTestId('new-conversation-modal')
   const options = modal.getByTestId('nc-project').getByRole('option')
   await expect(options.last()).toHaveText(SCRATCH)

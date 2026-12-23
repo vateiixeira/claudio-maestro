@@ -17,7 +17,7 @@ test('diff distingue index e trabalho e acompanha preparar/despreparar', async (
   writeFileSync(join(path, name), 'preparado\ntrabalho\n')
   try {
     await page.goto('/inbox')
-    const nav = page.getByRole('navigation', { name: 'Navegação' })
+    const nav = page.getByRole('complementary', { name: 'Bots e conversas' })
     await nav.getByRole('button', { name: /sem conversa aberta/ }).click()
     await nav.getByRole('link', { name: /Alterações Demo/ }).first().click()
     await page.getByRole('tab', { name: /^Git/ }).click()

@@ -18,11 +18,18 @@ export const test = base.extend<{ consoleErrors: string[] }>({
 
 export { expect }
 
-/** Navigate through the visible disclosure before using a secondary destination. */
-export async function openNavigationGroup(page: import('@playwright/test').Page, name: string) {
-  const summary = page.locator('summary', { hasText: name })
-  await expect(summary).toBeVisible()
-  if (!await summary.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) await summary.click()
+/** "Criar", in the header, and its first item: the new conversation. */
+export async function openNewConversation(page: Page) {
+  await page.getByTestId('create-menu').click()
+  await page.getByTestId('nav-new').click()
+}
+
+/** On a narrow window the bar at the bottom has the main screens; "Mais" raises the sheet with everything else. */
+export async function openMoreSheet(page: Page): Promise<Locator> {
+  await page.getByTestId('nav-more').click()
+  const sheet = page.getByRole('dialog', { name: 'Mais', exact: true })
+  await expect(sheet).toBeVisible()
+  return sheet
 }
 
 export async function openSessionSearch(page: Page): Promise<Locator> {

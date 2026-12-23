@@ -62,7 +62,7 @@ test('criar com projeto só pelo teclado, ver nas configurações, trocar e limp
 
     const dialog = await openDialog(page)
     await dialog.getByRole('textbox', { name: 'Nome' }).fill('Bot Projeto')
-    const field = dialog.getByRole('button', { name: 'Projeto' })
+    const field = dialog.getByRole('button', { name: 'Projeto', exact: true })
     await page.keyboard.press('Tab')
     await expect(field).toBeFocused()
     await expect(field).toHaveText(NONE)
@@ -90,7 +90,7 @@ test('criar com projeto só pelo teclado, ver nas configurações, trocar e limp
     await expect.poll(() => linkedProjectOf(page, botId!)).toBe(store.id)
 
     await page.goto(`/bots/${botId}?panel=settings`)
-    const setting = page.getByTestId('bot-settings').getByRole('button', { name: 'Projeto' })
+    const setting = page.getByTestId('bot-settings').getByRole('button', { name: 'Projeto', exact: true })
     await expect(setting).toHaveText('Loja Demo')
 
     await setting.click()
@@ -128,7 +128,7 @@ for (const [where, url] of [
       await page.goto(url(botId))
       if (where.startsWith('Preferências')) await page.getByTestId('bots-row').filter({ hasText: 'Bot Projeto Removido' }).click()
       const settings = page.getByTestId('bot-settings')
-      const setting = settings.getByRole('button', { name: 'Projeto' })
+      const setting = settings.getByRole('button', { name: 'Projeto', exact: true })
       await expect(setting).toHaveText('Projeto Removível')
 
       const removed = await page.request.delete(`/api/projects/${project.id}`, { headers: headers(baseURL) })
@@ -157,7 +157,7 @@ test('projeto removido pela própria tela: o bot volta a genérico e o projeto s
     botId = ((await created.json()) as { id: string }).id
 
     await page.goto(`/bots/${botId}?panel=settings`)
-    const setting = page.getByTestId('bot-settings').getByRole('button', { name: 'Projeto' })
+    const setting = page.getByTestId('bot-settings').getByRole('button', { name: 'Projeto', exact: true })
     await expect(setting).toHaveText('Projeto Removido Pela Tela')
     await page.evaluate(() => { (window as unknown as { sameDocument: boolean }).sameDocument = true })
 
@@ -192,7 +192,7 @@ test('caminho longo da pasta quebra linha no menu, sem esticá-lo nem rolar na h
     // Na tela estreita o menu lateral é uma gaveta; o diálogo abre numa tela larga e depois a janela encolhe.
     const dialog = await openDialog(page)
     await page.setViewportSize({ width: 400, height: 600 })
-    await dialog.getByRole('button', { name: 'Projeto' }).click()
+    await dialog.getByRole('button', { name: 'Projeto', exact: true }).click()
     const menu = page.getByRole('menu', { name: 'Projeto' })
     await expect(menu).toBeInViewport({ ratio: 1 })
     expect(await menu.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
@@ -200,7 +200,7 @@ test('caminho longo da pasta quebra linha no menu, sem esticá-lo nem rolar na h
     // Em tela larga o menu não acompanha o tamanho do caminho.
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 1920, height: 1080 })
-    await dialog.getByRole('button', { name: 'Projeto' }).click()
+    await dialog.getByRole('button', { name: 'Projeto', exact: true }).click()
     await expect(menu).toBeInViewport({ ratio: 1 })
     expect(await menu.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThan(520)
   } finally {

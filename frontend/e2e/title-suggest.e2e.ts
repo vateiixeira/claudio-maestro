@@ -28,7 +28,7 @@ async function stubSuggestions(page: Page, rounds: string[][]) {
   })
 }
 
-const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Navegação' })
+const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Bots e conversas' })
 
 // Opens the conversation by URL, so a narrow window (where the list page is cramped) works too.
 async function openConversation(page: Page) {
@@ -122,7 +122,11 @@ for (const width of [400, 1280]) {
     await stubSuggestions(page, [SUGGESTIONS])
     await openConversation(page)
 
-    await page.getByTestId('suggest-title').click()
+    // On a phone the suggestion is in the "⋯" menu and rises from the bottom.
+    if (width < 576) {
+      await page.getByTestId('header-menu').click()
+      await page.getByTestId('menu-suggest').click()
+    } else await page.getByTestId('suggest-title').click()
     await expect(page.getByTestId('title-suggestion')).toHaveCount(3)
 
     const box = await page.getByTestId('title-suggest-panel').boundingBox()
