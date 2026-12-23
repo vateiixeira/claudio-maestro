@@ -177,7 +177,10 @@ async def test_send_to_bot_lands_in_home_chat(bot_env):
     assert f'[Responder: maestro orchestration reply --id {message_id} --body "..."]' in sent
     assert "[Correio de agente. O status nunca acorda" in sent and "--item <n>" in sent
     # The card went in whole: the message is read, and the turn that takes it settles the request.
-    assert env.rows("SELECT read FROM orch_messages WHERE id = ?", message_id)[0]["read"] == 1
+    # The mark is written right after the chat takes the text, so it may still be on its way.
+    await wait_for(
+        lambda: env.rows("SELECT read FROM orch_messages WHERE id = ?", message_id)[0]["read"] == 1
+    )
     assert hold.steps
     hold.release_all()
     await wait_idle(env, ana.chat_session_id)

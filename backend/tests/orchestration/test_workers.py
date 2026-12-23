@@ -1462,7 +1462,8 @@ async def test_interrupt_cancels_turn_and_delivers_next(env):
     assert client.interrupts == 1
     await settle(lambda: len(env.sent(receipt["sessionId"])) == 2)
     assert "Muda o rumo" in env.sent(receipt["sessionId"])[1]
-    assert env.send_states(receipt["sessionId"]) == ["delivered"]
+    # Written right after the conversation takes the text.
+    await settle(lambda: env.send_states(receipt["sessionId"]) == ["delivered"])
 
 
 async def test_interrupt_of_an_idle_worker_is_plain_mail_and_never_twice_per_turn(env):
