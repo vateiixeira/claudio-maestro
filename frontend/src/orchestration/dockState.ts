@@ -81,7 +81,7 @@ export function dockPill(states: DockState[]): { text: string; tone: DockTone } 
   const failed = count('failed', 'unexpected')
   const running = count('running', 'starting')
   let text: string
-  if (needs > 0) text = needs === 1 ? '1 precisa de você' : `${needs} precisam de você`
+  if (needs > 0) text = needs === 1 ? '1 espera você' : `${needs} esperam você`
   else if (failed > 0) text = failed === 1 ? '1 falhou' : `${failed} falharam`
   else if (running > 0) text = `${running} rodando`
   else text = states.length === 1 ? '1 ajudante' : `${states.length} ajudantes`

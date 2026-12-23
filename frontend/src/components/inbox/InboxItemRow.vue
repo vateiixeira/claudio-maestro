@@ -8,7 +8,7 @@ import { useBotsStore } from '../../stores/bots'
 import type { BotItem } from '../../types/api'
 
 // A row of the Caixa for an item of a bot that waits for the person: the bot's face and name, the title of the item, `#N · the
-// question` (or "Precisa de você") and the time of its last activity. The whole row is one button that opens the item's panel. In
+// question` (or "Espera você") and the time of its last activity. The whole row is one button that opens the item's panel. In
 // the list with a keyboard cursor it is an option of the listbox (`option`), the same way a conversation's row is.
 // Same columns as `ConversationRow`, with the bot in the place of the project; they follow the width of the row.
 const props = defineProps<{ item: BotItem; focused?: boolean; option?: boolean }>()

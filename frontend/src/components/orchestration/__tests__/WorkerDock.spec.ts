@@ -56,7 +56,7 @@ describe('pílula dos workers', () => {
     expect(pill.attributes('data-tone')).toBe('working')
   })
 
-  it('um com pedido: "1 precisa de você" em vermelho', async () => {
+  it('um com pedido: "1 espera você" em vermelho', async () => {
     workers(...runningSessions(2))
     const rows = running(2)
     rows[1] = { ...rows[1]!, approvalsOpen: 1 }
@@ -64,7 +64,7 @@ describe('pílula dos workers', () => {
     const w = mountDock()
     await flushPromises()
     const pill = w.get('[data-test="worker-dock-pill"]')
-    expect(pill.text()).toContain('1 precisa de você')
+    expect(pill.text()).toContain('1 espera você')
     expect(pill.attributes('data-tone')).toBe('person')
   })
 

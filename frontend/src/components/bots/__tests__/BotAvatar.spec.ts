@@ -34,7 +34,7 @@ describe('BotAvatar', () => {
 
   const cases = [
     { badge: 'replying', shape: 'pendulum', label: 'Respondendo' },
-    { badge: 'needs_you', shape: 'fermata', label: 'Precisa de você' },
+    { badge: 'needs_you', shape: 'fermata', label: 'Espera você' },
     { badge: 'paused', shape: 'bars', label: 'Pausado' },
     { badge: 'unread', shape: 'dot', label: 'Não lido' },
   ] as const

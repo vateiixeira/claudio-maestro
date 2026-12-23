@@ -141,9 +141,9 @@ describe('rótulos e tons', () => {
 })
 
 describe('dockPill', () => {
-  it('uma precisa de você; várias precisam', () => {
-    expect(dockPill(['needs-you', 'running']).text).toBe('1 precisa de você')
-    expect(dockPill(['needs-you', 'needs-you', 'idle']).text).toBe('2 precisam de você')
+  it('uma espera você; várias precisam', () => {
+    expect(dockPill(['needs-you', 'running']).text).toBe('1 espera você')
+    expect(dockPill(['needs-you', 'needs-you', 'idle']).text).toBe('2 esperam você')
   })
 
   it('falharam: falha, circuito aberto e parada inesperada', () => {
@@ -152,7 +152,7 @@ describe('dockPill', () => {
   })
 
   it('precisar de você vem antes de falhar, e falhar antes de rodar', () => {
-    expect(dockPill(['failed', 'needs-you']).text).toBe('1 precisa de você')
+    expect(dockPill(['failed', 'needs-you']).text).toBe('1 espera você')
     expect(dockPill(['failed', 'running', 'running']).text).toBe('1 falhou')
   })
 

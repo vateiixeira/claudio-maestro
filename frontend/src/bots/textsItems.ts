@@ -211,7 +211,7 @@ export const ITEM_COMMENT_REPLYING_TO_SHOW = 'Respondendo a: {question}. Mostrar
 export const ITEM_COMMENT_CHAT_DELETED = '{chat} foi apagado, então não dá para anexar arquivos aqui.'
 
 // 6. Inbox
-export const INBOX_ITEM_NEEDS_YOU = 'Precisa de você'
+export const INBOX_ITEM_NEEDS_YOU = 'Espera você'
 export const INBOX_ITEM_CONTEXT = '#{number}, {text}'
 export const INBOX_OPEN_IN_BOT = 'Abrir no bot'
 export const INBOX_ITEM_ARIA = '{bot}: item {number}, {title}'

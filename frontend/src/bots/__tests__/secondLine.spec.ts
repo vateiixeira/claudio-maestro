@@ -9,10 +9,10 @@ describe('segunda linha do bot', () => {
     expect(secondLine(bot, overview)).toEqual({ kind: 'paused', text: 'Pausado' })
   })
 
-  it('precisa de você vence responder, trabalhar e a descrição, no singular e no plural', () => {
+  it('espera você vence responder, trabalhar e a descrição, no singular e no plural', () => {
     const bot = makeBot({ description: 'Cuida da agenda.' })
-    expect(secondLine(bot, makeBotOverview({ needsYou: 1, replying: true, working: 3 }))).toEqual({ kind: 'needs_you', text: '1 precisa de você' })
-    expect(secondLine(bot, makeBotOverview({ needsYou: 2 }))).toEqual({ kind: 'needs_you', text: '2 precisam de você' })
+    expect(secondLine(bot, makeBotOverview({ needsYou: 1, replying: true, working: 3 }))).toEqual({ kind: 'needs_you', text: '1 espera você' })
+    expect(secondLine(bot, makeBotOverview({ needsYou: 2 }))).toEqual({ kind: 'needs_you', text: '2 esperam você' })
   })
 
   it('responder vence trabalhar e a descrição', () => {

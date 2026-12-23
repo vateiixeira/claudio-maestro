@@ -68,7 +68,7 @@ test('a pílula resume os workers, a lista abre, fecha com Esc e o Parar mostra 
     row('d1', 'Escrever os testes', { dispatchStatus: 'pending', workerState: null }),
     row('d2', 'Migrar o banco', { approvalsOpen: 1 }),
   ])
-  await expect(pill(page)).toContainText('1 precisa de você')
+  await expect(pill(page)).toContainText('1 espera você')
   await expect(pill(page)).toHaveAttribute('data-tone', 'person')
   await expect(page.getByTestId('worker-dock-row')).toHaveCount(0)
 

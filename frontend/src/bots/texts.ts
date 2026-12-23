@@ -8,15 +8,15 @@ export function fill(text: string, values: Record<string, string | number>): str
 
 // 1.2 Row of the bot and its second line
 export const ROW_PAUSED = 'Pausado'
-export const ROW_NEEDS_YOU_ONE = '{count} precisa de você'
-export const ROW_NEEDS_YOU_OTHER = '{count} precisam de você'
+export const ROW_NEEDS_YOU_ONE = '{count} espera você'
+export const ROW_NEEDS_YOU_OTHER = '{count} esperam você'
 export const ROW_REPLYING = 'Respondendo'
 // Invariable: the same text for one and for many.
 export const ROW_WORKING = '{count} trabalhando'
 export const ROW_UNREAD = 'Não lido'
 
 // 1.7 Collapsed strip: the name of the "needs you" state without a count
-export const COLLAPSED_NEEDS_YOU = 'Precisa de você'
+export const COLLAPSED_NEEDS_YOU = 'Espera você'
 
 // 5. New bot: the picture and the background colors
 export const NEW_PICTURE = 'Imagem'

@@ -35,14 +35,14 @@ describe('InboxItemRow', () => {
     expect(wrapper.get('[data-test="inbox-item-time"]').text()).toBe('há 5 min')
   })
 
-  it('sem pergunta o contexto diz "Precisa de você"', () => {
+  it('sem pergunta o contexto diz "Espera você"', () => {
     const wrapper = mountRow({ item: asked({ question: null }) })
-    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Precisa de você')
+    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Espera você')
   })
 
-  it('uma pergunta sem resumo também cai em "Precisa de você"', () => {
+  it('uma pergunta sem resumo também cai em "Espera você"', () => {
     const wrapper = mountRow({ item: asked({ question: { eventId: 'e5', text: '', gist: '' } }) })
-    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Precisa de você')
+    expect(wrapper.get('[data-test="inbox-item-context"]').text()).toBe('#7, Espera você')
   })
 
   it('o botão tem o nome acessível "{bot}: item {número}, {título}"', () => {
@@ -50,7 +50,7 @@ describe('InboxItemRow', () => {
     expect(wrapper.get('[data-test="inbox-item-open"]').attributes('aria-label')).toBe('Ana: item 7, Publicar a versão')
   })
 
-  it('o estado "precisa de você" tem forma própria no mascote, não só cor', () => {
+  it('o estado "espera você" tem forma própria no mascote, não só cor', () => {
     expect(mountRow().get('[data-test="bot-badge"]').attributes('data-shape')).toBe('fermata')
   })
 

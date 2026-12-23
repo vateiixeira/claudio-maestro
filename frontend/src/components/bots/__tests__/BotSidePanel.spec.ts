@@ -46,12 +46,12 @@ describe('painel do bot: o selo da aba Início', () => {
     const { wrapper } = await mountPanel({ pending, needsYou: 3 })
     const badge = wrapper.get('[data-test="panel-tab-home"] [data-test="panel-tab-badge"]')
     expect(badge.text()).toBe('5')
-    expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('5 precisam de você')
+    expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('5 esperam você')
   })
 
   it('com um só, o texto de leitor de tela fica no singular', async () => {
     const { wrapper } = await mountPanel({ needsYou: 1 })
-    expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('1 precisa de você')
+    expect(wrapper.get('[data-test="panel-tab-home"]').text()).toContain('1 espera você')
   })
 
   it('sem nada esperando não há selo, e a aba Conversas nunca tem', async () => {

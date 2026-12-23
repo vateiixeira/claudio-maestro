@@ -41,7 +41,7 @@ describe('botSort', () => {
     expect(ids(botSort(bots, overview, 'activity'))).toEqual(['old', 'mid', 'young'])
   })
 
-  it('activity: quem precisa de você vem antes, como diz o texto da opção', () => {
+  it('activity: quem espera você vem antes, como diz o texto da opção', () => {
     const overview = {
       old: makeBotOverview({ botId: 'old', lastActivityAt: 900 }),
       mid: makeBotOverview({ botId: 'mid', lastActivityAt: 100, needsYou: 2 }),
