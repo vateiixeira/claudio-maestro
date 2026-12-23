@@ -66,13 +66,12 @@ function reset(): void {
 watch(query, (value) => {
   reset()
   cursor.value = 0
+  // What was found answers to the text before: Enter must not open it.
+  results.value = []
+  foundFor.value = ''
+  searched.value = false
   const q = value.trim()
-  if (!q) {
-    results.value = []
-    foundFor.value = ''
-    searched.value = false
-    return
-  }
+  if (!q) return
   timer = setTimeout(() => void run(q), DELAY)
 })
 

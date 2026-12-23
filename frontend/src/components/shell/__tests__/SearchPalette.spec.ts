@@ -336,6 +336,26 @@ describe('busca geral: telas, projetos e criação', () => {
     expect(push).toHaveBeenLastCalledWith('/entregas')
   })
 
+  it('continuar digitando descarta o resultado anterior: Enter espera pelo novo', async () => {
+    const answers: ((r: Response) => void)[] = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answers.push(resolve) })))
+    const push = vi.spyOn(router, 'push').mockClear()
+    const w = mountSearch()
+    await type(w, 'cupom')
+    await vi.advanceTimersByTimeAsync(300)
+    answers[0]!(jsonResponse([makeSession({ session_id: 'antiga', title: 'Cupom' })]))
+    await flushPromises()
+    expect(w.findAll('[data-test="search-result"]')).toHaveLength(1)
+    await type(w, 'cupom novo')
+    expect(w.findAll('[data-test="search-result"]')).toHaveLength(0)
+    await w.get('[data-test="search-input"]').trigger('keydown', { key: 'Enter' })
+    expect(push).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(300)
+    answers[1]!(jsonResponse([makeSession({ session_id: 'nova', title: 'Cupom novo' })]))
+    await flushPromises()
+    expect(push).toHaveBeenLastCalledWith({ name: 'session', params: { id: 'nova' } })
+  })
+
   it('a seta para baixo passa à opção seguinte e a volta é circular', async () => {
     const w = mountSearch()
     await flushPromises()
