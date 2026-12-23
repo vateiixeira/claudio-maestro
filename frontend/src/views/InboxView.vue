@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import ConversationRow from '../components/conversation/ConversationRow.vue'
 import FirstSteps from '../components/FirstSteps.vue'
 import InboxItemPanel from '../components/inbox/InboxItemPanel.vue'
 import InboxItemRow from '../components/inbox/InboxItemRow.vue'
 import InboxTriageRow from '../components/inbox/InboxTriageRow.vue'
+import IconFermata from '../components/icons/IconFermata.vue'
 import LoadStatus from '../components/LoadStatus.vue'
+import PageFrame from '../components/ui/PageFrame.vue'
+import { BTN, BTN_QUIET, ERROR, FILTER_FIELD } from '../components/ui/buttonStyles'
 import { errorMessage, markSessionsSeen } from '../api/http'
 import { isBareShortcut, overlayOpen } from '../keyboardShortcutGuard'
 import { useLoadState } from '../loadState'
@@ -17,8 +20,8 @@ import { useGitStore } from '../stores/git'
 import { useProjectsStore } from '../stores/projects'
 import { useSessionsStore } from '../stores/sessions'
 import type { BotItem, Session } from '../types/api'
+import { useUrlFilter } from '../urlFilter'
 
-const route = useRoute()
 const router = useRouter()
 const sessions = useSessionsStore()
 const projects = useProjectsStore()
@@ -27,35 +30,53 @@ const bots = useBotsStore()
 const botItems = useBotItemsStore()
 const loadState = useLoadState()
 
-// The tab comes from `?aba=`; without it (or with one that no longer exists) it opens on the conversations waiting for you.
-const tab = computed<InboxTab>(() => {
-  const aba = route.query.aba
-  return isInboxTab(aba) ? aba : 'pede-voce'
-})
-function selectTab(id: InboxTab) {
-  void router.replace({ query: { ...route.query, aba: id } })
+// The tab and the filters live in the address (`?aba=`, `?projeto=`, `?busca=`). Without a tab (or with one that no longer
+// exists) it opens on the conversations waiting for you.
+const aba = useUrlFilter('aba', 'pede-voce', isInboxTab)
+const tab = computed(() => aba.value as InboxTab)
+const LEADS: Record<InboxTab, string> = {
+  'pede-voce': 'Responda aqui mesmo ou abra a conversa.',
+  'nao-lidas': 'O que andou desde a última vez que você olhou.',
+  'em-execucao': 'O que está trabalhando agora.',
+  'para-revisar': 'O que você marcou para revisar.',
+  'pode-fechar': 'A entrega parece completa. Falta só finalizar.',
+  depois: 'O que você deixou em espera ou marcou como bloqueado.',
+  todas: 'Tudo o que espera, está em execução ou tem novidade.',
+}
+const EMPTY: Record<InboxTab, { title: string; text: string }> = {
+  'pede-voce': { title: 'Nada aguardando você agora.', text: 'Um pedido de permissão, uma pergunta ou uma resposta nova aparece aqui na hora.' },
+  'nao-lidas': { title: 'Você está em dia.', text: 'Não há novidade em nenhuma conversa.' },
+  'em-execucao': { title: 'Nada em execução.', text: 'Uma conversa que está trabalhando aparece aqui.' },
+  'para-revisar': { title: 'Nada para revisar.', text: 'Para guardar uma conversa aqui, clique nela com o botão direito e escolha "Para revisar". No celular, use o menu da linha.' },
+  'pode-fechar': { title: 'Nada para fechar.', text: 'Uma conversa que entregou tudo o que foi pedido aparece aqui.' },
+  depois: { title: 'Nada guardado para depois.', text: 'As conversas em espera ou bloqueadas ficam aqui até a hora de voltar a elas.' },
+  todas: { title: 'A Caixa está vazia.', text: 'Comece uma conversa e acompanhe daqui o que ela pede.' },
 }
 
-const search = ref('')
-const projectFilter = ref('')
+const search = useUrlFilter('busca')
+const projectFilter = useUrlFilter('projeto', '', (id) => !projects.loaded || projects.byId(Number(id)) !== undefined)
+const filtered = computed(() => search.value.trim() !== '' || projectFilter.value !== '')
+function clearFilters() {
+  search.value = ''
+  projectFilter.value = ''
+}
 const error = ref<string | null>(null)
 const marking = ref(false)
 
-const visible = computed(() => {
+const matching = computed(() => {
   const q = search.value.trim().toLocaleLowerCase('pt-BR')
   return sessions.withBots.filter((s) =>
-    inInbox(s, tab.value)
-    && (!projectFilter.value || s.project_id === Number(projectFilter.value))
+    (!projectFilter.value || s.project_id === Number(projectFilter.value))
     && (!q || s.title.toLocaleLowerCase('pt-BR').includes(q)),
   )
 })
+const visible = computed(() => matching.value.filter((s) => inInbox(s, tab.value)))
 
 // A row of the list: a conversation or an item of a bot that waits for you. The items show in the tabs of what waits for you
 // and in "Todas", and only while the bots are on.
 type Row = { key: string; at: number; session?: Session; item?: BotItem }
-const itemsShown = computed(() => bots.settings.enabled && (tab.value === 'pede-voce' || tab.value === 'todas'))
-const visibleItems = computed(() => {
-  if (!itemsShown.value) return []
+const holdsItems = (id: InboxTab) => bots.settings.enabled && (id === 'pede-voce' || id === 'todas')
+const matchingItems = computed(() => {
   const q = search.value.trim().toLocaleLowerCase('pt-BR')
   return botItems.needsYouAll.filter((item) => {
     if (projectFilter.value && bots.byId(item.owner.botId)?.project_id !== Number(projectFilter.value)) return false
@@ -64,6 +85,13 @@ const visibleItems = computed(() => {
     return item.title.toLocaleLowerCase('pt-BR').includes(q) || botName.includes(q)
   })
 })
+const visibleItems = computed(() => (holdsItems(tab.value) ? matchingItems.value : []))
+// What each tab would show with the filters of now.
+const tabs = computed(() => INBOX_TABS.map((t) => ({
+  ...t,
+  count: matching.value.filter((s) => inInbox(s, t.id)).length + (holdsItems(t.id) ? matchingItems.value.length : 0),
+})))
+const unread = computed(() => visible.value.filter((s) => s.unread).map((s) => s.session_id))
 // The items come in the same order by time as the conversations (the newest first; on a tie the conversation goes first).
 const rows = computed<Row[]>(() => [
   ...visible.value.map((session): Row => ({ key: session.session_id, at: session.last_activity_at, session })),
@@ -81,7 +109,7 @@ const listEl = ref<HTMLElement | null>(null)
 const rowRefs = new Map<string, InstanceType<typeof InboxTriageRow>>()
 const itemRefs = new Map<string, InstanceType<typeof InboxItemRow>>()
 const announcement = ref('')
-const kbdClass = 'rounded-sm border border-line-strong px-1.5 py-0.5 font-mono text-[0.6875rem] text-fg-muted'
+const kbdClass = 'rounded-sm border border-line-strong px-1.5 py-0.5 text-xs text-fg-muted'
 let focusedIndex = -1
 // After the cursor moves by itself (a decision, or its row leaving the list) `a` and `d` wait a moment, so a key
 // already on its way, or a double tap, cannot answer the row that just came under the cursor.
@@ -190,6 +218,14 @@ onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 watch(tab, () => { focusedId.value = null })
 
+// On a phone the tabs scroll sideways: the chosen one is never left outside.
+const tablist = ref<HTMLElement | null>(null)
+function showTab() {
+  void nextTick(() => tablist.value?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }))
+}
+onMounted(showTab)
+watch(tab, showTab)
+
 // --- The panel of an item ---------------------------------------------------------------------------
 // It keeps the item it was opened with, so it stays open when the answer moves the item out of Needs you and the row goes away.
 const panelItem = ref<BotItem | null>(null)
@@ -211,14 +247,14 @@ async function closePanel() {
   else if (triage.value) listEl.value?.focus({ preventScroll: true })
 }
 
-// The items are read when the Inbox opens (the socket keeps them after that) and again when the bots come back on.
+// The items are read when the Caixa opens (the socket keeps them after that) and again when the bots come back on.
 watch(() => bots.settings.enabled, (enabled) => {
   if (enabled) void botItems.reloadNeedsYou()
   else panelItem.value = null
 }, { immediate: true })
 
 async function markAll() {
-  const ids = visible.value.filter((s) => s.unread).map((s) => s.session_id)
+  const ids = unread.value
   if (!ids.length || marking.value) return
   marking.value = true
   error.value = null
@@ -233,78 +269,97 @@ async function markAll() {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-6 py-6">
-    <div class="flex items-center gap-3.5">
-      <h1 class="m-0 text-sm text-fg">Inbox</h1>
-    </div>
-    <FirstSteps v-if="projects.loaded && !projects.loadError && projects.regular.length === 0" />
-    <template v-else>
-      <div class="flex flex-wrap items-center gap-3">
-        <div role="tablist" aria-label="Filtro da Inbox" class="flex gap-1">
+  <!-- The panel of an item is fixed to the window, so it stays outside the frame (a container of size would hold it inside). -->
+  <div class="relative h-full min-w-0">
+    <PageFrame v-if="projects.loaded && !projects.loadError && projects.regular.length === 0" title="Caixa">
+      <FirstSteps />
+    </PageFrame>
+    <PageFrame v-else title="Caixa" :lead="LEADS[tab]">
+      <template #actions>
+        <button type="button" data-test="mark-all-read" :class="BTN" :disabled="marking || unread.length === 0" @click="markAll">Marcar todas como lidas</button>
+      </template>
+      <div class="flex flex-col gap-5">
+        <div ref="tablist" role="tablist" aria-label="O que mostrar na Caixa" class="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
           <button
-            v-for="t in INBOX_TABS"
+            v-for="t in tabs"
             :key="t.id"
             type="button"
             role="tab"
             data-test="inbox-tab"
+            :data-tab="t.id"
             :aria-selected="tab === t.id"
-            class="h-9 border-b-2 px-3 text-sm"
-            :class="tab === t.id ? 'border-fg text-fg' : 'border-transparent text-fg-muted hover:text-fg'"
-            @click="selectTab(t.id)"
-          >{{ t.label }}</button>
+            class="inline-flex h-10 shrink-0 items-center gap-1.5 border-0 border-b-2 bg-transparent px-3 text-sm whitespace-nowrap focus-visible:-outline-offset-2! pointer-coarse:h-11"
+            :class="tab === t.id ? 'border-primary font-medium text-fg' : 'border-transparent text-fg-muted hover:text-fg'"
+            @click="aba = t.id"
+          >
+            <IconFermata v-if="t.id === 'pede-voce' && t.count" class="text-secondary" />{{ t.label }}
+            <span v-if="t.count" data-test="inbox-tab-count" class="text-[0.8125rem] tabular-nums" :class="t.id === 'pede-voce' ? 'text-secondary-soft' : 'text-fg-subtle'">{{ t.count }}</span>
+          </button>
         </div>
-        <span class="grow" />
-        <input id="inbox-search" v-model="search" name="inbox-search" data-test="inbox-search" type="search" placeholder="Buscar na Inbox…" aria-label="Buscar na Inbox" class="h-9 w-56 rounded-md border border-line-strong bg-elevated px-3 text-sm text-fg outline-none focus:border-fg-muted" />
-        <select id="inbox-project" v-model="projectFilter" name="inbox-project" data-test="inbox-project" aria-label="Projeto" class="h-9 rounded-md border border-line-strong bg-elevated px-2 text-sm text-fg">
-          <option value="">Todos os projetos</option>
-          <option v-for="p in projects.projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
-        </select>
-        <button type="button" data-test="mark-all-read" class="h-9 rounded-md border border-line-strong px-3 text-sm text-fg hover:bg-card disabled:opacity-40" :disabled="marking" @click="markAll">Marcar todas como lidas</button>
+        <div class="flex flex-wrap items-end gap-3">
+          <div class="flex min-w-0 flex-col gap-1 max-sm:w-full">
+            <label for="inbox-search" class="text-[0.8125rem] text-fg-muted">Buscar</label>
+            <input id="inbox-search" v-model="search" name="inbox-search" data-test="inbox-search" type="search" placeholder="Título ou nome do bot" :class="[FILTER_FIELD, 'w-full sm:w-64']" />
+          </div>
+          <div class="flex min-w-0 flex-col gap-1 max-sm:w-full">
+            <label for="inbox-project" class="text-[0.8125rem] text-fg-muted">Projeto</label>
+            <select id="inbox-project" v-model="projectFilter" name="inbox-project" data-test="inbox-project" :class="[FILTER_FIELD, 'w-full sm:w-56']">
+              <option value="">Todos os projetos</option>
+              <option v-for="p in projects.projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
+            </select>
+          </div>
+          <button v-if="filtered" type="button" data-test="inbox-clear" :class="BTN_QUIET" @click="clearFilters">Limpar filtros</button>
+        </div>
+        <p v-if="error" data-test="inbox-error" role="alert" :class="ERROR">{{ error }}</p>
+        <LoadStatus v-if="loadState !== 'ready'" :state="loadState" />
+        <div v-else-if="groups.length === 0" data-test="empty" class="py-8 text-sm text-fg-muted">
+          <p class="m-0 text-base font-semibold text-fg">{{ filtered ? 'Nada encontrado com estes filtros.' : EMPTY[tab].title }}</p>
+          <p class="m-0 mt-1 max-w-prose leading-relaxed">{{ filtered ? 'Mude a busca ou o projeto, ou limpe os filtros para ver a aba inteira.' : EMPTY[tab].text }}</p>
+        </div>
+        <template v-else>
+          <div
+            ref="listEl"
+            :role="triage ? 'listbox' : undefined"
+            :tabindex="triage ? 0 : undefined"
+            :aria-label="triage ? 'Conversas aguardando você' : undefined"
+            :aria-activedescendant="triage && focusedId ? `inbox-option-${focusedId}` : undefined"
+            class="group/list flex flex-col gap-6 outline-none"
+          >
+            <section v-for="group in groups" :key="group.label" :role="triage ? 'group' : undefined" :aria-label="group.label" class="flex flex-col">
+              <div class="flex min-h-9 items-end gap-2 border-b border-line-strong pb-1.5" :aria-hidden="triage ? 'true' : undefined">
+                <h2 data-test="date-group" class="m-0 text-base font-semibold">{{ group.label }}</h2>
+                <span class="text-[0.8125rem] text-fg-subtle tabular-nums">{{ group.rows.length }}</span>
+              </div>
+              <template v-for="row in group.rows" :key="row.key">
+                <InboxItemRow
+                  v-if="row.item"
+                  :ref="(el) => setItemRow(row.item!.uid, el)"
+                  :item="row.item"
+                  :option="triage"
+                  :focused="triage && row.key === focusedId"
+                  @open="openPanel(row.item!)"
+                />
+                <InboxTriageRow
+                  v-else-if="triage"
+                  :ref="(el) => setRow(row.key, el)"
+                  :session="row.session!"
+                  :focused="row.key === focusedId"
+                  @error="error = $event"
+                />
+                <ConversationRow v-else :session="row.session!" variant="inbox" @error="error = $event" />
+              </template>
+            </section>
+          </div>
+          <!-- Stays at the foot of the window while the list scrolls; without a keyboard it says nothing. -->
+          <p v-if="triage" data-test="inbox-keys" class="sticky bottom-0 z-20 m-0 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface py-2 text-xs text-fg-subtle pointer-coarse:hidden">
+            <span><kbd :class="kbdClass">j</kbd> <kbd :class="kbdClass">k</kbd> mover</span>
+            <span><kbd :class="kbdClass">Enter</kbd> abrir</span>
+            <span><kbd :class="kbdClass">a</kbd> permitir uma vez</span>
+            <span><kbd :class="kbdClass">d</kbd> negar</span>
+          </p>
+        </template>
       </div>
-      <p v-if="error" data-test="inbox-error" role="alert" class="m-0 text-sm text-diff-del-fg">{{ error }}</p>
-      <LoadStatus v-if="loadState !== 'ready'" :state="loadState" />
-      <p v-else-if="groups.length === 0" data-test="empty" class="m-0 py-10 text-center text-fg-muted">{{ tab === 'pede-voce' ? 'Nada aguardando você agora.' : 'Nenhuma conversa aqui.' }}</p>
-      <template v-else>
-        <div
-          ref="listEl"
-          :role="triage ? 'listbox' : undefined"
-          :tabindex="triage ? 0 : undefined"
-          :aria-label="triage ? 'Conversas aguardando você' : undefined"
-          :aria-activedescendant="triage && focusedId ? `inbox-option-${focusedId}` : undefined"
-          class="group/list flex flex-col gap-4 rounded-md outline-none"
-        >
-          <section v-for="group in groups" :key="group.label" :role="triage ? 'group' : undefined" :aria-label="group.label" class="flex flex-col">
-            <div class="flex items-center gap-3 py-2">
-              <span class="h-px grow bg-line" /><span data-test="date-group" class=" text-xs text-fg-subtle">{{ group.label }}</span><span class="h-px grow bg-line" />
-            </div>
-            <template v-for="row in group.rows" :key="row.key">
-              <InboxItemRow
-                v-if="row.item"
-                :ref="(el) => setItemRow(row.item!.uid, el)"
-                :item="row.item"
-                :option="triage"
-                :focused="triage && row.key === focusedId"
-                @open="openPanel(row.item!)"
-              />
-              <InboxTriageRow
-                v-else-if="triage"
-                :ref="(el) => setRow(row.key, el)"
-                :session="row.session!"
-                :focused="row.key === focusedId"
-                @error="error = $event"
-              />
-              <ConversationRow v-else :session="row.session!" variant="inbox" @error="error = $event" />
-            </template>
-          </section>
-        </div>
-        <p v-if="triage" data-test="inbox-keys" class="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-subtle">
-          <span><kbd :class="kbdClass">j</kbd> <kbd :class="kbdClass">k</kbd> mover</span>
-          <span><kbd :class="kbdClass">Enter</kbd> abrir</span>
-          <span><kbd :class="kbdClass">a</kbd> permitir uma vez</span>
-          <span><kbd :class="kbdClass">d</kbd> negar</span>
-        </p>
-      </template>
-    </template>
+    </PageFrame>
     <InboxItemPanel v-if="panelItem" :item="panelItem" @close="closePanel" />
     <p data-test="inbox-announce" role="status" class="sr-only">{{ announcement }}</p>
   </div>

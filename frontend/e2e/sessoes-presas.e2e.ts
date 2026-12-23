@@ -63,8 +63,8 @@ test('a lista mostra segundo plano, agendamentos, comando longo e sessão parada
   await page.goto('/sessions')
 
   const background = row(page, BACKGROUND)
-  await expect(background.getByTestId('row-attention')).toHaveCount(0)
-  await expect(background).toContainText('1 comando, 1 subagente')
+  await expect(background.getByTestId('row-attention')).toHaveAttribute('data-kind', 'background')
+  await expect(background.getByTestId('row-attention')).toHaveText(/^1 comando, 1 ajudante, desde \d\d:\d\d$/)
 
   const crons = row(page, CRONS).getByTestId('cron-badge')
   await expect(crons).toHaveText('2 agendamentos')

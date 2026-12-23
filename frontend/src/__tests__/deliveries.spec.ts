@@ -124,6 +124,13 @@ describe('rulerLayout', () => {
     expect(layout.marks.map((m) => m.row)).toEqual([0, 0])
   })
 
+  it('com `within`, usa as horas do dia inteiro, para as linhas dos projetos ficarem alinhadas', () => {
+    const mine = delivery({ id: 1, finished_at: at(12, 0) })
+    const layout = rulerLayout([mine], [delivery({ id: 2, finished_at: at(10, 0) }), mine, delivery({ id: 3, finished_at: at(13, 30) })])
+    expect([layout.startHour, layout.endHour]).toEqual([10, 14])
+    expect(layout.marks).toEqual([{ id: 1, left: 50, row: 0 }])
+  })
+
   it('sem entregas não há faixa nem pontos', () => {
     expect(rulerLayout([])).toEqual({ startHour: 0, endHour: 0, marks: [] })
   })

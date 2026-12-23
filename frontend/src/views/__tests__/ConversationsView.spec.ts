@@ -6,6 +6,7 @@ import ConversationsView from '../ConversationsView.vue'
 import { createAppRouter } from '../../router'
 import { useGroupsStore } from '../../stores/groups'
 import { useNewConversationStore } from '../../stores/newConversation'
+import { useNoticeStore } from '../../stores/notice'
 import { useProjectsStore } from '../../stores/projects'
 import { useSessionsStore } from '../../stores/sessions'
 import { jsonResponse, makeGroup, makeProject, makeSession, routeFetch } from '../../test/factories'
@@ -105,16 +106,23 @@ describe('Conversas', () => {
     expect(wrapper.findAll('[data-test="row-link"]').map((r) => r.text())).toEqual(['Corrigir login'])
   })
 
-  it('continua aplicando filtros depois de uma navegação que falhou', async () => {
-    const { wrapper, router } = await mountList()
-    const spy = vi.spyOn(router, 'replace').mockRejectedValueOnce(new Error('guarda'))
-    await wrapper.find('[data-test="conversations-state"]').setValue('ativas')
+  it('cada campo tem o rótulo escrito', async () => {
+    const { wrapper } = await mountList()
+    for (const [id, label] of [['conversations-search', 'Buscar'], ['conversations-project', 'Projeto'], ['conversations-state', 'Mais filtros']] as const) {
+      expect(wrapper.get(`label[for="${id}"]`).text()).toBe(label)
+      expect(wrapper.find(`#${id}`).exists()).toBe(true)
+    }
+  })
+
+  it('sem resultado com filtro, explica, e Limpar filtros traz tudo de volta', async () => {
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', title: 'Aberta', last_activity_at: now })])
+    const { wrapper, router } = await mountList('/sessions?busca=zzz&estado=ativas&projeto=1')
+    expect(wrapper.get('[data-test="empty"]').text()).toContain('Nenhuma conversa com estes filtros.')
+    await wrapper.get('[data-test="conversations-clear"]').trigger('click')
     await flushPromises()
-    await wrapper.find('[data-test="conversations-project"]').setValue('2')
-    await flushPromises()
-    expect(spy).toHaveBeenCalledTimes(2)
-    expect(router.currentRoute.value.query).toMatchObject({ projeto: '2' })
-    spy.mockRestore()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(wrapper.findAll('[data-test="row-link"]').map((r) => r.text())).toEqual(['Aberta'])
+    expect(wrapper.find('[data-test="conversations-clear"]').exists()).toBe(false)
   })
 
   it('enquanto as conversas carregam mostra "Carregando…" e não o aviso de vazio', async () => {
@@ -297,11 +305,30 @@ describe('Conversas: Descartar ao lado de Finalizar', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('Falhou aqui')
   })
 
-  it('na aba Descartadas a conversa não oferece Descartar de novo', async () => {
+  it('descartar e finalizar oferecem Desfazer', async () => {
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', title: 'Aberta', last_activity_at: now })])
+    const mark = vi.spyOn(useSessionsStore(pinia), 'setMark').mockResolvedValue()
+    const finish = vi.spyOn(useSessionsStore(pinia), 'setFinished').mockResolvedValue()
+    const notice = useNoticeStore(pinia)
+    const { wrapper } = await mountList('/sessions')
+    await wrapper.get('[data-test="row-discard"]').trigger('click')
+    await flushPromises()
+    expect(notice.message).toBe('Conversa descartada.')
+    notice.runAction()
+    expect(mark).toHaveBeenLastCalledWith('a', null)
+    await wrapper.get('[data-test="row-finish"]').trigger('click')
+    await flushPromises()
+    expect(notice.message).toBe('Conversa finalizada.')
+    notice.runAction()
+    expect(finish).toHaveBeenLastCalledWith('a', false)
+  })
+
+  it('na aba Descartadas a conversa não oferece Descartar de novo, e sim Restaurar', async () => {
     useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'd', title: 'Descartada', mark: 'discarded', last_activity_at: now })])
     const { wrapper } = await mountList('/sessions?estado=descartadas')
     expect(wrapper.findAll('[data-test="row-link"]')).toHaveLength(1)
     expect(wrapper.find('[data-test="row-discard"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="row-restore"]').exists()).toBe(true)
   })
 })
 
@@ -323,16 +350,15 @@ describe('Conversas: chips de estado', () => {
     ])
   })
 
-  it('são cinco, na ordem, com contagem nos três primeiros que contam', async () => {
+  it('são cinco, na ordem, todos com contagem (a descartada fica fora)', async () => {
     const { wrapper } = await mountList()
     expect(chips(wrapper).map((c) => c.attributes('data-state'))).toEqual(['todas', 'em-execucao', 'sua-vez', 'nao-lidas', 'finalizadas'])
     const text = (state: string) => chip(wrapper, state).text()
-    expect(text('todas')).toBe('Todas')
+    expect(text('todas')).toBe('Todas6')
     expect(text('em-execucao')).toBe('Em execução3')
     expect(text('sua-vez')).toBe('Sua vez1')
     expect(text('nao-lidas')).toBe('Não lidas1')
-    expect(text('finalizadas')).toBe('Finalizadas')
-    expect(chip(wrapper, 'finalizadas').find('[data-test="filter-chip-count"]').exists()).toBe(false)
+    expect(text('finalizadas')).toBe('Finalizadas1')
   })
 
   it('o chip "Em execução" com contagem zero tem o ícone parado e apagado', async () => {
@@ -396,13 +422,14 @@ describe('Conversas: chips de estado', () => {
 describe('Conversas: Mais filtros', () => {
   const select = (w: Awaited<ReturnType<typeof mountList>>['wrapper']) => w.find('[data-test="conversations-state"]')
 
-  it('tem "Mais filtros" e os estados que não são chips', async () => {
+  it('tem os estados que não são chips, com a contagem de cada um', async () => {
+    useSessionsStore(pinia).setForProject(1, [makeSession({ session_id: 'a', mark: 'review', last_activity_at: now })])
     const { wrapper } = await mountList()
-    expect(select(wrapper).findAll('option').map((o) => o.text())).toEqual(['Mais filtros', 'Ativas', 'Em espera', 'Bloqueadas', 'Para revisar', 'Prioridade', 'Descartadas'])
+    expect(select(wrapper).findAll('option').map((o) => o.text())).toEqual(['Nenhum', 'Ativas (1)', 'Em espera (0)', 'Bloqueadas (0)', 'Para revisar (1)', 'Prioridade (0)', 'Descartadas (0)'])
     expect((select(wrapper).element as HTMLSelectElement).value).toBe('')
   })
 
-  it('com um chip ligado continua em "Mais filtros"', async () => {
+  it('com um chip ligado continua em "Nenhum"', async () => {
     const { wrapper } = await mountList('/sessions?estado=sua-vez')
     expect((select(wrapper).element as HTMLSelectElement).value).toBe('')
   })
@@ -415,11 +442,11 @@ describe('Conversas: Mais filtros', () => {
     const { wrapper } = await mountList('/sessions?estado=para-revisar')
     expect(wrapper.findAll('[data-test="row-link"]').map((r) => r.text())).toEqual(['Rev'])
     expect((select(wrapper).element as HTMLSelectElement).value).toBe('para-revisar')
-    expect(select(wrapper).findAll('option').find((o) => (o.element as HTMLOptionElement).selected)?.text()).toBe('Para revisar')
+    expect(select(wrapper).findAll('option').find((o) => (o.element as HTMLOptionElement).selected)?.text()).toBe('Para revisar (1)')
     expect(wrapper.findAll('[data-test="conversations-chip"][aria-pressed="true"]')).toHaveLength(0)
   })
 
-  it('voltar para "Mais filtros" tira o estado da URL', async () => {
+  it('voltar para "Nenhum" tira o estado da URL', async () => {
     const { wrapper, router } = await mountList('/sessions?estado=ativas')
     await select(wrapper).setValue('')
     await flushPromises()
@@ -427,22 +454,18 @@ describe('Conversas: Mais filtros', () => {
   })
 })
 
-describe('Conversas: colunas e cabeçalho', () => {
-  it('cada grupo de data tem o cabeçalho de colunas, com a data na primeira', async () => {
+describe('Conversas: cabeçalho', () => {
+  it('cada grupo de data tem um título e quantas conversas há nele', async () => {
     useSessionsStore(pinia).setForProject(1, [
-      makeSession({ session_id: 'a', title: 'Hoje', last_activity_at: now }),
+      ...Array.from({ length: 120 }, (_, i) => makeSession({ session_id: `h${i}`, title: `Hoje ${i}`, last_activity_at: now - i / 10 })),
       makeSession({ session_id: 'c', title: 'Velha', last_activity_at: now - 30 * 86400 }),
     ])
     const { wrapper } = await mountList()
-    const headers = wrapper.findAll('[data-test="conversations-columns"]')
-    expect(headers).toHaveLength(2)
-    expect(headers[0]!.text()).toBe('HojeSituaçãoProjetoAtividade')
-    expect(headers[0]!.find('[data-test="date-group"]').text()).toBe('Hoje')
-    expect(headers[1]!.find('[data-test="date-group"]').text()).toBe('Antes')
-    // Below md only the group name stays.
-    const rest = headers[0]!.findAll('span').filter((s) => ['Situação', 'Projeto', 'Atividade'].includes(s.text()))
-    expect(rest).toHaveLength(3)
-    for (const col of rest) expect(col.classes()).toContain('max-xl:hidden')
+    // The first 100 rows are all of today; the count is of the whole day.
+    expect(wrapper.findAll('[data-test="date-group"]').map((h) => h.text())).toEqual(['Hoje'])
+    expect(wrapper.get('[data-test="date-group-count"]').text()).toBe('120')
+    await wrapper.get('[data-test="show-more"]').trigger('click')
+    expect(wrapper.findAll('[data-test="date-group"]').map((h) => [h.element.tagName, h.text()])).toEqual([['H2', 'Hoje'], ['H2', 'Antes']])
   })
 
   it('"Nova conversa" mostra o atalho C e o título não é mais mono maiúsculo', async () => {

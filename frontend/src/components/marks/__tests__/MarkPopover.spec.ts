@@ -31,6 +31,21 @@ describe('popover de marcação', () => {
     press(document.body, 'pointerdown')
     expect(w.emitted('close')).toHaveLength(1)
   })
+  it('no celular vira uma folha na borda de baixo, e o fundo fecha só no clique', () => {
+    vi.stubGlobal('innerWidth', 390)
+    try {
+      const w = mountPopover()
+      expect(popover().style.bottom).toMatch(/^0(px)?$/)
+      expect(popover().style.top).toBe('')
+      const scrim = document.body.querySelector<HTMLElement>('[data-test="mark-popover-scrim"]')!
+      press(scrim, 'pointerdown')
+      expect(w.emitted('close')).toBeUndefined()
+      scrim.click()
+      expect(w.emitted('close')).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it('pointerdown dentro não fecha', () => {
     const w = mountPopover()
     press(popover().querySelector('[data-test="mark-review"]')!, 'pointerdown')

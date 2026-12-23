@@ -16,8 +16,8 @@ test('conversa sem projeto: criar, achar na barra lateral, tela reduzida e detal
   expect(all[all.length - 1].id, 'o embutido é o último da lista').toBe(scratch.id)
 
   await page.goto('/inbox')
-  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
-  const sidebar = page.getByRole('navigation', { name: 'Navegação' })
+  await expect(page.getByRole('heading', { name: 'Caixa', level: 1 })).toBeVisible()
+  const sidebar = page.getByRole('complementary', { name: 'Bots e conversas' })
   // Without any conversation it sits among the other projects, not in "Conversas abertas".
   await expect(sidebar.getByTestId('project').filter({ hasText: SCRATCH })).toHaveCount(0)
   const othersToggle = sidebar.getByTestId('others-toggle')
@@ -29,6 +29,7 @@ test('conversa sem projeto: criar, achar na barra lateral, tela reduzida e detal
     route.fulfill({ json: [] }),
   )
 
+  await page.getByTestId('create-menu').click()
   await page.getByTestId('nav-new').click()
   const modal = page.getByTestId('new-conversation-modal')
   const options = modal.getByTestId('nc-project').getByRole('option')

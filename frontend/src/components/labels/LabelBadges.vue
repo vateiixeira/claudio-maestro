@@ -30,7 +30,7 @@ const hidden = computed(() => known.value.slice(limit.value))
       v-if="hidden.length"
       data-test="label-more"
       :title="hidden.map((label) => label.slug).join(', ')"
-      class="shrink-0 font-mono text-[0.625rem] text-fg-subtle"
+      class="shrink-0 text-xs text-fg-subtle"
     >+{{ hidden.length }}</span>
   </span>
 </template>

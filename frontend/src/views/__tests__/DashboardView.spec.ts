@@ -100,7 +100,7 @@ describe('Painel', () => {
     const { wrapper } = await mountDashboard()
     expect(wrapper.find('[data-test="load-loading"]').text()).toBe('Carregando…')
     expect(wrapper.find('[data-test="now-empty"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="stat-running"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="figure-running"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="finished-today"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="changes-list"]').exists()).toBe(false)
   })
@@ -112,13 +112,13 @@ describe('Painel', () => {
     const { wrapper } = await mountDashboard()
     expect(wrapper.find('[data-test="load-error"]').text()).toContain('Servidor caiu.')
     expect(wrapper.find('[data-test="now-empty"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="stat-waiting"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="figure-waiting"]').exists()).toBe(false)
     await wrapper.find('[data-test="load-retry"]').trigger('click')
     expect(loadEverything).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('Painel: uso da semana', () => {
+describe('Painel: uso do plano', () => {
   const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
   function resetsInTwoDays() {
     const d = new Date()
@@ -128,14 +128,23 @@ describe('Painel: uso da semana', () => {
   }
   const snapshot = (over: Partial<UsageSnapshot> = {}): UsageSnapshot => ({ enabled: true, limits: [], fetched_at: now, error: null, plan: null, ...over })
 
-  it('mostra o medidor da semana com a porcentagem e quando renova', async () => {
+  it('mostra cada limite numa barra de 0 a 100, com a porcentagem e quando renova', async () => {
     const reset = resetsInTwoDays()
-    useUsageStore(pinia).snapshot = snapshot({ limits: [{ kind: 'weekly_all', label: 'Semana', percent: 19, severity: 'normal', resets_at: reset.at }] })
+    useUsageStore(pinia).snapshot = snapshot({ limits: [
+      { kind: 'session', label: 'Sessão', percent: 80, severity: 'warning', resets_at: null },
+      { kind: 'weekly_all', label: 'Semana', percent: 19, severity: 'normal', resets_at: reset.at },
+    ] })
     const { wrapper } = await mountDashboard()
-    const meter = wrapper.get('[data-test="dashboard-usage"]')
-    expect(meter.attributes('role')).toBe('meter')
-    expect(meter.attributes('aria-valuenow')).toBe('19')
-    expect(meter.text()).toContain(`19%, renova ${reset.label}`)
+    const rows = wrapper.get('[data-test="dashboard-usage"]').findAll('[data-test="bar-row"]')
+    expect(rows.map((r) => r.text())).toEqual(['Sessão80%', `Semana19%, renova ${reset.label}`])
+    expect(rows[1]!.get('.rounded-full .rounded-full').attributes('style')).toContain('width: 19%')
+  })
+
+  it('avisa quando a última leitura falhou, sem apagar os números', async () => {
+    useUsageStore(pinia).snapshot = snapshot({ error: 'sem resposta', limits: [{ kind: 'weekly_all', label: 'Semana', percent: 19, severity: 'normal', resets_at: null }] })
+    const { wrapper } = await mountDashboard()
+    expect(wrapper.get('[data-test="dashboard-usage"]').text()).toContain('19%')
+    expect(wrapper.get('[data-test="dashboard-usage-error"]').text()).toContain('A última leitura falhou.')
   })
 
   it('mostra o plano ao lado', async () => {
@@ -146,8 +155,8 @@ describe('Painel: uso da semana', () => {
     expect(wrapper.get('[data-test="dashboard-usage"]').text()).not.toContain('renova')
   })
 
-  it('sem o limite da semana não mostra medidor nem plano', async () => {
-    useUsageStore(pinia).snapshot = snapshot({ plan: 'Max', limits: [{ kind: 'session', label: 'Sessão', percent: 5, severity: 'normal', resets_at: null }] })
+  it('sem nenhum limite lido não mostra a seção nem o plano', async () => {
+    useUsageStore(pinia).snapshot = snapshot({ plan: 'Max' })
     const { wrapper } = await mountDashboard()
     expect(wrapper.find('[data-test="dashboard-usage"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="dashboard-plan"]').exists()).toBe(false)
@@ -163,41 +172,28 @@ describe('Painel: uso da semana', () => {
 describe('Painel: números', () => {
   it('mostra os números com links', async () => {
     const { wrapper } = await mountDashboard()
-    expect(wrapper.find('[data-test="stat-running"]').text()).toContain('1')
-    expect(wrapper.find('[data-test="stat-running"]').attributes('href')).toBe('/inbox?aba=em-execucao')
-    expect(wrapper.find('[data-test="stat-waiting"]').text()).toContain('1')
-    expect(wrapper.find('[data-test="stat-waiting"]').attributes('href')).toBe('/inbox?aba=pede-voce')
-    expect(wrapper.find('[data-test="stat-finished-today"]').text()).toContain('1')
-    expect(wrapper.find('[data-test="stat-finished-today"]').attributes('href')).toBe('/entregas')
-    expect(wrapper.find('[data-test="stat-projects-changes"]').text()).toContain('1')
-  })
-
-  it('número zero fica em tom discreto', async () => {
-    useSessionsStore(pinia).setForProject(1, [])
-    const { wrapper } = await mountDashboard()
-    expect(wrapper.get('[data-test="stat-running"] span').classes()).toContain('text-fg-subtle')
-    expect(wrapper.get('[data-test="stat-review"] span').classes()).toContain('text-fg-subtle')
-    expect(wrapper.get('[data-test="stat-finished-today"] span').classes()).toContain('text-fg-subtle')
+    expect(wrapper.find('[data-test="figure-running"]').text()).toContain('1')
+    expect(wrapper.find('[data-test="figure-running"]').attributes('href')).toBe('/inbox?aba=em-execucao')
+    expect(wrapper.find('[data-test="figure-waiting"]').text()).toContain('1')
+    expect(wrapper.find('[data-test="figure-waiting"]').attributes('href')).toBe('/inbox?aba=pede-voce')
+    expect(wrapper.find('[data-test="figure-finished-today"]').text()).toContain('1')
+    expect(wrapper.find('[data-test="figure-finished-today"]').attributes('href')).toBe('/entregas')
+    expect(wrapper.find('[data-test="figure-projects-changes"]').text()).toContain('1')
   })
 
   it('o ícone de "Em execução" não gira nem fica verde com zero', async () => {
     useSessionsStore(pinia).setForProject(1, [])
     const { wrapper } = await mountDashboard()
-    const zero = wrapper.get('[data-test="stat-running"] [data-shape="pendulum"]')
+    const zero = wrapper.get('[data-test="figure-running"] [data-shape="pendulum"]')
     expect(zero.attributes('data-quiet')).toBe('true')
     expect(zero.get('svg').find('.pendulum').exists()).toBe(false)
   })
 
   it('o ícone de "Em execução" gira e fica verde com contagem maior que zero', async () => {
     const { wrapper } = await mountDashboard()
-    const icon = wrapper.get('[data-test="stat-running"] [data-shape="pendulum"]')
+    const icon = wrapper.get('[data-test="figure-running"] [data-shape="pendulum"]')
     expect(icon.attributes('data-quiet')).toBeUndefined()
     expect(icon.classes()).toContain('text-ok')
-  })
-
-  it('número maior que zero fica em tom normal', async () => {
-    const { wrapper } = await mountDashboard()
-    expect(wrapper.get('[data-test="stat-running"] span').classes()).not.toContain('text-fg-subtle')
   })
 
   it('"Aguardando você" conta só as esperas que precisam de você', async () => {
@@ -210,8 +206,8 @@ describe('Painel: números', () => {
       waitingSession(2, { pending_kind: 'plan' }),
     ])
     const { wrapper } = await mountDashboard()
-    expect(wrapper.find('[data-test="stat-running"] span').text()).toBe('5')
-    expect(wrapper.find('[data-test="stat-waiting"] span').text()).toBe('2')
+    expect(wrapper.find('[data-test="figure-running"] span').text()).toBe('5')
+    expect(wrapper.find('[data-test="figure-waiting"] span').text()).toBe('2')
   })
 
   it('uma conversa reaberta com finished_at antigo não conta como finalizada hoje', async () => {
@@ -220,7 +216,7 @@ describe('Painel: números', () => {
       makeSession({ session_id: 're', title: 'Reaberta', display_state: 'running', finished: false, finished_at: now, last_activity_at: now }),
     ])
     const { wrapper } = await mountDashboard()
-    expect(wrapper.find('[data-test="stat-finished-today"] span').text()).toBe('1')
+    expect(wrapper.find('[data-test="figure-finished-today"] span').text()).toBe('1')
     expect(wrapper.findAll('[data-test="finished-row"]')).toHaveLength(1)
   })
 
@@ -233,8 +229,8 @@ describe('Painel: números', () => {
       makeSession({ session_id: 'rev2', mark: 'review', last_activity_at: now }),
     ])
     const { wrapper } = await mountDashboard()
-    expect(wrapper.find('[data-test="stat-waiting"]').text()).toContain('2')
-    const review = wrapper.find('[data-test="stat-review"]')
+    expect(wrapper.find('[data-test="figure-waiting"]').text()).toContain('2')
+    const review = wrapper.find('[data-test="figure-review"]')
     expect(review.text()).toContain('2')
     expect(review.text()).toContain('Para revisar')
     expect(review.attributes('href')).toBe('/inbox?aba=para-revisar')
@@ -251,12 +247,12 @@ describe('Painel: Agora', () => {
     expect(wrapper.get('[data-test="now-running-count"]').text()).toBe('3 em execução')
   })
 
-  it('com mais de 6 ativas mostra 6 linhas e o link para a Inbox', async () => {
+  it('com mais de 6 ativas mostra 6 linhas e o link para a Caixa', async () => {
     useSessionsStore(pinia).setForProject(1, Array.from({ length: 8 }, (_, i) => waitingSession(i)))
     const { wrapper } = await mountDashboard()
     expect(wrapper.findAll('[data-test="now-row"]')).toHaveLength(6)
     const more = wrapper.find('[data-test="now-more"]')
-    expect(more.text()).toBe('Ver as 8 na Inbox')
+    expect(more.text()).toBe('Ver as 8 na Caixa')
     expect(more.attributes('href')).toBe('/inbox?aba=todas')
   })
 
@@ -287,7 +283,7 @@ describe('Painel: Agora', () => {
     ])
     const { wrapper } = await mountDashboard()
     expect(nowTitles(wrapper)).toEqual(['Comum'])
-    expect(wrapper.find('[data-test="stat-running"]').text()).toContain('2')
+    expect(wrapper.find('[data-test="figure-running"]').text()).toContain('2')
     expect(wrapper.text()).not.toContain('Descartada')
   })
 })
@@ -325,6 +321,7 @@ describe('Painel: Finalizadas hoje', () => {
 })
 
 describe('Painel: Projetos com alterações', () => {
+  const changeRows = (wrapper: Awaited<ReturnType<typeof mountDashboard>>['wrapper']) => wrapper.get('[data-test="changes-list"]').findAll('[data-test="bar-row"]')
   function setProjects(counts: number[]) {
     const projects = useProjectsStore(pinia)
     projects.projects = counts.map((_, i) => makeProject({ id: i + 1, name: `proj-${i + 1}`, path: `/p${i + 1}`, position: i }))
@@ -334,39 +331,39 @@ describe('Painel: Projetos com alterações', () => {
   it('lista os projetos com alterações do maior para o menor, com barra proporcional e destino na visão git', async () => {
     setProjects([7, 0, 14])
     const { wrapper } = await mountDashboard()
-    const rows = wrapper.findAll('[data-test="changes-row"]')
+    const rows = changeRows(wrapper)
     expect(rows).toHaveLength(2)
     expect(rows[0]!.text()).toContain('proj-3')
     expect(rows[0]!.text()).toContain('14 arquivos')
-    expect(rows[0]!.text()).toContain('ramo-3')
-    expect(rows[0]!.get('[data-test="changes-bar"]').attributes('style')).toContain('width: 100%')
+    expect(rows[0]!.get('.rounded-full .rounded-full').attributes('style')).toContain('width: 100%')
     expect(rows[0]!.attributes('href')).toBe('/projects/3?visao=git')
     expect(rows[1]!.text()).toContain('proj-1')
     expect(rows[1]!.text()).toContain('7 arquivos')
-    expect(rows[1]!.get('[data-test="changes-bar"]').attributes('style')).toContain('width: 50%')
+    expect(rows[1]!.get('.rounded-full .rounded-full').attributes('style')).toContain('width: 50%')
     expect(rows[1]!.attributes('href')).toBe('/projects/1?visao=git')
   })
 
   it('um arquivo fica no singular', async () => {
     setProjects([1])
     const { wrapper } = await mountDashboard()
-    expect(wrapper.get('[data-test="changes-row"]').text()).toContain('1 arquivo')
-    expect(wrapper.get('[data-test="changes-row"]').text()).not.toContain('1 arquivos')
+    expect(changeRows(wrapper)[0]!.text()).toContain('1 arquivo')
+    expect(changeRows(wrapper)[0]!.text()).not.toContain('1 arquivos')
   })
 
   it('o projeto embutido não entra', async () => {
     const { wrapper } = await mountDashboard()
     expect(wrapper.get('[data-test="changes-list"]').text()).not.toContain('Sem projeto')
-    expect(wrapper.findAll('[data-test="changes-row"]')).toHaveLength(1)
-    expect(wrapper.find('[data-test="stat-projects-changes"]').text()).toContain('1')
+    expect(changeRows(wrapper)).toHaveLength(1)
+    expect(wrapper.find('[data-test="figure-projects-changes"]').text()).toContain('1')
   })
 
-  it('mostra 4 linhas e resume o resto, com os sem alteração', async () => {
-    setProjects([10, 9, 8, 7, 6, 5, 0, 0, 0])
+  it('mostra 6 linhas e resume o resto, com os sem alteração', async () => {
+    setProjects([10, 9, 8, 7, 6, 5, 4, 3, 0, 0, 0])
     const { wrapper } = await mountDashboard()
-    expect(wrapper.findAll('[data-test="changes-row"]')).toHaveLength(4)
+    expect(changeRows(wrapper)).toHaveLength(6)
     expect(wrapper.get('[data-test="changes-more"]').text()).toBe('Mais 2 com alterações, 3 projetos sem alterações ficam fora da lista')
-    expect(wrapper.get('[data-test="stat-projects-changes"]').text()).toContain('6')
+    expect(wrapper.get('[data-test="figure-projects-changes"] span').text()).toBe('8')
+    expect(wrapper.get('[data-test="figure-projects-changes"]').text()).toContain('52 arquivos')
   })
 
   it('um só projeto sem alterações fica no singular', async () => {
@@ -382,7 +379,7 @@ describe('Painel: Projetos com alterações', () => {
   })
 
   it('só alterações escondidas: "Mais N com alterações" sem a parte dos limpos', async () => {
-    setProjects([9, 8, 7, 6, 5])
+    setProjects([9, 8, 7, 6, 5, 4, 3])
     const { wrapper } = await mountDashboard()
     expect(wrapper.get('[data-test="changes-more"]').text()).toBe('Mais 1 com alterações')
   })
@@ -390,7 +387,7 @@ describe('Painel: Projetos com alterações', () => {
   it('sem projeto alterado diz que não há alterações', async () => {
     setProjects([0, 0])
     const { wrapper } = await mountDashboard()
-    expect(wrapper.findAll('[data-test="changes-row"]')).toHaveLength(0)
+    expect(changeRows(wrapper)).toHaveLength(0)
     expect(wrapper.get('[data-test="changes-list"]').text()).toContain('Nenhum projeto com alterações.')
     expect(wrapper.get('[data-test="changes-more"]').text()).toBe('2 projetos sem alterações ficam fora da lista')
   })
@@ -401,7 +398,7 @@ describe('Painel: Projetos com alterações', () => {
     const scrollIntoView = vi.fn()
     const list = wrapper.get('[data-test="changes-list"]').element as HTMLElement
     list.scrollIntoView = scrollIntoView
-    await wrapper.get('[data-test="stat-projects-changes"]').trigger('click')
+    await wrapper.get('[data-test="figure-projects-changes"]').trigger('click')
     expect(scrollIntoView).toHaveBeenCalled()
   })
 })

@@ -12,7 +12,7 @@ import { useSessionsStore } from '../../stores/sessions'
 import { jsonResponse, makeBot, makeBotItem, makeLabel, makeProject, makeSession, routeFetch } from '../../test/factories'
 
 vi.mock('../../stores/realtime', () => ({ loadEverything: vi.fn(() => Promise.resolve()) }))
-// The page of the item has its own tests: in the Inbox's panel it is a stub with a field and a "back".
+// The page of the item has its own tests: in the panel of the Caixa it is a stub with a field and a "back".
 vi.mock('../../components/bots/items/BotItemView.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -67,7 +67,7 @@ async function mountInbox(path = '/inbox') {
 const titles = (w: Awaited<ReturnType<typeof mountInbox>>['wrapper']) =>
   w.findAll('[data-test="row-link"]').map((r) => r.text())
 
-describe('Inbox', () => {
+describe('Caixa', () => {
   it('abre na aba Aguardando você, agrupada por data', async () => {
     const { wrapper } = await mountInbox()
     expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
@@ -154,7 +154,54 @@ describe('Inbox', () => {
     useSessionsStore(pinia).setForProject(1, [])
     useSessionsStore(pinia).setForProject(2, [])
     const { wrapper } = await mountInbox()
-    expect(wrapper.find('[data-test="empty"]').text()).toBe('Nada aguardando você agora.')
+    expect(wrapper.find('[data-test="empty"]').text()).toContain('Nada aguardando você agora.')
+    await wrapper.get('[data-tab="depois"]').trigger('click')
+    expect(wrapper.find('[data-test="empty"]').text()).toContain('Nada guardado para depois.')
+  })
+
+  it('cada aba traz a contagem do que mostraria com os filtros de agora; zero fica sem número', async () => {
+    const { wrapper } = await mountInbox()
+    const count = (tab: string) => {
+      const found = wrapper.get(`[data-tab="${tab}"]`).find('[data-test="inbox-tab-count"]')
+      return found.exists() ? found.text() : null
+    }
+    expect([count('pede-voce'), count('nao-lidas'), count('em-execucao'), count('depois')]).toEqual(['2', '2', '1', null])
+    await wrapper.find('[data-test="inbox-project"]').setValue('2')
+    expect([count('pede-voce'), count('em-execucao')]).toEqual(['1', null])
+  })
+
+  it('a busca e o projeto ficam no endereço, e abrir o endereço traz os filtros de volta', async () => {
+    const { wrapper, router } = await mountInbox('/inbox?aba=todas')
+    await wrapper.find('[data-test="inbox-project"]').setValue('2')
+    await wrapper.find('[data-test="inbox-search"]').setValue('espera')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ aba: 'todas', projeto: '2', busca: 'espera' })
+
+    const again = await mountInbox('/inbox?aba=todas&projeto=1&busca=roda')
+    expect(titles(again.wrapper)).toEqual(['Roda 1'])
+    expect((again.wrapper.get('[data-test="inbox-search"]').element as HTMLInputElement).value).toBe('roda')
+  })
+
+  it('um projeto que não existe mais no endereço é ignorado', async () => {
+    const { wrapper } = await mountInbox('/inbox?projeto=77')
+    expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
+    expect(wrapper.find('[data-test="inbox-clear"]').exists()).toBe(false)
+  })
+
+  it('sem resultado com filtro, explica, e Limpar filtros traz tudo de volta', async () => {
+    const { wrapper, router } = await mountInbox('/inbox?busca=nada+disso')
+    expect(wrapper.get('[data-test="empty"]').text()).toContain('Nada encontrado com estes filtros.')
+    await wrapper.get('[data-test="inbox-clear"]').trigger('click')
+    await flushPromises()
+    expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('Marcar todas como lidas só fica disponível quando há novidade na aba', async () => {
+    const { wrapper } = await mountInbox()
+    expect(wrapper.get('[data-test="mark-all-read"]').attributes('disabled')).toBeUndefined()
+    await wrapper.find('[data-test="inbox-project"]').setValue('1')
+    expect(wrapper.get('[data-test="mark-all-read"]').attributes('disabled')).toBeDefined()
   })
 
   it('sem projetos mostra os primeiros passos', async () => {
@@ -191,7 +238,7 @@ describe('Inbox', () => {
   })
 })
 
-describe('Inbox: triagem pelo teclado', () => {
+describe('Caixa: triagem pelo teclado', () => {
   const prompt = (id: string, tool = 'Bash') => ({ prompt_id: id, tool_name: tool, summary: 'ls', can_allow_always: true })
   let fetch: ReturnType<typeof routeFetch>
 
@@ -380,13 +427,25 @@ describe('Inbox: triagem pelo teclado', () => {
     expect(wrapper.findAll('[data-test="inbox-allow"]')).toHaveLength(2)
     expect(wrapper.findAll('[data-test="inbox-deny"]')).toHaveLength(2)
     const allow = wrapper.get('#inbox-option-t2').get('[data-test="inbox-allow"]')
-    expect(allow.classes()).toContain('rounded-md')
     expect(allow.classes()).toContain('h-9')
+    // Amber is only for the sign of who waits: answering is a common button.
+    expect(allow.classes().join(' ')).not.toContain('bg-secondary')
     expect(allow.attributes('aria-label')).toBe('Permitir Edit em Ferramenta 2')
     await allow.trigger('click')
     await flushPromises()
     expect(posts()[0]![0]).toBe('/api/sessions/t2/prompts/p2')
     expect(wrapper.get('#inbox-option-t2').get('[data-test="row-decided"]').text()).toBe('Permitido uma vez')
+  })
+
+  it('pergunta e plano levam à conversa por um botão à vista', async () => {
+    useSessionsStore(pinia).setForProject(1, [
+      makeSession({ session_id: 'q1', title: 'Pergunta 1', display_state: 'waiting', pending_kind: 'question', last_activity_at: now }),
+      makeSession({ session_id: 'pl1', title: 'Plano 1', display_state: 'waiting', pending_kind: 'plan', last_activity_at: now - 10 }),
+    ])
+    const { wrapper } = await mountAttached()
+    const links = wrapper.findAll('[data-test="inbox-open"]')
+    expect(links.map((l) => [l.text(), l.attributes('href')])).toEqual([['Responder', '/sessions/q1'], ['Ver o plano', '/sessions/pl1']])
+    expect(links[0]!.attributes('aria-label')).toBe('Responder a pergunta em Pergunta 1')
   })
 
   it('mostra o erro quando a resposta falha e não desce o foco', async () => {
@@ -476,7 +535,7 @@ describe('Inbox: triagem pelo teclado', () => {
     })
   })
 
-  it('a linha de uma ferramenta mostra o comando, em mono, em linha própria na situação (até 3 linhas) e com o texto inteiro no title', async () => {
+  it('a linha de uma ferramenta mostra o comando, em mono, logo acima de Permitir e Negar (até 3 linhas) e com o texto inteiro no title', async () => {
     const command = 'rm -rf /tmp/build && ' + 'x'.repeat(150)
     useSessionsStore(pinia).setForProject(1, [
       makeSession({ session_id: 't1', title: 'Ferramenta 1', display_state: 'waiting', pending_kind: 'tool', pending_permission: { ...prompt('p1'), summary: command }, last_activity_at: now }),
@@ -486,12 +545,11 @@ describe('Inbox: triagem pelo teclado', () => {
     const summary = wrapper.get('#inbox-option-t1').get('[data-test="row-pending-summary"]')
     expect(summary.text()).toBe(command)
     expect(summary.attributes('title')).toBe(command)
-    expect(summary.classes()).toEqual(expect.arrayContaining(['font-mono', 'basis-full', 'line-clamp-3', 'break-all']))
+    expect(summary.classes()).toEqual(expect.arrayContaining(['font-mono', 'line-clamp-3', 'break-all']))
     expect(summary.classes()).not.toContain('truncate')
-    const situation = wrapper.get('#inbox-option-t1').get('[data-test="row-situation"]')
-    expect(situation.find('[data-test="row-pending-summary"]').exists()).toBe(true)
-    expect(summary.element.parentElement!.classList.contains('flex-wrap')).toBe(true)
-    expect(summary.element.parentElement!.classList.contains('basis-full')).toBe(true)
+    const answer = wrapper.get('#inbox-option-t1').get('[data-test="row-answer"]')
+    expect(answer.find('[data-test="row-pending-summary"]').exists()).toBe(true)
+    expect(answer.find('[data-test="inbox-allow"]').exists()).toBe(true)
     expect(wrapper.get('#inbox-option-t1').get('[data-test="waiting-reason"]').text()).toContain('Bash')
     expect(wrapper.get('#inbox-option-q1').find('[data-test="row-pending-summary"]').exists()).toBe(false)
   })
@@ -509,7 +567,7 @@ describe('Inbox: triagem pelo teclado', () => {
   })
 })
 
-describe('etiquetas na Caixa de entrada', () => {
+describe('etiquetas na Caixa', () => {
   it('a linha de triagem mostra as etiquetas da conversa', async () => {
     useLabelsStore(pinia).labels = [makeLabel({ id: 7, slug: 'urgente' })]
     useSessionsStore(pinia).setForProject(1, [
@@ -520,7 +578,7 @@ describe('etiquetas na Caixa de entrada', () => {
   })
 })
 
-describe('Inbox: só conversas', () => {
+describe('Caixa: só conversas', () => {
   it('abre na aba Aguardando você, sem a navegação de Novidades nem o feed de avisos', async () => {
     const { wrapper } = await mountInbox()
     expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
@@ -537,7 +595,7 @@ describe('Inbox: só conversas', () => {
     const { wrapper } = await mountInbox('/inbox?aba=novidades')
     expect(titles(wrapper)).toEqual(['Espera 1', 'Espera 2'])
     const tabs = wrapper.findAll('[data-test="inbox-tab"]')
-    expect(tabs.find((t) => t.attributes('aria-selected') === 'true')?.text()).toBe('Aguardando você')
+    expect(tabs.find((t) => t.attributes('aria-selected') === 'true')?.text()).toContain('Aguardando você')
   })
 
   it('não chama os endpoints de avisos nem de decisões de agente', async () => {
@@ -565,7 +623,7 @@ describe('Inbox: só conversas', () => {
 })
 
 
-describe('Inbox: itens dos bots que esperam você', () => {
+describe('Caixa: itens dos bots que esperam você', () => {
   const asking = (uid: string, number: number, title: string, minutesAgo: number, extra = {}) =>
     makeBotItem({
       uid, number, title, status: 'needs_you',

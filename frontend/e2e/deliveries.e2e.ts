@@ -37,8 +37,11 @@ test.describe('com entregas no dia', () => {
     await expect(timeline.getByTestId('delivery')).toHaveCount(3)
     const chip = (project: string) => page.locator(`[data-test="delivery-filter"][data-project="${project}"]`)
     await expect(chip('')).toHaveAttribute('aria-pressed', 'true')
+    // One line of the ruler per project, on the same hours.
+    await expect(page.getByTestId('ruler-line')).toHaveCount(2)
 
     await chip('Alfa E2E').click()
+    await expect(page).toHaveURL(/projeto=Alfa/)
     await expect(chip('Alfa E2E')).toHaveAttribute('aria-pressed', 'true')
     await expect(timeline.getByTestId('delivery')).toHaveCount(2)
     await expect(timeline.getByText('Única entrega da Beta')).toHaveCount(0)
@@ -50,6 +53,23 @@ test.describe('com entregas no dia', () => {
     await chip('Beta E2E').click()
     await expect(timeline.getByTestId('delivery')).toHaveCount(3)
     await expect(chip('')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('o projeto escolhido sobrevive à recarga e o botão diz o que copia', async ({ page }) => {
+    await page.goto('/entregas?projeto=Beta%20E2E')
+    await expect(page.getByTestId('delivery')).toHaveCount(1)
+    await page.reload()
+    await expect(page.getByTestId('delivery')).toHaveCount(1)
+    await expect(page.getByTestId('copy')).toHaveText('Copiar este projeto')
+  })
+
+  test('no celular a tela não rola para o lado e o dia fica à mão', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/entregas')
+    await expect(page.getByTestId('delivery')).toHaveCount(3)
+    await expect(page.getByTestId('prev-day')).toBeInViewport()
+    const wide = await page.evaluate(() => Array.from(document.querySelectorAll('html, main, .page-frame')).some((el) => el.scrollWidth > el.clientWidth))
+    expect(wide).toBe(false)
   })
 
   test('Copiar esta entrega copia só aquela entrega e mostra o aviso', async ({ page }) => {

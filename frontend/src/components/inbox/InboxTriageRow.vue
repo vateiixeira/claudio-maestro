@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import ConversationRow from '../conversation/ConversationRow.vue'
-import { waitingReason } from '../../conversationList'
+import { BTN, BTN_QUIET } from '../ui/buttonStyles'
+import { botRoute } from '../../bots/routes'
 import { usePendingDecision } from '../../conversation/pendingDecision'
 import type { Session } from '../../types/api'
 
-// A row of the Inbox's "Aguardando você" list: an option of the listbox, with Allow/Deny for a pending tool permission.
-// Questions and plans are not answered here, so they get no buttons.
+// A row of the "Aguardando você" list of the Caixa: an option of the listbox. A pending tool permission is answered right
+// here, under the command it asks to run; a question or a plan is answered in the conversation, so it gets the way there.
 const props = defineProps<{ session: Session; focused: boolean }>()
 const emit = defineEmits<{ error: [message: string] }>()
 
@@ -23,6 +25,16 @@ async function decide(choice: 'allow_once' | 'deny'): Promise<boolean> {
   return decision.answered.value
 }
 
+const asksTool = computed(() => props.session.pending_kind === 'tool' && decision.pending.value != null && !decision.answered.value)
+const answerElsewhere = computed(() => {
+  if (props.session.pending_kind === 'question') return { text: 'Responder', label: `Responder a pergunta em ${props.session.title}` }
+  if (props.session.pending_kind === 'plan') return { text: 'Ver o plano', label: `Ver o plano em ${props.session.title}` }
+  return null
+})
+const target = computed<RouteLocationRaw>(() =>
+  props.session.bot ? botRoute(props.session.bot.id, props.session.session_id) : { name: 'session', params: { id: props.session.session_id } },
+)
+
 watch(decision.error, (message) => { if (message) emit('error', message) })
 
 defineExpose({ decide, canDecide })
@@ -34,40 +46,40 @@ defineExpose({ decide, canDecide })
     role="option"
     :aria-selected="focused"
     :data-focused="focused ? 'true' : undefined"
-    class="rounded-md group-focus-visible/list:data-[focused=true]:outline-2 group-focus-visible/list:data-[focused=true]:-outline-offset-2 group-focus-visible/list:data-[focused=true]:outline-primary"
+    class="scroll-mb-12 group-focus-visible/list:data-[focused=true]:outline-2 group-focus-visible/list:data-[focused=true]:-outline-offset-2 group-focus-visible/list:data-[focused=true]:outline-primary"
   >
     <ConversationRow :session="session" variant="inbox" :focused="focused" @error="emit('error', $event)">
       <template v-if="decision.answered.value" #status>
         <span data-test="row-decided" class="shrink-0 text-xs text-fg-muted">{{ verdict === 'allow_once' ? 'Permitido uma vez' : verdict === 'deny' ? 'Negado' : 'Respondido' }}</span>
       </template>
-      <template v-else-if="session.pending_kind === 'tool' && decision.pending.value" #status>
-        <span class="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span data-test="waiting-reason" class="shrink-0 text-secondary-soft">{{ waitingReason(session) }}</span>
-          <span
-            v-if="decision.pending.value.summary"
-            data-test="row-pending-summary"
-            :title="decision.pending.value.summary"
-            class="min-w-0 basis-full break-all font-mono text-fg-muted line-clamp-3"
-          >{{ decision.pending.value.summary }}</span>
-        </span>
+      <template v-if="asksTool" #answer>
+        <p
+          v-if="decision.pending.value?.summary"
+          data-test="row-pending-summary"
+          :title="decision.pending.value.summary"
+          class="m-0 mb-2.5 line-clamp-3 font-mono text-xs leading-relaxed break-all text-code-fg"
+        >{{ decision.pending.value.summary }}</p>
+        <div class="flex gap-2">
+          <button
+            type="button"
+            data-test="inbox-allow"
+            :disabled="decision.sending.value !== null"
+            :class="[BTN, 'max-sm:grow']"
+            :aria-label="`Permitir ${decision.pending.value?.tool_name} em ${session.title}`"
+            @click="decide('allow_once')"
+          >Permitir</button>
+          <button
+            type="button"
+            data-test="inbox-deny"
+            :disabled="decision.sending.value !== null"
+            :class="[BTN_QUIET, 'max-sm:grow']"
+            :aria-label="`Negar ${decision.pending.value?.tool_name} em ${session.title}`"
+            @click="decide('deny')"
+          >Negar</button>
+        </div>
       </template>
-      <template v-if="session.pending_kind === 'tool' && decision.pending.value && !decision.answered.value" #actions>
-        <button
-          type="button"
-          data-test="inbox-allow"
-          :disabled="decision.sending.value !== null"
-          class="h-9 rounded-md bg-secondary px-3 text-sm font-semibold text-secondary-fg disabled:opacity-60"
-          :aria-label="`Permitir ${decision.pending.value.tool_name} em ${session.title}`"
-          @click="decide('allow_once')"
-        >Permitir</button>
-        <button
-          type="button"
-          data-test="inbox-deny"
-          :disabled="decision.sending.value !== null"
-          class="h-9 rounded-md border border-secondary/50 px-3 text-sm text-secondary-soft disabled:opacity-60"
-          :aria-label="`Negar ${decision.pending.value.tool_name} em ${session.title}`"
-          @click="decide('deny')"
-        >Negar</button>
+      <template v-else-if="answerElsewhere && !decision.answered.value" #answer>
+        <RouterLink data-test="inbox-open" :to="target" :class="[BTN, 'max-sm:w-full']" :aria-label="answerElsewhere.label">{{ answerElsewhere.text }}</RouterLink>
       </template>
     </ConversationRow>
   </div>

@@ -14,9 +14,8 @@ const style = computed(() => labelStyle(props.label.color))
     :data-slug="label.slug"
     :title="label.slug"
     :style="style"
-    class="inline-flex shrink-0 items-center gap-1.5 px-2 font-mono leading-[1.125rem]"
+    class="inline-flex shrink-0 items-center gap-1.5 px-2 text-xs leading-[1.125rem]"
     :class="[
-      compact ? 'text-[0.625rem]' : 'text-[0.6875rem]',
       wrap ? 'max-w-full rounded-[0.5625rem] [overflow-wrap:anywhere]' : ['truncate rounded-full', compact ? 'max-w-20' : 'max-w-40'],
     ]"
   >

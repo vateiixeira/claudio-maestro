@@ -70,7 +70,7 @@ test('cada chip muda o ?estado= e a lista de conversas', async ({ page }) => {
   await expect.poll(() => estado(page)).toBeNull()
 })
 
-test('"Mais filtros" leva a "Para revisar" e a opção vazia tira o estado', async ({ page }) => {
+test('"Mais filtros" leva a "Para revisar" e a opção Nenhum tira o estado', async ({ page }) => {
   await patchSessions(page)
   await page.goto('/sessions')
   const more = page.getByTestId('conversations-state')
@@ -95,6 +95,40 @@ test('"Mais filtros" leva a "Para revisar" e a opção vazia tira o estado', asy
   await more.selectOption('')
   await expect.poll(() => estado(page)).toBeNull()
   await expect(rows(page)).toHaveCount(8)
+})
+
+test('busca e projeto ficam no endereço, sobrevivem à recarga e saem com Limpar filtros', async ({ page }) => {
+  await patchSessions(page)
+  await page.goto('/sessions')
+  const search = page.getByTestId('conversations-search')
+  await search.fill('commit')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(page).toHaveURL(/busca=commit/)
+  await page.reload()
+  await expect(search).toHaveValue('commit')
+  await expect(rows(page)).toHaveCount(1)
+  await page.getByTestId('conversations-clear').click()
+  await expect(rows(page)).toHaveCount(8)
+  await expect.poll(() => new URL(page.url()).search).toBe('')
+})
+
+test('descartar tira a conversa da lista na hora, e Desfazer a traz de volta', async ({ page }) => {
+  await page.goto('/sessions')
+  const target = row(page, PLAIN)
+  await target.hover()
+  await target.getByRole('button', { name: `Descartar ${PLAIN}` }).click()
+  await expect(target).toHaveCount(0)
+  await page.getByRole('button', { name: 'Desfazer' }).click()
+  await expect(target).toHaveCount(1)
+})
+
+test('no celular a linha mostra o projeto e a tela não rola para o lado', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await patchSessions(page)
+  await page.goto('/sessions')
+  await expect(row(page, PLAIN).getByTestId('project-tag')).toBeVisible()
+  const wide = await page.evaluate(() => Array.from(document.querySelectorAll('html, main, .page-frame')).some((el) => el.scrollWidth > el.clientWidth))
+  expect(wide).toBe(false)
 })
 
 test('abrir a tela já num estado do endereço marca o chip e filtra a lista', async ({ page }) => {

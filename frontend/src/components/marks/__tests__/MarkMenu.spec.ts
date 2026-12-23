@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import MarkMenu from '../MarkMenu.vue'
+import { useNoticeStore } from '../../../stores/notice'
 import { useSessionsStore } from '../../../stores/sessions'
 import { makeSession } from '../../../test/factories'
 
@@ -155,14 +156,16 @@ describe('menu de marcação', () => {
 })
 
 describe('descartar', () => {
-  it('Descartar marca a sessão como descartada, sem data nem nota', async () => {
+  it('Descartar marca a conversa como descartada, sem data nem nota, e oferece Desfazer', async () => {
     const spy = vi.spyOn(store, 'setMark').mockResolvedValue()
     const w = mountMenu()
     await w.find('[data-test="mark-discard"]').trigger('click')
     expect(spy).toHaveBeenCalledWith('s1', 'discarded')
     await vi.waitFor(() => expect(w.emitted('done')).toBeTruthy())
+    expect(useNoticeStore().message).toBe('Conversa descartada.')
+    expect(useNoticeStore().action?.label).toBe('Desfazer')
   })
-  it('sessão já descartada não oferece Descartar, mas Remover marcação restaura', () => {
+  it('conversa já descartada não oferece Descartar, mas Remover marcação restaura', () => {
     const w = mountMenu({ mark: 'discarded' })
     expect(w.find('[data-test="mark-discard"]').exists()).toBe(false)
     expect(w.find('[data-test="mark-clear"]').exists()).toBe(true)

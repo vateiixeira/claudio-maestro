@@ -57,12 +57,14 @@ describe('linha de Agora', () => {
     expect(wrapper.get('[data-test="session-activity"]').classes()).toContain('text-secondary-soft')
   })
 
-  it('o projeto e a atividade descem para baixo do título nas telas estreitas', () => {
+  it('o projeto e a atividade descem para baixo do título na linha estreita', () => {
     const wrapper = mountRow({ last_action: 'Edit main.py' })
-    const row = wrapper.get('[data-test="now-row-grid"]')
-    expect(row.classes()).toContain('md:grid-cols-[0.875rem_minmax(0,18.75rem)_8.75rem_minmax(0,1fr)_3.875rem]')
-    expect(wrapper.get('[data-test="now-row-project"]').classes()).toContain('max-md:row-start-2')
-    expect(wrapper.get('[data-test="now-row-activity"]').classes()).toContain('max-md:row-start-3')
+    // The row is the container: its own width, not the window's, decides.
+    expect(wrapper.get('[data-test="now-row"]').classes()).toContain('@container')
+    const meta = wrapper.get('[data-test="now-row-meta"]')
+    expect(meta.classes()).toEqual(expect.arrayContaining(['row-start-2', '@3xl:contents']))
+    expect(meta.find('[data-test="now-row-project"]').exists()).toBe(true)
+    expect(meta.find('[data-test="now-row-activity"]').exists()).toBe(true)
   })
 
   it('mantém a célula da atividade mesmo vazia, para as colunas alinharem', () => {
@@ -79,6 +81,14 @@ describe('linha de Agora com permissão pendente', () => {
     const wrapper = mountRow()
     expect(wrapper.find('[data-test="now-allow"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="now-deny"]').exists()).toBe(false)
+  })
+
+  it('mostra o comando que espera a resposta, em mono e com o texto inteiro no title', () => {
+    const wrapper = mountRow({ ...asking, pending_permission: { ...tool, summary: 'rm -rf dist' } })
+    const summary = wrapper.get('[data-test="now-pending-summary"]')
+    expect(summary.text()).toBe('rm -rf dist')
+    expect(summary.attributes('title')).toBe('rm -rf dist')
+    expect(summary.classes()).toContain('font-mono')
   })
 
   it('permite e nega pela linha, com o nome da ferramenta no rótulo', async () => {

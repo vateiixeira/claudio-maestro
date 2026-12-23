@@ -118,12 +118,14 @@ const minutesOfDay = (ts: number): number => {
 /**
  * The day ruler: whole hours from the one before the first record to the one after the last (at least 2 hours),
  * and each record as a mark placed by its time. Close marks stack in up to 3 rows so they do not cover each other.
+ * `within` gives the hours, when several lists (one per project) share the same ruler.
  */
-export function rulerLayout(list: Delivery[]): RulerLayout {
-  if (!list.length) return { startHour: 0, endHour: 0, marks: [] }
+export function rulerLayout(list: Delivery[], within: Delivery[] = list): RulerLayout {
+  if (!list.length || !within.length) return { startHour: 0, endHour: 0, marks: [] }
   const items = list.map((d) => ({ id: d.id, minutes: minutesOfDay(d.finished_at) })).sort((a, b) => a.minutes - b.minutes || a.id - b.id)
-  let startHour = Math.floor(items[0]!.minutes / 60)
-  let endHour = Math.floor(items[items.length - 1]!.minutes / 60) + 1
+  const times = within.map((d) => minutesOfDay(d.finished_at))
+  let startHour = Math.floor(Math.min(...times) / 60)
+  let endHour = Math.floor(Math.max(...times) / 60) + 1
   if (endHour - startHour < 2) endHour = startHour + 2
   if (endHour > 24) {
     endHour = 24

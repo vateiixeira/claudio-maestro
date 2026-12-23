@@ -67,7 +67,7 @@ test('criar, aplicar, desmarcar, editar e apagar etiquetas', async ({ page }) =>
   await expect(chip(row, 'urgente')).toContainText('urgente')
   const strip = page.getByTestId('header-strip')
   await expect(badge(strip, 'urgente')).toBeVisible()
-  await expect(badge(page.getByRole('navigation', { name: 'Navegação' }).locator('..'), 'urgente').first()).toBeVisible()
+  await expect(badge(page.getByRole('complementary', { name: 'Bots e conversas' }), 'urgente').first()).toBeVisible()
   // The badge carries the label's color in its dot (the fill is only a tint of it).
   await expect(badge(strip, 'urgente').getByTestId('label-dot')).toHaveCSS('background-color', PINK_RGB)
   // The name is taken: typing it again offers no "Criar etiqueta", only the existing option.
@@ -163,7 +163,7 @@ test('as etiquetas aparecem na Caixa de entrada, no Painel e na busca', async ({
   await createLabel(row, 'achei-me', GREEN)
 
   await page.goto('/inbox?aba=todas')
-  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Caixa', level: 1 })).toBeVisible()
   await expect(badge(page.getByTestId('conversation-row').filter({ hasText: TITLE }), 'achei-me')).toBeVisible()
 
   // Dashboard: the seeded conversations are not running, so the scenario has no NowCard to check.

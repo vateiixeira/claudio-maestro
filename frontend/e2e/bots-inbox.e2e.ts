@@ -2,16 +2,16 @@ import type { Page } from '@playwright/test'
 import { createBot, headers, remove, seed } from './bots-items-support'
 import { expect, test } from './fixtures'
 
-// Itens Needs you dos bots na Inbox: linha, painel da página do item, contador da barra lateral (marco 49, tarefa 8).
+// Itens Needs you dos bots na Caixa: linha, painel da página do item, contador do cabeçalho (marco 49, tarefa 8).
 // O aviso do navegador "{bot} perguntou a você" só tem teste de unidade. Cada teste cria o próprio bot e o apaga no `finally`.
 
 const ask = (prompt: string) => ({ prompt, options: [{ label: 'Azul' }, { label: 'Verde', detail: 'mais viva' }], recommended: 1 })
 const rows = (page: Page, bot: string) => page.getByTestId('inbox-item-row').filter({ hasText: bot })
-// O contador fica no menu "Mais ferramentas" (recolhido) e some quando é zero.
+// O contador fica ao lado de "Caixa", no cabeçalho, e some quando é zero.
 const count = async (page: Page) => ((await page.getByTestId('inbox-count').count()) ? Number(await page.getByTestId('inbox-count').textContent()) : 0)
 const panel = (page: Page) => page.getByTestId('inbox-item-panel')
 
-test.describe('itens dos bots na Inbox', () => {
+test.describe('itens dos bots na Caixa', () => {
   test.use({ viewport: { width: 1500, height: 900 } })
 
   test('linha só nas abas Aguardando você e Todas, com bot, título e pergunta', async ({ page, baseURL }) => {
@@ -80,7 +80,7 @@ test.describe('itens dos bots na Inbox', () => {
       await question.getByTestId('ask-option').first().click()
       await expect(question).toHaveCount(0)
       await expect(panel(page).getByTestId('activity-comment').filter({ hasText: 'Verde' })).not.toHaveCount(0)
-      // A linha sai da Inbox e o contador desce; o painel continua aberto.
+      // A linha sai da Caixa e o contador desce; o painel continua aberto.
       await expect(row).toHaveCount(0)
       // O que sobra no contador são só as conversas (o bot respondeu na Home Chat): igual às linhas de sessão da aba.
       await expect.poll(() => count(page)).toBe(await page.getByRole('listbox', { name: 'Conversas aguardando você' }).getByRole('option').count())
@@ -166,7 +166,7 @@ test.describe('itens dos bots na Inbox', () => {
       await seed(page, baseURL, bot, { title: 'Some quando desliga', status: 'needs_you', question: { text: 'Pergunta?' } })
       await page.goto('/inbox?aba=todas')
       await expect(rows(page, 'Bot Inbox Desligado')).toHaveCount(1)
-      // As linhas de sessão semeadas continuam na Inbox.
+      // As linhas de sessão semeadas continuam na Caixa.
       const sessions = page.getByTestId('conversation-row')
 
       await page.goto('/preferencias?aba=bots')
@@ -182,10 +182,19 @@ test.describe('itens dos bots na Inbox', () => {
     }
   })
 
-  test('as linhas de sessão da Inbox seguem na aba Todas', async ({ page }) => {
+  test('as linhas de conversa da Caixa seguem na aba Todas', async ({ page }) => {
     await page.goto('/inbox?aba=todas')
     await expect(page.getByTestId('conversation-row').first()).toBeVisible()
     await expect(page.getByTestId('inbox-item-row')).toHaveCount(0)
+  })
+
+  test('no celular a Caixa não rola para o lado: só a faixa das abas rola', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/inbox?aba=todas')
+    await expect(page.getByTestId('conversation-row').first()).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Todas' })).toBeInViewport()
+    const wide = await page.evaluate(() => Array.from(document.querySelectorAll('html, main, .page-frame')).some((el) => el.scrollWidth > el.clientWidth))
+    expect(wide).toBe(false)
   })
 })
 

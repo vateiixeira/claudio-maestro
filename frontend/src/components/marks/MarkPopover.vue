@@ -7,12 +7,15 @@ import type { Session } from '../../types/api'
 const props = defineProps<{ session: Session; x: number; y: number; ignore?: (HTMLElement | null)[] }>()
 const emit = defineEmits<{ close: [] }>()
 const root = ref<HTMLElement | null>(null)
+const scrim = ref<HTMLElement | null>(null)
 const error = ref<string | null>(null)
 const WIDTH = 248
 const height = ref(0)
 let opener: HTMLElement | null = null
 let observer: ResizeObserver | null = null
-const style = computed(() => ({
+// On a phone the menu is a sheet at the bottom edge, near the thumb, as `MoreMenu` is.
+const sheet = window.innerWidth < 640
+const style = computed(() => sheet ? { left: '0', right: '0', bottom: '0' } : ({
   left: `${Math.max(8, Math.min(props.x, window.innerWidth - WIDTH - 8))}px`,
   top: `${Math.max(8, Math.min(props.y, window.innerHeight - height.value - 8))}px`,
 }))
@@ -37,6 +40,8 @@ function onFocusout(event: FocusEvent) {
 }
 function onPointerdown(event: Event) {
   const target = event.target
+  // The scrim closes on its click: closing here would let the same tap land on the row underneath.
+  if (target === scrim.value) return
   if (target instanceof Node && (root.value?.contains(target) || props.ignore?.some((el) => el?.contains(target)))) return
   emit('close')
 }
@@ -65,7 +70,8 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div ref="root" data-test="mark-popover" class="fixed z-50 rounded-lg border border-line-strong bg-card shadow-lg" :style="style" @keydown.tab="onTab" @focusout="onFocusout">
+    <div ref="scrim" data-test="mark-popover-scrim" class="menu-scrim" aria-hidden="true" @click="emit('close')" />
+    <div ref="root" data-test="mark-popover" class="menu-panel fixed z-50 max-h-[85dvh] overflow-y-auto rounded-lg max-sm:z-[60] border border-line-strong bg-card shadow-lg" :style="style" @keydown.tab="onTab" @focusout="onFocusout">
       <MarkMenu :session="session" @done="emit('close')" @error="error = $event" />
       <p v-if="error" role="alert" class="m-0 px-3 pb-2 text-xs text-diff-del-fg">{{ error }}</p>
     </div>

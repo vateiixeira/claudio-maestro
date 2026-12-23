@@ -161,7 +161,18 @@ describe('Entregas', () => {
     expect(wrapper.find('[data-test="delivery-grid"]').exists()).toBe(false)
   })
 
-  it('"Em andamento" é uma coluna fixa ao lado da linha do tempo', async () => {
+  it('o nome do projeto aparece uma vez por sequência; nas seguintes só o leitor de tela o ouve', async () => {
+    const t = Math.floor(Date.now() / 1000)
+    const { wrapper } = await mountAt('/entregas', {
+      [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today, {
+        deliveries: [delivery({ id: 1, finished_at: t - 30 }), delivery({ id: 2, finished_at: t - 20 }), delivery({ id: 3, finished_at: t - 10, project_name: 'b' })],
+      })),
+    })
+    const tags = wrapper.findAll('[data-test="delivery"] [data-test="project-tag"]')
+    expect(tags.map((tag) => [tag.text(), tag.classes().includes('sr-only')])).toEqual([['app', false], ['app', true], ['b', false]])
+  })
+
+  it('"Em andamento" fica ao lado da linha do tempo', async () => {
     const { wrapper } = await mountAt('/entregas', {
       [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today, {
         deliveries: [delivery()],
@@ -169,17 +180,9 @@ describe('Entregas', () => {
       })),
     })
     const lane = wrapper.get('[data-test="in-progress"]')
-    expect(lane.classes()).toEqual(expect.arrayContaining(['md:shrink-0']))
-    const board = wrapper.get('[data-test="delivery-timeline"]').element.parentElement!
-    expect(board.classList.contains('min-w-0') && board.classList.contains('flex-1')).toBe(true)
-    expect(board.nextElementSibling).toBe(lane.element)
-    expect(board.parentElement!.classList.contains('md:flex-row')).toBe(true)
-  })
-
-  it('a página não é limitada nem centralizada', async () => {
-    const { wrapper } = await mountAt('/entregas', { [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today)) })
-    expect(wrapper.classes()).not.toContain('max-w-7xl')
-    expect(wrapper.classes()).not.toContain('mx-auto')
+    const timeline = wrapper.get('[data-test="delivery-timeline"]').element
+    expect(timeline.nextElementSibling).toBe(lane.element)
+    expect(wrapper.get('[data-test="day-board"]').classes().join(' ')).toContain('@5xl:grid-cols-')
   })
 
   it('o registro não tem borda nem cartão', async () => {
@@ -192,7 +195,7 @@ describe('Entregas', () => {
     }
   })
 
-  it('"Em andamento" tem o ícone de execução, a contagem e os itens como links, só com quadradinho e título', async () => {
+  it('"Em andamento" tem o ícone de execução, a contagem e os itens como links, com a marca do projeto, o título e o nome do projeto', async () => {
     useProjectsStore(pinia).projects = [makeProject({ id: 1, name: 'app', color: '#B28CFF' })]
     const { wrapper } = await mountAt('/entregas', {
       [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today, {
@@ -207,7 +210,8 @@ describe('Entregas', () => {
     expect(lane.get('[data-test="lane-count"]').text()).toBe('2')
     const items = lane.findAll('a')
     expect(items.map((a) => a.attributes('href'))).toEqual(['/sessions/x', '/sessions/y'])
-    expect(items[0]!.text()).toBe('Tela')
+    expect(items[0]!.get('[data-test="in-progress-name"]').text()).toBe('Tela')
+    expect(items[0]!.text()).toContain('app')
     expect(items[0]!.attributes('title')).toBe('Faz a rota')
     expect((items[0]!.get('span').element as HTMLElement).style.backgroundColor).not.toBe('')
     expect(lane.find('[data-test="label-badges"]').exists()).toBe(false)
@@ -231,6 +235,15 @@ describe('Entregas', () => {
     expect(wrapper.findAll('[data-test="delivery"] li')).toHaveLength(1)
   })
 
+  it('um tópico só aparece inteiro, porque não haveria como abrir o resto', async () => {
+    const { wrapper } = await mountAt('/entregas', {
+      [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today, { deliveries: [delivery({ id: 1, bullets: ['a'] }), delivery({ id: 2, bullets: ['a', 'b'] })] })),
+    })
+    const [alone, first] = wrapper.findAll('[data-test="delivery"] li')
+    expect(alone!.classes()).not.toContain('line-clamp-2')
+    expect(first!.classes()).toContain('line-clamp-2')
+  })
+
   it('"Mais 1 item" no singular e sem botão com um tópico só', async () => {
     const two = await mountAt('/entregas', {
       [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today, { deliveries: [delivery({ bullets: ['a', 'b'] })] })),
@@ -247,10 +260,11 @@ describe('Entregas', () => {
     const { wrapper } = await mountAt('/entregas', routes)
     const toggle = wrapper.get('[data-test="toggle-detail"]')
     expect(toggle.attributes('aria-pressed')).toBe('false')
-    expect(toggle.text()).toBe('Resumido')
+    // The name stays the same: what changes is whether it is pressed.
+    expect(toggle.text()).toBe('Texto completo')
     await toggle.trigger('click')
     expect(wrapper.get('[data-test="toggle-detail"]').attributes('aria-pressed')).toBe('true')
-    expect(wrapper.get('[data-test="toggle-detail"]').text()).toBe('Detalhado')
+    expect(wrapper.get('[data-test="toggle-detail"]').text()).toBe('Texto completo')
     expect(wrapper.findAll('[data-test="delivery"] li')).toHaveLength(3)
     expect(wrapper.find('[data-test="more-bullets"]').exists()).toBe(false)
     expect(localStorage.getItem('maestro:deliveries-detail')).toBe('true')
@@ -334,7 +348,7 @@ describe('Entregas', () => {
     const { wrapper } = await mountAt('/entregas', { [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today)) })
     const nav = wrapper.get('[data-test="day-nav"]')
     expect(nav.classes()).toContain('border-line-strong')
-    expect(nav.classes()).toContain('rounded-md')
+    expect(nav.classes()).toContain('rounded-lg')
     expect(nav.findAll('button').map((b) => b.attributes('data-test'))).toEqual(['prev-day', 'today', 'next-day'])
     const todayButton = wrapper.get('[data-test="today"]')
     expect(todayButton.attributes('disabled')).toBeDefined()
@@ -382,7 +396,7 @@ describe('Entregas', () => {
     await flushPromises()
     const content = wrapper.get('[data-test="day-content"]')
     expect(content.attributes('aria-busy')).toBe('true')
-    expect(content.classes()).toContain('opacity-60')
+    expect(content.classes()).toContain('is-stale')
     expect(wrapper.findAll('[data-test="delivery"]')).toHaveLength(1)
     release()
     await flushPromises()
@@ -481,7 +495,28 @@ describe('Entregas', () => {
       expect((marks[0]!.element as HTMLElement).style.left).toBe(`${(42 / 300) * 100}%`)
       expect(ruler.text()).toContain('10h')
       expect(ruler.text()).toContain('15h')
-      expect(ruler.element.nextElementSibling).toBe(wrapper.get('[data-test="delivery-timeline"]').element)
+      expect(ruler.element.compareDocumentPosition(wrapper.get('[data-test="delivery-timeline"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('é uma linha por projeto, todas medidas nas mesmas horas', async () => {
+      const { wrapper } = await mountAt('/entregas', ranged())
+      const lines = wrapper.findAll('[data-test="ruler-line"]')
+      expect(lines.map((l) => l.get('[data-test="delivery-filter"]').attributes('data-project'))).toEqual(['app', 'b'])
+      expect(lines.map((l) => (l.get('[data-test="ruler-mark"]').element as HTMLElement).style.left)).toEqual([`${(42 / 300) * 100}%`, `${((4 * 60 + 23) / 300) * 100}%`])
+    })
+
+    it('com muitos projetos mostra seis linhas e "Mostrar mais"; o escolhido nunca some', async () => {
+      const many = Array.from({ length: 8 }, (_, i) => delivery({ id: i + 1, finished_at: at(10, i), project_id: null, project_name: `p${i}` }))
+      const routes = { [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today, { deliveries: many })) }
+      const { wrapper } = await mountAt('/entregas', routes)
+      expect(wrapper.findAll('[data-test="ruler-line"]')).toHaveLength(6)
+      expect(wrapper.get('[data-test="ruler-more"]').text()).toBe('Mostrar mais 2 projetos')
+      await wrapper.get('[data-test="ruler-more"]').trigger('click')
+      expect(wrapper.findAll('[data-test="ruler-line"]')).toHaveLength(8)
+      expect(wrapper.get('[data-test="ruler-more"]').text()).toBe('Mostrar menos projetos')
+      const picked = await mountAt('/entregas?projeto=p7', routes)
+      expect(picked.wrapper.findAll('[data-test="ruler-line"]')).toHaveLength(7)
+      expect(picked.wrapper.get('[data-project="p7"]').attributes('aria-pressed')).toBe('true')
     })
 
     it('o clique rola até o registro e o destaca por 1,5 s', async () => {
@@ -547,7 +582,7 @@ describe('Entregas', () => {
     const routes = () => ({ [`GET /api/deliveries?date=${today}`]: () => jsonResponse(data()) })
     const chip = (wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper'], project: string) => wrapper.get(`[data-test="delivery-filter"][data-project="${project}"]`)
 
-    it('"Todos" com o total e um chip por projeto, na ordem das contagens', async () => {
+    it('"Todos" com o total e uma linha por projeto, na ordem das contagens', async () => {
       useProjectsStore(pinia).projects = [makeProject({ id: 1, name: 'Loja', color: '#B28CFF' })]
       const { wrapper } = await mountAt('/entregas', routes())
       const chips = wrapper.findAll('[data-test="delivery-filter"]')
@@ -557,7 +592,7 @@ describe('Entregas', () => {
       expect(chips[0]!.text()).toContain('Todos')
     })
 
-    it('sem entregas não há chips', async () => {
+    it('sem entregas não há filtro', async () => {
       const { wrapper } = await mountAt('/entregas', { [`GET /api/deliveries?date=${today}`]: () => jsonResponse(dayOf(today)) })
       expect(wrapper.find('[data-test="delivery-filter"]').exists()).toBe(false)
     })
@@ -578,9 +613,29 @@ describe('Entregas', () => {
       expect(wrapper.findAll('[data-test="delivery"]')).toHaveLength(3)
     })
 
-    it('o filtro é estado da tela e não vai para o endereço', async () => {
+    it('o projeto escolhido vai para o endereço, e abrir o endereço já filtra', async () => {
       const { wrapper, router } = await mountAt('/entregas', routes())
       await chip(wrapper, 'API').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ projeto: 'API' })
+      await chip(wrapper, '').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({})
+
+      const again = await mountAt('/entregas?projeto=API', routes())
+      expect(chip(again.wrapper, 'API').attributes('aria-pressed')).toBe('true')
+      expect(again.wrapper.findAll('[data-test="delivery"]')).toHaveLength(1)
+    })
+
+    it('com um projeto escolhido o botão de copiar diz o que copia', async () => {
+      const { wrapper } = await mountAt('/entregas?projeto=API', routes())
+      expect(wrapper.get('[data-test="copy"]').text()).toBe('Copiar este projeto')
+    })
+
+    it('um projeto do endereço sem entrega no dia volta para "Todos" e sai do endereço', async () => {
+      const { wrapper, router } = await mountAt('/entregas?projeto=Outro', routes())
+      await flushPromises()
+      expect(chip(wrapper, '').attributes('aria-pressed')).toBe('true')
       expect(router.currentRoute.value.query).toEqual({})
     })
 
@@ -618,12 +673,14 @@ describe('Entregas', () => {
         [`GET /api/deliveries?date=${shiftDay(today, -2)}`]: () => jsonResponse(dayOf(shiftDay(today, -2), { deliveries: [delivery({ id: 10, project_id: 2, project_name: 'API' })] })),
       })
       await chip(wrapper, 'API').trigger('click')
-      await router.push({ name: 'deliveries', query: { dia: y } })
+      await wrapper.get('[data-test="prev-day"]').trigger('click')
       await flushPromises()
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ dia: y })
       expect(chip(wrapper, '').attributes('aria-pressed')).toBe('true')
       expect(wrapper.findAll('[data-test="delivery"]')).toHaveLength(1)
       // e a escolha antiga não volta sozinha num dia que tenha o projeto
-      await router.push({ name: 'deliveries', query: { dia: shiftDay(today, -2) } })
+      await wrapper.get('[data-test="prev-day"]').trigger('click')
       await flushPromises()
       expect(chip(wrapper, '').attributes('aria-pressed')).toBe('true')
       expect(wrapper.findAll('[data-test="delivery"]')).toHaveLength(1)
@@ -638,8 +695,9 @@ describe('Entregas', () => {
         ] })),
       })
       await chip(wrapper, 'API').trigger('click')
-      await router.push({ name: 'deliveries', query: { dia: y } })
+      await wrapper.get('[data-test="prev-day"]').trigger('click')
       await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ dia: y, projeto: 'API' })
       expect(chip(wrapper, 'API').attributes('aria-pressed')).toBe('true')
       expect(wrapper.findAll('[data-test="delivery"]').map((d) => d.attributes('data-delivery-id'))).toEqual(['8'])
     })

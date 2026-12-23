@@ -8,7 +8,9 @@ import { createAppRouter } from '../../../router'
 import { useGitStore } from '../../../stores/git'
 import { useGroupsStore } from '../../../stores/groups'
 import { useLabelsStore } from '../../../stores/labels'
+import { useNoticeStore } from '../../../stores/notice'
 import { useProjectsStore } from '../../../stores/projects'
+import { useTerminalStore } from '../../../stores/terminal'
 import { jsonResponse, makeGitRepo, makeGroup, makeLabel, makeProject, makeSession, routeFetch } from '../../../test/factories'
 
 enableAutoUnmount(afterEach)
@@ -168,9 +170,65 @@ describe('linha de conversa', () => {
     await flushPromises()
 
     expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ finished: true })
+    const notice = useNoticeStore(pinia)
+    expect(notice.message).toBe('Conversa finalizada.')
+    notice.runAction()
+    await flushPromises()
+    expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string)).toEqual({ finished: false })
   })
 
-  it('marca como lida só na Inbox', async () => {
+  it('com um comando rodando no terminal, pergunta antes de finalizar', async () => {
+    const fetch = routeFetch({ 'PATCH /api/sessions/s1': () => jsonResponse(makeSession({ display_state: 'finished', finished: true })) })
+    vi.stubGlobal('fetch', fetch)
+    useTerminalStore(pinia).sessions = { s1: { connected: true, busy: true, exited: false, closed: false, closeCode: null, buffer: '' } }
+    const wrapper = mountRow(makeSession({ display_state: 'waiting' }))
+    const dialog = () => document.body.querySelector('[role="dialog"]')
+
+    await wrapper.find('[data-test="row-finish"]').trigger('click')
+    expect(dialog()?.textContent).toContain('Há um comando rodando no terminal desta conversa.')
+    expect(fetch).not.toHaveBeenCalled()
+
+    const confirm = [...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Finalizar')!
+    confirm.click()
+    await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ finished: true })
+  })
+
+  it('só oferece Descartar quando a lista pede; a descartada oferece Restaurar', async () => {
+    const fetch = routeFetch({ 'PATCH /api/sessions/s1': () => jsonResponse(makeSession({ mark: 'discarded' })) })
+    vi.stubGlobal('fetch', fetch)
+    expect(mountRow(makeSession()).find('[data-test="row-discard"]').exists()).toBe(false)
+
+    const row = mountRow(makeSession({ title: 'Teste' }), undefined, { discardable: true })
+    const discard = row.get('[data-test="row-discard"]')
+    expect(discard.attributes('aria-label')).toBe('Descartar Teste')
+    await discard.trigger('click')
+    await flushPromises()
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ mark: 'discarded' })
+    expect(useNoticeStore(pinia).message).toBe('Conversa descartada.')
+
+    const gone = mountRow(makeSession({ mark: 'discarded' }), undefined, { discardable: true })
+    expect(gone.find('[data-test="row-discard"]').exists()).toBe(false)
+    await gone.get('[data-test="row-restore"]').trigger('click')
+    await flushPromises()
+    expect(JSON.parse(fetch.mock.calls[1]![1]!.body as string)).toEqual({ mark: null })
+  })
+
+  it('sem mouse, um botão reúne as ações da linha e as marcas', async () => {
+    const row = mountRow(makeSession({ title: 'Teste', unread: true }), 'inbox', { discardable: true })
+    const menu = row.get('[data-test="row-menu"]')
+    expect(menu.attributes('aria-label')).toBe('Mais ações de Teste')
+    await menu.trigger('click')
+    await flushPromises()
+    const items = () => [...document.body.querySelectorAll<HTMLElement>('[data-test="more-menu-item"]')]
+    expect(items().map((i) => i.textContent?.trim())).toEqual(['Marcar como lida', 'Finalizar', 'Descartar', 'Marcar…'])
+    items()[3]!.click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-test="mark-popover"]')).not.toBeNull()
+  })
+
+  it('marca como lida só na Caixa', async () => {
     const fetch = routeFetch({ 'POST /api/sessions/s1/seen': () => jsonResponse(makeSession()) })
     vi.stubGlobal('fetch', fetch)
 
@@ -230,26 +288,25 @@ describe('linha de conversa', () => {
     })
   })
 
-  describe('grade de colunas', () => {
-    const cols = 'xl:grid-cols-[0.875rem_minmax(0,1fr)_11rem_10.5rem_4.25rem]'
-    const childTests = (row: ReturnType<typeof mountRow>) =>
-      Array.from(row.get('[data-test="conversation-row"]').element.children).map((c) => c.getAttribute('data-test'))
+  describe('colunas', () => {
+    const order = (row: ReturnType<typeof mountRow>) =>
+      Array.from(row.get('[data-test="row-grid"]').element.querySelectorAll('[data-test]'))
+        .map((e) => e.getAttribute('data-test')!)
+        .filter((t) => ['row-title', 'row-situation', 'row-project', 'row-activity'].includes(t))
 
     it.each(['list', 'inbox'] as const)('variante %s: ícone, conversa, situação, projeto e atividade, nesta ordem', (variant) => {
       const row = mountRow(makeSession(), variant)
-      const root = row.get('[data-test="conversation-row"]')
-      expect(root.classes()).toContain('grid')
-      expect(root.classes()).toContain(cols)
-      const tests = childTests(row)
-      expect(tests.filter(Boolean).slice(0, 4)).toEqual(['row-title', 'row-situation', 'row-project', 'row-activity'])
-      expect(root.element.children[0]!.getAttribute('data-shape')).not.toBeNull()
+      expect(order(row)).toEqual(['row-title', 'row-situation', 'row-project', 'row-activity'])
+      expect(row.get('[data-test="row-grid"]').element.children[0]!.getAttribute('data-shape')).not.toBeNull()
     })
 
-    it('abaixo de xl a situação desce para baixo da conversa e o projeto some', () => {
+    it('a grade segue a largura da linha: estreita, situação e projeto dividem a linha de baixo; larga, cada um tem a sua coluna', () => {
       const row = mountRow(makeSession())
-      expect(row.get('[data-test="conversation-row"]').classes()).toContain('grid-cols-[0.875rem_minmax(0,1fr)_auto]')
-      expect(row.get('[data-test="row-project"]').classes()).toContain('hidden')
-      expect(row.get('[data-test="row-situation"]').classes()).toEqual(expect.arrayContaining(['max-xl:row-start-2', 'max-xl:col-start-2']))
+      expect(row.get('[data-test="conversation-row"]').classes()).toContain('@container')
+      expect(row.get('[data-test="row-grid"]').classes()).toContain('grid-cols-[0.875rem_minmax(0,1fr)_auto]')
+      expect(row.get('[data-test="row-meta"]').classes()).toEqual(expect.arrayContaining(['row-start-2', '@2xl:contents']))
+      expect(row.get('[data-test="row-meta"]').find('[data-test="row-project"]').exists()).toBe(true)
+      expect(row.get('[data-test="row-project"]').classes()).not.toContain('hidden')
     })
 
     it('row-details vem depois do link e leva resumo, agrupador e etiquetas', () => {
@@ -289,10 +346,8 @@ describe('linha de conversa', () => {
 
     it('no projeto: grade própria, situação à direita, sem coluna de projeto e título em font-medium', () => {
       const row = mountRow(makeSession({ closure_verdict: 'incomplete' }), undefined, { projectContextId: 1 })
-      const root = row.get('[data-test="conversation-row"]')
-      expect(root.classes()).toContain('grid')
       expect(row.find('[data-test="row-project"]').exists()).toBe(false)
-      expect(row.get('[data-test="row-situation"]').classes()).toContain('xl:justify-end')
+      expect(row.get('[data-test="row-situation"]').classes()).toContain('@2xl:justify-end')
       expect(row.get('[data-test="row-link"]').classes()).toContain('font-medium')
     })
   })
@@ -311,7 +366,7 @@ describe('linha de conversa', () => {
       }
     })
 
-    it('as ações escondidas não recebem toque, e aparecem no hover, no foco e em telas sem hover', () => {
+    it('as ações escondidas não recebem clique, aparecem no hover e no foco, e sem hover dão lugar ao menu', () => {
       const classes = mountRow(makeSession()).find('[data-test="row-actions"]').classes()
       expect(classes).toContain('opacity-0')
       expect(classes).toContain('pointer-events-none')
@@ -319,8 +374,7 @@ describe('linha de conversa', () => {
       expect(classes).toContain('focus-within:pointer-events-auto')
       expect(classes).toContain('group-focus-within:opacity-100')
       expect(classes).toContain('group-focus-within:pointer-events-auto')
-      expect(classes).toContain('[@media(hover:none)]:opacity-100')
-      expect(classes).toContain('[@media(hover:none)]:pointer-events-auto')
+      expect(classes).toContain('[@media(hover:none)]:hidden')
     })
 
     it('projeto e atividade ocupam suas colunas mesmo numa linha sem branch', () => {
@@ -356,7 +410,7 @@ describe('resumo na linha', () => {
     const w = mountRow(makeSession({ digest_short: 'Executa o plano do agrupador' }))
     await flushPromises()
     expect(w.find('[data-test="row-digest"]').text()).toBe('Executa o plano do agrupador')
-    expect(w.find('[data-test="row-link"]').classes()).toEqual(expect.arrayContaining(['truncate', 'min-w-0']))
+    expect(w.find('[data-test="row-link"]').classes()).toEqual(expect.arrayContaining(['line-clamp-2', '@2xl:truncate', 'min-w-0']))
   })
 
   it('sem resumo não mostra nada a mais', async () => {
@@ -431,7 +485,7 @@ describe('marcações na linha de conversa', () => {
     expect(idle.get('[data-test="row-actions"]').classes()).not.toContain('opacity-100')
   })
 
-  it('aceita ações extras e um estado no lugar do motivo de espera', () => {
+  it('aceita um bloco de resposta e um estado no lugar do motivo de espera', () => {
     const session = makeSession({ display_state: 'waiting', pending_kind: 'tool' })
     const plain = mountRow(session, 'inbox')
     expect(plain.find('[data-test="waiting-reason"]').exists()).toBe(true)
@@ -439,10 +493,11 @@ describe('marcações na linha de conversa', () => {
     const router = createAppRouter(createMemoryHistory())
     const wrapper = mount(ConversationRow, {
       props: { session, variant: 'inbox' },
-      slots: { actions: '<button data-test="extra">Extra</button>', status: '<span data-test="decided">Negado</span>' },
+      slots: { answer: '<button data-test="extra">Extra</button>', status: '<span data-test="decided">Negado</span>' },
       global: { plugins: [pinia, router] },
     })
-    expect(wrapper.find('[data-test="row-actions"] [data-test="extra"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="row-answer"] [data-test="extra"]').exists()).toBe(true)
+    expect(plain.find('[data-test="row-answer"]').exists()).toBe(false)
     expect(wrapper.get('[data-test="decided"]').text()).toBe('Negado')
     expect(wrapper.find('[data-test="waiting-reason"]').exists()).toBe(false)
   })

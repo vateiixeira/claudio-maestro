@@ -48,8 +48,9 @@ test('a conversa abre com a mensagem antes do primeiro envio responder e não du
     // The session/message endpoints below remain the real isolated backend.
     await page.route(/\/api\/projects\/\d+\/git$/, route => route.fulfill({ json: { repos: [] } }))
     await page.goto('/inbox')
-    await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Caixa', level: 1 })).toBeVisible()
     await expect(page.getByText('Carregando…', { exact: true })).toHaveCount(0)
+    await page.getByTestId('create-menu').click()
     await page.getByTestId('nav-new').click()
     const modal = page.getByTestId('new-conversation-modal')
     await modal.getByTestId('nc-project').selectOption(String(projectId))
@@ -129,8 +130,9 @@ test('uma falha tardia do primeiro envio preserva o próximo rascunho ao voltar 
     // The session/message endpoints below remain the real isolated backend.
     await page.route(/\/api\/projects\/\d+\/git$/, route => route.fulfill({ json: { repos: [] } }))
     await page.goto('/inbox')
-    await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Caixa', level: 1 })).toBeVisible()
     await expect(page.getByText('Carregando…', { exact: true })).toHaveCount(0)
+    await page.getByTestId('create-menu').click()
     await page.getByTestId('nav-new').click()
     const modal = page.getByTestId('new-conversation-modal')
     await modal.getByTestId('nc-project').selectOption(String(projectId))
@@ -146,7 +148,7 @@ test('uma falha tardia do primeiro envio preserva o próximo rascunho ao voltar 
     await composer.fill(nextDraft)
 
     // These are router links: the pending-draft map must survive the entire round trip.
-    const other = page.getByRole('navigation', { name: 'Navegação' })
+    const other = page.getByRole('complementary', { name: 'Bots e conversas' })
       .getByTestId('project-session').filter({ hasText: 'Explique a estrutura do projeto' }).first()
     const otherPath = await other.getAttribute('href')
     await other.click()
@@ -184,7 +186,8 @@ test('uma falha tardia do primeiro envio preserva o próximo rascunho ao voltar 
 
 test('a barra da nova conversa: foco no pedido, branch, dica de teclado, Ctrl+Enter e Descartar', async ({ page }) => {
   await page.goto('/inbox')
-  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Caixa', level: 1 })).toBeVisible()
+  await page.getByTestId('create-menu').click()
   await page.getByTestId('nav-new').click()
   const modal = page.getByTestId('new-conversation-modal')
   const prompt = modal.getByTestId('nc-prompt')
@@ -214,17 +217,20 @@ test('a barra da nova conversa: foco no pedido, branch, dica de teclado, Ctrl+En
   // Closing with × keeps the draft; Descartar throws it away.
   await modal.getByTestId('nc-close').click()
   await expect(modal).toHaveCount(0)
+  await page.getByTestId('create-menu').click()
   await page.getByTestId('nav-new').click()
   await expect(modal.getByTestId('nc-prompt')).toHaveValue('primeira\n')
   await modal.getByTestId('nc-discard').click()
   await expect(modal).toHaveCount(0)
+  await page.getByTestId('create-menu').click()
   await page.getByTestId('nav-new').click()
   await expect(modal.getByTestId('nc-prompt')).toHaveValue('')
 })
 
 test('o menu de modo destaca "Sem perguntas" depois da confirmação', async ({ page }) => {
   await page.goto('/inbox')
-  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Caixa', level: 1 })).toBeVisible()
+  await page.getByTestId('create-menu').click()
   await page.getByTestId('nav-new').click()
   const modal = page.getByTestId('new-conversation-modal')
   const mode = modal.getByTestId('nc-toolbar').getByRole('button', { name: /^Modo/ })
@@ -243,4 +249,25 @@ test('o menu de modo destaca "Sem perguntas" depois da confirmação', async ({ 
   await expect(mode).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
   // The orange tint must actually paint (a later bg-transparent once hid it).
   await expect(mode).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+})
+
+test('no celular o botão de iniciar fica à vista, o exemplo escreve o pedido e o título fica em Mais opções', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route(/\/api\/(?:projects\/\d+|sessions\/[^/]+)\/commands$/, (route) => route.fulfill({ json: [] }))
+  await page.goto('/inbox')
+  await page.getByTestId('create-menu').click()
+  await page.getByTestId('nav-new').click()
+  const modal = page.getByTestId('new-conversation-modal')
+  await expect(modal.getByTestId('nc-prompt')).toBeFocused()
+  await expect(modal.getByTestId('nc-submit')).toBeInViewport()
+  await expect(modal.getByTestId('nc-title')).toBeHidden()
+  await modal.getByTestId('nc-more').click()
+  await expect(modal.getByTestId('nc-title')).toBeVisible()
+  await expect(modal.getByTestId('nc-submit')).toBeInViewport()
+  await modal.getByTestId('nc-example').first().click()
+  await expect(modal.getByTestId('nc-prompt')).not.toHaveValue('')
+  await expect(modal.getByTestId('nc-examples')).toHaveCount(0)
+  await expect(modal.getByTestId('nc-submit')).toBeEnabled()
+  await modal.getByTestId('nc-discard').click()
+  await expect(modal).toHaveCount(0)
 })
