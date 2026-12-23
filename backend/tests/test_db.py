@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -2010,7 +2011,7 @@ def test_migration_47_creates_the_automation_chat_tables(tmp_path: Path):
         assert list(_columns(conn, "automation_chat_rows")) == ["id", "session_id", "presentation", "text", "payload", "at"]
         assert list(_columns(conn, "automation_run_messages")) == [
             "id", "session_id", "run_id", "message_id", "text_sha256", "at", "automation_id", "name", "trigger",
-            "scheduled_for", "dispatched_at", "place",
+            "scheduled_for", "dispatched_at", "place", "kind",
         ]
         # The origin outlives the run and its automation: no foreign key but the session's.
         assert [row["table"] for row in conn.execute("PRAGMA foreign_key_list(automation_run_messages)")] == ["sessions"]
@@ -2078,3 +2079,104 @@ def test_migration_49_keeps_the_bots_with_no_linked_project(tmp_path: Path):
         conn.execute("DELETE FROM projects WHERE id = 2")
         assert conn.execute("SELECT linked_project_id FROM bots").fetchone()[0] is None
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def _v49(conn) -> None:
+    """A version 49 database with a bot project (1), a regular one (2) and three bots: `bot_a` with its Home
+    Chat, `bot_b` that never had one and `bot_c` whose Home Chat was removed."""
+    migrate_to(conn, 49)
+    conn.execute(
+        "INSERT INTO projects (id, name, path, color, position, created_at, kind)"
+        " VALUES (2, 'site', '/site', '#fff', 0, 0, 'regular')"
+    )
+    _bot(conn, "bot_a", 1)
+    _bot(conn, "bot_b", 3)
+    _bot(conn, "bot_c", 4)
+    conn.execute("UPDATE bots SET chat_session_id = 'home-a' WHERE id = 'bot_a'")
+    conn.execute("UPDATE bots SET chat_session_id = 'gone' WHERE id = 'bot_c'")
+
+
+def test_migration_50_lets_the_bots_react_to_the_runs_of_a_new_chat(tmp_path: Path):
+    react = {"runsIn": "new", "resultsTo": "chat"}
+    agent = {**react, "agentSetup": {"model": "haiku"}}
+    saved = {
+        "new": ("bot_a", json.dumps(react)),
+        "agent": ("bot_a", json.dumps(agent)),
+        "defaults": ("bot_a", "{}"),
+        "chat": ("bot_a", json.dumps({"runsIn": "chat", "resultsTo": "chat"})),
+        "none": ("bot_a", json.dumps({"runsIn": "new", "resultsTo": "none"})),
+        "off": ("bot_a", json.dumps({**react, "letBotReact": False})),
+        "project": (None, json.dumps(react)),
+        "broken": ("bot_a", "{nope"),
+        "list": ("bot_a", "[1]"),
+        "no-target": ("bot_a", None),
+    }
+    with open_db(tmp_path / "v49.db") as conn:
+        _v49(conn)
+        for automation_id, (bot_id, target) in saved.items():
+            _automation(conn, automation_id)
+            conn.execute(
+                "UPDATE automations SET bot_id = ?, bot_target = ? WHERE id = ?", (bot_id, target, automation_id)
+            )
+
+        db.migrate(conn)
+
+        found = dict(conn.execute("SELECT id, bot_target FROM automations").fetchall())
+        assert json.loads(found["new"]) == {**react, "letBotReact": True}
+        assert json.loads(found["agent"]) == {**agent, "letBotReact": True}
+        assert json.loads(found["defaults"]) == {"letBotReact": True}
+        for untouched in ("chat", "none", "off", "project", "broken", "list", "no-target"):
+            assert found[untouched] == saved[untouched][1], untouched
+        kind = _columns(conn, "automation_run_messages")["kind"]
+        assert (kind["type"], kind["notnull"], kind["dflt_value"]) == ("TEXT", 0, None)
+
+
+def test_migration_50_hands_the_rounds_to_the_home_chat_and_marks_them_seen(tmp_path: Path):
+    sessions = {
+        # id: (project, automation_run_id, last_seen_at)
+        "home-a": (1, None, None),
+        "round-a": (1, "r1", None),
+        "round-read": (1, "r2", 500),
+        "round-b": (3, "r3", 40),
+        "round-c": (4, "r4", None),
+        "side-a": (1, None, 40),
+        "project-run": (2, "r5", None),
+    }
+    items = {
+        # uid: (owner, chat before, chat after)
+        "from-round": ("bot_a", "round-a", "home-a"),
+        "from-side": ("bot_a", "side-a", "side-a"),
+        "from-home": ("bot_a", "home-a", "home-a"),
+        "never-had-home": ("bot_b", "round-b", "round-b"),
+        "home-removed": ("bot_c", "round-c", "round-c"),
+    }
+    chat_source = json.dumps({"kind": "chat", "title": "Revisão 4"})
+    with open_db(tmp_path / "v49.db") as conn:
+        _v49(conn)
+        for session_id, (project_id, run_id, seen) in sessions.items():
+            conn.execute(
+                "INSERT INTO sessions (session_id, project_id, cwd, title, created_at, last_activity_at,"
+                " last_seen_at, automation_run_id) VALUES (?, ?, '/x', 't', 1, 100, ?, ?)",
+                (session_id, project_id, seen, run_id),
+            )
+        for number, (uid, (owner, chat, _)) in enumerate(items.items(), 1):
+            conn.execute(
+                "INSERT INTO bot_items (uid, number, owner_bot_id, chat_id, source, title, status,"
+                " last_activity_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 't', 'needs_you', 1, 1, 1)",
+                (uid, number, owner, chat, chat_source),
+            )
+
+        db.migrate(conn)
+
+        found = {row["uid"]: row for row in conn.execute("SELECT uid, chat_id, source FROM bot_items")}
+        for uid, (_, before, after) in items.items():
+            assert found[uid]["chat_id"] == after, uid
+            moved = before != after
+            assert json.loads(found[uid]["source"]) == (
+                {"kind": "home", "title": None} if moved else json.loads(chat_source)
+            ), uid
+        seen = dict(conn.execute("SELECT session_id, last_seen_at FROM sessions").fetchall())
+        assert seen == {
+            "home-a": None, "round-a": 100, "round-read": 500, "round-b": 100, "round-c": 100, "side-a": 40,
+            "project-run": None,
+        }

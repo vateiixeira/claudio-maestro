@@ -348,7 +348,8 @@ async def test_a_turn_with_no_words_that_did_not_finish_says_how_it_ended(bot_en
 
 
 @pytest.mark.parametrize("target", [
-    {"runsIn": "chat", "resultsTo": "chat"}, {"runsIn": "new", "resultsTo": "none"}, REACT,
+    {"runsIn": "chat", "resultsTo": "chat"}, {"runsIn": "new", "resultsTo": "none"},
+    {"runsIn": "chat", "resultsTo": "chat", "letBotReact": True},
 ])
 async def test_a_turn_that_did_not_finish_leaves_no_note_when_the_result_was_no_note(bot_env, notices, target):
     env = bot_env
@@ -357,6 +358,40 @@ async def test_a_turn_that_did_not_finish_leaves_no_note_when_the_result_was_no_
     await BotRunner(env.service, notices).deliver(run["id"], "failure", "caiu")
     assert run_row(env, run["id"])["status"] == "dispatch_failed"
     assert note_rows(env) == [] and len(notices.calls) == 1
+
+
+async def test_a_run_the_bot_reacts_to_that_did_not_finish_leaves_a_note_and_opens_no_turn(bot_env, notices):
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    _, run = dispatched_run(env, bot, target=REACT)
+    told = await env.sent(chat, 1)
+    await BotRunner(env.service, notices).deliver(run["id"], "failure", "O build quebrou.")
+    assert run_row(env, run["id"])["status"] == "dispatch_failed"
+    with closing(env.conn()) as conn:
+        saved = automation_notes.get(conn, run["id"])
+    assert (saved["outcome"], saved["result"]) == ("couldNotFinish", "O build quebrou.")
+    assert len(home_notes(env, bot)) == 1
+    await wait_idle(env, chat)
+    assert await env.sent(chat, 1) == told and pending_rows(env, chat) == []
+
+
+async def test_a_run_the_home_chat_has_a_note_of_is_not_told_again_as_a_message(bot_env):
+    """A backend that stopped between the note and the close of the run, and came back with the bot reacting
+    (the upgrade turns it on): the run is closed, never told twice."""
+    env = bot_env
+    bot = await ready_bot(env)
+    chat = bot.chat_session_id
+    automation, run = dispatched_run(env, bot, target=REACT)
+    runner = BotRunner(env.service)
+    await runner._add_note(bot, automation, run, "finished", "Dois PRs parados.")
+    told = await env.sent(chat, 1)
+    await runner.deliver(run["id"], "success", "Dois PRs parados.", message_ids=own_ids(run))
+    final = run_row(env, run["id"])
+    assert (final["status"], final["output_snapshot"], final["error"]) == ("completed", "Dois PRs parados.", None)
+    await wait_idle(env, chat)
+    assert await env.sent(chat, 1) == told and pending_rows(env, chat) == []
+    assert len(note_rows(env)) == 1
 
 
 async def test_the_notice_follows_the_switch_of_the_bot(bot_env, notices):

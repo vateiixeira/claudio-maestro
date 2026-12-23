@@ -478,7 +478,9 @@ NOTES = {
         "exceto que uma automação feita num chat que não é o Home Chat do bot roda nesse chat, para os "
         "resultados chegarem a quem pediu ali; chat continua o Home Chat do bot; chat:<id> (de `maestro bot "
         "chats`) continua esse chat, e um run falha se ele foi fechado. --results-to diz para onde vai o "
-        "resultado: chat (o padrão) ou none; mantenha o padrão a menos que peçam outro.",
+        "resultado: chat (o padrão) ou none; mantenha o padrão a menos que peçam outro. Com --runs-in new e "
+        "chat, o resultado abre um turno no Home Chat para o bot reagir (na tela dá para desligar, e aí chega "
+        "como nota); um run que não termina deixa só a nota.",
         # SP:82, adaptado: sem os filtros e a referência de Slack e Linear
         'Use --on "<source>.<event> [in=<lugar>,<lugar>] [subject=<um>] [contains="<texto>"] [from=<pessoas>] '
         '[except=<pessoas>]" (repetível, só bots) para iniciar um run a cada vez que o evento acontecer, seja '

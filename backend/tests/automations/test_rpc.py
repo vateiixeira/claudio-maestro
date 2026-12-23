@@ -66,7 +66,7 @@ async def test_person_can_do_all(setup):
     person = PersonCaller()
     made = await call(setup, person, "automation.create", **bot_fields(ana))
     automation = made["automation"]
-    assert automation["bot"] == {"botId": ana.id, "runsIn": "new", "resultsTo": "chat"}
+    assert automation["bot"] == {"botId": ana.id, "runsIn": "new", "resultsTo": "chat", "letBotReact": True}
     assert (automation["name"], automation["enabled"], automation["rrule"]) == ("Lembrete", True, DAILY)
     assert automation["schedule"] and automation["nextRunAt"] is not None and "next_run_at" not in automation
     project = (await call(setup, person, "automation.create", **setup.of_project()))["automation"]

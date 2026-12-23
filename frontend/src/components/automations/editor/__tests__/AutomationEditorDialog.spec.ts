@@ -112,7 +112,7 @@ describe('AutomationEditorDialog: criar', () => {
     expect(body).toMatchObject({
       name: 'Resumo', prompt: 'Resuma os PRs.', rrule: 'FREQ=DAILY;BYHOUR=8;BYMINUTE=30', enabled: true,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat' },
+      bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', letBotReact: true },
     })
     expect(body.dtstart).toBeGreaterThanOrEqual(before)
     for (const key of ['workspace', 'reuseSession', 'model', 'effort', 'missedRunGraceMinutes', 'precheck']) expect(body).not.toHaveProperty(key)
@@ -131,12 +131,52 @@ describe('AutomationEditorDialog: criar', () => {
     await get(wrapper, 'editor-minute').setValue('15')
     await pick(wrapper, 'editor-model', 'Haiku 4.5')
     await pick(wrapper, 'editor-effort', 'alto')
-    await get(wrapper, 'editor-let-react').trigger('click')
     await save(wrapper)
     expect(sent[0]!.body).toMatchObject({
       rrule: 'FREQ=HOURLY;BYMINUTE=15',
       bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', letBotReact: true, agentSetup: { model: 'haiku', effort: 'high' } },
     })
+  })
+
+  it('de bot: "Deixar reagir" nasce ligado, e desligado manda false', async () => {
+    const { wrapper } = await mountEditor()
+    expect(get(wrapper, 'editor-let-react').attributes('aria-checked')).toBe('true')
+    await get(wrapper, 'editor-let-react').trigger('click')
+    expect(get(wrapper, 'editor-let-react').attributes('aria-checked')).toBe('false')
+    await fillBasics(wrapper)
+    await save(wrapper)
+    expect(sent[0]!.body.bot).toEqual({ botId: 'b1', runsIn: 'new', resultsTo: 'chat', letBotReact: false })
+  })
+
+  it('de bot: editar uma sem a chave abre desligado, e mexer em outra coisa não liga', async () => {
+    const off = makeAutomation({ id: 'a1', bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat' } })
+    const { wrapper } = await mountEditor({ automation: off })
+    answer = () => jsonResponse({ automation: off })
+    expect(get(wrapper, 'editor-let-react').attributes('aria-checked')).toBe('false')
+    await get(wrapper, 'editor-name').setValue('Outro nome')
+    await save(wrapper)
+    expect(sent[0]!.body).toEqual({ name: 'Outro nome' })
+  })
+
+  it('de bot: desligar na edição manda false', async () => {
+    const on = makeAutomation({ id: 'a1', bot: { botId: 'b1', runsIn: 'new', resultsTo: 'chat', letBotReact: true } })
+    const { wrapper } = await mountEditor({ automation: on })
+    answer = () => jsonResponse({ automation: on })
+    expect(get(wrapper, 'editor-let-react').attributes('aria-checked')).toBe('true')
+    await get(wrapper, 'editor-let-react').trigger('click')
+    await save(wrapper)
+    expect(sent[0]!.body).toEqual({ bot: { letBotReact: false } })
+  })
+
+  it('de bot: passar a rodar em conversa nova mostra o interruptor ligado e manda o que está na tela', async () => {
+    const inChat = makeAutomation({ id: 'a1', bot: { botId: 'b1', runsIn: 'chat', resultsTo: 'chat' } })
+    const { wrapper } = await mountEditor({ automation: inChat })
+    answer = () => jsonResponse({ automation: inChat })
+    await pick(wrapper, 'editor-runs-in', 'Uma conversa nova')
+    expect(get(wrapper, 'editor-let-react').attributes('aria-checked')).toBe('true')
+    await get(wrapper, 'editor-let-react').trigger('click')
+    await save(wrapper)
+    expect(sent[0]!.body).toEqual({ bot: { runsIn: 'new', letBotReact: false } })
   })
 
   it('no chat do bot o agente fica travado e "Deixar reagir" some com a conversa nova desligada', async () => {
@@ -466,7 +506,7 @@ describe('AutomationEditorDialog: editar', () => {
     answer = () => jsonResponse({ automation: withSetup })
     await pick(wrapper, 'editor-model', 'Igual a Ana')
     await save(wrapper)
-    expect(sent[0]!.body).toEqual({ bot: { agentSetup: null } })
+    expect(sent[0]!.body).toEqual({ bot: { agentSetup: null, letBotReact: false } })
   })
 
   it('de bot com chat salvo pela CLI: aparece pelo título e fica selecionado', async () => {

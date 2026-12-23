@@ -104,7 +104,8 @@ const initial = {
   prompt: first?.prompt ?? '',
   runsIn: savedRunsIn(first),
   resultsTo: first?.bot?.resultsTo ?? 'chat',
-  letReact: !!first?.bot?.letBotReact,
+  // Born on: what is saved counts only for one the switch already applied to.
+  letReact: first?.bot && savedRunsIn(first) === 'new' && first.bot.resultsTo !== 'none' ? !!first.bot.letBotReact : true,
   model: (first?.bot ? first.bot.agentSetup?.model : first?.model) ?? null,
   effort: (first?.bot ? first.bot.agentSetup?.effort : first?.effort) ?? null,
   workspace: savedWorkspace(first),
@@ -244,7 +245,6 @@ const nextText = computed(() => {
 
 // --- the body of a save ---
 
-const effectiveLetReact = computed(() => showLetReact.value && letReact.value)
 const effectiveSetup = computed(() => {
   if (!isBot.value || runsIn.value !== 'new' || (!model.value && !effort.value)) return null
   return { ...(model.value ? { model: model.value } : {}), ...(effort.value ? { effort: effort.value } : {}) }
@@ -269,7 +269,7 @@ function createBody(): AutomationInput {
       botId: targetId.value,
       runsIn: runsIn.value === 'new' ? 'new' : 'chat',
       resultsTo: resultsTo.value === 'none' ? 'none' : 'chat',
-      ...(effectiveLetReact.value ? { letBotReact: true } : {}),
+      ...(showLetReact.value ? { letBotReact: letReact.value } : {}),
       ...(effectiveSetup.value ? { agentSetup: effectiveSetup.value } : {}),
     }
     return body
@@ -300,8 +300,10 @@ function editBody(saved: Automation): AutomationInput {
       if (runsIn.value === 'chat' && was.chat) changes.chat = { sessionId: was.chat.sessionId }
     }
     if (resultsTo.value !== initial.resultsTo) changes.resultsTo = resultsTo.value === 'none' ? 'none' : 'chat'
-    if (effectiveLetReact.value !== !!was.letBotReact) changes.letBotReact = effectiveLetReact.value
     if (!sameSetup(effectiveSetup.value, was.agentSetup ?? null)) changes.agentSetup = effectiveSetup.value
+    // Absent means "on" to the server when the destination changes, so what the switch shows goes with any
+    // change of the bot's part; alone, it goes when it was flipped.
+    if (showLetReact.value && (letReact.value !== !!was.letBotReact || Object.keys(changes).length > 0)) changes.letBotReact = letReact.value
     if (Object.keys(changes).length > 0) body.bot = changes
     return body
   }

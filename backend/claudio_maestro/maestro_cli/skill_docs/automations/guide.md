@@ -49,7 +49,7 @@ Uma automação criada pelo agente nasce ligada. Se a pessoa quer revisar antes,
 
 ## Onde o run roda e para onde vai o resultado (bots)
 
-`--runs-in new` abre uma conversa nova a cada run, `--runs-in chat` usa o Home Chat e `--runs-in chat:<id>` um chat dele. `--results-to chat` (padrão) conta o resultado ao chat; `--results-to none` não conta nada. `--model` e `--effort` escolhem o modelo e o raciocínio dos runs, mas só valem com `--runs-in new`; `--model bot` devolve a automação ao modelo do bot.
+`--runs-in new` abre uma conversa nova a cada run, `--runs-in chat` usa o Home Chat e `--runs-in chat:<id>` um chat dele. `--results-to chat` (padrão) conta o resultado ao chat; `--results-to none` não conta nada. Com `--runs-in new` e `--results-to chat`, o resultado chega ao Home Chat como uma mensagem que abre um turno do bot, para ele reagir; isso nasce ligado, e só se desliga na tela, em "Deixar <nome do bot> reagir" (aí o resultado chega como nota, sem turno). Um run que não termina deixa só a nota, e `--runs-in chat` nunca abre outro turno. `--model` e `--effort` escolhem o modelo e o raciocínio dos runs, mas só valem com `--runs-in new`; `--model bot` devolve a automação ao modelo do bot.
 
 Numa automação de projeto, `--reuse-session` manda os runs seguintes à última conversa dela e `--fresh-session` abre uma conversa nova a cada run.
 

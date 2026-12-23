@@ -318,7 +318,48 @@ async def test_a_bot_automation_defaults_to_a_new_chat_with_the_result_in_the_ch
     bot = await ready_bot(setup.env)
     row = await setup.service.create(setup.of_bot(bot), caller=PERSON)
     assert row["bot_id"] == bot.id and row["project_id"] is None
-    assert row["bot_target"] == {"runsIn": "new", "resultsTo": "chat"}
+    assert row["bot_target"] == {"runsIn": "new", "resultsTo": "chat", "letBotReact": True}
+
+
+async def test_the_bot_reacts_by_default_only_where_a_result_reaches_the_home_chat(setup):
+    bot = await ready_bot(setup.env)
+
+    async def made(name: str, **target) -> dict:
+        row = await setup.service.create(
+            setup.of_bot(bot, name=name, bot={"botId": bot.id, **target}), caller=PERSON
+        )
+        return row["bot_target"]
+
+    assert (await made("ligada", letBotReact=True))["letBotReact"] is True
+    assert (await made("nula", letBotReact=None))["letBotReact"] is True
+    assert await made("desligada", letBotReact=False) == {"runsIn": "new", "resultsTo": "chat"}
+    assert await made("sem resultado", resultsTo="none") == {"runsIn": "new", "resultsTo": "none"}
+    assert await made("no chat", runsIn="chat") == {"runsIn": "chat", "resultsTo": "chat"}
+    assert await made("no chat ligada", runsIn="chat", letBotReact=True) == {"runsIn": "chat", "resultsTo": "chat"}
+
+
+async def test_an_edit_keeps_the_choice_and_turns_it_on_when_the_result_starts_to_reach_the_home_chat(setup):
+    bot = await ready_bot(setup.env)
+    off = await setup.service.create(
+        setup.of_bot(bot, bot={"botId": bot.id, "letBotReact": False}), caller=PERSON
+    )
+
+    async def edit(**changes) -> dict:
+        return (await setup.service.update(off["id"], changes, caller=PERSON))["bot_target"]
+
+    # Another field, or a part of the target that does not move where the result goes: still off.
+    assert "letBotReact" not in await edit(name="Outro")
+    assert "letBotReact" not in await edit(bot={"agentSetup": {"model": "haiku"}})
+    assert "letBotReact" not in await edit(bot={"runsIn": "new", "resultsTo": "chat"})
+    # Where the bot does not react there is nothing to keep.
+    assert await edit(bot={"runsIn": "chat", "agentSetup": None, "letBotReact": True}) == {
+        "runsIn": "chat", "resultsTo": "chat",
+    }
+    assert (await edit(bot={"runsIn": "new"}))["letBotReact"] is True
+    assert "letBotReact" not in await edit(bot={"resultsTo": "none"})
+    assert (await edit(bot={"resultsTo": "chat"}))["letBotReact"] is True
+    await edit(bot={"runsIn": "chat"})
+    assert "letBotReact" not in await edit(bot={"runsIn": "new", "letBotReact": False})
 
 
 async def test_a_bot_is_named_by_name_too(setup):
@@ -412,7 +453,8 @@ async def test_a_recurring_run_made_in_a_side_chat_runs_there(setup):
     assert made["bot_target"]["runsIn"] == "chat"
     assert made["bot_target"]["chat"] == {"sessionId": chat, "homeIfGone": True}
     home = await setup.service.create(setup.of_bot(bot, name="Casa"), caller=caller_of(bot))
-    assert home["bot_target"] == {"runsIn": "new", "resultsTo": "chat"}
+    assert home["bot_target"] == {"runsIn": "new", "resultsTo": "chat", "letBotReact": True}
+    assert "letBotReact" not in made["bot_target"]
     told = await setup.service.create(
         setup.of_bot(bot, name="Dito", bot={"botId": bot.id, "runsIn": "new"}), caller=Caller(session_id=chat, bot_id=bot.id)
     )
@@ -624,7 +666,9 @@ async def test_the_bot_target_is_edited_in_parts(setup):
         row["id"], {"bot": {"runsIn": "new", "agentSetup": None, "resultsTo": "none"}}, caller=PERSON
     )
     assert back["bot_target"] == {"runsIn": "new", "resultsTo": "none"}  # `runsIn` cleared the chosen chat
-    reacting = await setup.service.update(row["id"], {"bot": {"letBotReact": True}}, caller=PERSON)
+    reacting = await setup.service.update(
+        row["id"], {"bot": {"resultsTo": "chat", "letBotReact": True}}, caller=PERSON
+    )
     assert reacting["bot_target"]["letBotReact"] is True
 
 

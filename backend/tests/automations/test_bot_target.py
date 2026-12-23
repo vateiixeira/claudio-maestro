@@ -360,6 +360,10 @@ async def test_caller_chat_rule(bot_env):
     assert moved(wait, side, wait=True) == in_side
     # A recurring one made without --runs-in runs there; the rest of the target stays.
     assert moved(recurring, side, wait=False, runs_in_default=True) == {**in_side, "resultsTo": "chat"}
+    # A run in a chat is never reacted to: moving it there takes the switch off the target.
+    reacting = {**recurring, "letBotReact": True}
+    assert moved(reacting, side, wait=False, runs_in_default=True) == {**in_side, "resultsTo": "chat"}
+    assert moved(reacting, home, wait=False, runs_in_default=True) == reacting  # not moved: it stays
     # ... but not when the person said where to run, or when it asks for its own agent.
     assert moved(recurring, side, wait=False, runs_in_default=False) == recurring
     own_agent = {**recurring, "agentSetup": {"model": "haiku"}}

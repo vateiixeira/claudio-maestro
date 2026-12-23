@@ -35,7 +35,11 @@ from typing import Any, Protocol
 
 from claudio_maestro import db, projects
 from claudio_maestro.automations import events, precheck, schedule, store, texts, waits
-from claudio_maestro.automations.bot_runs import automation_facts, target_in_caller_chat
+from claudio_maestro.automations.bot_runs import (
+    automation_facts,
+    target_in_caller_chat,
+    tells_home,
+)
 from claudio_maestro.automations.dispatch import RunStillStarting
 from claudio_maestro.bots import chats
 from claudio_maestro.bots import store as bot_store
@@ -454,7 +458,8 @@ class AutomationService:
         said_where = runs_in is not None
         target["runsIn"] = runs_in or ("chat" if wait else "new")
         target["resultsTo"] = results or "chat"
-        if spec.get("letBotReact"):
+        # On by default: only an explicit `false` leaves the bot from reacting.
+        if tells_home(target) and spec.get("letBotReact") is not False:
             target["letBotReact"] = True
         setup = self._setup_of(spec.get("agentSetup"))
         if setup is not None:
@@ -633,7 +638,8 @@ class AutomationService:
         self, conn: Any, bot: bot_store.Bot, current: dict, spec: Any, caller: Caller,
     ) -> dict:
         """The saved target with the parts `spec` names replaced. A new `runsIn` drops the chat chosen before, unless
-        the spec chooses one."""
+        the spec chooses one. `letBotReact` is kept as saved unless the spec says it, comes on when the result
+        starts to reach the Home Chat, and goes when it stops."""
         spec = spec if isinstance(spec, dict) else {"botId": spec}
         named = spec.get("botId")
         if named is not None:
@@ -643,6 +649,7 @@ class AutomationService:
                     raise _forbidden(texts.BOT_OWN_AUTOMATIONS_ONLY)
                 raise _invalid(texts.NO_MOVE_BETWEEN_BOTS)
         target = dict(current["bot_target"] or {})
+        told_home = tells_home(target)
         if "runsIn" in spec and spec["runsIn"] is not None:
             if spec["runsIn"] not in ("new", "chat"):
                 raise _invalid(texts.RUNS_IN_VALUES)
@@ -660,11 +667,11 @@ class AutomationService:
             if spec["resultsTo"] not in ("chat", "none"):
                 raise _invalid(texts.RESULTS_TO_VALUES)
             target["resultsTo"] = spec["resultsTo"]
-        if "letBotReact" in spec:
-            if spec["letBotReact"]:
-                target["letBotReact"] = True
-            else:
-                target.pop("letBotReact", None)
+        react = spec.get("letBotReact")
+        if not tells_home(target) or (react is not None and not react):
+            target.pop("letBotReact", None)
+        elif react or not told_home:
+            target["letBotReact"] = True
         if "agentSetup" in spec:
             setup = self._setup_of(spec["agentSetup"])
             if setup is None:

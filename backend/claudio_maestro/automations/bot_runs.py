@@ -6,7 +6,8 @@ Ported from the Orca's `bot-run-target.ts`, `bot-automation-launch.ts`, `bot-aut
 goes to and hands it to `BotService.run_send`, which queues it like a message of the person (a run never
 joins a turn in progress). When the turn that answers the prompt ends, the service tells `on_run_turn_end`
 and `deliver` closes the run (reference L 2.4, 5.1, 5.2): it reads how the turn ended, and the result goes
-nowhere, to a note of the Home Chat, or (`letBotReact`) to the Home Chat as a message that opens a turn. What
+nowhere, to a note of the Home Chat, or (`letBotReact`, on by default where the result reaches the Home Chat)
+to the Home Chat as a message that opens a turn. What
 the owner hears of it (`BotNotices`), the "did not start" card with its "Enviar de novo" (`send_again`) and the end of
 the waits (`BotWaitEnds`) are here too (reference L 5.2 to 5.4, 6.1, 6.3); what a start of the backend finds is
 `recovery.py`'s.
@@ -378,9 +379,11 @@ class BotRunner:
         1. its prompt was answered together with another message: `completed`, `ANSWERED_TOGETHER`;
         2. its words cannot be read (removed, edited, no author, unreadable): `dispatch_failed`;
         3. the turn did not end well: `dispatch_failed` (with the `error` the agent gave, else
-           `TURN_ENDED_UNFINISHED`), the owner is told and, when the result was a note, a note;
+           `TURN_ENDED_UNFINISHED`), the owner is told and, when the result was to reach the Home Chat, a note
+           (with `letBotReact` too: a failure opens no turn);
         4. nothing to deliver (no words, `NO_REPLY`, `resultsTo none`, a result that stays in the chat it ran in):
-           `completed`; a note in the Home Chat; or, with `letBotReact`, a message to the Home Chat that opens a turn.
+           `completed`; a note in the Home Chat; or, with `letBotReact`, a message to the Home Chat that opens a turn
+           (never for a run the Home Chat already has a note of).
 
         A failure to deliver does not fail the run: it is `completed` with what went wrong. Only a run that is
         `dispatched` is closed; one already settled stays as it is. A run whose result was already on its way to
@@ -498,15 +501,16 @@ class BotRunner:
         return saved.get("runsIn") or "new", saved.get("resultsTo") or "chat", bool(saved.get("letBotReact"))
 
     def _takes_note(self, automation: dict) -> bool:
-        """The result of this run goes to the Home Chat as a note (`takesNote`)."""
-        runs_in, results_to, react = self._target(automation)
-        return results_to == "chat" and runs_in == "new" and not react
+        """A run that does not finish leaves a note in the Home Chat (`takesNote`), with `letBotReact` or
+        without: a note opens no turn."""
+        return tells_home(automation.get("bot_target"))
 
     async def _unfinished(
         self, run: dict, automation: dict, outcome: str, text: str | None, said: str | None = None,
     ) -> None:
-        """The turn did not end well (reference L 5.2): the owner is told, the note says so when the result was a
-        note, and the run fails with the error the agent gave (`said`), or the standard text when it gave none."""
+        """The turn did not end well (reference L 5.2): the owner is told, a note of the Home Chat says so when
+        the result was to reach it, and the run fails with the error the agent gave (`said`), or the standard
+        text when it gave none."""
         unfinished = texts.TURN_ENDED_UNFINISHED.format(outcome=outcome)
         bot = await asyncio.to_thread(self._bot_or_none, automation["bot_id"])
         if bot is not None:
@@ -537,6 +541,11 @@ class BotRunner:
         run_id = run["id"]
         runs_in, results_to, react = self._target(automation)
         if snapshot is None or quiet.is_quiet(snapshot) or results_to != "chat" or runs_in == "chat":
+            await self._settle(run_id, {"status": "completed", "output_snapshot": snapshot, "error": None})
+            return
+        if react and await asyncio.to_thread(self._noted, run_id):
+            # The Home Chat already has a note of this run (a backend that stopped before closing it, come back
+            # with the bot reacting): a run is never told twice.
             await self._settle(run_id, {"status": "completed", "output_snapshot": snapshot, "error": None})
             return
         bot = await asyncio.to_thread(self._bot_or_none, automation["bot_id"])
@@ -579,6 +588,10 @@ class BotRunner:
             return True
 
         return await asyncio.to_thread(write)
+
+    def _noted(self, run_id: str) -> bool:
+        with closing(db.connect(self._service.db_path)) as conn:
+            return automation_notes.get(conn, run_id) is not None
 
     def _bot_or_none(self, bot_id: str | None) -> Bot | None:
         with closing(db.connect(self._service.db_path)) as conn:
@@ -703,6 +716,16 @@ class BotRunner:
         return await chats.ensure_home_chat(self._service, bot)
 
 
+# --- Where a result goes -------------------------------------------------------------------------------
+
+
+def tells_home(target: dict | None) -> bool:
+    """The result of a run with this target reaches the Home Chat: it runs in a conversation of its own and is
+    told to the chat (the defaults of the Orca included). Only then is there a note or a reaction of the bot."""
+    saved = target or {}
+    return (saved.get("runsIn") or "new") == "new" and (saved.get("resultsTo") or "chat") == "chat"
+
+
 # --- Made in a chat of the bot (reference L 2.3) -------------------------------------------------------
 
 
@@ -715,7 +738,8 @@ def target_in_caller_chat(
     (`homeIfGone`: the Maestro chose it). Not moved: no caller, a caller that is not an open side chat of this
     bot (the Home Chat, a closed chat, another bot's), a target that already has a chat, a wait that is not in a
     chat, and a recurring run that has its own agent or a thread to answer in (they need a conversation of their
-    own). `wait` is whether it is a wait (`--once`)."""
+    own). A moved one loses `letBotReact`: a run in a chat is never reacted to. `wait` is whether it is a wait
+    (`--once`)."""
     chat_wait = wait and target.get("runsIn") == "chat" and not target.get("chat")
     if not (runs_in_default or chat_wait) or not caller_session_id or target.get("chat"):
         return target
@@ -730,7 +754,9 @@ def target_in_caller_chat(
     rows = chats.chat_records(conn, bot, caller_session_id)
     if not rows or chats.is_closed(rows[0], bot):
         return target
-    return {**target, "runsIn": "chat", "chat": {"sessionId": caller_session_id, "homeIfGone": True}}
+    moved = {**target, "runsIn": "chat", "chat": {"sessionId": caller_session_id, "homeIfGone": True}}
+    moved.pop("letBotReact", None)
+    return moved
 
 
 # --- What the owner hears and the cards the chats get (reference L 5.3, 5.4, 6.1) ----------------------

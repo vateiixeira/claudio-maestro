@@ -176,7 +176,8 @@ async def test_create_recurring_preset(server, bot_env, capsys):  # noqa: F811
         mine = (await made(
             capsys, "automations", "create", "--bot", "Ana", "--name", preset, "--trigger", preset, "--prompt", "x",
         ))["automation"]
-        assert mine["rrule"] == rrule and mine["bot"] == {"botId": ana.id, "runsIn": "new", "resultsTo": "chat"}
+        assert mine["rrule"] == rrule
+        assert mine["bot"] == {"botId": ana.id, "runsIn": "new", "resultsTo": "chat", "letBotReact": True}
     again = await made(
         capsys, "automations", "create", "--name", "Outra", "--schedule", "daily", "--time", "07:15",
         "--prompt", "x", "--repo", "name:alfa", "--fresh-session",
@@ -870,7 +871,7 @@ async def test_edit_model_bot_clears_own_setup(server, bot_env, capsys):  # noqa
     assert T.SHOW_AGENT_OWN.format(agent="claude", choices="opus · effort low") in capsys.readouterr().out
     # `--model bot` goes back to the model of the bot.
     back = (await made(capsys, *edit, "--model", "bot"))["automation"]
-    assert back["bot"] == {"botId": ana.id, "runsIn": "new", "resultsTo": "chat"}
+    assert back["bot"] == {"botId": ana.id, "runsIn": "new", "resultsTo": "chat", "letBotReact": True}
     [row] = stored(server)
     assert "agentSetup" not in row["bot_target"]
     assert await cli(*edit, "--name", "A") == 0

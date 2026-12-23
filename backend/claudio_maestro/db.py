@@ -1,5 +1,6 @@
 """SQLite connection and schema migrations versioned by `PRAGMA user_version`."""
 
+import json
 import logging
 import os
 import sqlite3
@@ -2250,6 +2251,56 @@ MIGRATIONS.append([
 # the project from the Maestro leaves the bot with none.
 MIGRATIONS.append([
     "ALTER TABLE bots ADD COLUMN linked_project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL",
+])
+
+
+def let_bots_react_to_rounds(conn: sqlite3.Connection) -> None:
+    """Turn `letBotReact` on in the automations of the bots whose runs open a new conversation and tell the
+    result to the chat (the defaults included). One already saved as off, or whose target cannot be read, is
+    left as it is."""
+    rows = conn.execute(
+        "SELECT id, bot_target FROM automations WHERE bot_id IS NOT NULL AND bot_target IS NOT NULL"
+    ).fetchall()
+    for automation_id, saved in rows:
+        try:
+            target = json.loads(saved)
+        except ValueError:
+            continue
+        if not isinstance(target, dict) or "letBotReact" in target:
+            continue
+        if (target.get("runsIn") or "new") != "new" or (target.get("resultsTo") or "chat") != "chat":
+            continue
+        conn.execute(
+            "UPDATE automations SET bot_target = ? WHERE id = ?",
+            (json.dumps({**target, "letBotReact": True}, ensure_ascii=False), automation_id),
+        )
+
+
+# The bot brings to its Home Chat what needs its owner: it reacts to its runs by default, and the conversation
+# a run opened (a "round") holds nothing for the owner any more.
+MIGRATIONS.append([
+    let_bots_react_to_rounds,
+    # An item made in a round belongs to the Home Chat of its bot; with no Home Chat it stays where it is.
+    """
+    UPDATE bot_items SET
+      chat_id = (SELECT chat_session_id FROM bots WHERE bots.id = bot_items.owner_bot_id),
+      source = '{"kind": "home", "title": null}'
+    WHERE chat_id IN (
+        SELECT s.session_id FROM sessions s JOIN bots b ON b.project_id = s.project_id
+        WHERE s.automation_run_id IS NOT NULL
+      )
+      AND EXISTS (
+        SELECT 1 FROM bots b JOIN sessions s ON s.session_id = b.chat_session_id AND s.project_id = b.project_id
+        WHERE b.id = bot_items.owner_bot_id AND s.background IS NULL
+      )
+    """,
+    # Once: what the rounds said until now stops waiting to be read (`unread`: activity after `last_seen_at`).
+    """
+    UPDATE sessions SET last_seen_at = MAX(COALESCE(last_seen_at, 0), last_activity_at)
+    WHERE automation_run_id IS NOT NULL AND project_id IN (SELECT project_id FROM bots)
+    """,
+    # What a message of a run sent to a chat is; NULL is the prompt of the run.
+    "ALTER TABLE automation_run_messages ADD COLUMN kind TEXT",
 ])
 
 SCHEMA_VERSION = len(MIGRATIONS)
