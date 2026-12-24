@@ -6,7 +6,7 @@ from test_sessions_api import (
     APP_ORIGIN,
     BACKEND_URL,
     make_project,
-    receive,
+    receive_updated,
     wait_state,
 )
 
@@ -126,7 +126,7 @@ def test_patch_finish_emits_session_updated(api, home):
     sid = new_session(api, project)["session_id"]
     with api.websocket_connect("ws://127.0.0.1:6660/ws", headers={"origin": APP_ORIGIN, "x-maestro": "1"}) as ws:
         response = api.patch(f"/api/sessions/{sid}", json={"finished": True})
-        event = receive(ws)
+        event = receive_updated(ws)
 
     assert response.status_code == 200
     assert response.json()["display_state"] == "finished"
