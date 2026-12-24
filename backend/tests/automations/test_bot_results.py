@@ -16,6 +16,7 @@ from bots.test_pending_sends import (
     Gate,
     hold_a_turn,
     pending_rows,
+    queue_empties,
     ready_bot,
     set_script,
     wait_idle,
@@ -296,7 +297,7 @@ async def test_let_bot_react_with_a_busy_home_chat(bot_env):
     gate.steps[0].release.set()
     await gate.reached(2)
     assert (await env.sent(chat, 3))[-1] == row["text"]
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
     gate.steps[1].release.set()
     await wait_idle(env, chat)
     result = [e["data"] for e in env.events if e["type"] == "turn.result" and e["session_id"] == chat][-1]

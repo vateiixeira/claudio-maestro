@@ -75,7 +75,10 @@ def make_bot(api: TestClient, name: str = "Ana") -> dict:
     def settled() -> bool:
         with conn_of(api) as conn:
             turns = conn.execute("SELECT 1 FROM bot_turns WHERE bot_id = ?", (bot["id"],)).fetchall()
-        return not turns and api.app_state.state.sessions.get(bot["chat_session_id"]).state == "idle"
+        session = api.app_state.state.sessions.get(bot["chat_session_id"])
+        # Before the first turn begins there is no turn either: its answer says that it ran.
+        answered = any(item.type == "text" for item in session.builder.items)
+        return answered and not turns and session.state == "idle"
 
     wait_for(settled)
     return bot

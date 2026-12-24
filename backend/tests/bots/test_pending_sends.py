@@ -63,6 +63,13 @@ def pending_rows(env, chat) -> list[dict]:
     return env.rows("SELECT * FROM bot_pending_sends WHERE session_id = ? ORDER BY id", chat)
 
 
+async def queue_empties(env, chat) -> None:
+    """The agent has a message before the queue lets go of its row: the row goes once the send returns."""
+    async with asyncio.timeout(5):
+        while pending_rows(env, chat):
+            await asyncio.sleep(0.02)
+
+
 def user_items(env, chat):
     return [i for i in env.sessions.get(chat).builder.items if i.type == "user"]
 
@@ -114,7 +121,7 @@ async def test_busy_bot_chat_queues(bot_env):
     await gate.reached(2)
     sent = await env.sent(chat, 3)
     assert sent[2] == "e a segunda?"
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
     # The same item, now sent.
     again = user_items(env, chat)[-1]
     assert (again.id, again.text, again.pending) == (shown.id, "e a segunda?", False)
@@ -155,7 +162,7 @@ async def test_two_queued_and_mail_order(bot_env):
     gate.steps[1].release.set()
     await gate.reached(3)
     assert (await env.sent(chat, 4))[3] == "pessoa 2"
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
 
     gate.steps[2].release.set()
     await wait_idle(env, chat)
@@ -240,7 +247,7 @@ async def test_the_queue_waits_while_the_bot_is_paused_and_goes_on_when_it_resum
     assert (await env.sent(chat, 3))[2] == "espera"
     gate.steps[1].release.set()
     await wait_idle(env, chat)
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
 
 
 async def test_regular_session_unchanged(bot_env):
@@ -436,7 +443,7 @@ async def test_a_passing_error_keeps_the_message_and_tries_again(bot_env, monkey
     # Then it goes.
     await gate.reached(2)
     assert (await env.sent(chat, 3))[2] == "tenta de novo"
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
     assert user_items(env, chat)[-1].pending is False
     gate.steps[1].release.set()
     await wait_idle(env, chat)
@@ -583,7 +590,7 @@ async def test_mail_waits_no_longer_when_the_last_queued_message_is_refused(bot_
     gate.steps[0].release.set()
     # Refusing the only message in the queue frees the mail that waited behind it.
     assert "correio retido" in (await env.sent(chat, 3))[2]
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
     await gate.reached(2)
     gate.steps[1].release.set()
     await wait_idle(env, chat)

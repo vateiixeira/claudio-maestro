@@ -219,7 +219,7 @@ async def test_the_end_of_a_turn_does_not_hold_the_loop_while_the_database_is_lo
 
 
 async def test_a_message_the_queue_fails_to_send_five_times_in_a_row_is_given_up(bot_env, monkeypatch):
-    from bots.test_pending_sends import hold_a_turn, pending_rows, user_items
+    from bots.test_pending_sends import hold_a_turn, queue_empties, user_items
 
     monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(service_module, "POLL_CEILING_SECONDS", 0.02)
@@ -244,7 +244,7 @@ async def test_a_message_the_queue_fails_to_send_five_times_in_a_row_is_given_up
     await gate.reached(2)
     assert (await env.sent(chat, 3))[2] == "boa"
     assert attempts["ruim"] == 5
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
     assert "ruim" not in [item.text for item in user_items(env, chat)]
     notice = [i for i in env.sessions.get(chat).builder.items if i.type == "notice"][-1]
     assert notice.text == texts.PENDING_SEND_GIVEN_UP.format(excerpt="ruim", attempts=5)
@@ -254,7 +254,7 @@ async def test_a_message_the_queue_fails_to_send_five_times_in_a_row_is_given_up
 
 
 async def test_a_failure_that_stops_does_not_count_against_the_message(bot_env, monkeypatch):
-    from bots.test_pending_sends import hold_a_turn, pending_rows
+    from bots.test_pending_sends import hold_a_turn, queue_empties
 
     monkeypatch.setattr(service_module, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(service_module, "POLL_CEILING_SECONDS", 0.02)
@@ -277,7 +277,7 @@ async def test_a_failure_that_stops_does_not_count_against_the_message(bot_env, 
     await gate.reached(2)
     # Four failures are under the ceiling: it went, and was not given up.
     assert (await env.sent(chat, 3))[2] == "devagar"
-    assert pending_rows(env, chat) == []
+    await queue_empties(env, chat)
     assert not [i for i in env.sessions.get(chat).builder.items if i.type == "notice"]
     gate.steps[1].release.set()
     await wait_idle(env, chat)
