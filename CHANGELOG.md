@@ -8,6 +8,7 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 - O Maestro usa menos memória em conversas longas e ao reabrir históricos grandes. O chat avisa quando mostra só a parte mais recente. O histórico salvo em disco continua intacto.
 - O Maestro devolve ao sistema a memória que não usa mais. Depois de horas de uso, ela ficava retida no processo e passava de 1 GB (só no Linux com glibc).
+- O agente de resumos, as entregas e a sugestão de títulos usam bem menos memória em conversas longas.
 
 ## [0.14.0] - 2026-12-24
 

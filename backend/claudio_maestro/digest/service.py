@@ -50,6 +50,7 @@ from claudio_maestro.digest.delivery import (
 from claudio_maestro.digest.merge import DigestFormatError, merge_digest
 from claudio_maestro.digest.model import DigestModel, DigestModelError, DigestRequest
 from claudio_maestro.digest.prompt import build_prompt, spec_refs, system_prompt
+from claudio_maestro.digest.reading import read_text_transcript
 from claudio_maestro.digest.store import Digest
 from claudio_maestro.gitinfo import RepoStatus
 from claudio_maestro.plans import PlanCache, PlanProgress
@@ -166,7 +167,7 @@ class DigestService:
         self._clock = clock
         # Looked up at call time, so tests that patch `claudio_maestro.history` are honored.
         self._session_file = session_file or (lambda sid, cwd: history.sdk_session_file(sid, cwd))
-        self._read_transcript = read_transcript or (lambda path: history.read_transcript_at(path))
+        self._read_transcript = read_transcript or read_text_transcript
         self._session_timeout = session_timeout
         self._git_status = git_status or (lambda path: gitinfo.repo_status(path))
         self._closure_next_at: float | None = None

@@ -1,6 +1,6 @@
 """What the digest agent reads: the transcript entries after the cursor, as short text.
 
-Pure: the transcript is read by the caller (history.read_transcript_at).
+Pure: the transcript is read by the caller (`reading.read_text_transcript`).
 """
 
 import os
@@ -16,6 +16,10 @@ BASH_LIMIT = 200
 DEFAULT_BUDGET = 60_000
 FILE_TOOLS = frozenset({"Read", "Edit", "Write", "MultiEdit", "NotebookEdit"})
 SUBAGENT_TOOLS = frozenset({"Task", "Agent", "Codex: subagente"})
+# Every input field `tool_line` and `_lines` look at: the light reading keeps no other.
+TOOL_LINE_FIELDS = (
+    "file_path", "notebook_path", "command", "subagent_type", "description", "skill", "pattern",
+)
 
 
 @dataclass
