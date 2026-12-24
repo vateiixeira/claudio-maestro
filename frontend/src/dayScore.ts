@@ -75,3 +75,19 @@ export function placeOf(score: Pick<DayScore, 'start' | 'end'>, at: number): num
   const span = Math.max(1, score.end - score.start)
   return Math.min(100, Math.max(0, ((at - score.start) / span) * 100))
 }
+
+/** What an hour ("12:00") or "agora" takes on the clock, and the least between two of them, in px. */
+export const LABEL_WIDTH = 36
+export const LABEL_GAP = 8
+
+/** The hours a clock of `width` px has room to write: every hour, every other one, every fourth... and none under "agora". */
+export function hoursThatFit(score: Pick<DayScore, 'start' | 'end' | 'ticks'>, width: number): number[] {
+  // The first hour begins at the left edge; the others are centered on their mark.
+  const left = (t: number) => (t > score.start ? (placeOf(score, t) / 100) * width - LABEL_WIDTH / 2 : 0)
+  const free = score.ticks.filter((t) => left(t) + LABEL_WIDTH + LABEL_GAP <= width - LABEL_WIDTH)
+  for (let every = 1; every < free.length; every *= 2) {
+    const shown = free.filter((_, i) => i % every === 0)
+    if (shown.every((t, i) => i === 0 || left(t) >= left(shown[i - 1]!) + LABEL_WIDTH + LABEL_GAP)) return shown
+  }
+  return free.slice(0, 1)
+}

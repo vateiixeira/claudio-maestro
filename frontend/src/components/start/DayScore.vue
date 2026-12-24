@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import BotAvatar from '../bots/BotAvatar.vue'
 import DisplayStateIcon from '../DisplayStateIcon.vue'
 import ProjectMark from '../ui/ProjectMark.vue'
 import { sessionRoute } from '../../bots/routes'
 import { waitingReason } from '../../conversationList'
-import { dayScore, placeOf, type ScoreLine } from '../../dayScore'
+import { dayScore, hoursThatFit, placeOf, type ScoreLine } from '../../dayScore'
 import { formatTime } from '../../deliveries'
 import { useProjectsStore } from '../../stores/projects'
 import { sessionTitle } from '../../sessionTitle'
@@ -24,20 +24,19 @@ const score = computed(() => dayScore(props.sessions, props.deliveries, props.no
 const lines = computed(() => (all.value ? score.value.lines : score.value.lines.slice(0, SHOWN)))
 const hidden = computed(() => score.value.lines.length - SHOWN)
 const x = (at: number) => `${placeOf(score.value, at)}%`
-// The last hour is not written when "agora" would sit on top of it; the narrower the clock, the sooner that is.
-const hours = computed(() => score.value.ticks.filter((t) => placeOf(score.value, t) < 93))
-// Every other hour goes away on a clock too narrow for all: a label and its gap take 50 px.
-const NARROW = [[256, '@max-3xs:hidden'], [320, '@max-xs:hidden'], [384, '@max-sm:hidden'], [512, '@max-lg:hidden'], [672, '@max-2xl:hidden']] as const
-const everyOther = computed(() => {
-  const ticks = score.value.ticks
-  if (ticks.length < 2) return ''
-  const room = 5000 / (placeOf(score.value, ticks[1]!) - placeOf(score.value, ticks[0]!))
-  return NARROW.find(([width]) => width >= room)?.[1] ?? ''
-})
-function crowded(t: number): string {
-  const nearNow = placeOf(score.value, t) > 88 ? '@max-3xl:hidden' : placeOf(score.value, t) > 81 ? '@max-lg:hidden' : ''
-  return nearNow || (score.value.ticks.indexOf(t) % 2 ? everyOther.value : '')
-}
+// Only the hours the clock has room for are written, so its width is measured (jsdom has no ResizeObserver).
+const clock = ref<HTMLElement | null>(null)
+const clockWidth = ref(0)
+const hours = computed(() => hoursThatFit(score.value, clockWidth.value))
+watch(clock, (el, _, onCleanup) => {
+  if (!el) return
+  const measure = () => { clockWidth.value = el.clientWidth }
+  measure()
+  if (typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(measure)
+  observer.observe(el)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 
 function state(line: ScoreLine): string {
   if (line.kind === 'needs-you') return waitingReason(line.session) ?? 'Espera você'
@@ -56,8 +55,8 @@ const color = (s: Session) => s.bot?.color ?? projects.byId(s.project_id)?.color
   <section v-if="score.lines.length" data-test="day-score" aria-labelledby="day-score-title" class="min-w-0">
     <div class="score-grid pb-1">
       <h2 id="day-score-title" class="m-0 text-base font-semibold">Pauta de hoje</h2>
-      <div class="@container relative h-5 self-end text-xs text-fg-subtle tabular-nums" aria-hidden="true">
-        <span v-for="t in hours" :key="t" class="absolute top-0" :class="[placeOf(score, t) > 0 ? '-translate-x-1/2' : '', crowded(t)]" :style="{ left: x(t) }">{{ formatTime(t) }}</span>
+      <div ref="clock" class="relative h-5 self-end text-xs text-fg-subtle tabular-nums" aria-hidden="true">
+        <span v-for="t in hours" :key="t" class="absolute top-0" :class="placeOf(score, t) > 0 ? '-translate-x-1/2' : ''" :style="{ left: x(t) }">{{ formatTime(t) }}</span>
         <span class="absolute top-0 right-0 font-medium text-fg">agora</span>
       </div>
     </div>
