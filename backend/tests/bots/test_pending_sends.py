@@ -197,6 +197,7 @@ async def test_the_orchestration_delivers_after_the_person_queue(bot_env):
 
     gate.steps[0].release.set()
     await gate.reached(2)
+    await queue_empties(env, chat)
     gate.steps[1].release.set()
     await gate.reached(3)
     gate.steps[2].release.set()
@@ -467,7 +468,7 @@ async def test_a_message_the_chat_will_never_take_is_dropped_and_leaves_the_scre
     gate.steps[0].release.set()
     await gate.reached(2)
     assert (await env.sent(chat, 3))[2] == "boa"
-    assert [row["text"] for row in pending_rows(env, chat)] == []
+    await queue_empties(env, chat)
     assert "ruim" not in [i.text for i in user_items(env, chat)]
     gate.steps[1].release.set()
     await wait_idle(env, chat)
