@@ -180,6 +180,8 @@ def test_the_app_sweeps_in_the_background_and_shuts_it_down(monkeypatch):
     from claudio_maestro.app import create_app
 
     monkeypatch.setattr(retention, "CHECK_INTERVAL_SECONDS", 0.01)
+    # The first sweep may come before the Run is written: the next one does not wait an hour.
+    monkeypatch.setattr(retention, "PRUNE_INTERVAL_SECONDS", 0)
     with TestClient(
         create_app(), base_url=BACKEND_URL, headers={"origin": APP_ORIGIN, "x-maestro": "1"}
     ) as client:
