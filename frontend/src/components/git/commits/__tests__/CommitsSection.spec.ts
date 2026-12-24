@@ -22,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals())
 const sha = (n: number) => `${String(n).padStart(7, '0')}${'b'.repeat(33)}`
 
 async function mountWith(log: ReturnType<typeof makeRepoLog>, extra: Record<string, () => Response> = {}) {
-  const repo = makeRepoDetails({ path: API, rel_path: 'api', ahead: 2, behind: 1, fetched_at: Date.now() / 1000 - 120, state: makeRepoState({ user_email: 'eu@example.com' }) })
+  const repo = makeRepoDetails({ path: API, rel_path: 'api', ahead: 2, behind: 1, fetched_at: Date.now() / 1000 - 150, state: makeRepoState({ user_email: 'eu@example.com' }) })
   const fetchMock = routeFetch({
     [DETAILS]: () => jsonResponse({ repos: [repo], limit_reached: false }),
     [logUrl(1, API)]: () => jsonResponse(log),

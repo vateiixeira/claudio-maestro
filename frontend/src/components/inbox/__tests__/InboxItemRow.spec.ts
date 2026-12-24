@@ -19,7 +19,7 @@ const asked = (overrides: Partial<BotItem> = {}) =>
   makeBotItem({
     uid: 'it7', number: 7, title: 'Publicar a versão', status: 'needs_you',
     question: { eventId: 'e5', text: 'Posso publicar agora?\nSe sim, qual tag?', gist: 'Posso publicar agora?' },
-    lastActivityAt: Date.now() - 5 * 60_000,
+    lastActivityAt: Date.now() - 5.5 * 60_000,
     ...overrides,
   })
 const mountRow = (props: Record<string, unknown> = {}) =>

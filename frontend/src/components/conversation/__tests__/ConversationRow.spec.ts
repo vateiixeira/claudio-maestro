@@ -529,7 +529,8 @@ describe('etiquetas na linha de conversa', () => {
 })
 
 describe('linha de conversa com trabalho que dura', () => {
-  const now = () => Math.floor(Date.now() / 1000)
+  // The hour the row reads, so a second that turns in the middle of a test takes no minute away.
+  const now = () => Math.floor(clockNow.value / 1000)
   beforeEach(() => { clockNow.value = Date.now() })
 
   it('em segundo plano mostra o que roda', () => {
@@ -544,9 +545,9 @@ describe('linha de conversa com trabalho que dura', () => {
   })
 
   it('comando longo e parece parada', () => {
-    const long = mountRow(makeSession({ display_state: 'running', state: 'running', long_tool: { label: 'pytest', since: now() - 17 * 60 } }))
+    const long = mountRow(makeSession({ display_state: 'running', state: 'running', long_tool: { label: 'pytest', since: now() - 17.5 * 60 } }))
     expect(long.get('[data-test="row-attention"]').text()).toBe('Comando há 17 min, pytest')
-    const stalled = mountRow(makeSession({ display_state: 'running', state: 'running', stalled_since: now() - 6 * 60 }))
+    const stalled = mountRow(makeSession({ display_state: 'running', state: 'running', stalled_since: now() - 6.5 * 60 }))
     const attention = stalled.get('[data-test="row-attention"]')
     expect(attention.text()).toBe('Parece parada, 6 min')
     expect(attention.classes()).toContain('text-warning-soft')
