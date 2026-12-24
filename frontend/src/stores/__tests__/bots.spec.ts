@@ -3,10 +3,11 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { EventSocket, type SocketLike } from '../../api/socket'
 import { bindRealtime } from '../realtime'
+import { useBotRoutinesStore } from '../botRoutines'
 import { useBotsStore } from '../bots'
 import { useSessionsStore } from '../sessions'
 import { deleteBotAndForget } from '../../bots/botActions'
-import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, routeFetch } from '../../test/factories'
+import { jsonResponse, makeBot, makeBotChat, makeBotOverview, makeSession, makeTidyUpView, makeUpNext, routeFetch } from '../../test/factories'
 
 class FakeSocket implements SocketLike {
   onopen: ((ev: unknown) => void) | null = null
@@ -342,6 +343,45 @@ describe('store dos bots: bot apagado por esta tela', () => {
     await flushPromises()
     expect(asked).not.toContain('chats:b1')
     expect(asked).toContain('overview')
+  })
+
+  it('depois de apagado, os avisos atrasados não fazem ler a conversa nem as rotinas dele', async () => {
+    const asked: string[] = []
+    const note = (key: string, body: () => unknown, status = 200) => () => { asked.push(key); return jsonResponse(body(), status) }
+    vi.stubGlobal('fetch', routeFetch({
+      'GET /api/bots': () => jsonResponse([beto]),
+      'GET /api/bots/overview': () => jsonResponse([]),
+      'GET /api/bots/settings': () => jsonResponse(settingsBody),
+      'GET /api/bots/up-next/unseen': () => jsonResponse({ unseen: {} }),
+      'GET /api/bots/b1/up-next': note('up-next:b1', () => makeUpNext()),
+      'GET /api/bots/b1/tidy-up': note('tidy-up:b1', () => makeTidyUpView()),
+      'GET /api/bots/b2/up-next': note('up-next:b2', () => makeUpNext()),
+      'GET /api/bots/b2/tidy-up': note('tidy-up:b2', () => makeTidyUpView()),
+      'DELETE /api/bots/b1': () => new Response(null, { status: 204 }),
+      'GET /api/sessions/home1': note('session:home1', () => ({ detail: 'x' }), 404),
+    }))
+    const store = useBotsStore()
+    store.bots = [ana, beto]
+    store.loaded = true
+    const routines = useBotRoutinesStore()
+    await Promise.all([routines.loadBot('b1'), routines.loadBot('b2')])
+    const { send } = connect()
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    send('session.updated', makeSession({ session_id: 'home1', project_id: 90, bot: { id: 'b1', name: 'Ana', mascot: 'A1', color: '#b3dbf4', home: true } }), 'home1')
+    expect(useSessionsStore().find('home1')).toBeDefined()
+    asked.length = 0
+
+    // The backend says it closed the conversation and changed the bots; those events may come before or after the answer of the DELETE.
+    send('bots.changed', {})
+    await deleteBotAndForget(store, ana)
+    expect(routines.upNext.b1).toBeUndefined()
+    expect(routines.tidy.b1).toBeUndefined()
+    send('session.state', { state: 'closed', error: null }, 'home1')
+    send('bots.changed', {})
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(asked.sort()).toEqual(['tidy-up:b2', 'up-next:b2'])
   })
 
   it('reload de um bot que não está na lista (já lida) só relê o resumo', async () => {

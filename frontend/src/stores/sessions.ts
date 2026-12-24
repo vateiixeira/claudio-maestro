@@ -168,10 +168,12 @@ export const useSessionsStore = defineStore('sessions', () => {
     botSessions.value = next
   }
 
-  /** A bot was deleted: its conversations leave the lists (the backend forgets them with it). */
+  /** A bot was deleted: its conversations leave the lists (the backend forgets them with it, and may still say that they closed). */
   function forgetBot(botId: string): void {
     for (const [id, session] of Object.entries(botSessions.value)) {
-      if (session.bot?.id === botId) delete botSessions.value[id]
+      if (session.bot?.id !== botId) continue
+      delete botSessions.value[id]
+      gone.add(id)
     }
   }
 
@@ -254,8 +256,10 @@ export const useSessionsStore = defineStore('sessions', () => {
   // after success so a session the listing hides (finished long ago) is looked up once.
   const fetching = new Set<string>()
 
-  /** A session created elsewhere (e.g. another tab): finds its project and reloads it. */
+  /** Sessions that do not exist any more: a late event about one of them asks the backend nothing. */
   const gone = new Set<string>()
+
+  /** A session created elsewhere (e.g. another tab): finds its project and reloads it. */
   function fetchUnknown(sessionId: string): void {
     if (fetching.has(sessionId) || gone.has(sessionId)) return
     fetching.add(sessionId)

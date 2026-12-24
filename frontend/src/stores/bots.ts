@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import * as api from '../api/bots'
 import { ApiError } from '../api/http'
 import type { Bot, BotChat, BotOverview, BotsSettings } from '../types/api'
+import { useBotRoutinesStore } from './botRoutines'
 import { useSessionsStore } from './sessions'
 
 /** Events that come close together become one reading. */
@@ -70,6 +71,7 @@ export const useBotsStore = defineStore('bots', () => {
     withClosed.delete(botId)
     chatTicket.set(botId, (chatTicket.get(botId) ?? 0) + 1)
     useSessionsStore().forgetBot(botId)
+    useBotRoutinesStore().forget(botId)
   }
 
   /** A bot this screen just deleted: nothing of it stays and nothing of it is read again, without waiting for the next reading of the list. */

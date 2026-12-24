@@ -80,6 +80,23 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
     return next
   }
 
+  function omit<T>(record: Record<string, T>, id: string): Record<string, T> {
+    const rest = { ...record }
+    delete rest[id]
+    return rest
+  }
+
+  /** A bot that is gone: nothing of it stays, nothing of it is read again and a reading on its way is dropped. */
+  function forget(botId: string): void {
+    bump(botId)
+    known.delete(botId)
+    stopLooking(botId)
+    stopTidying(botId)
+    upNext.value = omit(upNext.value, botId)
+    tidy.value = omit(tidy.value, botId)
+    unseen.value = omit(unseen.value, botId)
+  }
+
   /** Reads the Suggestions and the tidy-up of a bot. Never throws: a failure leaves what there was. */
   async function loadBot(botId: string): Promise<void> {
     const ticket = bump(botId)
@@ -93,13 +110,7 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
       if (tidying.value.has(botId) && tidySettled(botId, view)) stopTidying(botId)
     } catch (failure) {
       // The bot is gone: nothing of it is read again. Any other failure leaves the screen with what it had; the next event reads again.
-      if (failure instanceof ApiError && failure.status === 404 && current(botId, ticket)) {
-        known.delete(botId)
-        const { [botId]: _up, ...restUp } = upNext.value
-        const { [botId]: _tidy, ...restTidy } = tidy.value
-        upNext.value = restUp
-        tidy.value = restTidy
-      }
+      if (failure instanceof ApiError && failure.status === 404 && current(botId, ticket)) forget(botId)
     }
   }
 
@@ -216,9 +227,7 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
       return false
     }
     bump(UNSEEN_KEY)
-    const rest = { ...unseen.value }
-    delete rest[botId]
-    unseen.value = rest
+    unseen.value = omit(unseen.value, botId)
     return true
   }
 
@@ -257,6 +266,6 @@ export const useBotRoutinesStore = defineStore('botRoutines', () => {
 
   return {
     upNext, tidy, unseen, looking, tidying, memoryVersion,
-    loadBot, loadUnseen, reload, lookNow, tidyNow, start, dismiss, markSeen, undo, setLookAround, setTidyUp,
+    forget, loadBot, loadUnseen, reload, lookNow, tidyNow, start, dismiss, markSeen, undo, setLookAround, setTidyUp,
   }
 })
