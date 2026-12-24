@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from claudio_maestro import db, gitinfo, history, projects, runmode, selfupdate
+from claudio_maestro import db, gitinfo, history, malloc, projects, runmode, selfupdate
 from claudio_maestro.activity import ActivityReader, SessionFile
 from claudio_maestro.agent.agentd_client import AgentdClient
 from claudio_maestro.agent.base import AgentFactory
@@ -148,6 +148,7 @@ def create_app(
 
     @asynccontextmanager
     async def initialized_lifespan(app: FastAPI) -> AsyncIterator[None]:
+        malloc.limit_arenas()  # before the first worker thread
         app.state.restart = restart
         db.init_db(app.state.settings.db_path)
         with closing(db.connect(app.state.settings.db_path)) as conn:
@@ -485,6 +486,7 @@ def create_app(
                 )
             ),
             asyncio.create_task(app.state.digest.run()),
+            asyncio.create_task(malloc.run_periodic()),
             # Runs of the orchestration that went quiet are retired, at most once an hour.
             asyncio.create_task(orchestration_retention.run_periodic(app.state.orchestration)),
         ]
