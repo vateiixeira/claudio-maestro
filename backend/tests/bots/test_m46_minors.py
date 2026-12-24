@@ -136,6 +136,10 @@ class LockedDatabase:
         self.release()
 
 
+# The locks below last 0.5 s or more: a loop held by one stops for that long, a slow machine for much less.
+LOOP_HELD = 0.35
+
+
 class LoopDelay:
     """How late the event loop woke up, at worst, while something else ran: it measures the loop,
     not the total time, so a loaded machine does not tip it."""
@@ -181,7 +185,7 @@ async def test_starting_a_process_does_not_hold_the_loop_while_the_database_is_l
     async with LoopDelay() as loop_delay:
         with LockedDatabase(env, 0.8):
             assert await session._connect(enable_remote=False)
-    assert loop_delay.worst < 0.2, f"the loop stopped for {loop_delay.worst:.2f} s"
+    assert loop_delay.worst < LOOP_HELD, f"the loop stopped for {loop_delay.worst:.2f} s"
     # The process opened all the same, with the preamble the bot is told.
     assert len(env.clients(chat)) == clients_before + 1
     assert env.clients(chat)[-1].options.system_prompt_append.startswith(
@@ -201,7 +205,7 @@ async def test_the_end_of_a_turn_does_not_hold_the_loop_while_the_database_is_lo
         with LockedDatabase(env, 0.8):
             env.service.on_session_event({"session_id": chat, "type": "turn.result", "data": {}})
             await asyncio.sleep(0.9)
-    assert loop_delay.worst < 0.2, f"the loop stopped for {loop_delay.worst:.2f} s"
+    assert loop_delay.worst < LOOP_HELD, f"the loop stopped for {loop_delay.worst:.2f} s"
     # The end is recorded all the same, once the lock goes, before anything that waits for it.
     await env.service._wait_settled(chat)
     await settle(env)
@@ -593,7 +597,7 @@ async def test_three_events_in_a_row_with_the_database_locked_land_in_order(bot_
         env.service.on_session_event({"session_id": chat, "type": "turn.result", "data": {}})
         await asyncio.sleep(0.6)
         thread.join()
-    assert loop_delay.worst < 0.2, f"the loop stopped for {loop_delay.worst:.2f} s"
+    assert loop_delay.worst < LOOP_HELD, f"the loop stopped for {loop_delay.worst:.2f} s"
     await env.service._wait_settled(chat)
     await settle(env)
     # Each end closed the turn that was open when its turn came, in the order of the events.
@@ -613,7 +617,7 @@ async def test_accepting_a_message_does_not_hold_the_loop_while_the_database_is_
         with LockedDatabase(env, 0.8):
             env.service.turn_notes_accepted(chat)
             await asyncio.sleep(0.9)
-    assert loop_delay.worst < 0.2, f"the loop stopped for {loop_delay.worst:.2f} s"
+    assert loop_delay.worst < LOOP_HELD, f"the loop stopped for {loop_delay.worst:.2f} s"
     await env.service._wait_settled(chat)
     assert [row["source"] for row in env.rows("SELECT source FROM bot_turns")] == [turns.OWNER]
 

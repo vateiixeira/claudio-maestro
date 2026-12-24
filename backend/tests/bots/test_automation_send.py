@@ -144,6 +144,9 @@ async def test_a_queued_prompt_of_a_run_that_is_over_is_never_sent(bot_env, how)
     await gate.reached(2)
     sent = await env.sent(chat, 3)
     assert sent[2].endswith("da pessoa") and not any(text.endswith("lembrete velho") for text in sent)
+    # The agent reached the gate, but the queue removes the row after its send returns.
+    async with asyncio.timeout(5):
+        await env.service.settled()
     assert pending_rows(env, chat) == []
     gate.steps[1].release.set()
     await wait_idle(env, chat)

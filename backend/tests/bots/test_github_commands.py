@@ -79,7 +79,8 @@ def opened_reply(tmp_path):
             );
             CREATE TABLE bot_turns (
                 id TEXT, session_id TEXT, bot_id TEXT, source TEXT, memory_start TEXT, topics_start TEXT,
-                state TEXT, failed INTEGER, reason TEXT, requests TEXT, automation_run_id TEXT, created_at INTEGER
+                state TEXT, failed INTEGER, reason TEXT, requests TEXT, automation_run_id TEXT, created_at INTEGER,
+                parked TEXT
             );
             CREATE TABLE github_replies (reply_id TEXT PRIMARY KEY, url TEXT NOT NULL,
                 posted_at INTEGER NOT NULL, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, summary TEXT);
@@ -92,7 +93,7 @@ def opened_reply(tmp_path):
         )
         conn.execute(
             "INSERT INTO bot_turns VALUES ('turn', 'session', 'bot', ?, NULL, NULL,"
-            " 'open', 0, NULL, NULL, 'run', 0)", (turns.AUTOMATION,),
+            " 'open', 0, NULL, NULL, 'run', 0, NULL)", (turns.AUTOMATION,),
         )
         conn.commit()
     return path

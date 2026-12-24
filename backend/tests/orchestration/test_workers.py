@@ -1157,7 +1157,8 @@ async def test_the_same_report_twice_continues_the_mail_once(env):
 
 async def test_mail_that_cannot_continue_the_worker_is_told_to_the_coordinator(env):
     """Who has no right to give the worker more work (another worker of the Run), and what is not
-    work at all: the report settles, no Task starts, and the coordinator hears of it once."""
+    work at all: the report settles, no Task starts, and the coordinator hears once of each message
+    (in one notice, or in two when their cards are taken back in separate passes)."""
     await env.start_run()
     receipt, pause = await working(env)
     peer = await env.start(spec="Other")
@@ -1167,12 +1168,15 @@ async def test_mail_that_cannot_continue_the_worker_is_told_to_the_coordinator(e
     assert env.dispatch_row(receipt["dispatchId"])["status"] == "completed"
     assert follow_ups(env, receipt) == []
     pause.release.set()
-    await settle(lambda: notices(env) != [])
+    ids = (first["messageId"], second["messageId"])
+    await settle(lambda: all(any(i in told["body"] for told in notices(env)) for i in ids))
     await env.service.delivery.settled()
-    [notice] = notices(env)
-    assert notice["to_address"] == f"run:{receipt['runId']}"
-    for part in (first["messageId"], "Do colega", second["messageId"], "Decida", receipt["dispatchId"]):
-        assert part in notice["body"]
+    told = notices(env)
+    assert {notice["to_address"] for notice in told} == {f"run:{receipt['runId']}"}
+    assert all(receipt["dispatchId"] in notice["body"] for notice in told)
+    bodies = "\n".join(notice["body"] for notice in told)
+    assert [bodies.count(i) for i in ids] == [1, 1]
+    assert "Do colega" in bodies and "Decida" in bodies
     assert env.sent(receipt["sessionId"])[1:] == []
 
 

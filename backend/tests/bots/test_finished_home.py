@@ -57,7 +57,10 @@ async def test_the_answer_of_the_person_resumes_a_finished_home_chat(bot_env):
     env = bot_env
     arrived, home = await _answer_arrives(env, finish=True)
     assert arrived
-    assert [row["state"] for row in env.rows("SELECT state FROM orch_chat_sends")] == ["delivered"]
+    # The agent has the message before the card is marked: the receipt is written after the send returns.
+    async with asyncio.timeout(5):
+        while [row["state"] for row in env.rows("SELECT state FROM orch_chat_sends")] != ["delivered"]:
+            await asyncio.sleep(0.02)
     # The mail reopened the conversation, as a message of the person would.
     assert not env.sessions.loaded_record(home).finished
 
