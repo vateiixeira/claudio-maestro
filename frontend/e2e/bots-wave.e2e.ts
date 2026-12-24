@@ -101,10 +101,9 @@ test('com "Ativar bots" desligado somem a seção e os chats de bot; a página a
     await expect(page.getByTestId('composer-closed')).toHaveCount(0)
   } finally {
     if (off) {
-      await page.goto('/preferencias?aba=bots')
-      const enable = page.getByRole('switch', { name: 'Ativar bots' })
-      if (!(await enable.isChecked())) await enable.click()
-      await expect(enable).toBeChecked()
+      // Pela API: sair da página logo depois do clique cancelaria o pedido e deixaria os bots desligados para os outros specs.
+      const restored = await page.request.put('/api/bots/settings', { headers: { 'X-Maestro': '1', Origin: new URL(baseURL!).origin }, data: { enabled: true } })
+      expect(restored.ok()).toBeTruthy()
     }
     await remove(page, baseURL, bot.id)
   }

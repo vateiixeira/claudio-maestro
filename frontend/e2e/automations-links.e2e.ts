@@ -34,7 +34,10 @@ test.describe('automações nos itens e nas conversas do bot', () => {
     try {
       const automation = await createAutomation(page, baseURL, bot, 'Run manual', { runsIn: 'new', enabled: false })
       await page.goto(`/automacoes?automation=${automation.id}`)
+      // Sair da página antes da resposta cancelaria o pedido.
+      const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/automations/${automation.id}/run`))
       await page.getByTestId('automation-run-now').click()
+      expect((await started).ok()).toBeTruthy()
 
       await page.goto(`/bots/${bot.id}`)
       await page.getByRole('tab', { name: 'Conversas' }).or(page.getByRole('button', { name: 'Conversas' })).first().click()

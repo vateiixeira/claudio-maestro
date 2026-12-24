@@ -60,7 +60,7 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
     await expect(page.getByRole('paragraph').filter({ hasText: /^ola bot do percurso$/ })).toBeVisible()
 
     // 5. Renomear pelo menu de contexto.
-    await page.getByRole('button', { name: 'Ações de Bot Percurso' }).click()
+    await page.getByRole('button', { name: 'Ações de Bot Percurso', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Renomear' }).click()
     const rename = page.getByRole('textbox', { name: 'Novo nome de Bot Percurso' })
     await rename.fill('Bot Percurso Novo')
@@ -141,10 +141,9 @@ test('percurso: criar, conversar, renomear, pausar, configurar, mudar a preferê
   } finally {
     // O banco vale para a execução toda: devolve a preferência e tira o bot, saindo da tela antes.
     if (preferenceChanged) {
-      await page.goto('/preferencias?aba=bots')
-      const ask = page.getByRole('switch', { name: 'Perguntar antes de uma nova conversa principal' })
-      if (!(await ask.isChecked())) await ask.click()
-      await expect(ask).toBeChecked()
+      // Pela API: sair da página logo depois do clique cancelaria o pedido.
+      const restored = await page.request.put('/api/bots/settings', { headers, data: { confirm_new_home: true } })
+      expect(restored.ok()).toBeTruthy()
     }
     await page.goto('about:blank')
     if (botId) await page.request.delete(`/api/bots/${botId}`, { headers })

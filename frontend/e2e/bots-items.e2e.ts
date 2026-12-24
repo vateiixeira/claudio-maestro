@@ -265,6 +265,8 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
       await page.keyboard.press('1')
       await expect(question).toContainText('Azul')
       await expect(question.getByTestId('ask-option').first()).toContainText('Círculo')
+      // A decisão respondida sai de cena antes de a próxima aceitar o clique.
+      await expect(question.getByTestId('ask-other-row')).toHaveCount(1)
       await question.getByTestId('ask-other-row').click()
       const other = question.getByTestId('ask-other-input')
       await expect(other).toBeFocused()
@@ -294,8 +296,11 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
       // Adiar o planejado para amanhã e vê-lo em Adiados.
       await unfold(group(page, 'planned'))
       const planned = rowOf(page, 'Item planejado')
-      await planned.hover()
-      await planned.getByTestId('item-snooze').click()
+      // O botão só aparece com o ponteiro na linha, e uma releitura do quadro pode tirá-la de baixo dele.
+      await expect(async () => {
+        await planned.hover()
+        await planned.getByTestId('item-snooze').click({ timeout: 1000 })
+      }).toPass()
       await page.getByRole('menuitem', { name: /^Amanhã/ }).click()
       await expect(group(page, 'planned')).toHaveCount(0)
       await unfold(group(page, 'snoozed'))

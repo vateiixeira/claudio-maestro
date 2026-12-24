@@ -320,7 +320,7 @@ test('skills: lista só de leitura', async ({ page, baseURL }) => {
   try {
     await page.goto(`/bots/${bot.id}?panel=settings`)
     const panel = settings(page)
-    await expect(panel.getByRole('heading', { name: 'Skills' })).toBeVisible()
+    await expect(panel.getByRole('heading', { name: 'Skills', exact: true })).toBeVisible()
     await expect(panel.getByText('Só leitura. Para mudar, edite os arquivos na pasta do bot.')).toBeVisible()
   } finally {
     await remove(page, baseURL, bot.id)
