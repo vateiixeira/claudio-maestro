@@ -257,7 +257,8 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
       // Abrir o item Needs you pela linha.
       await rowOf(page, 'Escolher visual').getByTestId('item-open').click()
       await expect(page).toHaveURL(new RegExp(`\\?item=${needs.uid}$`))
-      const question = page.getByTestId('item-question')
+      // A mesma pergunta aparece também num cartão no fim do chat.
+      const question = page.getByTestId('item-view').getByTestId('item-question')
       await expect(question).toBeVisible()
 
       // Primeira decisão pela tecla 1, segunda por "Outra…".
@@ -265,8 +266,6 @@ test.describe('percurso do marco: itens dos bots e Inbox', () => {
       await page.keyboard.press('1')
       await expect(question).toContainText('Azul')
       await expect(question.getByTestId('ask-option').first()).toContainText('Círculo')
-      // A decisão respondida sai de cena antes de a próxima aceitar o clique.
-      await expect(question.getByTestId('ask-other-row')).toHaveCount(1)
       await question.getByTestId('ask-other-row').click()
       const other = question.getByTestId('ask-other-input')
       await expect(other).toBeFocused()

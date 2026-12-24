@@ -14,6 +14,8 @@ const twoAsks = [
 ]
 
 const view = (page: Page) => page.getByTestId('item-view')
+// A pergunta da página do item: a mesma aparece também num cartão no fim do chat, quando ele termina de carregar.
+const questionOf = (page: Page) => view(page).getByTestId('item-question')
 // Os comentários da pessoa (o do bot com a pergunta também lista as opções).
 const mine = (page: Page, text: string) =>
   page.getByTestId('activity-comment').filter({ has: page.getByTestId('comment-who').filter({ hasText: 'Você' }) }).filter({ hasText: text })
@@ -405,7 +407,7 @@ test.describe('perguntas com respostas rápidas', () => {
       await page.goto(`/bots/${bot.id}`)
       await expect(page.locator('[data-test="items-group"][data-group="needs_you"]').getByTestId('item-row')).toHaveCount(1)
       await page.getByTestId('item-open').first().click()
-      const question = page.getByTestId('item-question')
+      const question = questionOf(page)
       await expect(question).toBeVisible()
       // A recomendada vem primeiro, com a marca.
       const options = question.getByTestId('ask-option')
@@ -434,7 +436,7 @@ test.describe('perguntas com respostas rápidas', () => {
     try {
       const item = await seed(page, baseURL, bot, { title: 'Escolher forma', status: 'needs_you', question: { text: 'Qual forma?', ask: ask('Qual forma?') } })
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
-      const question = page.getByTestId('item-question')
+      const question = questionOf(page)
       await question.getByTestId('ask-other-row').click()
       const field = question.getByTestId('ask-other-input')
       await expect(field).toBeFocused()
@@ -455,10 +457,10 @@ test.describe('perguntas com respostas rápidas', () => {
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
       await page.getByTestId('item-title').click()
       await page.keyboard.press('3')
-      await expect(page.getByTestId('ask-other-input')).toBeFocused()
+      await expect(questionOf(page).getByTestId('ask-other-input')).toBeFocused()
       // Enter no campo vazio escolhe a recomendada.
       await page.keyboard.press('Enter')
-      await expect(page.getByTestId('item-question')).toHaveCount(0)
+      await expect(questionOf(page)).toHaveCount(0)
       await expect(mine(page, 'Verde')).toHaveCount(1)
     } finally {
       await remove(page, baseURL, bot.id)
@@ -470,7 +472,7 @@ test.describe('perguntas com respostas rápidas', () => {
     try {
       const item = await seed(page, baseURL, bot, { title: 'Só texto', status: 'needs_you', question: { text: 'Posso mesclar?' } })
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
-      const question = page.getByTestId('item-question')
+      const question = questionOf(page)
       await expect(question).toContainText('Posso mesclar?')
       await question.getByTestId('ask-your-answer').click()
       await expect(page.getByRole('textbox', { name: 'Comentário' })).toBeFocused()
@@ -487,7 +489,7 @@ test.describe('perguntas com respostas rápidas', () => {
     try {
       const item = await seed(page, baseURL, bot, { title: 'Envio parcial', status: 'needs_you', question: { text: 'Duas decisões', asks: twoAsks } })
       await page.goto(`/bots/${bot.id}?item=${item.uid}`)
-      const question = page.getByTestId('item-question')
+      const question = questionOf(page)
       await expect(question).toBeVisible()
       await page.getByTestId('item-title').click()
       await page.keyboard.press('1')
