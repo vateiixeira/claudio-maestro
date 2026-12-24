@@ -25,10 +25,20 @@ from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from claudio_maestro import botnotes, db
-from claudio_maestro.conversation import cap_content, omit_images, same_model
+from claudio_maestro.conversation import (
+    _TOOL_BLOCKS,
+    TOOL_INPUT_STRING_LIMIT,
+    _cut_strings,
+    _media_marker,
+    cap_content,
+    omit_images,
+    same_model,
+    slim_details,
+)
+from claudio_maestro.plans import _plan_tool_paths
 from claudio_maestro.projects import REGULAR_KIND, SCRATCH_KIND
 from claudio_maestro.worktree import Worktree, current_worktree, parse_worktree_list
 
@@ -51,11 +61,12 @@ FolderSignature = Callable[[str], Any]
 
 @dataclass
 class Transcript:
-    """A session's `.jsonl` read in one pass."""
+    """A session's saved conversation and metadata."""
 
     # SessionMessage-like entries of the main chain, as `get_session_messages` returns.
     messages: list[Any]
-    # Tool results of every branch, by tool_use_id (see `read_tool_results_file`).
+    # Results by tool_use_id, including results from other branches. In a window, only
+    # visible calls have full results, plus launch metadata from older Bash/Monitor calls.
     tool_results: dict[str, dict[str, Any]]
     # Lines that could not be parsed (a partial last line being written does not count).
     skipped_lines: int = 0
@@ -87,6 +98,9 @@ class Transcript:
     # it fell to ([] when never swapped). Read from the entire file: neither compaction nor the
     # display limit hides it.
     model_chain: list[str] = field(default_factory=list)
+    truncated: bool = False
+    # The last plan link on the SDK chain, including messages before the window.
+    last_plan_ref: str | None = None
 
 
 # read_transcript(session_id, directory) -> Transcript, or None when there is no file.
@@ -736,13 +750,183 @@ def read_tool_result_image(
     return None
 
 
-def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcript:
-    """Messages, tool results, corrupt lines and compact summaries in one pass.
+# A window uses the same descriptor to index lines and reload the selected payloads.
+_LineLocation = tuple[int, int, int]  # offset, length in bytes, checksum
+_CHAIN_FIELDS = (
+    "uuid", "parentUuid", "type", "isSidechain", "teamName", "isMeta", "agentId",
+    "sourceToolAssistantUUID", "timestamp", "isCompactSummary",
+)
+_BACKGROUND_ID_FIELDS = ("backgroundTaskId", "taskId")
 
-    The main chain is built with the SDK's own helpers, so the messages match
-    `get_session_messages`. `with_subagents` also reads the models of the subagents (the folder
-    next to the file); the digest, which does not show them, leaves it off.
+
+@dataclass(slots=True)
+class _ResultLocation:
+    line: _LineLocation
+    is_error: bool | None
+    launch_ids: dict[str, str] | None
+
+
+def _indexed_lines(file: BinaryIO) -> Iterable[tuple[str, bool, _LineLocation]]:
+    offset = 0
+    for raw in file:
+        length = len(raw)
+        line = raw.decode("utf-8", errors="replace").strip()
+        if line:
+            location = (offset, length, binascii.crc32(raw))
+            yield line, raw.endswith(b"\n"), location
+        offset += length
+
+
+def _entry_blocks(entry: dict[str, Any]) -> list[Any]:
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return content if isinstance(content, list) else []
+
+
+def _index_entry(entry: dict[str, Any], location: _LineLocation) -> dict[str, Any]:
+    """Project the fields the SDK needs for ordering and recovering parallel tool calls."""
+    index = {key: entry[key] for key in _CHAIN_FIELDS if key in entry}
+    index["_location"] = location
+    subtype = entry.get("subtype")
+    if isinstance(subtype, str) and subtype in _MODEL_SWITCH_SUBTYPES:
+        index.update({key: entry[key] for key in _MODEL_SWITCH_FIELDS if key in entry})
+        index["subtype"] = subtype
+
+    message = entry.get("message")
+    if isinstance(message, dict):
+        content = _entry_blocks(entry)
+        blocks = [
+            {key: block[key] for key in ("type", "id", "tool_use_id", "name")
+             if isinstance(block.get(key), str)}
+            for block in content
+            if isinstance(block, dict) and isinstance(block.get("type"), str)
+            and (block["type"] in _TOOL_BLOCKS or block["type"] == "tool_result")
+        ]
+        message_id = message.get("id")
+        if entry["type"] != "assistant" or not isinstance(message_id, str):
+            message_id = None
+        if blocks or message_id:
+            index["message"] = {"id": message_id, "content": blocks}
+        for path in _plan_tool_paths(
+            block for block in content
+            if isinstance(block, dict) and isinstance(block.get("name"), str)
+        ):
+            index["_plan_ref"] = path
+    return index
+
+
+def _index_results(
+    entry: dict[str, Any], location: _LineLocation, index: dict[str, _ResultLocation],
+) -> None:
+    blocks, details = _tool_result_blocks(entry)
+    launch_ids = None
+    if len(blocks) == 1 and isinstance(details, dict):
+        launch_ids = {
+            key: details[key] for key in _BACKGROUND_ID_FIELDS if isinstance(details.get(key), str)
+        } or None
+    for block in blocks:
+        tool_id = block["tool_use_id"]
+        if isinstance(tool_id, str):
+            is_error = block.get("is_error")
+            index[tool_id] = _ResultLocation(
+                location, bool(is_error) if is_error is not None else None, launch_ids,
+            )
+
+
+def _window_message(entry: dict[str, Any]) -> None:
+    """Keep image markers and cap visible result text before retaining the message."""
+    content = _entry_blocks(entry)
+    for index, block in enumerate(content):
+        if not isinstance(block, dict):
+            continue
+        kind = block.get("type")
+        if kind in ("image", "document"):
+            content[index] = dict(_media_marker(block), omitted=True)
+        elif kind == "tool_result":
+            block["content"] = cap_content(omit_images(block.get("content")))
+        elif isinstance(kind, str) and kind in _TOOL_BLOCKS and "input" in block:
+            block["input"] = _cut_strings(block["input"], TOOL_INPUT_STRING_LIMIT)
+
+
+def _read_window(
+    file: BinaryIO,
+    window: list[dict[str, Any]],
+    result_index: dict[str, _ResultLocation],
+    launches: dict[str, str],
+) -> tuple[list[Any], dict[str, dict[str, Any]]]:
+    from claude_agent_sdk._internal.sessions import _to_session_message
+
+    call_names = {
+        block["id"]: block.get("name") or ""
+        for entry in window for block in _entry_blocks(entry)
+        if entry["type"] == "assistant" and block["type"] in _TOOL_BLOCKS
+        and isinstance(block.get("id"), str)
+    }
+    result_offsets: dict[_LineLocation, set[str]] = {}
+    for tool_id in call_names.keys() & result_index.keys():
+        location = result_index[tool_id].line
+        result_offsets.setdefault(location, set()).add(tool_id)
+    results = {
+        tool_id: {
+            "content": None, "is_error": result_index[tool_id].is_error,
+            "details": result_index[tool_id].launch_ids,
+        }
+        for tool_id in (launches.keys() & result_index.keys()) - call_names.keys()
+    }
+
+    message_offsets = {entry["_location"]: entry["uuid"] for entry in window}
+    messages = {}
+    for location in sorted(message_offsets.keys() | result_offsets.keys()):
+        offset, length, checksum = location
+        file.seek(offset)
+        raw = file.read(length)
+        if len(raw) != length or binascii.crc32(raw) != checksum:
+            raise ValueError("Histórico alterado durante a leitura")
+        entry = json.loads(raw.decode("utf-8", errors="replace").strip())
+        if not isinstance(entry, dict):
+            raise ValueError("Histórico alterado durante a leitura")
+        if location in message_offsets:
+            if entry.get("uuid") != message_offsets[location]:
+                raise ValueError("Histórico alterado durante a leitura")
+            _window_message(entry)
+            messages[location] = _to_session_message(entry)
+        needed = result_offsets.get(location)
+        if needed:
+            blocks, details = _tool_result_blocks(entry)
+            found = set()
+            for block in blocks:
+                tool_id = block["tool_use_id"]
+                if not isinstance(tool_id, str) or tool_id not in needed:
+                    continue
+                found.add(tool_id)
+                results[tool_id] = {
+                    "content": cap_content(omit_images(block.get("content"))),
+                    "is_error": block.get("is_error"),
+                    "details": slim_details(call_names[tool_id], details)
+                    if len(blocks) == 1 and isinstance(details, dict) else None,
+                }
+            if found != needed:
+                raise ValueError("Histórico alterado durante a leitura")
+    return [messages[entry["_location"]] for entry in window], results
+
+
+def read_transcript_file(
+    path: Path, *, with_subagents: bool = False, limit: int | None = None,
+) -> Transcript:
+    """Read a transcript, optionally materializing only the last SDK-chain messages.
+
+    Both modes use the SDK's own chain helpers. The window holds only chain metadata
+    while scanning, then retrieves message and tool result payloads by offset.
     """
+    if limit is not None and limit > 0:
+        with path.open("rb") as file:
+            return _read_transcript(path, with_subagents, file=file, limit=limit)
+    return _read_transcript(path, with_subagents)
+
+
+def _read_transcript(
+    path: Path, with_subagents: bool, *, file: BinaryIO | None = None, limit: int = 0,
+) -> Transcript:
     from claude_agent_sdk._internal.sessions import (
         _build_conversation_chain,
         _is_visible_message,
@@ -758,7 +942,11 @@ def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcr
     background_launches: dict[str, str] = {}
     stop_calls: set[str] = set()
     skipped = 0
-    for line, complete in _lines(path):
+    result_index: dict[str, _ResultLocation] = {}
+    lines = _indexed_lines(file) if file is not None else (
+        (line, complete, None) for line, complete in _lines(path)
+    )
+    for line, complete, location in lines:
         try:
             entry = json.loads(line)
         except ValueError:
@@ -768,7 +956,10 @@ def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcr
         if not isinstance(entry, dict):
             continue
         if '"tool_result"' in line:
-            _collect_tool_results(entry, results)
+            if location is None:
+                _collect_tool_results(entry, results)
+            else:
+                _index_results(entry, location, result_index)
         if '"tool_use"' in line or '"tool_result"' in line:
             _collect_tool_times(entry, times)
         if '"tool_use"' in line:
@@ -782,14 +973,23 @@ def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcr
         if "resumedAgentId" in line:
             _collect_task_resumes(entry, resumes)
         if entry.get("type") in _TRANSCRIPT_TYPES and isinstance(entry.get("uuid"), str):
-            entries.append(entry)
+            entries.append(entry if location is None else _index_entry(entry, location))
             stamp = _epoch_seconds(entry.get("timestamp"))
             if stamp is not None and entry["type"] in ("user", "assistant"):
                 entry_times[entry["uuid"]] = stamp
     linked = _build_conversation_chain(entries)
     chain = [e for e in linked if _is_visible_message(e)]
+    switches = _model_switches(entries, linked, chain)
+    truncated = file is not None and len(chain) > limit
+    if file is not None:
+        plan = next((e["_plan_ref"] for e in reversed(chain) if "_plan_ref" in e), None)
+        chain = chain[-limit:]
+        messages, results = _read_window(file, chain, result_index, background_launches)
+    else:
+        messages = [_to_session_message(e) for e in chain]
+        plan = None
     return Transcript(
-        messages=[_to_session_message(e) for e in chain],
+        messages=messages,
         tool_results=results,
         skipped_lines=skipped,
         compact_uuids={e["uuid"] for e in chain if e.get("isCompactSummary")},
@@ -799,8 +999,10 @@ def read_transcript_file(path: Path, *, with_subagents: bool = False) -> Transcr
         task_resumes=resumes,
         background_launches=background_launches,
         subagent_models=read_subagent_models(path) if with_subagents else {},
-        model_switches=_model_switches(entries, linked, chain),
+        model_switches=switches,
         model_chain=_model_chain(entries),
+        truncated=truncated,
+        last_plan_ref=plan,
     )
 
 
@@ -871,32 +1073,43 @@ def _model_chain(entries: list[dict[str, Any]]) -> list[str]:
     return chain
 
 
-def read_transcript_at(path: Path | None, *, with_subagents: bool = False) -> Transcript | None:
+def read_transcript_at(
+    path: Path | None, *, with_subagents: bool = False, limit: int | None = None,
+) -> Transcript | None:
     if path is None:
         return None
     try:
-        return read_transcript_file(path, with_subagents=with_subagents)
+        return read_transcript_file(path, with_subagents=with_subagents, limit=limit)
     except FileNotFoundError:
         return None
 
 
-def sdk_read_transcript(session_id: str, directory: str) -> Transcript | None:
-    """The session's transcript read in one pass; falls back to the public SDK
-    functions (two reads) if its private helpers go away or fail."""
+def sdk_read_transcript(
+    session_id: str, directory: str, *, limit: int | None = None,
+) -> Transcript | None:
+    """Read the session with the SDK's path and chain helpers.
+
+    The public fallback is only used for complete reads. Its SDK functions
+    load the entire file before applying any limit.
+    """
+    limited = limit is not None and limit > 0
     try:
         from claude_agent_sdk._internal.sessions import (  # noqa: F401
             _build_conversation_chain,
             _is_visible_message,
+            _resolve_session_file_path,
             _to_session_message,
         )
 
         path = _session_file(session_id, directory)
     except Exception:
+        if limited:
+            raise
         logger.exception("Leitura direta do histórico indisponível; usando o SDK público")
         path = None
-    if path is None:
+    if path is None and not limited:
         return _public_transcript(session_id, directory)
-    return read_transcript_at(path, with_subagents=True)
+    return read_transcript_at(path, with_subagents=True, limit=limit)
 
 
 def _public_transcript(session_id: str, directory: str) -> Transcript:

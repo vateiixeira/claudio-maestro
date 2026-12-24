@@ -4,6 +4,10 @@ Mudanças que quem usa o app percebe. Formato inspirado no [Keep a Changelog](ht
 
 ## [Não lançado]
 
+### Corrigido
+
+- O Maestro usa menos memória em conversas longas e ao reabrir históricos grandes. O chat avisa quando mostra só a parte mais recente. O histórico salvo em disco continua intacto.
+
 ## [0.14.0] - 2026-12-24
 
 Bots que trabalham por conta própria, automações, orquestração de ajudantes e visual novo em todas as telas. Também chegam o Codex CLI e o Kimi Code como provedores de conversa, e as sessões encerradas agora fecham os processos e limpam os temporários.

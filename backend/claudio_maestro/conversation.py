@@ -42,10 +42,17 @@ from claude_agent_sdk import (
 from claudio_maestro import botnotes
 from claudio_maestro.automations import chat_rows
 from claudio_maestro.bots import quiet
+from claudio_maestro.codex_edits import CodexEdits
 from claudio_maestro.termformat import parse_terminal_message, split_terminal_snippets
 from claudio_maestro.textsafety import safe_display
 
 NoticeLevel = Literal["info", "warning", "error"]
+
+
+# Retain several screens of completed work. In-flight operations may temporarily
+# exceed these budgets: their ids and contents are still needed to finish the turn.
+WINDOW_BYTES = 8 * 1024 * 1024
+WINDOW_ITEMS = 2000
 
 
 # Items ---------------------------------------------------------------------
@@ -348,6 +355,16 @@ class _Stream:
     refused: bool = False
 
 
+@dataclass(slots=True)
+class _EvictedBlock:
+    """Only the data needed for a late withdrawal in the open turn."""
+
+    tool_use_id: str | None
+    parent: str | None
+    name: str | None
+    error: bool
+
+
 class ConversationBuilder:
     def __init__(
         self,
@@ -381,6 +398,10 @@ class ConversationBuilder:
         # first needs it.
         self._load_origin: Callable[[str], dict[str, Any] | None] | None = None
         self.items: list[Item] = []
+        self.truncated = False
+        self.codex_edits = CodexEdits()
+        self._window_bytes = 2
+        self._extra_bytes = self._extra_items = 0
         self._positions: dict[str, int] = {}
         self._tools: dict[str, str] = {}  # tool_use_id -> item id
         self._streams: dict[str | None, _Stream] = {}
@@ -423,6 +444,9 @@ class ConversationBuilder:
         self._turn_tokens: dict[str, int] = {}
         # What each message of the stream (by its `uuid`) put here: item ids, and the tool calls
         # it answered. The CLI names these uuids when it withdraws messages.
+        # The open screen may still display evicted blocks. Until the turn ends,
+        # retain their tool and parent ids for retractions, never their payloads.
+        self._evicted_turn: dict[str, _EvictedBlock] = {}
         self._uuid_items: dict[str, list[str]] = {}
         self._uuid_results: dict[str, list[str]] = {}
         # Items whose block came in a complete message (the others are only what streamed).
@@ -461,6 +485,108 @@ class ConversationBuilder:
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [asdict(item) for item in self.items]
+
+    def snapshot_window(self, max_bytes: int) -> tuple[list[dict[str, Any]], bool]:
+        """Copy only the part of the conversation that fits in the response."""
+        return _cap_tail((asdict(item) for item in reversed(self.items)), max_bytes)
+
+    def _pinned_items(self) -> set[str]:
+        """Keep pending deliveries, live tools, and the current question and answer."""
+        keep = set()
+        question = answer = False
+        for index in reversed(range(len(self.items))):
+            item = self.items[index]
+            if isinstance(item, UserItem):
+                if item.pending or not question:
+                    keep.add(item.id)
+                if not item.pending:
+                    question = True
+            if (not question and not answer and isinstance(item, TextItem)
+                    and item.parent_tool_use_id is None and (item.quiet or item.text.strip())):
+                keep.add(item.id)
+                answer = True
+            if getattr(item, "streaming", False):
+                keep.add(item.id)
+            if isinstance(item, ToolItem) and (
+                (index >= self._turn_floor and item.result is None and not item.result_missing)
+                or (item.subagent or {}).get("status") == "running"
+                or (item.background or {}).get("status") == "running"
+            ):
+                keep.add(item.id)
+        return keep
+
+    def trim(self, *, force: bool = False) -> None:
+        """Evict old display items, never retract messages or change turn accounting."""
+        if self._loading or (not force and len(self.items) <= WINDOW_ITEMS + self._extra_items
+                             and self._window_bytes <= WINDOW_BYTES + self._extra_bytes):
+            return
+        # Upserts overcount replacements. Measure only when the estimate crosses
+        # the threshold or after reconstructing a transcript outside the live path.
+        sizes = [len(json.dumps(vars(item))) + 2 for item in self.items]
+        self._window_bytes = sum(sizes) + 2
+        self._extra_items = self._extra_bytes = 0
+        if len(self.items) <= WINDOW_ITEMS and self._window_bytes <= WINDOW_BYTES:
+            return
+        keep = self._pinned_items()
+        total = 2
+        for index in reversed(range(len(self.items))):
+            total += sizes[index]
+            if index < len(self.items) - 1 and (
+                total > WINDOW_BYTES * 3 // 4 or len(self.items) - index > WINDOW_ITEMS * 3 // 4
+            ):
+                break
+            keep.add(self.items[index].id)
+        # A retained nested block still needs its parent card.
+        pending = list(keep)
+        while pending:
+            parent = getattr(self.get(pending.pop()), "parent_tool_use_id", None)
+            owner = self._tools.get(parent) if parent else None
+            if owner and owner not in keep:
+                keep.add(owner)
+                pending.append(owner)
+        if len(keep) < len(self.items):
+            self.truncated = True
+            self._window_bytes = 2 + sum(sizes[self._positions[key]] for key in keep)
+            self._evict(keep)
+        # Avoid a full scan per delta when protected work alone exceeds a budget.
+        self._extra_bytes = max(0, self._window_bytes - WINDOW_BYTES * 3 // 4)
+        self._extra_items = max(0, len(self.items) - WINDOW_ITEMS * 3 // 4)
+
+    def _evict(self, keep: set[str]) -> None:
+        for index, item in enumerate(self.items):
+            if item.id in keep:
+                continue
+            if index >= self._turn_floor:
+                self._evicted_turn[item.id] = _EvictedBlock(
+                    item.tool_use_id if isinstance(item, ToolItem) else None,
+                    getattr(item, "parent_tool_use_id", None),
+                    item.name if isinstance(item, ToolItem) else None,
+                    isinstance(item, NoticeItem) and item.level == "error",
+                )
+            if isinstance(item, ToolItem):
+                self.codex_edits.remember(item)
+                self._forget_tool(item.tool_use_id, item.id, retracted=False)
+        self._turn_floor = sum(item.id in keep for item in self.items[:self._turn_floor])
+        self.items = [item for item in self.items if item.id in keep]
+        self._positions = {item.id: i for i, item in enumerate(self.items)}
+        self._whole_blocks.intersection_update(keep)
+        self._prune_sources()
+
+    def _prune_sources(self) -> None:
+        known = self._positions.keys() | self._evicted_turn.keys()
+        messages = {key.rpartition(":")[0] for key in known}
+        messages.update(stream.message_id for stream in self._streams.values() if stream.message_id)
+        self._next_index = {k: v for k, v in self._next_index.items() if k in messages}
+        tools = self._tools.keys() | {
+            row.tool_use_id for row in self._evicted_turn.values() if row.tool_use_id
+        }
+        for mapping, valid in ((self._uuid_items, known), (self._uuid_results, tools)):
+            for key, ids in list(mapping.items()):
+                remaining = [i for i in ids if i in valid]
+                if remaining:
+                    mapping[key] = remaining
+                else:
+                    del mapping[key]
 
     def last_assistant_text(self) -> str | None:
         """The last words of the main agent since the last message it was sent, or None."""
@@ -503,6 +629,7 @@ class ConversationBuilder:
             # the saved conversation will have it, not where it was shown while it waited.
             events += self.remove_pending_message(message_id)
         events.append(self._put(item))
+        self.trim()
         return events
 
     def _is_kickoff(self, text: str) -> bool:
@@ -630,6 +757,7 @@ class ConversationBuilder:
             inserted = True
         if inserted:
             self._positions = {each.id: position for position, each in enumerate(self.items)}
+            self.trim(force=True)
 
     def _slot_of(self, at: int, has_dated: bool) -> int:
         """Where a line of time `at` goes among the items."""
@@ -881,6 +1009,7 @@ class ConversationBuilder:
                 last_seen = max(sub["started_at"], sub["last_activity_at"] or 0)
                 age = max(0.0, self._wall_clock() - last_seen)
                 self._subagent_started[item.tool_use_id] = time.monotonic() - age
+        self.trim(force=True)
 
     def load_messages(self, messages: Iterable[tuple[Any, int | None]]) -> None:
         """Rebuild items from messages a provider kept (Codex's saved history).
@@ -897,6 +1026,7 @@ class ConversationBuilder:
             self._loading = False
             self._entry_time = None
         self.close_open_items()
+        self.trim(force=True)
 
     def _background_calls(
         self, entries: list[Any], results: dict[str, dict[str, Any]],
@@ -1113,6 +1243,11 @@ class ConversationBuilder:
         return self._load_origin
 
     def handle(self, message: Any) -> list[Event]:
+        events = self._handle(message)
+        self.trim(force=isinstance(message, ResultMessage) and bool(self._extra_items or self._extra_bytes))
+        return events
+
+    def _handle(self, message: Any) -> list[Event]:
         if isinstance(message, (AssistantMessage, UserMessage)) and \
                 getattr(message, "uuid", None) in self._retracted_uuids:
             return []  # withdrawn by the CLI before it arrived
@@ -1187,11 +1322,14 @@ class ConversationBuilder:
                 item.subagent = self._subagent_for(item)
             # The block is sent again by the final assistant message: keep the state.
             item.background = self._backgrounds.get(item.tool_use_id)
-        return Event("item.upsert", asdict(item))
+        data = asdict(item)
+        if not self._loading:
+            self._window_bytes += len(json.dumps(data)) + 2
+        return Event("item.upsert", data)
 
     def _subagent_for(self, item: ToolItem) -> dict[str, Any]:
         sub = self._subagents.get(item.tool_use_id)
-        if sub is None:
+        if sub is None or "subagent_type" not in sub:
             now = int(self._wall_clock())
             sub = {
                 "task_id": None,
@@ -1206,6 +1344,7 @@ class ConversationBuilder:
                 "model": None,
                 "started_at": now,
                 "last_activity_at": now,
+                **(sub or {}),  # restore task and status from an evicted Agent
             }
             self._subagents[item.tool_use_id] = sub
             self._subagent_started[item.tool_use_id] = time.monotonic()
@@ -1336,6 +1475,7 @@ class ConversationBuilder:
         else:
             return []
         item.text += chunk
+        self._window_bytes += len(json.dumps(chunk)) - 2
         return [Event("item.append", {"item_id": item.id, "text": chunk})]
 
     # Assistant and user messages ------------------------------------------
@@ -1555,7 +1695,7 @@ class ConversationBuilder:
         task_id = details.get("resumedAgentId") if isinstance(details, dict) else None
         tool_use_id = self._task_tools.get(task_id) if isinstance(task_id, str) else None
         tool = self._tool_item(tool_use_id) if tool_use_id else None
-        if tool is None or tool_use_id not in self._subagents:
+        if tool_use_id not in self._subagents:
             return []
         # A card loaded from history has no task_id; stopping it needs one.
         self._subagents[tool_use_id]["task_id"] = task_id
@@ -1564,7 +1704,7 @@ class ConversationBuilder:
         self._subagents[tool_use_id]["last_activity_at"] = int(self._wall_clock())
         self._subagent_started[tool_use_id] = time.monotonic()
         self._lapsed.discard(tool_use_id)
-        return [self._put(tool)]
+        return [self._put(tool)] if tool is not None else []
 
     # System, result, rate limit ------------------------------------------
 
@@ -1580,7 +1720,9 @@ class ConversationBuilder:
         tool = self._tool_item(tool_use_id) if tool_use_id else None
         if tool is None and tool_use_id in self._backgrounds:
             return self._on_background_task(message, None, tool_use_id)
-        if tool is None or tool.name not in SUBAGENT_TOOLS | BACKGROUND_TOOLS:
+        if (tool is None and tool_use_id not in self._subagents) or (
+            tool is not None and tool.name not in SUBAGENT_TOOLS | BACKGROUND_TOOLS
+        ):
             # After a SendMessage resume the CLI names the SendMessage call, not the
             # Agent/Task one; the card is still the one that started the task.
             # `task_updated` carries no tool_use_id at all.
@@ -1589,6 +1731,20 @@ class ConversationBuilder:
         if tool is None:
             if tool_use_id in self._backgrounds:
                 return self._on_background_task(message, None, tool_use_id)
+            # A completed Agent can be resumed long after its card left the window.
+            sub = self._subagents.get(tool_use_id)
+            if sub is not None:
+                self._touch(tool_use_id, sub)
+                self._task_tools[task_id] = tool_use_id
+                sub["task_id"] = task_id
+                if isinstance(message, TaskStartedMessage):
+                    sub["status"] = "running"
+                    sub["started_at"] = int(self._wall_clock())
+                elif isinstance(message, TaskUpdatedMessage):
+                    status = message.status or message.patch.get("status")
+                    sub["status"] = _SUBAGENT_STATUS.get(str(status), sub["status"])
+                elif isinstance(message, TaskNotificationMessage):
+                    sub["status"] = _SUBAGENT_STATUS.get(message.status, sub["status"])
             return []
         if tool.name in BACKGROUND_TOOLS:
             return self._on_background_task(message, tool, tool.tool_use_id)
@@ -1778,24 +1934,45 @@ class ConversationBuilder:
                 item.id for item in self.items
                 if item.id.startswith(prefixes) and not (listed and item.id in self._whole_blocks)
             )
+            if not listed:
+                item_ids.update(key for key in self._evicted_turn if key.startswith(prefixes))
         events = self._remove_items(item_ids)
         for tool_use_id in answered:
             tool = self._tool_item(tool_use_id)
             if tool is not None and tool.result is not None:
                 tool.result = None
                 events.append(self._put(tool))
+            elif tool is None:
+                # Only the result was withdrawn. Restore the waiting card under
+                # the original id so a replacement result updates the same row.
+                for key, row in self._evicted_turn.items():
+                    if row.tool_use_id == tool_use_id:
+                        del self._evicted_turn[key]
+                        events.append(self._put(ToolItem(
+                            key, tool_use_id, row.name or "", {}, None, False, row.parent,
+                        )))
+                        break
         return events
 
     def _remove_items(self, item_ids: set[str]) -> list[Event]:
         """Remove items (and everything under a removed tool call), keeping positions, tools,
         subagents and per-message counts coherent."""
-        doomed = {item_id for item_id in item_ids if item_id in self._positions}
+        doomed = {key for key in item_ids if key in self._positions or key in self._evicted_turn}
         parents = [
             item.tool_use_id for item in self.items
             if item.id in doomed and isinstance(item, ToolItem)
         ]
+        parents.extend(
+            row.tool_use_id for key, row in self._evicted_turn.items()
+            if key in doomed and row.tool_use_id
+        )
         while parents:
             parent = parents.pop()
+            for key, row in self._evicted_turn.items():
+                if row.parent == parent and key not in doomed:
+                    doomed.add(key)
+                    if row.tool_use_id:
+                        parents.append(row.tool_use_id)
             for item in self.items:
                 if item.id not in doomed and getattr(item, "parent_tool_use_id", None) == parent:
                     doomed.add(item.id)
@@ -1807,17 +1984,26 @@ class ConversationBuilder:
         self._turn_floor -= sum(1 for item in self.items[: self._turn_floor] if item.id in doomed)
         self.items = [item for item in self.items if item.id not in doomed]
         self._positions = {item.id: index for index, item in enumerate(self.items)}
+        withdrawn = [key for key in self._evicted_turn if key in doomed]
+        for key in withdrawn:
+            row = self._evicted_turn.pop(key)
+            if row.error:
+                self._turn_error_shown = False
+            if row.tool_use_id:
+                self._forget_tool(row.tool_use_id, key)
         for item in removed:
             if isinstance(item, ToolItem):
-                self._forget_tool(item)
-        events = [Event("item.remove", {"item_id": item.id}) for item in removed]
+                self._forget_tool(item.tool_use_id, item.id)
+        events = [Event("item.remove", {"item_id": key}) for key in withdrawn]
+        events.extend(Event("item.remove", {"item_id": item.id}) for item in removed)
         if any(isinstance(item, NoticeItem) and item.level == "error" for item in removed):
             self._turn_error_shown = False  # that error did not happen after all
 
         def message_of(item_id: str) -> str:
             return item_id.rpartition(":")[0]
 
-        emptied = {message_of(item.id) for item in removed} - {message_of(i.id) for i in self.items}
+        emptied = {message_of(key) for key in doomed} - {message_of(i.id) for i in self.items}
+        emptied.difference_update(message_of(key) for key in self._evicted_turn)
         counted = self.turn_output_tokens
         for message_id in emptied:
             self._turn_tokens.pop(message_id, None)
@@ -1826,13 +2012,21 @@ class ConversationBuilder:
             events.append(Event("turn.tokens", {"output_tokens": self.turn_output_tokens}))
         return events
 
-    def _forget_tool(self, item: ToolItem) -> None:
+    def _forget_tool(self, tool_use_id: str, item_id: str, *, retracted: bool = True) -> None:
         """Drop the state of a withdrawn tool call. A task it left running in the background may
         still be alive: it stays counted, without a card."""
-        tool_use_id = item.tool_use_id
-        self._retracted_tools.add(tool_use_id)
-        if self._tools.get(tool_use_id) == item.id:
+        if retracted:
+            self._retracted_tools.add(tool_use_id)
+        if self._tools.get(tool_use_id) == item_id:
             del self._tools[tool_use_id]
+        if not retracted and tool_use_id in self._subagents and (
+            tool_use_id in self._task_tools.values() or tool_use_id in self._lapsed
+        ):
+            sub = self._subagents[tool_use_id]
+            self._subagents[tool_use_id] = {"task_id": sub["task_id"], "status": sub["status"]}
+            self._subagent_started.pop(tool_use_id, None)
+            self._foreground_subagents.discard(tool_use_id)
+            return
         sub = self._subagents.pop(tool_use_id, None)
         foreground = tool_use_id in self._foreground_subagents
         self._foreground_subagents.discard(tool_use_id)
@@ -1877,9 +2071,9 @@ class ConversationBuilder:
         """The subagent of this call produced a message of its own."""
         state = self._subagents.get(tool_use_id)
         tool = self._tool_item(tool_use_id)
-        if state is None or tool is None:
+        if state is None:
             return []
-        return [self._put(tool)] if self._touch(tool_use_id, state) else []
+        return [self._put(tool)] if self._touch(tool_use_id, state) and tool is not None else []
 
     @property
     def subagents_running(self) -> bool:
@@ -1906,11 +2100,12 @@ class ConversationBuilder:
         events: list[Event] = []
         for tool_use_id, state in list(self._subagents.items()):
             tool = self._tool_item(tool_use_id)
-            if tool is None or not self._is_lost(tool_use_id, state, now):
+            if not self._is_lost(tool_use_id, state, now):
                 continue
             state["status"] = "stopped"
             self._lapsed.add(tool_use_id)
-            events.append(self._put(tool))
+            if tool is not None:
+                events.append(self._put(tool))
         return events
 
     def _end_subagents(
@@ -2030,6 +2225,9 @@ class ConversationBuilder:
                 item.streaming = False  # type: ignore[union-attr]
                 events.append(self._put(item))
         self._streams.clear()
+        if self._evicted_turn:
+            self._evicted_turn.clear()
+            self._prune_sources()
         if self._turn_tokens:
             self._turn_tokens.clear()
             events.append(Event("turn.tokens", {"output_tokens": 0}))
@@ -2112,17 +2310,19 @@ def rate_limit_text(resets_at: int | None, now: datetime | None = None) -> str:
 
 def cap_items(items: list[dict[str, Any]], max_bytes: int) -> tuple[list[dict[str, Any]], bool]:
     """The newest items whose JSON fits in `max_bytes`; True when some were left out."""
+    return _cap_tail(reversed(items), max_bytes)
+
+
+def _cap_tail(newest: Iterable[dict[str, Any]], max_bytes: int) -> tuple[list[dict[str, Any]], bool]:
     total = 2  # the brackets
-    kept = 0
-    for item in reversed(items):
+    kept = []
+    for item in newest:
         size = len(json.dumps(item)) + 2  # ", " between items
         if total + size > max_bytes:
-            break
+            return kept[::-1], True
         total += size
-        kept += 1
-    if kept == len(items):
-        return items, False
-    return items[len(items) - kept:], True
+        kept.append(item)
+    return kept[::-1], False
 
 
 _SYSTEM_REMINDER = re.compile(r"<system-reminder>.*?(</system-reminder>|$)", re.DOTALL)
@@ -2254,6 +2454,8 @@ def _base64_size(data: Any) -> int | None:
 
 def _media_marker(raw: dict[str, Any]) -> dict[str, Any]:
     """Light stand-in for an image or document: type, media type and size, no data."""
+    if raw.get("omitted") is True:
+        return {key: raw.get(key) for key in ("type", "media_type", "size")}
     source = raw.get("source") if isinstance(raw.get("source"), dict) else {}
     return {
         "type": raw.get("type"),

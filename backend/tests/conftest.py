@@ -44,7 +44,9 @@ def no_real_sdk_history(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "claudio_maestro.history.sdk_session_file_exists", lambda session_id, directory: None
     )
-    monkeypatch.setattr("claudio_maestro.history.sdk_read_transcript", lambda session_id, directory: None)
+    monkeypatch.setattr(
+        "claudio_maestro.history.sdk_read_transcript", lambda session_id, directory, *, limit=None: None
+    )
     monkeypatch.setattr("claudio_maestro.history.sdk_read_edits", lambda session_id, directory: [])
     monkeypatch.setattr("claudio_maestro.history.sdk_read_context", lambda session_id, directory: None)
     monkeypatch.setattr(

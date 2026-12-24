@@ -21,6 +21,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator
 from contextlib import ExitStack, closing, suppress
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from types import EllipsisType
 from typing import Any, Literal, Protocol
@@ -67,7 +68,6 @@ from claudio_maestro.contextusage import context_breakdown
 from claudio_maestro.conversation import (
     ConversationBuilder,
     Event,
-    cap_items,
     model_is_choice,
     rate_limit_text,
     same_model,
@@ -2170,18 +2170,19 @@ class ActiveSession:
         )
 
     def _emit_events(self, events: list[Event]) -> None:
+        self.builder.trim()
         for event in events:
             self._emit(event.type, event.data)
 
     def snapshot(self) -> dict[str, Any]:
         init = self.builder.init
-        items, cut = cap_items(self.builder.snapshot(), SNAPSHOT_MAX_BYTES)
+        items, cut = self.builder.snapshot_window(SNAPSHOT_MAX_BYTES)
         return {
             **self.summary(),
             "items": items,
             "prompts": [prompt.to_dict() for prompt in self.prompts.values()],
             "init": asdict(init) if init is not None else None,
-            "history_truncated": self.history_truncated or cut,
+            "history_truncated": self.history_truncated or self.builder.truncated or cut,
             "external_activity": self.external_activity,
             "turn_output_tokens": self.builder.turn_output_tokens,
             "turn_started_at": self.turn_started_at,
@@ -2352,24 +2353,27 @@ class ActiveSession:
                 self.builder.add_notice("warning", HISTORY_LOAD_FAILED)
                 self._history_failed = True
                 return
-            (entries, tool_results, skipped, compact, tool_times, entry_times,
-             task_endings, task_resumes, subagent_models, background_launches,
-             model_switches) = loaded
             self._history_failed = False
-            self._link_history_plan(entries)
+            self._saved_model_chain = list(loaded.model_chain)
+            entries = loaded.messages
+            self._link_history_plan(entries, loaded.last_plan_ref)
+            self.history_truncated = loaded.truncated
             background_entries = None
             if len(entries) > self._history_limit:
+                # Injected readers may still return the complete transcript.
                 self.history_truncated = True
-                # Scan launches beyond the display window without rendering old messages.
                 background_entries = entries if live else None
                 entries = entries[-self._history_limit:]
             self.builder.load_history(
-                entries, tool_results, compact, live=live, tool_times=tool_times,
-                entry_times=entry_times, task_endings=task_endings, task_resumes=task_resumes,
-                subagent_models=subagent_models, process_started_at=process_started_at,
-                background_entries=background_entries, background_launches=background_launches,
-                model_switches=model_switches,
+                entries, loaded.tool_results, loaded.compact_uuids, live=live,
+                tool_times=loaded.tool_times, entry_times=loaded.entry_times,
+                task_endings=loaded.task_endings, task_resumes=loaded.task_resumes,
+                subagent_models=loaded.subagent_models, process_started_at=process_started_at,
+                background_entries=background_entries, background_launches=loaded.background_launches,
+                model_switches=loaded.model_switches,
             )
+            skipped = loaded.skipped_lines
+            del loaded, entries, background_entries
             await self._restore_automation_rows()
             if (
                 self.record.turn_open and not self.active and not live
@@ -2389,7 +2393,7 @@ class ActiveSession:
         """Put back, among the items just read, the lines the automations left in this chat (cards, result notes).
         A failed read leaves the conversation as the file has it."""
         # Only the end of the conversation was read: what the lines kept from before it stays out.
-        since = self.builder.first_item_at() if self.history_truncated else None
+        since = self.builder.first_item_at() if self.history_truncated or self.builder.truncated else None
         try:
             rows = await asyncio.to_thread(self._read_automation_rows, since)
         except Exception:
@@ -2484,34 +2488,12 @@ class ActiveSession:
         except Exception:
             logger.exception("Falha ao recarregar a conversa da sessão %s", self.session_id)
 
-    async def _load_entries(
-        self,
-    ) -> tuple[
-        list[Any], dict[str, dict[str, Any]], int, set[str], dict[str, dict[str, int]],
-        dict[str, int], dict[str, dict[str, Any]], dict[str, int], dict[str, str], dict[str, str],
-        list[dict[str, Any]]
-    ]:
-        """(entries, tool results, skipped lines, compact summary uuids, subagent times,
-        entry times, task endings, task resumes, subagent models, background launches,
-        model swaps)."""
+    async def _load_entries(self) -> history_module.Transcript:
         if self._read_transcript is not None:
             transcript = await asyncio.to_thread(
                 self._read_transcript, self.session_id, self.record.history_directory
             )
-            if transcript is None:
-                return [], {}, 0, set(), {}, {}, {}, {}, {}, {}, []
-            self._saved_model_chain = list(getattr(transcript, "model_chain", None) or [])
-            return (
-                list(transcript.messages), transcript.tool_results,
-                transcript.skipped_lines, set(transcript.compact_uuids),
-                dict(getattr(transcript, "tool_times", None) or {}),
-                dict(getattr(transcript, "entry_times", None) or {}),
-                dict(getattr(transcript, "task_endings", None) or {}),
-                dict(getattr(transcript, "task_resumes", None) or {}),
-                dict(getattr(transcript, "subagent_models", None) or {}),
-                dict(getattr(transcript, "background_launches", None) or {}),
-                list(getattr(transcript, "model_switches", None) or []),
-            )
+            return transcript or history_module.Transcript(messages=[], tool_results={})
         assert self._get_session_messages is not None
         entries = list(
             await asyncio.to_thread(self._get_session_messages, self.session_id, self.record.history_directory)
@@ -2527,7 +2509,7 @@ class ActiveSession:
                 logger.exception(
                     "Falha ao ler os resultados de ferramentas da sessão %s", self.session_id
                 )
-        return entries, tool_results, 0, set(), {}, {}, {}, {}, {}, {}, []
+        return history_module.Transcript(messages=entries, tool_results=tool_results)
 
     async def _apply_pending_rename(self) -> None:
         """Write a title chosen before the conversation existed on disk."""
@@ -4441,14 +4423,14 @@ class ActiveSession:
                     self._plan_edits.clear()
                 self._plan_edits[block.id] = file_path
 
-    def _link_history_plan(self, entries: list[Any]) -> None:
+    def _link_history_plan(self, entries: list[Any], saved_ref: str | None) -> None:
         """Resuming: link the last plan the saved conversation touched (all of it, even
         what the history limit will cut), and read its progress when the link changed.
         A link that was already there keeps its cached progress: the sweep refreshes it."""
         if self._link_plan is None:
             return
         try:
-            ref = last_plan_ref(entries)
+            ref = saved_ref or last_plan_ref(entries)
             changed = self._link_plan(self.session_id, ref) if ref else False
         except Exception:
             logger.exception("Falha ao vincular o plano da sessão %s", self.session_id)
@@ -5070,7 +5052,7 @@ class SessionManager:
         # One pass over the transcript file. Only by default: tests that inject
         # get_session_messages or read_tool_results keep using them.
         if read_transcript is None and get_session_messages is None and read_tool_results is None:
-            read_transcript = history_module.sdk_read_transcript
+            read_transcript = partial(history_module.sdk_read_transcript, limit=history_limit)
         self._read_transcript = read_transcript
         self._read_edits = read_edits or history_module.sdk_read_edits
         # Called with the project id after each turn (e.g. to refresh git).
