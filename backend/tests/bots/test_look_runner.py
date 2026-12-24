@@ -25,7 +25,7 @@ from claudio_maestro.agent.fake import (
     text_turn,
 )
 from claudio_maestro.automations.bot_runs import NOTICE_EVENT, BotNotices
-from claudio_maestro.bots import background, look_runner, look_texts, store
+from claudio_maestro.bots import background, look_runner, look_texts, store, texts
 from claudio_maestro.bots import routines_store as routines
 from claudio_maestro.bots.errors import BotError
 
@@ -140,7 +140,9 @@ async def rig(bot_env):
         runner.on_session_event(event)
 
     env.service.on_session_event = both
-    set_script(env, lambda content: text_turn("s", NO_REPLY))
+    # A bot that is silent at its kickoff is sent it once more, and that send would take the script of a test:
+    # only what comes after it is quiet.
+    set_script(env, lambda content: text_turn("s", "Oi!" if texts.KICKOFF in str(content) else NO_REPLY))
     yield Rig(env, runner, clock, timers, ended, events)
     await runner.aclose()
 
@@ -552,10 +554,10 @@ def spy_interrupts(env, monkeypatch, *, real: bool = False) -> list[str]:
     return calls
 
 
-async def held_look(rig, bot):
-    """A look whose turn does not end by itself."""
+async def held_look(rig, bot, *after):
+    """A look whose turn does not end by itself (`after`: what it does once the pause is let go)."""
     pause = PauseStep()
-    set_script(rig.env, scripted([init_message("s"), pause]))
+    set_script(rig.env, scripted([init_message("s"), pause, *after]))
     run = await look_now(rig, bot)
     async with asyncio.timeout(WAIT):
         await pause.reached.wait()
@@ -611,13 +613,14 @@ async def test_the_timer_of_the_limit_stops_the_look_too(rig, monkeypatch):
 async def test_a_stopped_look_whose_turn_ends_is_let_go(rig, monkeypatch):
     env = rig.env
     bot = await daily_bot(rig)
-    run, pause = await held_look(rig, bot)
+    run, pause = await held_look(rig, bot, result_message("s", is_error=True))
     spy_interrupts(env, monkeypatch, real=True)
     await rig.runner.tick(rig.clock.advance(10 * MINUTE))
     done = await rig.over(bot)
     assert done["error_code"] == "lookTimedOut"
-    # The turn ends (the Stop does it; the pause is let go too, as a Stop that finds the turn not yet listening
-    # leaves it to run on, and the second Stop of the limit is a timer these tests do not fire).
+    # The turn ends, by the Stop or by itself: the pause is let go too, as a Stop that finds the turn not yet
+    # listening leaves it to run on, and the second Stop of the limit is a timer these tests do not fire. Either way
+    # it ends with a result, as a real one does.
     pause.release.set()
     await rig.settled(bot)
     assert session_row(env, run["session_id"])["finished"] == 1

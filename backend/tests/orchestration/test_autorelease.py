@@ -228,6 +228,7 @@ async def test_a_turn_that_begins_before_closing_defers_it(env):
     pause = env.hold()
     await env.sessions.send(WORKER, "ainda trabalho")
     await wait_until(pause.reached.is_set)
+    await env.settle()  # the observation of that start clears the deadline: it has to come before the one set here
     with closing(env.conn()) as conn, db.transaction(conn):
         conn.execute("UPDATE orch_workers SET auto_release_at = ? WHERE dispatch_id = 'ctx_w'", (start,))
 

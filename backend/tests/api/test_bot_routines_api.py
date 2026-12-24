@@ -65,7 +65,12 @@ def make_bot(api: TestClient, name: str = "Ana") -> str:
 
 def kickoff_over(api: TestClient, bot_id: str) -> bool:
     bots = api.app_state.state.bots
-    if bots._kickoffs or bots._settling:  # the message is not sent yet, or the end of its turn is not settled
+    # The message is not sent yet, or the start or the end of its turn is still being written or settled.
+    if bots._kickoffs or bots._writes or bots._settling:
+        return False
+    # Between the send and the start of the turn nothing is open either: the answer says that the turn ran.
+    chat = api.app_state.state.sessions.get(bots.get(bot_id).chat_session_id)
+    if chat.state != "idle" or not any(item.type == "text" for item in chat.builder.items):
         return False
     with conn_of(api) as conn:
         going = conn.execute(
