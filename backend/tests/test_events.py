@@ -133,5 +133,45 @@ async def test_overflowing_connection_is_dropped():
 
 
 @pytest.mark.anyio
+async def test_connection_holding_too_many_bytes_is_dropped():
+    hub = EventHub(max_bytes=5_000)
+    stuck = FakeWebSocket()
+    gate = asyncio.Event()
+
+    async def slow_send(text: str) -> None:
+        await gate.wait()
+
+    stuck.send_text = slow_send  # type: ignore[method-assign]
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(hub.serve, stuck)
+        await wait_until(lambda: hub.connection_count == 1)
+
+        big = {**envelope(1), "data": {"text": "x" * 2_000}}
+        hub.publish(big)
+        hub.publish(big)
+        assert hub.connection_count == 1
+        hub.publish(big)
+        await wait_until(lambda: hub.connection_count == 0)
+
+    assert stuck.closed is True
+
+
+@pytest.mark.anyio
+async def test_connection_that_keeps_up_is_never_dropped_for_bytes():
+    hub = EventHub(max_bytes=5_000)
+    healthy = FakeWebSocket()
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(hub.serve, healthy)
+        await wait_until(lambda: hub.connection_count == 1)
+
+        # The last one alone is over the limit: with nothing waiting, it still goes.
+        for seq, size in enumerate((2_000, 2_000, 2_000, 9_000), start=1):
+            hub.publish({**envelope(seq), "data": {"text": "x" * size}})
+            await wait_until(lambda seq=seq: len(healthy.sent) == seq)
+
+        healthy.disconnect()
+
+
+@pytest.mark.anyio
 async def test_publish_without_connections_is_harmless():
     EventHub().publish(envelope(1))

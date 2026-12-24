@@ -8,6 +8,7 @@ without affecting the others.
 import asyncio
 import json
 import logging
+import sys
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -18,6 +19,8 @@ import anyio
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_QUEUE = 10_000
+# An event can carry a whole tool output, so the count alone does not bound the memory.
+DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 
 
 class WebSocketLike(Protocol):
@@ -33,14 +36,18 @@ class WebSocketLike(Protocol):
 @dataclass(eq=False)
 class _Connection:
     websocket: WebSocketLike
-    queue: asyncio.Queue[str]
+    queue: asyncio.Queue[tuple[str, int]]  # (text, bytes)
+    queued_bytes: int = 0
     dropped: asyncio.Event = field(default_factory=asyncio.Event)
     client_left: bool = False
 
 
 class EventHub:
-    def __init__(self, max_queue: int = DEFAULT_MAX_QUEUE) -> None:
+    def __init__(
+        self, max_queue: int = DEFAULT_MAX_QUEUE, max_bytes: int = DEFAULT_MAX_BYTES
+    ) -> None:
         self._max_queue = max_queue
+        self._max_bytes = max_bytes
         self._connections: set[_Connection] = set()
 
     @property
@@ -52,10 +59,15 @@ class EventHub:
         if not self._connections:
             return
         text = json.dumps(envelope, ensure_ascii=False, default=str)
+        size = sys.getsizeof(text)
         for connection in list(self._connections):
-            try:
-                connection.queue.put_nowait(text)
-            except asyncio.QueueFull:
+            # One event alone always goes, or a large one would drop the connection forever.
+            if not connection.queue.full() and (
+                connection.queue.empty() or connection.queued_bytes + size <= self._max_bytes
+            ):
+                connection.queue.put_nowait((text, size))
+                connection.queued_bytes += size
+            else:
                 logger.warning("Conexão WebSocket lenta demais; descartada.")
                 self._drop(connection)
 
@@ -87,7 +99,8 @@ class EventHub:
 
     async def _send_loop(self, connection: _Connection) -> None:
         while True:
-            text = await connection.queue.get()
+            text, size = await connection.queue.get()
+            connection.queued_bytes -= size
             try:
                 await connection.websocket.send_text(text)
             except Exception:
