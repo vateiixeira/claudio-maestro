@@ -778,12 +778,12 @@ def test_comment_image_path_outside_404(api, data_dir, tmp_path):
         assert_image_not_found(api.get(image_url(item, event)))
     tamper_image_path(api, event, path)
     assert api.get(image_url(item, event)).status_code == 200
-    # Refusals leave no descriptor open.
+    # Refusals leave no descriptor open (`/dev/fd` exists on Linux and on macOS).
     tamper_image_path(api, event, a_folder)
-    before = len(os.listdir("/proc/self/fd"))
+    before = len(os.listdir("/dev/fd"))
     for _ in range(30):
         assert_image_not_found(api.get(image_url(item, event)))
-    assert len(os.listdir("/proc/self/fd")) <= before + 2
+    assert len(os.listdir("/dev/fd")) <= before + 2
     tamper_image_path(api, event, path)
     with conn_of(api) as conn:
         with db.transaction(conn):

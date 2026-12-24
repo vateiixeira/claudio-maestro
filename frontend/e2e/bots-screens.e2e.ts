@@ -249,7 +249,7 @@ test('abaixo de 1200 px o painel vira gaveta e o foco volta ao fechar', async ({
     await expect(drawer).toHaveCount(0)
     await expect(open).toBeFocused()
   } finally {
-    await page.request.delete(`/api/bots/${bot.id}`, { headers })
+    await deleteBot(page, baseURL, bot.id)
   }
 })
 
@@ -272,6 +272,6 @@ test('no celular o painel ocupa a tela inteira e "Ver a conversa" volta a ela', 
     await expect(drawer).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: 'Mensagem', exact: true })).toBeVisible()
   } finally {
-    await page.request.delete(`/api/bots/${bot.id}`, { headers })
+    await deleteBot(page, baseURL, bot.id)
   }
 })
