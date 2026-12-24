@@ -1,7 +1,9 @@
+import { rm } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import { createAutomation } from './automations-support'
 import { createBot, headers, remove, seed, type Bot } from './bots-items-support'
 import { expect, test } from './fixtures'
+import { createProject, type Project } from './project-support'
 
 // O que as execuções de um bot levam à Conversa principal. Os pedidos são reais: o agente falso do servidor de E2E pede
 // permissão (ou termina em erro) quando o prompt da automação leva as marcas `[e2e:...]` (`scripts/e2e_server.py`).
@@ -265,16 +267,17 @@ test.describe('execuções do bot na Conversa principal', () => {
 
   test('a aprovação de um ajudante de uma execução aparece na principal que não coordena nada', async ({ page, baseURL }) => {
     const bot = await createBot(page, baseURL, 'Bot Ajudante')
+    // O ajudante trabalha num projeto só deste teste: apagá-lo leva a conversa junto, e os outros specs não a encontram nas listas.
+    let project: (Project & { root: string }) | null = null
     try {
       const run = await startRun(page, baseURL, bot, 'Delegar limpeza', 'Delegue a limpeza')
       await page.goto(`/bots/${bot.id}`)
       await expect(column(page)).toBeVisible()
       await expect(page.getByTestId('worker-approval-card')).toHaveCount(0)
 
-      const projects = await (await page.request.get('/api/projects', { headers: headers(baseURL) })).json() as { name: string; path: string }[]
-      const repo = projects.find((p) => p.name === 'Loja Demo')!.path
+      project = await createProject(page, baseURL, 'Projeto do ajudante')
       const helper = await page.request.post('/api/e2e/bot-helper', {
-        headers: headers(baseURL), data: { sessionId: run.sessionId, folder: repo, title: 'Limpar a pasta', spec: ONE },
+        headers: headers(baseURL), data: { sessionId: run.sessionId, folder: project.path, title: 'Limpar a pasta', spec: ONE },
       })
       expect(helper.status(), await helper.text()).toBe(201)
 
@@ -288,6 +291,11 @@ test.describe('execuções do bot na Conversa principal', () => {
       await expect(card).toHaveCount(0)
     } finally {
       await remove(page, baseURL, bot.id)
+      if (project) {
+        const removed = await page.request.delete(`/api/projects/${project.id}`, { headers: headers(baseURL) })
+        await rm(project.root, { recursive: true, force: true })
+        expect(removed.status()).toBe(204)
+      }
     }
   })
 

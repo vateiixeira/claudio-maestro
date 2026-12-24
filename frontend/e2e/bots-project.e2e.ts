@@ -1,34 +1,13 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { rm } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { createProject, listProjects } from './project-support'
 
 const HEADERS = { 'X-Maestro': '1' }
 const NONE = 'Nenhum (bot geral)'
 
 function headers(baseURL: string | undefined) {
   return { ...HEADERS, Origin: new URL(baseURL!).origin }
-}
-
-interface Project { id: number; name: string; path: string }
-
-async function listProjects(page: Page): Promise<Project[]> {
-  const response = await page.request.get('/api/projects', { headers: HEADERS })
-  return (await response.json()) as Project[]
-}
-
-/** A project of the test's own, in a disposable folder next to the seeded ones. */
-async function createProject(page: Page, baseURL: string | undefined, name: string, ...inside: string[]) {
-  const seeded = (await listProjects(page)).find((entry) => entry.name === 'Loja Demo')!
-  // Only write inside the server's disposable fake home, never the real user's home.
-  expect(relative(tmpdir(), seeded.path)).toMatch(/^maestro-e2e-[^/]+\/home\/projetos\/loja-demo$/)
-  const root = await mkdtemp(join(dirname(seeded.path), 'projeto-do-bot-'))
-  const path = join(root, ...inside)
-  await mkdir(path, { recursive: true })
-  const response = await page.request.post('/api/projects', { headers: headers(baseURL), data: { name, path, color: '#2f81f7' } })
-  expect(response.status()).toBe(201)
-  return { ...((await response.json()) as Project), root }
 }
 
 async function linkedProjectOf(page: Page, botId: string) {
