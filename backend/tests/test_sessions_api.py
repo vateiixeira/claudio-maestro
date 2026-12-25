@@ -87,6 +87,14 @@ def receive(ws) -> dict[str, Any]:
         executor.shutdown(wait=False)
 
 
+def receive_updated(ws) -> dict[str, Any]:
+    """Next `session.updated`: the app also tells things of its own (usage, models, bots) at any moment."""
+    while True:
+        event = receive(ws)
+        if event["type"] == "session.updated":
+            return event
+
+
 def receive_until_idle(ws, session_id: str) -> list[dict[str, Any]]:
     events = []
     while True:

@@ -107,3 +107,28 @@ test('no Início, uma linha com motivo, selo, projeto e hora não sai da coluna'
     }), `sobreposição em ${width} px`).toEqual([])
   }
 })
+
+test('a qualquer hora do dia, as horas da Pauta de hoje não encostam umas nas outras', async ({ page }) => {
+  let now = new Date()
+  await page.route(/\/api\/projects\/\d+\/sessions(\?.*)?$/, async (route) => {
+    const response = await route.fetch()
+    const sessions = await response.json() as Array<Record<string, unknown>>
+    const opened = new Date(now).setHours(8, 5, 0, 0) / 1000
+    for (const session of sessions) Object.assign(session, { created_at: opened, last_activity_at: now.getTime() / 1000 })
+    await route.fulfill({ response, json: sessions })
+  })
+  await page.setViewportSize({ width: 1024, height: 900 })
+  for (const [hour, minute] of [[9, 40], [11, 10], [12, 20], [13, 50], [16, 5], [19, 30], [23, 45]] as const) {
+    now = new Date()
+    now.setHours(hour, minute, 0, 0)
+    await page.clock.setFixedTime(now)
+    await page.goto('/inicio')
+    const clock = page.locator('[data-test="day-score"] h2 + div')
+    await expect(clock).toContainText(/\d\d:\d\d/)
+    const gaps = await clock.evaluate((el) => {
+      const labels = [...el.children].map((child) => child.getBoundingClientRect()).filter((r) => r.width)
+      return labels.slice(1).map((r, i) => r.left - labels[i]!.right)
+    })
+    expect(Math.min(...gaps), `${hour}:${minute}`).toBeGreaterThan(0)
+  }
+})

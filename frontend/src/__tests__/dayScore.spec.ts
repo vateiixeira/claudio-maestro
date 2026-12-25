@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayScore, dayStart, placeOf } from '../dayScore'
+import { dayScore, dayStart, hoursThatFit, LABEL_GAP, LABEL_WIDTH, placeOf } from '../dayScore'
 import { makeSession } from '../test/factories'
 
 const at = (h: number, m = 0) => new Date(2026, 10, 12, h, m).getTime() / 1000
@@ -54,5 +54,36 @@ describe('pauta do dia', () => {
   it('põe um momento no relógio de 0 a 100', () => {
     expect(placeOf({ start: 0, end: 200 }, 50)).toBe(25)
     expect(placeOf({ start: 0, end: 200 }, 900)).toBe(100)
+  })
+
+  it('escreve todas as horas quando há espaço, menos a que ficaria embaixo do "agora"', () => {
+    const score = { start: at(8), end: at(12, 5), ticks: [8, 9, 10, 11, 12].map((h) => at(h)) }
+    expect(hoursThatFit(score, 900)).toEqual([8, 9, 10, 11].map((h) => at(h)))
+    expect(hoursThatFit(score, 0)).toEqual([])
+  })
+
+  it('num relógio estreito pula horas em ritmo igual, sem perder a primeira', () => {
+    const score = { start: at(8), end: at(15, 30), ticks: [8, 9, 10, 11, 12, 13, 14, 15].map((h) => at(h)) }
+    expect(hoursThatFit(score, 300)).toEqual([8, 10, 12].map((h) => at(h)))
+    expect(hoursThatFit(score, 200)).toEqual([at(8), at(12)])
+  })
+
+  it('a qualquer minuto do dia e em qualquer largura, nenhuma hora encosta na outra nem no "agora"', () => {
+    for (let minute = 0; minute < 24 * 60; minute += 7) {
+      const now = at(0, minute)
+      for (const opened of [0, Math.floor(minute / 2), minute]) {
+        const score = dayScore([makeSession({ session_id: 'a', created_at: at(0, opened), last_activity_at: now, display_state: 'finished' })], [], now)
+        for (const width of [120, 160, 200, 260, 330, 480, 700, 1000]) {
+          let edge = -LABEL_GAP
+          for (const hour of hoursThatFit(score, width)) {
+            const place = placeOf(score, hour)
+            const left = place > 0 ? (place / 100) * width - LABEL_WIDTH / 2 : 0
+            expect(left, `${minute} min, ${width} px`).toBeGreaterThanOrEqual(edge + LABEL_GAP)
+            edge = left + LABEL_WIDTH
+          }
+          expect(edge, `agora, ${minute} min, ${width} px`).toBeLessThanOrEqual(width - LABEL_WIDTH - LABEL_GAP)
+        }
+      }
+    }
   })
 })

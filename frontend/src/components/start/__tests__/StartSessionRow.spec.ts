@@ -21,7 +21,7 @@ beforeEach(() => {
 function row(overrides: Partial<Session> = {}) {
   const router = createAppRouter(createMemoryHistory())
   return mount(StartSessionRow, {
-    props: { session: makeSession({ session_id: 'abc', project_id: 2, title: 'Revisar os pedidos', last_activity_at: NOW - 17 * 60, ...overrides }) },
+    props: { session: makeSession({ session_id: 'abc', project_id: 2, title: 'Revisar os pedidos', last_activity_at: NOW - 17.5 * 60, ...overrides }) },
     global: { plugins: [pinia, router] },
   })
 }

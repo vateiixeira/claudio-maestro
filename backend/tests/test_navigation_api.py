@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_multisession_api import new_session
-from test_sessions_api import APP_ORIGIN, BACKEND_URL, make_project, receive
+from test_sessions_api import APP_ORIGIN, BACKEND_URL, make_project, receive_updated
 
 from claudio_maestro import db
 from claudio_maestro.activity import ActivityReader, message_days
@@ -299,7 +299,7 @@ def test_seen_many_marks_known_sessions_and_ignores_unknown(api, home):
 
     with api.websocket_connect("ws://127.0.0.1:6660/ws", headers={"origin": APP_ORIGIN, "x-maestro": "1"}) as ws:
         response = api.post("/api/sessions/seen", json={"session_ids": [a, "desconhecida", b, a]})
-        events = [receive(ws), receive(ws)]
+        events = [receive_updated(ws), receive_updated(ws)]
 
     assert response.status_code == 200
     assert response.json() == {"updated": 2}

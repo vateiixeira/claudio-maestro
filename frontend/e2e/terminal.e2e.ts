@@ -99,6 +99,13 @@ async function stageTerminal(page: Page, options: { runReply?: RunReply; remembe
 
 const playButton = (page: Page) => page.locator(`[data-item-id="${ASSISTANT_ID}"]`).getByRole('button', { name: /Rodar no terminal|Rodando|Enviado|Interrompido|O terminal está ocupado|A pasta da sessão/ })
 
+/** The connection drops with the pane on screen. The pane loads on demand and connects when it mounts: a drop
+ *  before that would be answered by a new connection, with nothing to reopen. */
+async function dropTerminal(page: Page, socket: WebSocketRoute) {
+  await expect(page.getByTestId('terminal-screen').locator('.xterm')).toBeVisible()
+  await socket.close({ code: 1006 })
+}
+
 async function revealPlay(page: Page) {
   const block = page.locator(`[data-item-id="${ASSISTANT_ID}"] .code-block`)
   await expect(block).toBeVisible()
@@ -278,7 +285,7 @@ test('o play que perde o frame final se recupera pelo replay e pode rodar de nov
   t.server.onTerminal = (ws) => ws.send(JSON.stringify({
     type: 'replay', data: '', cols: 80, rows: 24, runs: [{ run_id: 'run-1', state: 'sent', exit_code: 0 }],
   }))
-  t.socket().close({ code: 1006 })
+  await dropTerminal(page, t.socket())
   await page.getByTestId('terminal-reopen').click()
   await expect(playButton(page)).toHaveText('Enviado, código 0')
 
@@ -297,7 +304,7 @@ test('o play cujo run some do replay vira "Interrompido" e pode rodar de novo', 
   await expect(playButton(page)).toHaveText('Rodando…')
 
   t.server.onTerminal = (ws) => ws.send(JSON.stringify({ type: 'replay', data: '', cols: 80, rows: 24, runs: [] }))
-  t.socket().close({ code: 1006 })
+  await dropTerminal(page, t.socket())
   await page.getByTestId('terminal-reopen').click()
   await expect(playButton(page)).toHaveText('Interrompido')
 

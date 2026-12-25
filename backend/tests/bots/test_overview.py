@@ -379,7 +379,10 @@ def settle(api: TestClient, bot: dict) -> None:
     while True:
         with closing(db.connect(api.app_state.state.settings.db_path)) as conn:
             turns = conn.execute("SELECT 1 FROM bot_turns WHERE bot_id = ?", (bot["id"],)).fetchall()
-        if not turns and sessions.get(bot["chat_session_id"]).state == "idle":
+        session = sessions.get(bot["chat_session_id"])
+        # Before the first turn begins there is no turn either: its answer says that it ran.
+        answered = any(item.type == "text" for item in session.builder.items)
+        if answered and not turns and session.state == "idle":
             return
         assert time.monotonic() < deadline, "tempo esgotado"
         time.sleep(0.02)

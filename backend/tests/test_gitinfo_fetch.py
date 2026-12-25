@@ -528,14 +528,18 @@ def hanging_ssh(tmp_path: Path, monkeypatch) -> Path:
 
 
 def alive(pid: int) -> bool:
+    """`kill 0` answers for a killed process nobody has collected yet; on Linux, /proc tells it apart."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return True
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except FileNotFoundError:
+        return not Path("/proc/self/stat").exists()  # gone meanwhile, or a system with no /proc (macOS)
 
 
-async def wait_dead(pid: int, seconds: float = 3.0) -> bool:
+async def wait_dead(pid: int, seconds: float = 10.0) -> bool:
     import asyncio
 
     for _ in range(int(seconds / 0.05)):

@@ -302,6 +302,10 @@ async def send_prompt(env, chat, run, text="revise os PRs", **extra):
     """A run's prompt through the bot service, and the end of its turn."""
     await env.service.run_send(chat, text, run_id=run["id"], **extra)
     await wait_idle(env, chat)
+    # Where the message came from is saved in a thread the send does not wait for.
+    if tasks := set(env.sessions.get(chat)._run_note_tasks):
+        async with asyncio.timeout(5):
+            await asyncio.wait(tasks)
 
 
 async def test_run_message_carries_its_origin_live_and_after_reload(bot_env):
